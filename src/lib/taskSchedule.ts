@@ -13,12 +13,15 @@ import { readMirror } from './activeTimerMirror';
 import { asTodoKind, type Todo, type TodoSession } from '../types';
 import { dueMoment, effectiveRank, isManaged, plannedOn, resolvePrefs, schedule, type SchedTask } from './taskScheduler';
 import { logMoves, type MoveEntry } from './moveLog';
+import { checkMoveAt } from './placementRules';
 
 /**
  * Runs the task scheduler (lib/taskScheduler.ts) on the student's real plan
  * and saves what it decides: new sittings, moved ones, and ones no longer
- * needed. No AI. The dashboard runs it on load, after any change to the plan,
- * and when a sitting is missed; the Tasks page runs it after every edit.
+ * needed. No AI. It runs only through the reschedule queue (reschedule.ts):
+ * on dashboard load, after any change to the plan, when a sitting is missed,
+ * after every edit on the Tasks page, and when a course site or Canvas moves
+ * a due date.
  */
 
 export const TASKS_CHANGED = 'soma_tasks_changed';
@@ -287,7 +290,6 @@ async function readTodos(userId: string): Promise<Todo[]> {
   }
 }
 
-let running: Promise<RescheduleResult> | null = null;
 let last: RescheduleResult | null = null;
 /** Today's open minutes at the last run, to tell time opening up from time passing. */
 let openToday: { date: string; minutes: number } | null = null;
@@ -300,13 +302,14 @@ const aheadDeclined = (userId: string, date: string) => { try { return localStor
 /** What the last run decided (at-risk minutes and finish days), for the Tasks page. */
 export const lastSchedule = () => last;
 
-export function rescheduleTasks(userId: string): Promise<RescheduleResult> {
-  if (running) return running;
-  running = run(userId).finally(() => { running = null; });
-  return running;
-}
-
-async function run(userId: string): Promise<RescheduleResult> {
+/**
+ * One scheduler run. Call it only from the reschedule queue
+ * (`rescheduleTasks` in reschedule.ts): the queue makes sure one run at a time
+ * touches the plan, in every tab, and that a trigger is answered by a run
+ * that read the plan after it came (2026-11-30: this used to hand a trigger
+ * the run already under way).
+ */
+export async function runScheduler(userId: string): Promise<RescheduleResult> {
   const empty: RescheduleResult = { moved: [], created: 0, removed: 0, atRisk: {}, finishBy: {} };
   const settings = storage.getSomaSettings();
   const prefs = resolvePrefs(settings);
@@ -400,8 +403,22 @@ async function run(userId: string): Promise<RescheduleResult> {
   }
   const moved: RescheduleResult['moved'] = [];
   let created = 0;
+  // Every move passes the placement rules (placementRules.ts) before it's
+  // saved; one that doesn't stays where it is and the student is told.
+  const taskDue = (taskId: string) => { const t = info.get(taskId)?.todo, d = t && deadlineOf(t); return d ? abs(dueMoment(d)) : Infinity; };
+  const holdBack = (title: string, todoId: string, sessionId: string, from: { start: number; end: number }, why: string, trigger: MoveEntry['trigger']) =>
+    needsYou.push({ title, sessionId, todoId, from: { start: iso(from.start), end: iso(from.end) }, to: null, trigger, status: 'needs-you', reason: `Soma wanted to move it but didn’t: ${why}. Move it yourself if it needs to change.` });
   for (const p of result.place) {
     const start = moment(p.start), end = moment(p.end);
+    if (p.id) {
+      const c0 = clash(p.taskId);
+      const was = c0 ? { start: c0.start, end: c0.end, pinned: c0.pinned } : (s => s && { start: abs(s.start), end: abs(s.end), pinned: s.pinned })(info.get(p.taskId)?.sittings.find(s => s.id === p.id));
+      const why = checkMoveAt({ start: p.start, end: p.end, dueAbs: c0 ? dueOfClash(c0) : taskDue(p.taskId), pinned: !!was?.pinned, covered: !!c0, ...(c0 ? { wasMinutes: c0.end - c0.start } : {}) }, abs(now));
+      if (why) {
+        holdBack(c0 ? c0.title : info.get(p.taskId)?.todo.text ?? '', c0 ? c0.todoId : p.taskId, p.id, was ?? { start: p.start, end: p.end }, why, c0 ? 'calendar' : 'scheduler');
+        continue;
+      }
+    }
     // step_id only for tasks with steps, so scheduling works before task_details_migration.sql.
     const row = { date: localDate(start), start_time: start.toISOString(), end_time: end.toISOString(), ...(p.stepId ? { step_id: p.stepId } : {}) };
     const c = clash(p.taskId);
@@ -438,9 +455,11 @@ async function run(userId: string): Promise<RescheduleResult> {
       const pinnedHere = (b: typeof plain[number]) => !!fresh.sessions.find(sn => sn.id === b.sessionId)?.pinned || pins.has(pinKey(b.todoId!, localDate(dateAt(origin, b.day)), b.time.slice(0, 5)));
       const board = plain.map(b => ({ id: b.sessionId!, title: b.title, subjectId: b.subjectId, covers: b.covers?.map(c => c.id), start: at(b), end: b.day * 1440 + rangeOf(b.time)[1], movable: at(b) >= abs(now) && !(b.actualSeconds ?? 0) && !pinnedHere(b), ...((d => d ? { due: abs(dueMoment(d)) } : {})(deadlineOf(todos.find(t => t.id === b.todoId) ?? {}))) }));
       const touched = new Set(offEvents.flatMap(m => { const b = plain.find(x => x.todoId === m.todoId); const p = b && placeInSeries({ title: b.title, subjectId: b.subjectId, covers: b.covers?.map(c => c.id) }, fresh.items); return p ? [p.key] : []; }));
-      for (const sw of reorderSeries(board, fresh.items)) {
+      const swaps = reorderSeries(board, fresh.items).filter(sw => { const b = plain.find(x => x.sessionId === sw.id)!; return touched.has(placeInSeries({ title: b.title, subjectId: b.subjectId, covers: b.covers?.map(c => c.id) }, fresh.items)?.key ?? ''); });
+      // Trades are made together or not at all: half a trade would put two blocks in one slot.
+      const tradeOk = swaps.every(sw => { const card = board.find(x => x.id === sw.id)!; return !checkMoveAt({ start: sw.to[0], end: sw.to[1], dueAbs: card.due, wasMinutes: card.end - card.start }, abs(now)); });
+      for (const sw of tradeOk ? swaps : []) {
         const b = plain.find(x => x.sessionId === sw.id)!;
-        if (!touched.has(placeInSeries({ title: b.title, subjectId: b.subjectId, covers: b.covers?.map(c => c.id) }, fresh.items)?.key ?? '')) continue;
         const start = moment(sw.to[0]), end = moment(sw.to[1]);
         const { error } = await supabase.from('todo_sessions').update({ date: localDate(start), start_time: start.toISOString(), end_time: end.toISOString() }).eq('id', b.sessionId!).eq('user_id', userId);
         fail(error);
