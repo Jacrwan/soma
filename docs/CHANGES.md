@@ -9,6 +9,28 @@ still needed.
 
 ---
 
+## 2026-11-29 (Cards awaiting Accept can be ordered "right now"; internal errors stay hidden)
+
+- **Why:** Soma proposed Physics section 13 and the HW10 start, then the
+  student asked "can i do them right now". The reply put the two cards still
+  waiting for Accept in a `sequence` from now. The sequence only looked in the
+  saved plan and tasks, so both were refused, and the student saw "Couldn't
+  place 4 suggestions" with `"sequence" named "bnf99pa", which isn't in the
+  plan` (twice), then "That start time has passed" for both cards, which kept
+  their old times.
+- **What:** `src/lib/assistant.ts`: a sequence item that is a pending card's
+  id retimes that card in place (a move change on it, laid back to back like
+  any other item). When a card is retimed, other cards this reply also retimes
+  count at their new time, not their old one. Lines about the reply's JSON
+  (starting with a quoted key, like `"sequence"`) still go back to the model
+  but are no longer shown to the student; the student gets one line, "Part of
+  Soma's answer couldn't be used. Ask again if something's missing."
+- **Tests:** `tests/ai-start-now.spec.ts` › "cards awaiting Accept can be
+  ordered from now, with no internal error shown" (fails before the fix).
+- **Note:** `tests/ai-plan-changes.spec.ts` › "renaming one block of a task
+  with two blocks…" fails with or without this change (already broken), as
+  does `ai-load-limit` (see 2026-11-24).
+
 ## 2026-11-24 (Soma's AI sees what was done up to 60 days back)
 
 - **Why:** "did i review 11.2.2026 cs review lecture sometime?" got "I can only
