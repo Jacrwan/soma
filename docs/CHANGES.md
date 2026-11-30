@@ -68,7 +68,13 @@ still needed.
 - **Not changed:** the chat's own Accept path and drag in Edit plan (the
   student's own moves) don't go through the queue; the Claude connector's
   `move_tasks` (server side) doesn't either.
-- **Test notes:** full suite in 4 shards: 931 passed, 4 failed. Three
+- **Also fixed while testing:** a trigger arriving just as the queue emptied
+  was never run (`active` flag), and a run was still counted as running when
+  announced, so today's reclaim waited a minute (`reclaim-ui.spec.ts` caught
+  it; queue test "when a run is announced…").
+- **Test notes:** final full run after merging master: 934 passed, 1 failed
+  (`ai-load-limit` › "documents that never load…", already broken; see
+  11-24). An earlier run: 931 passed, 4 failed. Three
   (`ai-event-times` ×2, `calendar-deadline-colours`) pass alone, here and on
   master (load). `ai-plan-changes` › "renaming one block of a task with two
   blocks…" failed 1 in 10 here vs 0 in 10 on master: the database is right
