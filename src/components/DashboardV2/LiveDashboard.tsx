@@ -20,6 +20,9 @@ import { askSoma, applyProposal, applyAll, dismissProposal, type ApplyOptions } 
 import { pinBlock, pinKey, pinnedKeys } from '../../lib/pinnedBlocks';
 import { loadDayVersions, loadKept, pushVersion, saveDayVersions, saveKept, type DayVersion } from '../../lib/dayVersions';
 import MoveNote, { AheadNote, type MovedBlock } from './MoveNote';
+import { logMoves } from '../../lib/moveLog';
+import WhatChanged from './WhatChanged';
+import { pullMarks, watchMarks } from '../../lib/userMarks';
 import { focusEndMinutes, nowMinutes, overrunToday, planToday, reclaimWindowEnd, toVersionBlocks } from '../../lib/reclaimToday';
 import { spanMinutes } from '../../lib/clockRange';
 import DayCompare from './DayCompare';
@@ -260,6 +263,7 @@ export default function LiveDashboard({userId}:{userId:string}) {
  useEffect(()=>{setVersions(loadDayVersions(userId,localDate(origin)));setCompareId('');},[userId,origin]);
  useEffect(()=>{const tick=()=>runRef.current();const id=window.setInterval(tick,60_000);return()=>window.clearInterval(id);},[userId,origin]);
  useEffect(()=>{if(snapshot)runRef.current();},[snapshot]);
+ useEffect(()=>{watchMarks();void pullMarks(userId).then(()=>runRef.current());},[userId]);
  useEffect(()=>{mounted.current=true;void reload().catch(e=>setError(e.message));const refresh=()=>{if(!writing.current)void reload().catch(e=>setError(e.message));};window.addEventListener('focus',refresh);window.addEventListener('soma_timer_stopped',refresh);
  // Recorded time added, corrected or deleted anywhere (e.g. the Calendar) shows here too.
  window.addEventListener('soma_insights_changed',refresh);
@@ -305,7 +309,7 @@ export default function LiveDashboard({userId}:{userId:string}) {
   const match=timedBlock(snapshot.blocks);
   return match?.id ?? null;
  }
- const reclaimOpts=()=>{const date=localDate(origin);if(stuck.current.date!==date)stuck.current={date,ids:new Set()};for(const id of loadKept(userId,date))stuck.current.ids.add(id);return {activeId:focusId(),pins:pinnedKeys(userId),date,stuck:stuck.current.ids};};
+ const reclaimOpts=()=>{const date=localDate(origin);if(stuck.current.date!==date)stuck.current={date,ids:new Set()};for(const id of loadKept(userId,date))stuck.current.ids.add(id);return {activeId:focusId(),pins:pinnedKeys(userId,snapshot?.sessions),date,stuck:stuck.current.ids};};
  async function applyMoves(fresh:Snapshot,result:{moved:{id:string;to:string}[];blocks:{id:string;time:string}[]},reason:'reclaim'|'overrun',completedId?:string|number){
   if(fresh.calendarError)throw new Error('Calendar could not be fully loaded. Retry before moving study blocks.');
   const moves:MovedBlock[]=[];
@@ -328,6 +332,9 @@ export default function LiveDashboard({userId}:{userId:string}) {
   saveDayVersions(userId,date,list);
   setVersions(list);
   setMoveNote({reason,moves});
+  // What changed (moveLog.ts): kept past a reload, on every device.
+  const iso=(t:string,end=false)=>{if(!t)return '';const [a,z]=rangeOf(t);const d=new Date(origin);d.setHours(0,end ? z : a,0,0);return d.toISOString();};
+  void logMoves(userId,moves.filter(m=>m.from && m.to).map(m=>({title:m.title,todoId:m.todoId,sessionId:fresh.blocks.find(b=>String(b.id)===m.id)?.sessionId,from:{start:iso(m.from),end:iso(m.from,true)},to:{start:iso(m.to),end:iso(m.to,true)},trigger:reason,status:'moved' as const,reason:reason==='overrun' ? 'You finished the block before it late' : 'Its time passed and you hadn’t started it'})));
  }
  /** Undo: the moved blocks go back to where they were, and stay there today. */
  async function undoMoves(){
@@ -589,7 +596,7 @@ export default function LiveDashboard({userId}:{userId:string}) {
  })();
  const guessLength=(text:string,subjectId?:string)=>{const sb=snapshot.subjects.find(x=>x.id===subjectId);return sb ? planEstimate({key:'detail',title:text,subject:sb.name,subjectId:sb.id,color:'',due:''},snapshot.history).minutes : 60;};
  const pulseDays=Array.from({length:7},(_,i)=>snapshot.history.filter(h=>h.date===localDate(dateAt(origin,i-6))).reduce((n,h)=>n+Math.max(0,h.duration_seconds||0),0));
- return <><div className={styles.liveNotice} aria-live="polite">{error && <p role="alert">{error} <button disabled={busy} onClick={()=>{setError('');void reload().catch(e=>setError(e.message));}}>Refresh plan</button></p>}{snapshot.calendarError && <p role="alert">{snapshot.calendarError}</p>}{busy && <span>Saving your plan…</span>}</div><DashboardV2 key={localDate(origin)} runtime={{onEditingChange,initialConversation:memory.ui,onConversationChange:items=>{memory.ui=items;},blocks:[...blocks,...proposals],activeId:active?.id??null,timerActive:!!timer.activeSession,onSave:b=>save(b,b.state==='Proposal'),onState:change,onDismiss:id=>dismissProposal(userId,id),onStoppedAt:stoppedAt,onDelete:remove,onAcceptAll:acceptAll,planNotice:moveNote || taskNote || ahead ? <>{ahead && <AheadNote title={ahead.title} opened={ahead.opened} from={ahead.from} start={ahead.start} end={ahead.end} busy={busy} onAccept={()=>{const offer=ahead;setAhead(null);void (async()=>{try{await acceptAhead(userId,offer);await reload();runSchedule(300);}catch(e){setError(e instanceof Error ? e.message : 'Could not move it.');}})();}} onDecline={()=>{declineAhead(userId);setAhead(null);}}/>}{moveNote && <MoveNote reason={moveNote.reason} moves={moveNote.moves} busy={busy} onUndo={()=>void undoMoves()} onDismiss={()=>setMoveNote(null)}/>}{taskNote && <MoveNote reason="tasks" moves={taskNote.moves} atRisk={taskNote.atRisk} atRiskTitles={taskNote.atRiskTitles} busy={busy} onTasks={()=>navigate('/tasks')} onDismiss={()=>setTaskNote(null)}/>}</> : null,compare:{shown:compareOn,toggle:()=>setCompareOn(v=>!v),panel:<DayCompare current={toVersionBlocks(snapshot.blocks)} versions={versions} selectedId={compareId || versions[0]?.id || ''} onSelect={setCompareId}/>},rangeStart,initialDay:picked?.day,onRange:setRangeStart,onPropose:propose,brief:<CatchUp key={localDate(origin)} userId={userId} origin={origin} onApply={applyBatch}>{catchUp=><AgentBrief catchUp={catchUp}/>}</CatchUp>,dump:<BrainDump userId={userId} onPlan={planDump} onMakeTask={(text,courseId)=>new Promise<boolean>(resolve=>{detailDone.current=resolve;setDetail({seed:{title:text,...(courseId ? {subjectId:courseId} : {})}});})}/>,habits:<Habits/>,layout,onLayout:saveLayout,due:[...taskDues,...due.flatMap((raw):DueCard[]=>{
+ return <><div className={styles.liveNotice} aria-live="polite">{error && <p role="alert">{error} <button disabled={busy} onClick={()=>{setError('');void reload().catch(e=>setError(e.message));}}>Refresh plan</button></p>}{snapshot.calendarError && <p role="alert">{snapshot.calendarError}</p>}{busy && <span>Saving your plan…</span>}</div><DashboardV2 key={localDate(origin)} runtime={{onEditingChange,initialConversation:memory.ui,onConversationChange:items=>{memory.ui=items;},blocks:[...blocks,...proposals],activeId:active?.id??null,timerActive:!!timer.activeSession,onSave:b=>save(b,b.state==='Proposal'),onState:change,onDismiss:id=>dismissProposal(userId,id),onStoppedAt:stoppedAt,onDelete:remove,onAcceptAll:acceptAll,planNotice:<><WhatChanged userId={userId}/>{ahead && <AheadNote title={ahead.title} opened={ahead.opened} from={ahead.from} start={ahead.start} end={ahead.end} busy={busy} onAccept={()=>{const offer=ahead;setAhead(null);void (async()=>{try{await acceptAhead(userId,offer);await reload();runSchedule(300);}catch(e){setError(e instanceof Error ? e.message : 'Could not move it.');}})();}} onDecline={()=>{declineAhead(userId);setAhead(null);}}/>}{moveNote && <MoveNote reason={moveNote.reason} moves={moveNote.moves} busy={busy} onUndo={()=>void undoMoves()} onDismiss={()=>setMoveNote(null)}/>}{taskNote && <MoveNote reason="tasks" moves={taskNote.moves} atRisk={taskNote.atRisk} atRiskTitles={taskNote.atRiskTitles} busy={busy} onTasks={()=>navigate('/tasks')} onDismiss={()=>setTaskNote(null)}/>}</>,compare:{shown:compareOn,toggle:()=>setCompareOn(v=>!v),panel:<DayCompare current={toVersionBlocks(snapshot.blocks)} versions={versions} selectedId={compareId || versions[0]?.id || ''} onSelect={setCompareId}/>},rangeStart,initialDay:picked?.day,onRange:setRangeStart,onPropose:propose,brief:<CatchUp key={localDate(origin)} userId={userId} origin={origin} onApply={applyBatch}>{catchUp=><AgentBrief catchUp={catchUp}/>}</CatchUp>,dump:<BrainDump userId={userId} onPlan={planDump} onMakeTask={(text,courseId)=>new Promise<boolean>(resolve=>{detailDone.current=resolve;setDetail({seed:{title:text,...(courseId ? {subjectId:courseId} : {})}});})}/>,habits:<Habits/>,layout,onLayout:saveLayout,due:[...taskDues,...due.flatMap((raw):DueCard[]=>{
   // Shown under the course its task is filed in, with that course's colour, like its sittings.
   const filed=snapshot.todos.find(t=>t.assignmentId===raw.id && t.status!=='done');
   const course=filed?.subjectId ? snapshot.subjects.find(sb=>sb.id===filed.subjectId) : undefined;

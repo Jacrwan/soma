@@ -212,8 +212,9 @@ export function finishOverrun(blocks: DayBlock[], id: string, endedAtMin: number
   const occupied = closed.filter(b => !poolIds.has(b.id) && b.time).map(b => rangeOf(b.time));
   const limit = windowEnd == null ? 24 * 60 : Math.min(24 * 60, windowEnd);
   const { times, unplaced } = pack(pool, gapsBetween(occupied, end, limit));
-  const clear = new Set(unplaced);
-  const applied = applyTimes(closed, times, clear);
+  // What fits nowhere keeps its time (missed; Catch-Up offers it), as for the
+  // within-day reclaim since 2026-11-21. It used to come off the clock.
+  const applied = applyTimes(closed, times, new Set<string>());
   if (time !== block.time) applied.moved.unshift({ id, from: block.time, to: time });
   return { ...applied, unplaced, held: false };
 }

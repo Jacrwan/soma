@@ -12,6 +12,7 @@ import { subjectForCourse } from './canvasDeepSync';
 import { readMirror } from './activeTimerMirror';
 import { asTodoKind, type Todo, type TodoSession } from '../types';
 import { dueMoment, effectiveRank, isManaged, plannedOn, resolvePrefs, schedule, type SchedTask } from './taskScheduler';
+import { logMoves, type MoveEntry } from './moveLog';
 
 /**
  * Runs the task scheduler (lib/taskScheduler.ts) on the student's real plan
@@ -47,6 +48,8 @@ export type RescheduleResult = {
   atRisk: Record<string, number>;
   /** The names of the tasks in atRisk, for the dashboard note. */
   atRiskTitles?: string[];
+  /** Blocks an event now covers that couldn't move without breaking a rule: the student decides (2026-11-30). */
+  needsYou?: string[];
   finishBy: Record<string, Date>;
   skipped?: string;
   /**
@@ -146,19 +149,21 @@ function rememberEvents(userId: string, old: Seen | null, now: Record<string, st
  * scheduler has those), a block that's begun, checked off or had Focus,
  * or an event the student said they're skipping.
  */
-function calendarClashes(userId: string, snapshot: Snapshot, managed: Set<string>, origin: Date, now: number, pins: Set<string>): Clash[] {
+function calendarClashes(userId: string, snapshot: Snapshot, managed: Set<string>, origin: Date, now: number, pins: Set<string>): { clashes: Clash[]; remember: () => void } {
   const skipped = skippedKeys(userId), seen = seenEvents(userId);
   const dateOf = (day: number) => localDate(dateAt(origin, day));
   const span = (b: { day: number; time: string }) => { const [a, z] = rangeOf(b.time); return [b.day * 1440 + a, b.day * 1440 + z] as const; };
   const events = snapshot.blocks.filter(b => b.external && b.time && !skipped.has(eventKey(b.id, dateOf(b.day))));
   const read = new Set(snapshot.blocks.map(b => dateOf(b.day)));
-  rememberEvents(userId, seen, Object.fromEntries(snapshot.blocks.filter(e => e.external && !e.manual && e.time).map(e => [eventKey(e.id, dateOf(e.day)), e.time])), read, dateOf(0));
+  // Remembered only once the run has saved its moves (2026-11-30): a run that
+  // failed halfway used to forget the clash, and the block stayed under the event.
+  const remember = () => rememberEvents(userId, seen, Object.fromEntries(snapshot.blocks.filter(e => e.external && !e.manual && e.time).map(e => [eventKey(e.id, dateOf(e.day)), e.time])), read, dateOf(0));
   // Only on a date the last run read: a day just coming into view isn't a change.
   const movedOnto = (e: typeof events[number]) => {
     const date = dateOf(e.day);
     return !!seen && !e.manual && seen.dates.has(date) && seen.times[eventKey(e.id, date)] !== e.time;
   };
-  return snapshot.blocks.flatMap(b => {
+  const clashes = snapshot.blocks.flatMap(b => {
     if (b.external || !b.todoId || !b.sessionId || managed.has(b.todoId) || !b.time || b.state !== 'Planned') return [];
     const [a, z] = span(b);
     if (a < now) return [];
@@ -173,6 +178,7 @@ function calendarClashes(userId: string, snapshot: Snapshot, managed: Set<string
     if (focused) return [];
     return [{ sessionId: b.sessionId, todoId: b.todoId, title: b.title, start: a, end: z, pinned }];
   });
+  return { clashes, remember };
 }
 
 /** Priority uses the student's own deadline when there is one. */
@@ -327,8 +333,8 @@ async function run(userId: string): Promise<RescheduleResult> {
   const ids = new Set(managed.map(t => t.id));
   const abs = (d: Date) => Math.round((+d - +origin) / 60000);
   const pins = pinnedKeys(userId);
-  const clashes = calendarClashes(userId, snapshot, ids, origin, abs(now), pins);
-  if (!managed.length && !clashes.length) return nothing();
+  const { clashes, remember } = calendarClashes(userId, snapshot, ids, origin, abs(now), pins);
+  if (!managed.length && !clashes.length) { remember(); return nothing(); }
   const live = liveFocus(userId);
   const info = new Map(managed.map(t => [t.id, { todo: t, sittings: sittingsOf(t, snapshot.sessions, snapshot.history, pins, live) }]));
   const dayStart = (date: string) => abs(new Date(`${date}T00:00:00`));
@@ -360,14 +366,27 @@ async function run(userId: string): Promise<RescheduleResult> {
     .map(b => { const [a, z] = rangeOf(b.time); return { start: b.day * 1440 + a, end: b.day * 1440 + z, study: !b.external }; });
   // Each goes to the first open time after where it was, whole, on its day or
   // the next few, after every task with a due date has had its turn.
+  // Never past the block's own due time (2026-11-30: it used to look 8 days ahead whatever was due).
+  const dueOfClash = (c: Clash) => { const t = todos.find(x => x.id === c.todoId), d = t && deadlineOf(t); return d ? abs(dueMoment(d)) : Infinity; };
   for (const c of clashes) tasks.push({
     id: BLOCK + c.sessionId, rank: Number.MAX_SAFE_INTEGER, total: c.end - c.start, logged: 0,
-    due: (Math.floor(c.start / 1440) + 8) * 1440 - 1, from: c.start, count: 1,
+    due: Math.min((Math.floor(c.start / 1440) + 8) * 1440 - 1, dueOfClash(c)), from: c.start, count: 1,
     sittings: [{ id: c.sessionId, start: c.start, end: c.end }],
   });
 
   const result = schedule({ tasks, busy, prefs, now: abs(now), days, weekday0: origin.getDay() });
   const clash = (taskId: string) => taskId.startsWith(BLOCK) ? clashes.find(c => BLOCK + c.sessionId === taskId) : undefined;
+  // A block under an event moves whole or not at all: never shortened, and
+  // never dropped without a word. One that can't move is the student's call.
+  const needsYou: Omit<MoveEntry, 'id' | 'at'>[] = [];
+  const iso = (m: number) => new Date(origin.getFullYear(), origin.getMonth(), origin.getDate(), 0, m).toISOString();
+  for (const c of clashes) {
+    const p = result.place.find(x => x.taskId === BLOCK + c.sessionId && x.id);
+    if (p && p.end - p.start >= c.end - c.start) continue;
+    if (p) result.place = result.place.filter(x => x !== p);
+    needsYou.push({ title: c.title, sessionId: c.sessionId, todoId: c.todoId, from: { start: iso(c.start), end: iso(c.end) }, to: null, trigger: 'calendar', status: 'needs-you',
+      reason: 'A calendar event is on it now, and there’s no open time for all of it before it’s due. Move it yourself, shorten it, or skip the event.' });
+  }
   // A student's block is never deleted here: one with nowhere to go stays put.
   result.remove = result.remove.filter(r => !clash(r.taskId));
   result.atRisk = result.atRisk.filter(r => !clash(r.taskId));
@@ -417,7 +436,7 @@ async function run(userId: string): Promise<RescheduleResult> {
       const at = (b: { day: number; time: string }) => b.day * 1440 + rangeOf(b.time)[0];
       const plain = fresh.blocks.filter(b => !b.external && b.todoId && b.sessionId && b.time && b.state === 'Planned' && !ids.has(b.todoId));
       const pinnedHere = (b: typeof plain[number]) => !!fresh.sessions.find(sn => sn.id === b.sessionId)?.pinned || pins.has(pinKey(b.todoId!, localDate(dateAt(origin, b.day)), b.time.slice(0, 5)));
-      const board = plain.map(b => ({ id: b.sessionId!, title: b.title, subjectId: b.subjectId, covers: b.covers?.map(c => c.id), start: at(b), end: b.day * 1440 + rangeOf(b.time)[1], movable: at(b) >= abs(now) && !(b.actualSeconds ?? 0) && !pinnedHere(b) }));
+      const board = plain.map(b => ({ id: b.sessionId!, title: b.title, subjectId: b.subjectId, covers: b.covers?.map(c => c.id), start: at(b), end: b.day * 1440 + rangeOf(b.time)[1], movable: at(b) >= abs(now) && !(b.actualSeconds ?? 0) && !pinnedHere(b), ...((d => d ? { due: abs(dueMoment(d)) } : {})(deadlineOf(todos.find(t => t.id === b.todoId) ?? {}))) }));
       const touched = new Set(offEvents.flatMap(m => { const b = plain.find(x => x.todoId === m.todoId); const p = b && placeInSeries({ title: b.title, subjectId: b.subjectId, covers: b.covers?.map(c => c.id) }, fresh.items); return p ? [p.key] : []; }));
       for (const sw of reorderSeries(board, fresh.items)) {
         const b = plain.find(x => x.sessionId === sw.id)!;
@@ -446,6 +465,25 @@ async function run(userId: string): Promise<RescheduleResult> {
     atRiskTitles: result.atRisk.map(r => info.get(r.taskId)?.todo.text ?? '').filter(Boolean),
     finishBy: Object.fromEntries(Object.entries(result.finishBy).map(([id, m]) => [id, moment(m)])),
   };
+  remember();
+  // What changed, with why (moveLog.ts). Placements of new sittings aren't moves.
+  const isoOf = (d: Date) => d.toISOString();
+  const durationOf = (m: RescheduleResult['moved'][number]) => {
+    const c = clashes.find(x => x.todoId === m.todoId);
+    if (c) return c.end - c.start;
+    const s = info.get(m.todoId)?.sittings.find(x => m.from && +x.start === +m.from);
+    return s ? Math.round((+s.end - +s.start) / 60000) : 0;
+  };
+  await logMoves(userId, [
+    ...moved.filter(m => m.from).map(m => {
+      const c = clashes.find(x => x.todoId === m.todoId), len = durationOf(m);
+      return { title: m.title, todoId: m.todoId, ...(c ? { sessionId: c.sessionId } : {}), from: { start: isoOf(m.from!), end: isoOf(new Date(+m.from! + len * 60000)) }, to: { start: isoOf(m.to), end: isoOf(new Date(+m.to + len * 60000)) },
+        trigger: (c ? 'calendar' : 'scheduler') as MoveEntry['trigger'], status: 'moved' as const,
+        reason: c ? 'A calendar event landed on it' : 'It was missed or no longer fit where it was' };
+    }),
+    ...needsYou,
+  ]);
+  if (needsYou.length) out.needsYou = needsYou.map(n => n.title);
   last = out;
   window.dispatchEvent(new CustomEvent(TASKS_CHANGED, { detail: out }));
   if (closed) window.dispatchEvent(new Event('soma_todos_changed'));

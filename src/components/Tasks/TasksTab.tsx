@@ -12,6 +12,7 @@ import type { Todo } from '../../types';
 import { SkeletonBlock, SkeletonPage } from '../UI/Skeleton';
 import { matches, placeTodo, readFilter, saveFilter, statusOf, tagsOf, undatedRows, type ListFilter, type ListRow, type ListTag } from '../../lib/taskList';
 import styles from './TasksTab.module.css';
+import WhatChanged from '../DashboardV2/WhatChanged';
 
 /**
  * Tasks (2026-11-15): every open task with a due date, in priority order.
@@ -143,6 +144,8 @@ export default function TasksTab({ userId }: { userId: string }) {
           <p>Soma fits these into your open study time in the days before they're due, aiming to finish a day early, and moves a sitting when you miss it. Top of the list goes first. Drag to change the order.</p>
         </div>
       </header>
+
+      <WhatChanged userId={userId} />
 
       <div className={styles.addBar}>
         <button type="button" className={styles.addButton} data-tour="tasks" onClick={() => setAdding(true)}><Plus size={15} /> Add task</button>

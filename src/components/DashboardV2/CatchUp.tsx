@@ -65,7 +65,7 @@ export default function CatchUp({ userId, origin, onApply, children }: Props) {
   const plan = useMemo(() => snapshot && buildCatchUp({
     snapshot, assignments: assignments(), settings, origin,
     skipped: new Set(skips.skipped), restored: new Set(skips.restored), todayCap: todayCap ?? undefined,
-    pins: pinnedKeys(userId), movePinned,
+    pins: pinnedKeys(userId, snapshot.sessions), movePinned,
   }), [snapshot, skips, todayCap, movePinned]); // eslint-disable-line react-hooks/exhaustive-deps
   const rows = useMemo(() => snapshot ? buildYesterday(snapshot, origin, settings, handled) : [], [snapshot, handled]); // eslint-disable-line react-hooks/exhaustive-deps
 
