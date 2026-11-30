@@ -194,6 +194,11 @@ async function run(now: number) {
   }
   if (changedTodos) {
     await storage.fetchAllTodos();
-    window.dispatchEvent(new Event('soma_todos_changed'));
+    // A moved due date reschedules here, whichever page is open (2026-11-30:
+    // it only did when the dashboard was open to hear soma_todos_changed).
+    // The scheduler runs through the reschedule queue like every mover.
+    const { rescheduleTasks } = await import('./reschedule');
+    await rescheduleTasks(session.user.id, 'course-site').catch(err => console.error('[courseSites] reschedule failed:', err instanceof Error ? err.message : err));
+    window.dispatchEvent(new CustomEvent('soma_todos_changed', { detail: { rescheduled: true } }));
   }
 }

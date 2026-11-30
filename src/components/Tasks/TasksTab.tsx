@@ -4,7 +4,8 @@ import { deadlineOf } from '../../lib/taskDetails';
 import { GripVertical, Pin, PinOff, ChevronDown, ChevronRight, Plus } from 'lucide-react';
 import { storage } from '../../lib/storage';
 import { dateAt, localDate, readPlan, setTaskStatus, type Snapshot } from '../DashboardV2/liveData';
-import { clearFutureSittings, lastSchedule, rescheduleTasks, setSittingPinned, tasksFrom, TASKS_CHANGED, type RescheduleResult, type TaskInfo } from '../../lib/taskSchedule';
+import { clearFutureSittings, lastSchedule, setSittingPinned, tasksFrom, TASKS_CHANGED, type RescheduleResult, type TaskInfo } from '../../lib/taskSchedule';
+import { rescheduleTasks, RESCHEDULED_ELSEWHERE } from '../../lib/reschedule';
 import { estimate } from '../../lib/planIt';
 import { rankBetween } from '../../lib/taskScheduler';
 import { formatClock, useTimeFormat } from '../../lib/timeFormat';
@@ -67,7 +68,7 @@ export default function TasksTab({ userId }: { userId: string }) {
   /** Save, then let Soma place everything again, then show what it decided. */
   const after = useCallback(async (message?: string) => {
     try {
-      const r = await rescheduleTasks(userId);
+      const r = await rescheduleTasks(userId, 'tasks-page');
       setSchedule(r);
       if (r.skipped) setError(r.skipped);
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not schedule your tasks.'); }
@@ -78,8 +79,11 @@ export default function TasksTab({ userId }: { userId: string }) {
   useEffect(() => {
     load().then(() => after()).catch(e => setError(e instanceof Error ? e.message : 'Could not load your tasks.'));
     const changed = (e: Event) => { const d = (e as CustomEvent<RescheduleResult>).detail; if (d) setSchedule(d); };
+    // Another tab moved blocks: show them (that tab already scheduled).
+    const elsewhere = () => { void load().catch(() => {}); };
     window.addEventListener(TASKS_CHANGED, changed);
-    return () => window.removeEventListener(TASKS_CHANGED, changed);
+    window.addEventListener(RESCHEDULED_ELSEWHERE, elsewhere);
+    return () => { window.removeEventListener(TASKS_CHANGED, changed); window.removeEventListener(RESCHEDULED_ELSEWHERE, elsewhere); };
   }, [load, after]);
 
   if (!snapshot) return error

@@ -9,6 +9,69 @@ still needed.
 
 ---
 
+## 2026-11-30 (One reschedule queue: every mover goes through `reschedule(trigger)`, in one order)
+
+- **Why:** the owner: rescheduling "didn't happen or went somewhere I didn't
+  want". After the placement rules (entry below), the agreed next step was a
+  single ordered engine. Six paths moved blocks on their own: the scheduler
+  with calendar clashes (`rescheduleTasks`), the within-day reclaim, the
+  overrun at check-off, Catch-Up, the study-hours change and the course-site
+  recheck. `rescheduleTasks` handed a second caller the run already under way
+  (planned from data read before its change); two tabs could run the
+  scheduler side by side and both place the same task; a course site moving a
+  due date only rescheduled if the dashboard was open; `checkMove` was tested
+  but no mover called it; "Move them" after a study-hours change used the plan
+  read when the prompt opened.
+- **What:**
+  - `src/lib/rescheduleQueue.ts` (new, no app imports): triggers enqueue; one
+    run at a time; a trigger is answered by a run that *starts after it
+    arrived* (one that comes mid-run gets the next run, never the stale one);
+    waiting triggers run in a fixed order: `hours`, `catch-up`, `overrun`
+    (what the student said or did), then `scheduler` (sittings, calendar
+    clashes, course-site and Canvas date changes), then `reclaim`. Waiting
+    scheduler (or reclaim) triggers run once for all. A failing run rejects
+    only its callers. Runs hold a per-account Web Lock (`browserLock`;
+    localStorage lease where there's none), so a second tab plans from what
+    the first saved.
+  - `src/lib/reschedule.ts` (new): the app's `reschedule(trigger)` and
+    `rescheduleTasks(userId, reason)`; fires `soma_rescheduled` after each run
+    and tells other tabs over a BroadcastChannel (`soma_rescheduled_elsewhere`:
+    they read the plan again, they don't reschedule).
+  - `taskSchedule.ts`: `rescheduleTasks` → `runScheduler`, called only by the
+    queue. Every move it saves passes `checkMoveAt` first (sitting moves:
+    deadline, pinned; clash moves: deadline, whole length, pinned unless
+    covered; series trades all-or-nothing); a refused one stays and is logged
+    "needs you".
+  - `placementRules.ts`: `checkMoveAt(move, now)` = `checkMove` but a
+    deadline already passed is left out (overdue work may still move later).
+  - Dashboard (`LiveDashboard.tsx`): the scheduler, reclaim, overrun and
+    Catch-Up enqueue; each job reads the plan when its turn comes. Scheduler
+    results (from any trigger: Tasks page, Plan it, course site) show through
+    `soma_rescheduled`. Reclaim and overrun moves pass `checkMoveAt` (deadline,
+    length); a refused one is logged "needs you", and if its old time is still
+    ahead the whole batch waits. Catch-Up moves that would end after their
+    work is due stay as cards to accept.
+  - Settings → study hours "Move them" (`HoursChangePrompt.tsx`): enqueued;
+    reads the plan again and only moves ticked blocks still outside the hours;
+    moves pass `checkMoveAt`.
+  - Course sites (`courseSites.ts`): a changed due date runs the scheduler
+    through the queue on whatever page is open, then fires
+    `soma_todos_changed` marked `rescheduled` so the dashboard doesn't run it
+    twice.
+  - Tasks page and Task details enqueue (`rescheduleTasks` from reschedule.ts).
+- **Tests:** `tests/reschedule-queue.spec.ts` (mid-run trigger gets a fresh
+  run; waiting triggers coalesce; fixed order; one at a time and errors stay
+  local; two tabs on one lock place once, without it twice; `checkMoveAt`);
+  `tests/reschedule-triggers.spec.ts` (a course site moving a due date earlier
+  moves the sitting with only Settings open; two tabs opening Tasks at once
+  place a new task once). Both browser tests fail on master.
+- **Not changed:** the chat's own Accept path and drag in Edit plan (the
+  student's own moves) don't go through the queue; the Claude connector's
+  `move_tasks` (server side) doesn't either. Under heavy parallel load some
+  dashboard tests in `tasks-page.spec.ts` time out on master too; they pass
+  run alone.
+- **Setup:** none.
+
 ## 2026-11-30 (Placement rules every mover follows; "What changed" with Undo; skips and pins on the account)
 
 - **Why:** "i need to do the physics homework for about 2-3 hours … before the

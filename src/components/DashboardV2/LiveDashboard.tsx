@@ -34,7 +34,9 @@ import { clockOf, rangeOf, windowOf } from '../../lib/clockRange';
 const DUMP_DAYS = 14;
 import { dashboardDayFor } from '../../lib/calendarView';
 import { coveredBy, finishThrough, rangeLabel, renameLoggedTime, retitle } from '../../lib/courseItems';
-import { acceptAhead, clearFutureSittings, declineAhead, rescheduleTasks, setSittingDone, setSittingPinned, type AheadOffer, type RescheduleResult } from '../../lib/taskSchedule';
+import { acceptAhead, clearFutureSittings, declineAhead, setSittingDone, setSittingPinned, type AheadOffer, type RescheduleResult } from '../../lib/taskSchedule';
+import { reschedule, rescheduleState, rescheduleTasks, RESCHEDULED, RESCHEDULED_ELSEWHERE } from '../../lib/reschedule';
+import { checkMoveAt } from '../../lib/placementRules';
 import { dueMoment, isManaged } from '../../lib/taskScheduler';
 import { deadlineOf } from '../../lib/taskDetails';
 import { asTodoKind, type Todo } from '../../types';
@@ -202,26 +204,29 @@ export default function LiveDashboard({userId}:{userId:string}) {
  const reload=useCallback(async()=>{const gen=++generation.current;const data=await readPlan(userId,origin,rangeRef.current,7);if(mounted.current && gen===generation.current)setSnapshot(data);return data;},[userId,origin]);
  useEffect(()=>{void reload().catch(e=>setError(e.message));},[rangeStart,reload]);
  /**
-  * The task scheduler (lib/taskSchedule.ts): on load, after any change to the
-  * plan, and when a sitting is missed. It waits while a save or the editor is
-  * open, and runs again after; what it moved shows above today's plan.
+  * The task scheduler (lib/taskSchedule.ts), through the reschedule queue
+  * (lib/reschedule.ts): on load, after any change to the plan, and when a
+  * sitting is missed. It waits while a save or the editor is open, and runs
+  * again after. What any scheduler run moved shows above today's plan, the
+  * ones a course-site recheck or another page asked for too.
   */
  const reclaimSkipped=useRef(false);
- const scheduleTimer=useRef<number|undefined>(undefined),scheduling=useRef(false),asking=useRef(false),askedPending=useRef(false);
- const runSchedule=useCallback((delay=1500)=>{
+ const scheduleTimer=useRef<number|undefined>(undefined),asking=useRef(false),askedPending=useRef(false);
+ const runSchedule=useCallback((delay=1500,reason='plan')=>{
   window.clearTimeout(scheduleTimer.current);
   const go=async()=>{
    // Not while a message to Soma is under way: it runs once the reply is in.
    if(asking.current){askedPending.current=true;return;}
    // Not while a save or the editor is open: a little later.
-   if(writing.current || reclaimLock.current || editingPlan.current){runSchedule(5000);return;}
-   // Its own flag, not reclaimLock: a chat message waits on reclaimLock, and
-   // should never wait on (or hang behind) a scheduling run.
-   scheduling.current=true;
-   let result:RescheduleResult;
-   try{result=await rescheduleTasks(userId);}
-   catch(e){setError(e instanceof Error ? e.message : 'Could not schedule your tasks.');return;}
-   finally{scheduling.current=false;}
+   if(writing.current || reclaimLock.current || editingPlan.current){runSchedule(5000,reason);return;}
+   // The result comes back through RESCHEDULED (showResult below).
+   try{await rescheduleTasks(userId,reason);}
+   catch(e){setError(e instanceof Error ? e.message : 'Could not schedule your tasks.');}
+  };
+  // Right away when asked to (the first run, on load), else after a pause so a burst of changes runs once.
+  if(delay<=0)void go();else scheduleTimer.current=window.setTimeout(()=>void go(),delay);
+ },[userId]);
+ const showResult=useCallback((result:RescheduleResult)=>{
    const day=(d:Date)=>d.toLocaleDateString(undefined,{weekday:'short'});
    const clock=(d:Date)=>`${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
    const moves:MovedBlock[]=result.moved.map((m,i)=>({id:`${m.todoId}-${i}`,todoId:m.todoId,title:m.title,from:m.from ? clock(m.from) : '',to:clock(m.to),fromLabel:m.from ? `${day(m.from)} ${formatClock(clock(m.from))}` : 'new',toLabel:`${day(m.to)} ${formatClock(clock(m.to))}`}));
@@ -235,24 +240,26 @@ export default function LiveDashboard({userId}:{userId:string}) {
    // this run changed the plan, once the plan is read again: on the old one
    // it saw a moved sitting as still missed and ran this again, which cleared the note.
    if(reclaimSkipped.current){reclaimSkipped.current=false;if(!changed)runRef.current();}
-  };
-  // Right away when asked to (the first run, on load), else after a pause so a burst of changes runs once.
-  if(delay<=0)void go();else scheduleTimer.current=window.setTimeout(()=>void go(),delay);
- },[userId,reload]);
+ },[reload]);
  useEffect(()=>{
-  runSchedule(0);
-  const later=()=>runSchedule();
+  runSchedule(0,'load');
+  // A change someone already rescheduled for (the course-site recheck) needs no second run.
+  const later=(e:Event)=>{if(!(e as CustomEvent<{rescheduled?:boolean}|null>).detail?.rescheduled)runSchedule(1500,e.type);};
   const events=['soma_todos_changed','soma_timer_stopped',CANVAS_CHANGED,'soma_subjects_changed'];
   for(const e of events)window.addEventListener(e,later);
-  return()=>{window.clearTimeout(scheduleTimer.current);for(const e of events)window.removeEventListener(e,later);};
- },[runSchedule]);
+  const done=(e:Event)=>{const d=(e as CustomEvent<{kind:string;result:unknown}>).detail;if(d?.kind==='scheduler' && d.result && mounted.current)showResult(d.result as RescheduleResult);};
+  // Another tab moved blocks: show its plan; that tab already scheduled.
+  const elsewhere=(e:Event)=>{if((e as CustomEvent<{userId:string}>).detail?.userId===userId && !writing.current)void reload().catch(()=>{});};
+  window.addEventListener(RESCHEDULED,done);window.addEventListener(RESCHEDULED_ELSEWHERE,elsewhere);
+  return()=>{window.clearTimeout(scheduleTimer.current);for(const e of events)window.removeEventListener(e,later);window.removeEventListener(RESCHEDULED,done);window.removeEventListener(RESCHEDULED_ELSEWHERE,elsewhere);};
+ },[runSchedule,showResult,reload,userId]);
  // Google Calendar changed (read again on focus, after a change made there):
  // schedule again, so a block an event moved onto moves off it (2026-11-19).
  const calendarSeen=useRef<string|null>(null);
  const calendarNow=!snapshot || snapshot.calendarError ? null : snapshot.blocks.filter(b=>b.external && !b.manual).map(b=>`${b.id}=${b.time}`).sort().join('|');
  useEffect(()=>{
   if(calendarNow===null)return;
-  if(calendarSeen.current!==null && calendarSeen.current!==calendarNow)runSchedule();
+  if(calendarSeen.current!==null && calendarSeen.current!==calendarNow)runSchedule(1500,'calendar');
   calendarSeen.current=calendarNow;
  },[calendarNow,runSchedule]);
  // A sitting that just ended without Focus or a check is missed: schedule again.
@@ -310,13 +317,30 @@ export default function LiveDashboard({userId}:{userId:string}) {
   return match?.id ?? null;
  }
  const reclaimOpts=()=>{const date=localDate(origin);if(stuck.current.date!==date)stuck.current={date,ids:new Set()};for(const id of loadKept(userId,date))stuck.current.ids.add(id);return {activeId:focusId(),pins:pinnedKeys(userId,snapshot?.sessions),date,stuck:stuck.current.ids};};
- async function applyMoves(fresh:Snapshot,result:{moved:{id:string;to:string}[];blocks:{id:string;time:string}[]},reason:'reclaim'|'overrun',completedId?:string|number){
+ async function applyMoves(fresh:Snapshot,result:{moved:{id:string;to:string}[];blocks:{id:string;time:string}[]},reason:'reclaim'|'overrun',completedId?:string|number):Promise<boolean>{
   if(fresh.calendarError)throw new Error('Calendar could not be fully loaded. Retry before moving study blocks.');
   const moves:MovedBlock[]=[];
+  // Every move passes the placement rules (placementRules.ts) first. One that
+  // doesn't is not made and goes to What changed as "needs you". If its old
+  // time is still ahead, another block may have been given it, so nothing in
+  // this batch moves.
+  const dueOf=(todoId?:string)=>{const t=todoId ? fresh.todos.find(x=>x.id===todoId) : undefined,d=t && deadlineOf(t);return d ? Math.round((+dueMoment(d)-+dateAt(origin,0))/60000) : undefined;};
+  const refused=result.moved.flatMap(move=>{
+   const live=fresh.blocks.find(b=>String(b.id)===move.id),next=result.blocks.find(b=>b.id===move.id);
+   if(!live || !next?.time || (completedId!=null && String(live.id)===String(completedId)))return [];
+   const [a,z]=rangeOf(next.time),why=checkMoveAt({start:a,end:z,dueAbs:dueOf(live.todoId),...(live.time ? {wasMinutes:spanMinutes(...live.time.split('–') as [string,string])} : {})},nowMinutes());
+   return why ? [{live,why}] : [];
+  });
+  if(refused.length){
+   const isoAt=(t:string,end=false)=>{const [a,z]=rangeOf(t);const d=new Date(origin);d.setHours(0,end ? z : a,0,0);return d.toISOString();};
+   void logMoves(userId,refused.map(({live,why})=>({title:live.title,todoId:live.todoId,sessionId:live.sessionId,from:live.time ? {start:isoAt(live.time),end:isoAt(live.time,true)} : null,to:null,trigger:reason,status:'needs-you' as const,reason:`Soma wanted to move it but didn’t: ${why}. Move it yourself if it needs to change.`})));
+   if(refused.some(({live})=>live.time && rangeOf(live.time)[0]>=nowMinutes()))return false;
+  }
+  const refusedIds=new Set(refused.map(r=>String(r.live.id)));
   for(const move of result.moved){
    const live=fresh.blocks.find(b=>String(b.id)===move.id);
    const next=result.blocks.find(b=>b.id===move.id);
-   if(!live || !next)continue;
+   if(!live || !next || refusedIds.has(String(live.id)))continue;
    moves.push({id:String(live.id),todoId:live.todoId,title:live.title,from:live.time,to:next.time});
    const minutes=next.time ? spanMinutes(...next.time.split('–') as [string,string]) : 0;
    const completing=completedId!=null && String(live.id)===String(completedId);
@@ -335,6 +359,7 @@ export default function LiveDashboard({userId}:{userId:string}) {
   // What changed (moveLog.ts): kept past a reload, on every device.
   const iso=(t:string,end=false)=>{if(!t)return '';const [a,z]=rangeOf(t);const d=new Date(origin);d.setHours(0,end ? z : a,0,0);return d.toISOString();};
   void logMoves(userId,moves.filter(m=>m.from && m.to).map(m=>({title:m.title,todoId:m.todoId,sessionId:fresh.blocks.find(b=>String(b.id)===m.id)?.sessionId,from:{start:iso(m.from),end:iso(m.from,true)},to:{start:iso(m.to),end:iso(m.to,true)},trigger:reason,status:'moved' as const,reason:reason==='overrun' ? 'You finished the block before it late' : 'Its time passed and you hadn’t started it'})));
+  return true;
  }
  /** Undo: the moved blocks go back to where they were, and stay there today. */
  async function undoMoves(){
@@ -362,7 +387,9 @@ export default function LiveDashboard({userId}:{userId:string}) {
   finally{writing.current=false;setBusy(false);}
  }
  async function runReclaim(){
-  if(scheduling.current){reclaimSkipped.current=true;return;}
+  // While a scheduler run is on or waiting, the plan on screen is about to change: check after it (showResult).
+  const queue=rescheduleState();
+  if(queue.running==='scheduler' || queue.waiting.includes('scheduler')){reclaimSkipped.current=true;return;}
   if(!snapshot || writing.current || reclaimLock.current || editingPlan.current)return;
   const date=localDate(origin);
   const snap=toVersionBlocks(snapshot.blocks.filter(b=>b.day===0));
@@ -385,17 +412,20 @@ export default function LiveDashboard({userId}:{userId:string}) {
   // Not one being focused on right now: its time isn't saved until the timer stops (2026-11-17).
   const focusing=(b:Snapshot['blocks'][number])=>!!timer.activeSession && b.subjectId===timer.activeSession.subject.id && b.title===timer.activeSession.task;
   const missed=snapshot.blocks.filter(b=>b.sitting && b.day===0 && !!b.time && b.state==='Planned' && !(b.focusedSeconds??0) && !focusing(b) && rangeOf(b.time)[1]<=minute).map(b=>String(b.id));
-  if(missed.some(id=>!missedSeen.current.has(id))){for(const id of missed)missedSeen.current.add(id);runSchedule(0);}
+  if(missed.some(id=>!missedSeen.current.has(id))){for(const id of missed)missedSeen.current.add(id);runSchedule(0,'missed');}
   if(!planToday(held(snapshot.blocks),nowMinutes(),windowEnd,reclaimOpts(),snapshot.items).moved.length)return;
-  let fresh:Snapshot;
-  try{fresh=await readPlan(userId,origin,rangeRef.current,7);}catch{return;}
-  if(fresh.calendarError)return;
-  const result=planToday(held(fresh.blocks),nowMinutes(),windowEnd,reclaimOpts(),fresh.items);
-  if(result.held || !result.moved.length || editingPlan.current || writing.current)return;
-  reclaimLock.current=true;writing.current=true;setBusy(true);setError('');
-  try{await applyMoves(fresh,result,'reclaim');await reload();}
-  catch(e){setError(e instanceof Error ? e.message : 'Could not update today’s plan.');}
-  finally{reclaimLock.current=false;writing.current=false;setBusy(false);}
+  // The moves themselves run in the reschedule queue, on the plan as read when their turn comes.
+  await reschedule({kind:'reclaim',userId,reason:'missed-today',run:async()=>{
+   let fresh:Snapshot;
+   try{fresh=await readPlan(userId,origin,rangeRef.current,7);}catch{return;}
+   if(fresh.calendarError || !mounted.current)return;
+   const result=planToday(held(fresh.blocks),nowMinutes(),windowEnd,reclaimOpts(),fresh.items);
+   if(result.held || !result.moved.length || editingPlan.current || writing.current)return;
+   reclaimLock.current=true;writing.current=true;setBusy(true);setError('');
+   try{await applyMoves(fresh,result,'reclaim');await reload();}
+   catch(e){setError(e instanceof Error ? e.message : 'Could not update today’s plan.');}
+   finally{reclaimLock.current=false;writing.current=false;setBusy(false);}
+  }}).catch(()=>{});
  }
  async function change(id:string|number,state:PlanState,opts?:{deleteLoggedTime?:boolean}){
   const proposal=proposals.find(b=>b.id===id);
@@ -417,12 +447,18 @@ export default function LiveDashboard({userId}:{userId:string}) {
     return;
    }
    // Ran long only if Focus ran past the end: the block then ends when Focus
-   // did. A late checkmark with no Focus just marks it done.
-   const live=fresh.blocks.find(b=>String(b.id)===String(block.id));
-   const focusEnd=state==='Completed' && live ? focusEndMinutes(live,fresh.history,localDate(origin),String(focusId())===String(block.id)) : null;
-   const overrun=state==='Completed' && !fresh.calendarError ? overrunToday(fresh.blocks.filter(b=>b.day===0).map(b=>b.sitting ? {...b,external:true} : b),block.id,focusEnd,reclaimWindowEnd(storage.getSomaSettings()),reclaimOpts()) : null;
-   if(overrun?.moved.length)await applyMoves(fresh,overrun,'overrun',block.id);
-   else await setTaskStatus(userId,fresh,todo,state==='Completed' ? 'done' : state==='Partially completed' ? 'in_progress' : 'nothing');
+   // did. A late checkmark with no Focus just marks it done. The moves run in
+   // the reschedule queue, on the plan as read when their turn comes.
+   const activeNow=String(focusId())===String(block.id);
+   const ranLong=state==='Completed' && await reschedule({kind:'overrun',userId,reason:'check-off',run:async()=>{
+    const now=await readPlan(userId,origin,rangeRef.current,7);
+    const live=now.blocks.find(b=>String(b.id)===String(block.id));
+    const focusEnd=live ? focusEndMinutes(live,now.history,localDate(origin),activeNow) : null;
+    const overrun=!now.calendarError ? overrunToday(now.blocks.filter(b=>b.day===0).map(b=>b.sitting ? {...b,external:true} : b),block.id,focusEnd,reclaimWindowEnd(storage.getSomaSettings()),reclaimOpts()) : null;
+    if(!overrun?.moved.length)return false;
+    return applyMoves(now,overrun,'overrun',block.id);
+   }});
+   if(!ranLong)await setTaskStatus(userId,fresh,todo,state==='Completed' ? 'done' : state==='Partially completed' ? 'in_progress' : 'nothing');
    await storage.fetchAllTodos();await reload();
   }
   catch(e){setError(e instanceof Error ? e.message : 'Could not save completion.');throw e;}finally{writing.current=false;setBusy(false);}
@@ -501,8 +537,27 @@ export default function LiveDashboard({userId}:{userId:string}) {
  });
  /** Catch-Up's plan or the yesterday card's: added as Soma's suggestions and accepted together, as Accept all does. */
  async function applyBatch(batch:PlanBlock[]){
-  updateProposals(userId,items=>[...items,...batch]);
-  return applyAll(userId,origin,batch.map(b=>b.id),(b,o)=>save(b,true,o));
+  // In the reschedule queue (lib/reschedule.ts): after anything already
+  // moving, and checked against the plan as it is then. A move that would
+  // end after its work is due isn't made: it stays a card to accept or not
+  // (placementRules.ts), and What changed says why.
+  return reschedule({kind:'catch-up',userId,reason:'catch-up',run:async()=>{
+   updateProposals(userId,items=>[...items,...batch]);
+   const fresh=await readPlan(userId,origin,0,7);
+   const start=+dateAt(origin,0),nowAbs=Math.round((Date.now()-start)/60000);
+   const held:{block:PlanBlock;why:string}[]=[];
+   const ok=batch.filter(b=>{
+    if(b.replaces===undefined || b.changeKind!=='move' || !b.time)return true;
+    const live=fresh.blocks.find(x=>x.id===b.replaces),t=live?.todoId ? fresh.todos.find(x=>x.id===live.todoId) : undefined,d=t && deadlineOf(t);
+    if(!d)return true;
+    const [a,z]=rangeOf(b.time),why=checkMoveAt({start:b.day*1440+a,end:b.day*1440+z,dueAbs:Math.round((+dueMoment(d)-start)/60000)},nowAbs);
+    if(why)held.push({block:b,why});
+    return !why;
+   });
+   if(held.length)void logMoves(userId,held.map(({block,why})=>({title:block.title,todoId:fresh.blocks.find(x=>x.id===block.replaces)?.todoId,to:null,trigger:'catch-up' as const,status:'needs-you' as const,reason:`Catch-Up wanted to move it but didn’t: ${why}. It’s waiting for you to accept or dismiss.`})));
+   const failed=await applyAll(userId,origin,ok.map(b=>b.id),(b,o)=>save(b,true,o));
+   return [...failed,...held.map(({block,why})=>({title:block.title,reason:why}))];
+  }});
  }
  /**
   * The brain dump's +: the line goes on the plan in the first open time this
@@ -634,7 +689,7 @@ export default function LiveDashboard({userId}:{userId:string}) {
    await storage.saveTodo(todo);
    // Older Plan it suggestions for this assignment are replaced by the task's own sittings.
    updateProposals(userId,items=>items.filter(p=>!(p.note?.startsWith('Plan it') && isSittingOf(p.title,target.title))));
-   const result=await rescheduleTasks(userId);
+   const result=await rescheduleTasks(userId,'plan-it');
    const fresh=await reload();
    const placed=fresh.sessions.filter(sn=>sn.todoId===todo.id && sn.startTime && sn.endTime && !sn.doneAt && +new Date(sn.endTime)>Date.now()).sort((a,b)=>+new Date(a.startTime!)-+new Date(b.startTime!)).map(sn=>{const a=new Date(sn.startTime!),z=new Date(sn.endTime!);const hm=(d:Date)=>`${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;return {title:todo.text,date:localDate(a),time:`${hm(a)}–${hm(z)}`};});
    const firstDay=placed.length ? Math.round((new Date(`${placed[0].date}T12:00:00`).getTime()-dateAt(origin,0).getTime())/86_400_000) : undefined;

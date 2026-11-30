@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { storage } from '../../lib/storage';
-import { rescheduleTasks } from '../../lib/taskSchedule';
+import { rescheduleTasks } from '../../lib/reschedule';
 import { dueMoment } from '../../lib/taskScheduler';
 import { parseLength, type TaskStep } from '../../lib/taskDetails';
 import { kindOf } from '../../lib/planIt';
@@ -152,7 +152,7 @@ export default function TaskDetail({ userId, target, subjects, sessions, guess, 
         autoSchedule: true,
       };
       await storage.saveTodo(next);
-      await rescheduleTasks(userId);
+      await rescheduleTasks(userId, 'task-details');
       window.dispatchEvent(new Event('soma_todos_changed'));
       close(true);
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not save. Please retry.'); }

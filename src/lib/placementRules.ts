@@ -57,6 +57,16 @@ export function checkMove(m: MoveCheck): string | null {
 }
 
 /**
+ * checkMove for the movers that run on their own (the reschedule queue,
+ * 2026-11-30): a deadline already behind `now` is left out, since moving
+ * overdue work later can't make it any more late, and refusing it would leave
+ * missed work stuck in the past.
+ */
+export function checkMoveAt(m: MoveCheck, now: number): string | null {
+  return checkMove(m.dueAbs !== undefined && m.dueAbs <= now ? { ...m, dueAbs: undefined } : m);
+}
+
+/**
  * "Before the physics discussion", "by lecture": the event a student said
  * the work has to be done before, as the words that name it. The model is
  * asked to send `before:<event id>` for this, and sometimes doesn't; these
