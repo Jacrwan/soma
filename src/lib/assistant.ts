@@ -1102,6 +1102,20 @@ export async function askSoma(opts: {
         }
         if (typeof ref !== 'string') continue;
         const real = ids.real(ref);
+        // A card still awaiting Accept ("can I do them right now" after Soma
+        // proposed them) is retimed in place: the chain gives its change a new
+        // start and end. On 2026-11-29 these were refused as "not in the plan"
+        // and the cards kept their old, already-passed times.
+        const card = pending.get(String(real));
+        if (card && !droppedProposals.has(String(real))) {
+          let c = changes.find(x => x.id === real);
+          if (c && !['move', 'update'].includes(String(c.action))) continue;
+          if (!c) { c = { action: 'move', id: real }; changes.push(c); }
+          const given = typeof c.start === 'string' && typeof c.end === 'string' && clockRe.test(c.start) && clockRe.test(c.end) ? spanMinutes(c.start, c.end) : undefined;
+          const current = proposalEdits.get(card.id) ?? card;
+          items.push({ o: c, length: lengthOf(c.minutes) ?? given ?? (current.minutes || 60), title: current.title });
+          continue;
+        }
         const target = [...fresh.blocks, ...tasks].find(b => String(b.id) === real && (!b.external || b.manual));
         if (!target) { bad(`"sequence" named "${ref}", which isn't in the plan.`); continue; }
         let c = changes.find(x => x.id === real);
@@ -1152,7 +1166,11 @@ export async function askSoma(opts: {
         if (!to) { rejected.push(`${current.title}: ${String(c.date)} is outside the next seven days.`); return; }
         const edited: PlanBlock = { ...current, title, time: start && end ? `${start}–${end}` : '', minutes: start && end ? spanMinutes(start, end) : 0, day: start ? tonight(to.offset, start) : to.offset };
         if (edited.time && (edited.time !== current.time || edited.day !== current.day)) {
-          const others = [...working.blocks, ...placed(), ...proposals.filter(b => !b.changeKind && b.id !== current.id && !droppedProposals.has(String(b.id)))];
+          // Other cards this reply also retimes count at their new time, or not
+          // at all until they're done: their old times are being given up.
+          const others = [...working.blocks, ...placed(), ...proposals.filter(b => !b.changeKind && b.id !== current.id && !droppedProposals.has(String(b.id)))
+            .filter(b => proposalEdits.has(b.id) || !changes.some(x => x.id === String(b.id) && ['move', 'update'].includes(String(x.action))))
+            .map(b => proposalEdits.get(b.id) ?? b)];
           try { validateProposal(edited, { ...working, blocks: others }, origin, hours, true, false, true, studentGaveTime || anchored.has(c) ? STATED_MAX_MINUTES : SOMA_MAX_MINUTES); }
           catch (err) { rejected.push(`${current.title}: ${err instanceof Error ? err.message : 'could not be changed.'}`); return; }
         }
@@ -1603,6 +1621,10 @@ export async function askSoma(opts: {
       .filter(b => b.changeKind ? !retargeted.has(b.replaces) : !proposedDays.has(b.day)),
     ...proposed,
   ]);
+  // What the app tells the model about a reply it couldn't use ("sequence"
+  // named "bnf99pa"…) is for the model; the student was shown it on 2026-11-29.
+  // Those lines start with the JSON key they're about; the rest are written for the student.
+  const shownRejected = rejected.filter(r => !/^"\w+"/.test(r));
   const showDay = proposed.length && proposed.every(b => b.day === proposed[0].day) ? proposed[0].day : undefined;
   const notes = [
     editedProposals.length && !proposed.length ? 'Updated the blocks waiting for your approval.' : '',
@@ -1611,7 +1633,8 @@ export async function askSoma(opts: {
     splitOffers.length ? `${splitOffers.map(t => `"${t}"`).join(' and ')} ${splitOffers.length === 1 ? "doesn't" : "don't"} fit in one open slot, so ${splitOffers.length === 1 ? 'it is' : 'they are'} split across your gaps. Accept to keep that, or dismiss and tell me what to change.` : '',
     questions.length ? `Needs your call:\n- ${questions.join('\n- ')}` : '',
     unlinked.length ? `Not linked to your reading list:\n- ${unlinked.join('\n- ')}` : '',
-    rejected.length ? `Couldn't place ${rejected.length === 1 ? 'one suggestion' : `${rejected.length} suggestions`}:\n- ${rejected.join('\n- ')}` : '',
+    shownRejected.length ? `Couldn't place ${shownRejected.length === 1 ? 'one suggestion' : `${shownRejected.length} suggestions`}:\n- ${shownRejected.join('\n- ')}` : '',
+    shownRejected.length < rejected.length ? "Part of Soma's answer couldn't be used. Ask again if something's missing." : '',
   ].filter(Boolean);
   // Only a reply that suggested changes can wrongly claim them; answers to questions are left as written.
   // Ids are for the model; the student reads names. "Skipping OH (b0aza7a)" was shown as is.
