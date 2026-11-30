@@ -67,9 +67,14 @@ still needed.
   place a new task once). Both browser tests fail on master.
 - **Not changed:** the chat's own Accept path and drag in Edit plan (the
   student's own moves) don't go through the queue; the Claude connector's
-  `move_tasks` (server side) doesn't either. Under heavy parallel load some
-  dashboard tests in `tasks-page.spec.ts` time out on master too; they pass
-  run alone.
+  `move_tasks` (server side) doesn't either.
+- **Test notes:** full suite in 4 shards: 931 passed, 4 failed. Three
+  (`ai-event-times` ×2, `calendar-deadline-colours`) pass alone, here and on
+  master (load). `ai-plan-changes` › "renaming one block of a task with two
+  blocks…" failed 1 in 10 here vs 0 in 10 on master: the database is right
+  every time; the last check reads the screen before the plan has reloaded
+  (already listed as failing on 11-29). Under heavy load some dashboard tests
+  in `tasks-page.spec.ts` time out on master too; they pass run alone.
 - **Setup:** none.
 
 ## 2026-11-30 (Placement rules every mover follows; "What changed" with Undo; skips and pins on the account)
