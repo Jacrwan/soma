@@ -155,7 +155,9 @@ test('"in the gaps" splits one task across them, and Accept saves both sessions'
   await expect(log).not.toContainText("Couldn't place");
   // The card says where it goes (the reply no longer lists times, 2026-11-16).
   await expect(page.getByText(/In 2 pieces: also 3:00 PM–3:30 PM/)).toBeVisible();
-  expect(state.prompt).toContain('"split":true');
+  // Changed on purpose 2026-11-30: splitting is the app's call from the
+  // student's words ("in the gaps"), so the prompt no longer offers "split".
+  expect(state.prompt).not.toContain('"split"');
   await page.getByRole('button', { name: 'Accept', exact: true }).click();
   await expect.poll(() => state.db.todo_sessions.filter(s => s.todo_id === 't-hw').length).toBe(2);
   const sessions = state.db.todo_sessions.filter(s => s.todo_id === 't-hw').map(s => [s.start_time, s.end_time]).sort();
