@@ -75,6 +75,54 @@ still needed.
   every time; the last check reads the screen before the plan has reloaded
   (already listed as failing on 11-29). Under heavy load some dashboard tests
   in `tasks-page.spec.ts` time out on master too; they pass run alone.
+
+## 2026-11-30 (Soma's AI sends intent only; the app picks slots, splits and order — Workflow A part 4)
+
+- **Why:** the owner: the AI "can't handle tasks smartly". After parts 1–2
+  the model still picked the day, the `split` flag and the list order (which
+  decided who got the open time), and a regex decided that any clock time in
+  the message ("the quiz is at 9:00 am") made every start the model sent the
+  student's own, so it skipped study hours.
+- **What (`src/lib/assistant.ts`):**
+  - Prompt (`INSTRUCTIONS`, ~9% shorter): blocks and changes carry only
+    title/subject/minutes, `date` (only a day the student named, or one per
+    session when spreading over days), `after` (now, HH:mm, an entry id, a
+    date, or `"later"`) and `by` (an entry id, HH:mm, a date, or
+    `"YYYY-MM-DD HH:mm"`). `start`/`end` only on `done` blocks. `split`,
+    `before`, `later` and the separate DEADLINES `by` rules are gone from the
+    schema. A range the student states is `after` + `by` with no minutes.
+  - Code reads the intent (`intentOf`): `by` an id or clock time is the old
+    `before` (a class is still a hard deadline, a bare clock time still a
+    bound that runs on); `by` a date is that day's 11:59 PM, hard; `after`
+    a date is the day; `after:"later"` is `later`; `after`+`by` with no
+    minutes is the exact window. Old keys are still read (earlier turns,
+    tests).
+  - Splitting is decided from the student's words: across gaps when they ask
+    for gaps/pieces, never when they ask for one sitting, else whole when a
+    slot holds it. A `split` the model sends is ignored.
+  - A start/end counts as the student's own only when that time is in their
+    message (or comes from an anchor they named: now, a class, a block).
+    Replaces `studentGaveTime`.
+  - Order: work the student said must be done by a class, day or time is
+    placed first (soonest deadline first); the rest keeps list order.
+  - Day: work with no `date` goes on today, or from tomorrow when they asked
+    for it off today; `place()` looks further on as before.
+  - Cards Soma timed itself, with nothing moved, say why: "First open time,
+    before it's due Fri 11:59 PM".
+- **Behaviour changed on purpose:** the model can no longer force a split, or
+  have a start count as stated because some other time appears in the
+  message. `tests/auto-placement.spec.ts` › "in the gaps" now checks the
+  prompt has no `"split"` (it checked for `"split":true`).
+- **Not done:** the model still picks the days when the student talks about
+  other days without naming one exact day ("this weekend", a week plan, exam
+  prep spread); the Claude connector is unchanged.
+- **Tests:** `tests/ai-intent.spec.ts` (new): `by` a class id is a hard
+  deadline; `after`+`by` with no minutes is the exact window; deadline work is
+  placed before work listed ahead of it; `by` a day + "First open time";
+  `after:"later"`; a model `split` doesn't split work that fits; a time not
+  in the message keeps to study hours, a typed one doesn't; the prompt asks
+  for intent only. Seven of the nine fail on the code before this change (the
+  split and typed-time-past-hours ones pass on both).
 - **Setup:** none.
 
 ## 2026-11-30 (Placement rules every mover follows; "What changed" with Undo; skips and pins on the account)
