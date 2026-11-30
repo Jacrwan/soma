@@ -13,7 +13,7 @@ import type { CourseItem } from './courseItems';
  * sections; else the date in "from <date>"; else the first number in the title.
  */
 
-export type SeriesBlock = { id: string | number; subjectId?: string; title: string; covers?: string[]; start: number; end: number; movable: boolean };
+export type SeriesBlock = { id: string | number; subjectId?: string; title: string; covers?: string[]; start: number; end: number; movable: boolean; /** Its deadline, same units: a trade never puts it past this (2026-11-30). */ due?: number };
 export type SeriesMove = { id: string | number; from: [number, number]; to: [number, number] };
 
 const DATE = /\bfrom\s+(?:[a-z]{3,9},?\s+)?(\d{1,2})[-/](\d{1,2})\b/i;
@@ -62,6 +62,8 @@ export function reorderSeries(blocks: SeriesBlock[], items: CourseItem[] = [], n
       if (same.length < 2) continue;
       const slots = same.map(m => [m.start, m.end] as [number, number]).sort((a, b) => a[0] - b[0]);
       const ordered = [...same].sort((a, b) => newest ? b.at - a.at : a.at - b.at);
+      // Order never beats a deadline: if a trade would put one past it, this group stays as it is.
+      if (ordered.some((m, i) => m.due !== undefined && slots[i][1] > m.due)) continue;
       ordered.forEach((m, i) => { if (slots[i][0] !== m.start) out.push({ id: m.id, from: [m.start, m.end], to: slots[i] }); });
     }
   }

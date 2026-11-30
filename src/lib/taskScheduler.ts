@@ -554,6 +554,12 @@ export function schedule(input: ScheduleInput): ScheduleResult {
     if (st.task.steps) { placeSteps(st); return; }
     let short = need(st);
     if (!short) return;
+    // A rest smaller than the smallest piece isn't a sitting of its own
+    // (2026-11-30: a 5-minute "Essay 2" block). A task that small on its own
+    // still gets its one sitting.
+    const scrap = (n: number) => n < prefs.shortest && n < st.task.total;
+    const missedAny = st.pool.some(p => p.asap);
+    if (scrap(short) && !missedAny) return;
 
     // Missed work: the earliest time there is, taking a lower task's slot if that comes first.
     const missedMin = st.pool.filter(p => p.asap).reduce((n, p) => n + p.len, 0);
@@ -576,7 +582,7 @@ export function schedule(input: ScheduleInput): ScheduleResult {
         bump(swap.owner, swap.s);
         const seg = segAt(swap.s.start);
         const len = Math.min(piece, (seg ? Math.min(seg[1], lastT) : swap.s.end) - swap.s.start);
-        if (len < 5) break;
+        if (len < Math.min(prefs.shortest, asapLeft)) break;
         commit(st, swap.s.start, swap.s.start + len, true);
         asapLeft -= len; short -= len;
       }
@@ -585,7 +591,7 @@ export function schedule(input: ScheduleInput): ScheduleResult {
     // over had theirs taken into another, and come off rather than stay behind
     // as a missed 5 minutes.
     if (missedMin && asapLeft <= 0) for (const p of st.pool) if (p.asap) p.removable = true;
-    if (!short) return;
+    if (!short || scrap(short)) return;
 
     // The rest: spread over the days up to the finish day, one sitting a day where there's room.
     const pieces: number[] = [];
@@ -649,7 +655,7 @@ export function schedule(input: ScheduleInput): ScheduleResult {
     const cap = setCount ? Infinity : prefs.longest;
     if (setCount) {
       const windowDays = new Set(Array.from({ length: span + 1 }, (_, k) => startDay + k));
-      while (picks > 0 && short > 0) {
+      while (picks > 0 && short > 0 && !scrap(short)) {
         const options = [...windowDays, ...before].flatMap(d => segsOn(d, lastT).map(([a, z]) => {
           const room = prefs.maxPerDay ? prefs.maxPerDay - (used.get(d) ?? 0) : Infinity;
           return { a, len: Math.min(short, z - a, room, roomOn(st, d)), early: !windowDays.has(d) };
@@ -664,9 +670,9 @@ export function schedule(input: ScheduleInput): ScheduleResult {
 
     // Tight: whatever open time is left, in pieces from the shortest to the longest allowed.
     for (const d of setCount ? [] : [...Array.from({ length: span + 1 }, (_, k) => startDay + k), ...before]) {
-      if (short <= 0) break;
+      if (short <= 0 || scrap(short)) break;
       for (const [a, z] of segsOn(d, lastT)) {
-        if (short <= 0) break;
+        if (short <= 0 || scrap(short)) break;
         const room = prefs.maxPerDay ? prefs.maxPerDay - (used.get(d) ?? 0) : Infinity;
         const len = Math.min(short, prefs.longest, z - a, room, roomOn(st, d));
         if (len < Math.min(short, prefs.shortest) || len < 5 || !safe(st, a, a + len)) continue;
@@ -677,7 +683,7 @@ export function schedule(input: ScheduleInput): ScheduleResult {
     // Still short: a lower task's slot, if that task still fits before its own finish day.
     const swaps = bumpable(st);
     for (const { owner, s } of [...swaps.filter(x => x.s.start >= st.startT), ...(st.task.from !== undefined ? [] : swaps.filter(x => x.s.start < st.startT).reverse())]) {
-      if (short <= 0 || picks <= 0) break;
+      if (short <= 0 || picks <= 0 || scrap(short)) break;
       const len0 = Math.min(short, cap, s.end - s.start, dayOf(s.start) === today ? roomOn(st, today) + (s.end - s.start) : Infinity);
       if (len0 < Math.min(short, prefs.shortest) || !capOk(s.start, 0) || !safe(st, s.start, s.start + len0, { owner, s })) continue;
       bump(owner, s);
@@ -686,7 +692,7 @@ export function schedule(input: ScheduleInput): ScheduleResult {
       commit(st, s.start, s.start + len, false); short -= len; picks--;
     }
 
-    if (short >= 5) atRisk.push({ taskId: st.task.id, short });
+    if (short >= 5 && !scrap(short)) atRisk.push({ taskId: st.task.id, short });
   }
 
   // Sittings that lost their time and found no new one.

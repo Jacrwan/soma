@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { rangeOf } from '../../lib/clockRange';
+import { logMoves } from '../../lib/moveLog';
 import { supabase } from '../../lib/supabase';
 import { storage } from '../../lib/storage';
 import { pinnedKeys } from '../../lib/pinnedBlocks';
@@ -28,7 +30,7 @@ export default function HoursChangePrompt({ onDone }: { onDone: () => void }) {
       const snapshot = await readPlan(userId, origin, 0, 7).catch(() => null);
       if (!live) return;
       if (!snapshot || snapshot.calendarError) return onDone();
-      const outside = outsideHours(snapshot, storage.getSomaSettings().studyWindow, origin, now, pinnedKeys(userId));
+      const outside = outsideHours(snapshot, storage.getSomaSettings().studyWindow, origin, now, pinnedKeys(userId, snapshot.sessions));
       if (!outside.length) return onDone();
       setPicked(new Set(outside.filter(o => !o.pinned).map(o => String(o.block.id))));
       setState({ userId, snapshot, outside });
@@ -43,10 +45,13 @@ export default function HoursChangePrompt({ onDone }: { onDone: () => void }) {
     if (!state) return;
     setBusy(true);
     try {
-      const now = new Date(), origin = dateAt(now, 0), pins = pinnedKeys(state.userId);
+      const now = new Date(), origin = dateAt(now, 0), pins = pinnedKeys(state.userId, state.snapshot.sessions);
       const moving = state.outside.filter(o => picked.has(String(o.block.id))).map(o => o.block);
       const { moves, left } = placeInside(state.snapshot, moving, storage.getSomaSettings(), origin, now, pins);
       for (const m of moves) await savePlanBlock(state.userId, origin, { ...m.block, day: m.day, time: m.time, minutes: m.block.minutes }, state.snapshot);
+      // What changed (moveLog.ts).
+      const at = (day: number, t: string, end = false) => { const [a, z] = rangeOf(t); const d = dateAt(origin, day); d.setHours(0, end ? z : a, 0, 0); return d.toISOString(); };
+      void logMoves(state.userId, moves.filter(m => m.block.time).map(m => ({ title: m.block.title, todoId: m.block.todoId, sessionId: m.block.sessionId, from: { start: at(m.block.day, m.block.time), end: at(m.block.day, m.block.time, true) }, to: { start: at(m.day, m.time), end: at(m.day, m.time, true) }, trigger: 'hours' as const, status: 'moved' as const, reason: 'You changed your study hours and chose to move it' })));
       window.dispatchEvent(new Event('soma_todos_changed'));
       setResult(`Moved ${moves.length} ${moves.length === 1 ? 'block' : 'blocks'} inside your study hours.${left.length ? ` No room this week for ${left.map(b => `“${b.title}”`).join(', ')}, so ${left.length === 1 ? 'it stays' : 'they stay'} where ${left.length === 1 ? 'it is' : 'they are'}.` : ''}`);
     } catch (e) { setResult(e instanceof Error ? e.message : 'Could not move them. Nothing else changed.'); }

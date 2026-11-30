@@ -9,6 +9,77 @@ still needed.
 
 ---
 
+## 2026-11-30 (Placement rules every mover follows; "What changed" with Undo; skips and pins on the account)
+
+- **Why:** "i need to do the physics homework for about 2-3 hours … before the
+  physics 5a discussion" put HW10 at 12–1 and **7–9 PM, after the
+  discussion**. Quiz 8 (due 11:59 PM) kept 1:10–4 PM in 50/30/10-minute
+  scraps, and Essay 2 got a 5-minute block. The owner: rescheduling "didn't
+  happen or went somewhere I didn't want", and students want to quit over it.
+  Causes: due times never reached the AI (day only); "before" was a soft bound
+  that `place()` ran past; a 5-minute floor on lengths; placing a stale card
+  again ignored its bounds and its other pieces; nine movers with no shared
+  rules; skips and pins in one browser; clash "seen" state saved before the
+  moves; no record of what moved.
+- **The rules (`src/lib/placementRules.ts`, Workflow B):** a block never ends
+  after its deadline (to the minute), is never shorter than the smallest piece
+  (unless the student said that length), is never shortened by a move, and a
+  pinned block moves only when an event now covers it. A move that would break
+  one is not made: the block stays and the student is told.
+- **Chat (`src/lib/assistant.ts`, Workflow A):**
+  - CONTEXT `tasks` and `plan` give due **times** (the student's own deadline
+    first), for work due in the next 7 days.
+  - "Before <class>" is a **hard deadline**: read from the student's words when
+    the model sends no `before` (one piece of work; that course's class wins,
+    then the soonest), or when the model sent that class's start as a clock
+    time. `place()` never runs past it or to later days; what doesn't fit
+    comes back as the question with what's open. The card says "Done before
+    Physics 5A Discussion (4:00 PM)". A bare clock bound ("before 9") still
+    runs on past it (2026-10-21 rule unchanged).
+  - Work with a hard deadline may move work **due later** than that deadline
+    (deadline slack), even if the moved work ranks higher; the moved work never
+    lands past its own due **time** (`relocate`).
+  - Lengths: floor is the smallest piece, not 5 minutes, unless the student
+    typed that many minutes.
+  - Placing a stale card again (`placeAgain`) keeps its `finishBy` and the
+    task's due time, keeps **all** its minutes (split across gaps, pieces of at
+    least the smallest piece, if no slot holds it whole), and never re-times a
+    time the student stated (it asks).
+- **Scheduler (`src/lib/taskScheduler.ts`):** a rest smaller than the smallest
+  piece is never its own sitting (and isn't "at risk"); the missed-work swap no
+  longer accepts 5-minute pieces.
+- **Calendar clashes (`src/lib/taskSchedule.ts`):** a block moved off an event
+  never goes past its task's due time (was: 8 days ahead whatever the due
+  date); it moves whole or not at all, and one that can't move is logged as
+  **needs you** (was: dropped silently or shortened). The "seen events" state
+  is saved after the run's moves, so a failed run sees the clash again.
+- **Overrun (`src/lib/dayReclaim.ts finishOverrun`):** blocks that fit nowhere
+  keep their time instead of coming off the clock (as reclaim since 11-21).
+- **Series (`src/lib/series.ts`):** a slot trade that would put a block past
+  its deadline isn't made (blocks may carry `due`; clash path passes it).
+- **What changed (`src/lib/moveLog.ts`, `WhatChanged.tsx`):** scheduler,
+  calendar, reclaim, overrun, study-hours and accepted chat moves are logged
+  with why; "needs you" rows on top. One line on Today's plan and on Tasks;
+  "See what changed" opens it; **Undo** puts a block back and pins it, refused
+  with why when its old time passed or is taken. Saved to `block_moves` and in
+  the browser (works before the migration).
+- **Pins and skips (`pinnedBlocks.ts`, `skippedEvents.ts`, `userMarks.ts`):**
+  every mover reads one set of pins: this browser's plus sittings pinned on the
+  account (reclaim, Catch-Up, study-hours and chat read only the browser's
+  before). Skips and pins also save to `user_marks` and are read back on
+  dashboard load, so "I'm skipping CS lecture" holds on every device.
+- **Not changed:** the Claude connector's `move_tasks` "auto" still doesn't
+  check due dates or log moves; Catch-Up moves are logged as accepted chat
+  moves; drag in Edit plan isn't logged (it's the student's own move).
+- **Tests:** `tests/placement-rules.spec.ts` (rules, before-names, no 5-minute
+  sitting, series trade refused past a deadline); `tests/auto-placement.spec.ts`
+  › "'before the physics discussion' is a deadline…" (the reported day: HW10
+  all before 4 PM in ≥30-min pieces, Quiz 8 moved, still before 11:59 PM) and
+  "when even moving other work can't fit it…, it asks". Two tests there changed
+  from "runs on past it" to "asks" (see the comments).
+- **Setup:** run `block_moves_migration.sql` in Supabase (tables `block_moves`,
+  `user_marks`). Until then the log, skips and pins stay per browser.
+
 ## 2026-11-29 (Cards awaiting Accept can be ordered "right now"; internal errors stay hidden)
 
 - **Why:** Soma proposed Physics section 13 and the HW10 start, then the

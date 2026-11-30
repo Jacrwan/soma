@@ -120,17 +120,19 @@ test('skipping the class allows it', async ({ page }) => {
   await expect(page.getByRole('log')).not.toContainText("Couldn't place");
 });
 
-// Changed 2026-10-21: this used to ask ("Needs your call") with options.
-// "im sick of the needs your call shit": work that doesn't fit its window now
-// runs on past it that day, and the card says so.
-test('when it doesn\'t fit before its bound, it runs on past it that day instead of asking', async ({ page }) => {
+// Changed 2026-10-21: work that didn't fit its window ran on past it that day.
+// Changed again 2026-11-30: "before the discussion" is a deadline. HW10 ran on
+// to 7–9 PM, after the discussion it was needed for. A bare clock bound
+// ("before 9") still runs on (ai-make-room.spec.ts); a class the student
+// names comes back as a question with what is open instead.
+test('when it doesn\'t fit before the class the student named, it asks instead of going after it', async ({ page }) => {
   await setup(page, { reply: 'Trying.', blocks: [{ title: 'Long essay', subject: 'Physics 5A', date: TOMORROW, minutes: 240, after: '13:00', before: '16:00' }] });
   await ask(page, 'essay tomorrow afternoon before discussion');
   const log = page.getByRole('log');
   await expect(log).toContainText('Trying.');
-  await expect(log).not.toContainText('Needs your call');
-  await expect(log).not.toContainText("Couldn't place");
-  await expect(page.getByText(/Didn't fit before 4:00 PM/)).toBeVisible();
+  await expect(log).toContainText(/there isn't 240 min open/);
+  await expect(page.getByText(/Didn't fit before 4:00 PM/)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Accept', exact: true })).toHaveCount(0);
 });
 
 // The reported Monday: CS lecture ends 1 PM, Math discussion 2–3 PM, Physics discussion at 4 PM.
@@ -340,15 +342,16 @@ test('long work that fits in one slot stays in one piece', async ({ page }) => {
   expect(state.prompt).toContain('"smallestPiece":"30 min"');
 });
 
-test('with a larger smallest piece, a split that would leave a scrap goes whole after the window instead', async ({ page }) => {
+// Changed 2026-11-30: before the discussion is a deadline, so it isn't put
+// after it; it still never splits into a scrap under the smallest piece.
+test('with a larger smallest piece, a split that would leave a scrap is not made; it asks', async ({ page }) => {
   // 76 minutes across two 60-minute gaps can't be two pieces of at least 45.
   await setup(page, { reply: 'Trying.', changes: [{ action: 'move', id: 's-hw', date: TOMORROW, minutes: 76, after: '13:00', before: '16:00' }] }, math, undefined, { chunks: { min: 45 } });
   await ask(page, 'homework tomorrow afternoon before discussion');
   await expect(page.getByRole('log')).toContainText('Trying.');
-  await expect(page.getByRole('log')).not.toContainText('Needs your call');
-  // No 30-minute scrap: one 76-minute block.
+  await expect(page.getByRole('log')).toContainText(/there isn't 76 min open/);
   await expect(page.getByText(/In \d pieces/)).toHaveCount(0);
-  await expect(page.getByText(/Didn't fit before 4:00 PM/)).toBeVisible();
+  await expect(page.getByText(/Didn't fit before 4:00 PM/)).toHaveCount(0);
 });
 
 // Reported 2026-10-06 at 12:45 AM: "start the plan now, I'm not sleeping until
@@ -393,4 +396,54 @@ test('with study hours off, open time runs across midnight in one piece', async 
   await expect.poll(() => state.db.todo_sessions.length).toBe(2);
   // Open time starts at the next quarter hour after now.
   expect(saved(state.db, 'Late physics')).toEqual([at(0, '22:15'), at(1, '02:15')]);
+});
+
+// ── 2026-11-30, the reported Monday: "i need to do the physics homework for
+// about 2-3 hours … before the physics 5a discussion". HW10 went 12–1 and
+// 7–9 PM (after the discussion), while Quiz 8, due at 11:59 PM, kept the
+// afternoon. Now the discussion is a deadline the app reads from the
+// student's words, and work due later (the quiz) moves to make room. ──
+async function hw10Day(page: Page, minutes: number) {
+  const DAY2 = key(offset(2));
+  const state = await setup(page, { reply: 'HW10 before discussion.', blocks: [{ title: 'Physics 5A: HW10', subject: 'Physics 5A', date: TOMORROW, minutes }] }, math, undefined, { studyWindow: { start: '11:00', end: '23:00' } });
+  state.db.todos.push(
+    { id: 't-hw10', user_id: account.id, text: 'Physics 5A: HW10', subject_id: 'phys', status: 'nothing', date: TOMORROW, due_date: DAY2, kind: 'homework', auto_schedule: false },
+    { id: 't-quiz', user_id: account.id, text: 'Quiz 8: SQL', subject_id: 'phys', status: 'nothing', date: TOMORROW, due_date: TOMORROW, kind: 'quiz', auto_schedule: false },
+  );
+  state.db.todo_sessions.push(
+    { id: 's-q1', user_id: account.id, todo_id: 't-quiz', date: TOMORROW, start_time: at(1, '11:00'), end_time: at(1, '12:30') },
+    { id: 's-q2', user_id: account.id, todo_id: 't-quiz', date: TOMORROW, start_time: at(1, '15:00'), end_time: at(1, '15:50') },
+  );
+  await page.reload();
+  await page.getByLabel('Next seven days').getByRole('button').nth(1).click();
+  await expect(page.getByText('Quiz 8: SQL').first()).toBeVisible();
+  return state;
+}
+
+test('"before the physics discussion" is a deadline: HW10 goes before it and the later-due quiz moves', async ({ page }) => {
+  const state = await hw10Day(page, 180);
+  await ask(page, 'i need to do the physics homework for about 3 hours before the physics 5a discussion tomorrow');
+  await expect(page.getByText(/Done before Physics 5A Discussion \(4:00 PM\)/).first()).toBeVisible();
+  await page.getByRole('button', { name: /^Accept all/ }).click();
+  await expect.poll(() => state.db.todo_sessions.filter(x => x.todo_id === 't-hw10').length).toBeGreaterThan(0);
+  const hw = state.db.todo_sessions.filter(x => x.todo_id === 't-hw10');
+  // Every piece ends by 4 PM, and none is shorter than 30 minutes.
+  for (const x of hw) {
+    expect(+new Date(String(x.end_time))).toBeLessThanOrEqual(+new Date(at(1, '16:00')));
+    expect(+new Date(String(x.end_time)) - +new Date(String(x.start_time))).toBeGreaterThanOrEqual(30 * 60000);
+  }
+  expect(hw.reduce((n, x) => n + (+new Date(String(x.end_time)) - +new Date(String(x.start_time))) / 60000, 0)).toBe(180);
+  // The quiz moved out of the way, still before it's due (tomorrow 11:59 PM).
+  const q1 = state.db.todo_sessions.find(x => x.id === 's-q1')!;
+  expect(String(q1.start_time)).not.toBe(at(1, '11:00'));
+  expect(+new Date(String(q1.end_time))).toBeLessThanOrEqual(+new Date(at(1, '23:59')));
+});
+
+test('when even moving other work can\'t fit it before the discussion, it asks and puts nothing after it', async ({ page }) => {
+  await hw10Day(page, 300);
+  await ask(page, 'i need to do the physics homework for about 5 hours before the physics 5a discussion tomorrow');
+  const log = page.getByRole('log');
+  await expect(log).toContainText('HW10 before discussion.');
+  await expect(log).toContainText(/there isn't 300 min open/);
+  await expect(page.getByRole('button', { name: 'Accept', exact: true })).toHaveCount(0);
 });

@@ -36,6 +36,8 @@ import { guidesOf } from './weekGuide';
 import { findRoutines, guideWeeks, routineLines } from './routines';
 import { effectiveRank, dueMoment } from './taskScheduler';
 import { deadlineOf } from './taskDetails';
+import { beforeNames, dueAbsOf, minPieceOf } from './placementRules';
+import { logMoves } from './moveLog';
 import { placeInSeries, reorderSeries, seriesOf } from './series';
 import { layChain, fitsAfter, outranks, overlaps, unbackedClaims, withoutClaims, keyOf as claimKey, type Span } from './replan';
 
@@ -406,6 +408,10 @@ export async function askSoma(opts: {
   const line = (...parts: (string | number | false | undefined | null)[]) => parts.filter(p => typeof p === 'string' && p).join(' · ');
   const didOf = (b: PlanBlock) => { const m = Math.round((b.actualSeconds ?? 0) / 60); return m > 0 ? `did ${m}m` : ''; };
   const logOf = (b: typeof fresh.blocks[number]) => { const l = logFor(b).log; return l?.length ? `log ${l.join('; ')}` : ''; };
+  // Due times too, not just the day (2026-11-30): a quiz due 11:59 PM can
+  // wait for the evening; work due before the 4 PM discussion can't.
+  const dueText = (d: string) => /T\d\d:\d\d/.test(d) ? `${withWeekday(d)} ${formatClock(new Date(d).toTimeString().slice(0, 5))}` : withWeekday(d);
+  const blockDue = (b: typeof fresh.blocks[number]) => { const t = b.todoId ? fresh.todos.find(x => x.id === b.todoId) : undefined; const d = t && deadlineOf(t); return d && d.slice(0, 10) <= dateOf(7) ? `due ${dueText(d)}` : ''; };
   /** Yesterday's planned study that passed without a start: it can still be moved. */
   const missedYesterday = (b: typeof fresh.blocks[number]) => b.day === -1 && !b.external && !!b.todoId && !!b.time && b.state === 'Planned' && !b.actualSeconds;
   const short = (date: string) => withWeekday(date).replace(/ \d{4}-/, ' ');
@@ -445,7 +451,7 @@ export async function askSoma(opts: {
     plan: byDate(fresh.blocks.filter(b => b.day >= 0), b => dateOf(b.day), b => isEvent(b)
       ? line(`${ids.short(b.id)} ${b.time} ${b.title}`, 'calendar event', remembered.has(keyOf(b)) && 'skip')
       : line(`${ids.short(b.id)} ${b.time || 'unscheduled'} ${b.title}`, b.subject, b.state !== 'Planned' && b.state,
-        b.covers?.length && `covers ${rangeLabel(b.covers)}`, b.ended && !b.external && 'past', b.ended && !b.external && didOf(b), logOf(b))),
+        b.covers?.length && `covers ${rangeLabel(b.covers)}`, b.ended && !b.external && 'past', b.ended && !b.external && didOf(b), logOf(b), !b.ended && blockDue(b))),
     // Proposals waiting for Accept are part of the plan the student sees. They
     // carry ids, so one Soma just proposed can still be renamed or retimed.
     pending: proposals.filter(b => !b.changeKind).map(b => line(`${ids.short(b.id)} ${dateOf(b.day)} ${b.time || 'unscheduled'} ${b.title}`, b.subject)),
@@ -453,7 +459,7 @@ export async function askSoma(opts: {
     // whose block aged out of the window lands here looking new, so it says its
     // day: an October 21 homework passed for last week's on November 3.
     tasks: byDate(tasks.map(b => fresh.todos.find(t => t.id === b.todoId)!).sort((a, b) => (a.dueDate || '9999').localeCompare(b.dueDate || '9999')).slice(0, 20), t => fresh.subjects.find(s => s.id === t.subjectId)?.name ?? 'Personal', t =>
-      line(`${ids.short(t.id)} ${t.text}`, t.dueDate && `due ${withWeekday(t.dueDate)}`, !!t.dueDate && t.dueDate.slice(0, 10) < today && 'late', worthOf(t.assignmentId), !!t.date && t.date.slice(0, 10) < today && `from ${short(t.date.slice(0, 10))}`)),
+      line(`${ids.short(t.id)} ${t.text}`, deadlineOf(t) && `due ${dueText(deadlineOf(t)!)}`, !!t.dueDate && t.dueDate.slice(0, 10) < today && 'late', worthOf(t.assignmentId), !!t.date && t.date.slice(0, 10) < today && `from ${short(t.date.slice(0, 10))}`)),
     free: Object.fromEntries(freeTime(fresh, origin, settings, nowDate, horizon).filter(f => f.free.length).map(f => [f.date, f.free])),
     // How long they take only matters when sizing new work.
     ...(route.kind === 'plan' && history ? { history: {
@@ -740,7 +746,7 @@ export async function askSoma(opts: {
       return { day: offset, time: `${clockOf(from)}–${clockOf(hi)}` };
     };
     /** `night`: work chained from "now" ("start now, I'm not sleeping") may run through the night. */
-    type PlaceOpts = { split?: boolean; fill?: boolean; overlapOk?: unknown; night?: boolean };
+    type PlaceOpts = { split?: boolean; fill?: boolean; overlapOk?: unknown; night?: boolean; /** A deadline the student named ("before the discussion"): never placed past it. */ hard?: boolean };
     const autoPlace = (offset: number, length: number, after?: unknown, before?: unknown, ignore?: string | number, o: PlaceOpts = {}): Spot | string => {
       // Calendar events the student said a block may overlap don't count as busy.
       const named = [...(Array.isArray(o.overlapOk) ? o.overlapOk : []), ...skip].filter((x): x is string => typeof x === 'string' && !!x.trim()).map(x => x.trim());
@@ -817,7 +823,7 @@ export async function askSoma(opts: {
     // It goes to the next open time on its day, or a later day, never past its
     // due date. Each move is its own card and is applied with the work it
     // makes room for.
-    const pins = pinnedKeys(userId);
+    const pins = pinnedKeys(userId, fresh.sessions);
     const laterAfter = hours.studyWindow.off ? '09:00' : undefined;
     const lastDayFor = (todoId: string | undefined, from: number, coverIds?: string[]) => {
       const examDate = examDateForCovers(coverIds, fresh.items, examPlans);
@@ -837,6 +843,13 @@ export async function askSoma(opts: {
       return t && due ? effectiveRank({ ...t, dueDate: due }) : undefined;
     };
     let placingRank: number | undefined;
+    // Work with a deadline the student named may move work due later than
+    // that deadline, as long as the moved work still ends before its own
+    // (2026-11-30: Quiz 8, due 11:59 PM, kept 1:10–4 PM while HW10, needed
+    // before the 4 PM discussion, went to the evening).
+    let placingHard: number | undefined;
+    const dayZero = new Date(`${dateOf(0)}T00:00:00`);
+    const dueOfBlock = (b: { todoId?: string }) => { const t = b.todoId ? fresh.todos.find(x => x.id === b.todoId) : undefined; return t ? dueAbsOf(deadlineOf(t), dayZero) : Infinity; };
     const movable = (b: typeof fresh.blocks[number], changing = false) => !b.external && !!b.todoId && !!b.time && b.state === 'Planned' && !b.ended && !b.actualSeconds && b.day >= 0
       // A time the student states also moves a scheduled sitting whose time has
       // come but that nobody started (no Focus on it): "math from now until the
@@ -844,7 +857,7 @@ export async function askSoma(opts: {
       // 2026-11-20: any planned block, not only sittings ("the physics reading
       // right now til 1" was refused over an untouched 11:00 review).
       && (b.day > 0 || rangeOf(b.time)[0] > nowMinute + 5 || (changing && !b.focusedSeconds)) && b.id !== opts.activeBlockId && (changing || !changes.some(c => c.id === String(b.id)))
-      && (changing || outranks(placingRank, rankOf(b.todoId)))
+      && (changing || outranks(placingRank, rankOf(b.todoId)) || (placingHard !== undefined && dueOfBlock(b) > placingHard))
       // A time the student states comes first, even over a block they pinned: the card offers the move, and "Keep both" (2026-11-15).
       && (changing || !pins.has(pinKey(b.todoId!, dateOf(b.day), b.time.split('–')[0])));
     type Placed = { spot: Spot; bumps: PlanBlock[]; note?: string; restore?: () => void };
@@ -858,6 +871,8 @@ export async function askSoma(opts: {
       for (const b of out) {
         let to: Spot | string = 'none';
         for (let d = b.day, last = lastDayFor(b.todoId, b.day, coversOf(b)); d <= last && typeof to === 'string'; d++) to = autoPlace(d, spanMinutes(...b.time.split('–') as [string, string]), d > 0 ? laterAfter : undefined, undefined, b.id, { split: false });
+        // Never past its own due time, not just its due day.
+        if (typeof to !== 'string' && to.day * 1440 + rangeOf(to.time)[0] + spanMinutes(...b.time.split('–') as [string, string]) > dueOfBlock(b)) to = 'late';
         if (typeof to === 'string') { working = before; return undefined; }
         // A block the student placed moves only on their own Accept (2026-11-20).
         const theirs = pins.has(pinKey(b.todoId!, dateOf(b.day), b.time.split('–')[0])) || !!fresh.sessions.find(sn => sn.id === b.sessionId)?.pinned;
@@ -931,6 +946,9 @@ export async function askSoma(opts: {
         return room;
       }
       const { hi } = boundsOf(offset, after, before);
+      // "Before the discussion" is a deadline (2026-11-30): HW10 ran on to
+      // 7–9 PM, after it. What doesn't fit before it comes back as a question.
+      if (o.hard) return spot;
       if (hi !== Infinity) {
         const past = autoPlace(offset, length, after, undefined, ignore, o);
         if (typeof past !== 'string') {
@@ -1011,7 +1029,10 @@ export async function askSoma(opts: {
       proposed.push(...room.bumps);
       moves.forEach(x => autoPlaced.add(x.id));
     };
-    const lengthOf = (v: unknown) => typeof v === 'number' && Number.isFinite(v) ? Math.min(600, Math.max(5, Math.round(v))) : undefined;
+    // No block shorter than the smallest piece (Settings) unless the student
+    // said that length (2026-11-30: Essay 2 got a 5-minute block).
+    const saidMinutes = (n: number) => new RegExp(`\\b${n}\\s*(m|mins?|minutes?)\\b`, 'i').test(text);
+    const lengthOf = (v: unknown) => typeof v === 'number' && Number.isFinite(v) ? Math.min(600, Math.max(saidMinutes(Math.round(v)) ? 5 : chunks.min, Math.round(v))) : undefined;
     // Times the student gives by reference: "from now until the discussion",
     // "after lecture". start/end/after/before may be "now", HH:mm, or an entry
     // in plan (by id, or failing that its name): as a start or "after" it means
@@ -1035,6 +1056,10 @@ export async function askSoma(opts: {
         ?? timed.filter(b => b.external && (offset === undefined || b.day === offset) && namesEvent(v, b.title)).sort((a, b) => a.day - b.day || a.time.localeCompare(b.time))[0];
     };
     const late = new Map<object, { key: 'start' | 'after' | 'end' | 'before'; id: string }[]>();
+    /** Work that must end before an event the student named: where (absolute minutes) and which. */
+    const hardBy = new WeakMap<object, { abs: number; label: string }>();
+    const hardNote = (o: object) => { const h = hardBy.get(o); return h ? `Done before ${h.label} (${formatClock(clockOf(h.abs % 1440))})` : undefined; };
+    const finishByOf = (o: object) => { const h = hardBy.get(o); return h && calendar[Math.floor(h.abs / 1440)] ? `${calendar[Math.floor(h.abs / 1440)].date}T${clockOf(h.abs % 1440)}` : undefined; };
     const fromNow = new WeakSet<object>();
     const resolveLate = (o: Record<string, unknown>) => {
       for (const { key, id } of late.get(o) ?? []) {
@@ -1063,7 +1088,7 @@ export async function askSoma(opts: {
           // "After the 10.5 review" when 10.5 moves in this same reply means
           // where it is going: worked out once it has been placed (resolveLate).
           if (entry && !entry.external && o.id !== String(entry.id) && changes.some(c => c.id === String(entry.id))) { late.set(o, [...(late.get(o) ?? []), { key, id: String(entry.id) }]); continue; }
-          if (entry) { const [a, z] = rangeOf(entry.time); const m = key === 'start' || key === 'after' ? z : a; at = { day: entry.day + Math.floor(m / 1440), minute: m % 1440 }; if (key === 'after') afterNamed.add(o); }
+          if (entry) { const [a, z] = rangeOf(entry.time); const m = key === 'start' || key === 'after' ? z : a; at = { day: entry.day + Math.floor(m / 1440), minute: m % 1440 }; if (key === 'after') afterNamed.add(o); if (key === 'before' && entry.external) hardBy.set(o, { abs: entry.day * 1440 + a, label: entry.title }); }
         }
         if (!at) continue;   // left as given; it fails the clock check below and is reported
         o[key] = clockOf(at.minute);
@@ -1078,6 +1103,32 @@ export async function askSoma(opts: {
       if (!event) continue;
       skip.push(String(event.id)); c.skipped = true;
       folded.push(`"${event.title}" is a calendar event, so it was taken as skipped (use "skip" for that)`);
+    }
+    // "Before the Physics discussion" when the model sent no "before": the
+    // app reads it from the student's words (one piece of work only). The
+    // discussion of the work's own course wins over another course's.
+    if (timeAsks === 1 && !result.sequence) {
+      const one = (newBlocks.find(v => { const p = v as Record<string, unknown>; return !!p && typeof p === 'object' && p.done !== true && p.anytime !== true; })
+        ?? changes.find(c => ['move', 'update'].includes(String(c.action)) && !fresh.blocks.some(b => String(b.id) === c.id && b.external && !b.manual))) as Record<string, unknown> | undefined;
+      const subject = one ? (typeof one.subject === 'string' ? one.subject : targetOf(one)?.subject ?? '') : '';
+      const course = (title: string) => !!subject && namesEvent(subject.split(/[:,]| - /)[0], title);
+      const upcoming = (n: string) => fresh.blocks.filter(b => isEvent(b) && b.time && b.day >= 0 && (b.day > 0 || rangeOf(b.time)[0] > nowMinute) && !skip.includes(String(b.id)) && namesEvent(n, b.title))
+        .sort((a, b) => Number(course(b.title)) - Number(course(a.title)) || a.day - b.day || a.time.localeCompare(b.time));
+      // The model sent the event's start as a clock time: the same deadline.
+      if (one && typeof one.before === 'string' && clockRe.test(one.before) && one.start === undefined && one.fill !== true) {
+        const date = typeof one.date === 'string' ? one.date : undefined;
+        const event = beforeNames(text).flatMap(n => upcoming(n)).find(e => clockOf(rangeOf(e.time)[0]) === one.before && (!date || calendar[e.day]?.date === date));
+        if (event) hardBy.set(one, { abs: event.day * 1440 + rangeOf(event.time)[0], label: event.title });
+      }
+      if (one && one.before === undefined && one.by === undefined && one.start === undefined && one.end === undefined && one.fill !== true) {
+        const event = beforeNames(text).map(n => upcoming(n)[0]).find(Boolean);
+        if (event) {
+          const date = calendar[event.day]?.date;
+          one.before = clockOf(rangeOf(event.time)[0]);
+          if (date && (typeof one.date !== 'string' || one.date > date)) one.date = date;
+          hardBy.set(one, { abs: event.day * 1440 + rangeOf(event.time)[0], label: event.title });
+        }
+      }
     }
     for (const c of changes) resolveTimes(c, targetOf(c)?.day);
     for (const v of newBlocks) if (v && typeof v === 'object') resolveTimes(v as Record<string, unknown>, undefined);
@@ -1252,7 +1303,10 @@ export async function askSoma(opts: {
         const afterSpot = said ? undefined : afterExact(c, to.offset, lengthOf(c.minutes) ?? (target.minutes || 60));
         const exact = said ?? afterSpot ?? (c.fill === true ? undefined : exactWindow(to.offset, c.after, c.before, lengthOf(c.minutes)));
         if (exact) explicitTime = true;
-        const got: Placed | string = exact ? { spot: exact, bumps: [] } : place(to.offset, lengthOf(c.minutes) ?? (target.minutes || 60), c.after, c.before, target.id, { split: c.split === true ? true : c.split === false ? false : undefined, fill: c.fill === true, overlapOk: c.overlapOk, night: fromNow.has(c) }, target.title, target.todoId, coversOf(target));
+        placingHard = hardBy.get(c)?.abs;
+        const got: Placed | string = exact ? { spot: exact, bumps: [] } : place(to.offset, lengthOf(c.minutes) ?? (target.minutes || 60), c.after, c.before, target.id, { split: c.split === true ? true : c.split === false ? false : undefined, fill: c.fill === true, overlapOk: c.overlapOk, night: fromNow.has(c), hard: hardBy.has(c) }, target.title, target.todoId, coversOf(target));
+        placingHard = undefined;
+        if (typeof got !== 'string') got.note = withNote(got.note, hardNote(c));
         if (typeof got === 'string') { questions.push(`${target.title}: ${got}`); putBack(target); return; }
         if (exact) { const gate = dayGate(exact.day, target.todoId, coversOf(target)); if (!gate.ok) { rejected.push(`${target.title}: ${gate.why}`); putBack(target); return; } }
         const spot = got.spot; room = afterSpot ? undefined : got;   // right after a named block: what's in the way moves (clearFor)
@@ -1276,7 +1330,7 @@ export async function askSoma(opts: {
       const renamed = title !== target.title;
       const cover = coverFor(c.covers, title, target.todoId);
       const coverIds = cover.coverIds ?? coversOf(target);
-      const moved: PlanBlock = { ...target, id: `change:${crypto.randomUUID()}`, state: 'Proposal', title, time, minutes, day: newDay, replaces: target.id, changeKind: renamed || cover.coverIds ? 'update' : 'move', ...(cover.coverIds ? { coverIds: cover.coverIds } : {}), ...(explicitTime || retime ? { pinned: true } : {}) };
+      const moved: PlanBlock = { ...target, id: `change:${crypto.randomUUID()}`, state: 'Proposal', title, time, minutes, day: newDay, replaces: target.id, changeKind: renamed || cover.coverIds ? 'update' : 'move', ...(cover.coverIds ? { coverIds: cover.coverIds } : {}), ...(explicitTime || retime ? { pinned: true } : {}), ...(finishByOf(c) ? { finishBy: finishByOf(c) } : {}) };
       if (explicitTime) statedCards.add(moved.id);
       mayOverlap.set(moved.id, c.overlapOk);
       if (auto && !explicitTime) autoPlaced.add(moved.id);
@@ -1376,8 +1430,11 @@ export async function askSoma(opts: {
       if (exact) { [p.start, p.end] = exact.time.split('–'); blockDay = exact.day; timed = true; auto = false; explicitTime = true; }
       placingRank = rankOf(existing?.todoId);
       if (auto) {
-        const got = place(blockDay, length ?? 60, p.after, p.before, existing?.id, { split: p.split === true ? true : p.split === false ? false : undefined, fill: p.fill === true, overlapOk: p.overlapOk, night: fromNow.has(p) }, title, existing?.todoId, coverIds);
+        placingHard = hardBy.get(p)?.abs;
+        const got = place(blockDay, length ?? 60, p.after, p.before, existing?.id, { split: p.split === true ? true : p.split === false ? false : undefined, fill: p.fill === true, overlapOk: p.overlapOk, night: fromNow.has(p), hard: hardBy.has(p) }, title, existing?.todoId, coverIds);
+        placingHard = undefined;
         if (typeof got === 'string') { questions.push(`${title}: ${got}`); return; }
+        got.note = withNote(got.note, hardNote(p));
         const spot = got.spot; room = got;
         if (spot.splitToFit) splitOffers.push(title);
         [p.start, p.end] = spot.time.split('–'); blockDay = spot.day; timed = true; extra = spot.extra;
@@ -1386,7 +1443,7 @@ export async function askSoma(opts: {
         const time = timed ? `${p.start}–${p.end}` : '';
         if (time === existing.time) { room?.restore?.(); folded.push(`"${title}" is already in the plan${time ? ` at ${formatClockRange(time)}` : ' and unscheduled'}; nothing to add`); return; }
         const was = existing.time ? formatClockRange(existing.time) : 'unscheduled';
-        const moved: PlanBlock = { ...existing, id: `change:${crypto.randomUUID()}`, state: 'Proposal', time, minutes: timed ? spanMinutes(p.start as string, p.end as string) : 0, day: blockDay, replaces: existing.id, changeKind: 'move', note: time ? `Moves from ${was}` : `Takes this off the schedule (was ${was})`, ...(explicitTime || time ? { pinned: true } : {}), ...(cover.coverIds ? { coverIds: cover.coverIds } : {}) };
+        const moved: PlanBlock = { ...existing, id: `change:${crypto.randomUUID()}`, state: 'Proposal', time, minutes: timed ? spanMinutes(p.start as string, p.end as string) : 0, day: blockDay, replaces: existing.id, changeKind: 'move', note: time ? `Moves from ${was}` : `Takes this off the schedule (was ${was})`, ...(explicitTime || time ? { pinned: true } : {}), ...(cover.coverIds ? { coverIds: cover.coverIds } : {}), ...(finishByOf(p) ? { finishBy: finishByOf(p) } : {}) };
         if (auto) autoPlaced.add(moved.id);
         mayOverlap.set(moved.id, p.overlapOk);
         if (extra) { moved.extra = extra; moved.note = withNote(moved.note, extraNote({ day: blockDay, time, extra })); }
@@ -1399,11 +1456,11 @@ export async function askSoma(opts: {
         catch (err) { room?.restore?.(); rejected.push(`Move ${title}: ${err instanceof Error ? err.message : 'could not be moved.'}`); }
         return;
       }
-      const estimate = !timed && typeof p.minutes === 'number' && Number.isFinite(p.minutes) ? Math.min(600, Math.max(5, Math.round(p.minutes))) : undefined;
+      const estimate = !timed ? lengthOf(p.minutes) : undefined;
       const blockId = `proposal:${crypto.randomUUID()}`;
       if (auto) autoPlaced.add(blockId);
       mayOverlap.set(blockId, p.overlapOk);
-      const block: PlanBlock = { id: blockId, title, subject: p.subject.trim(), time: timed ? `${p.start}–${p.end}` : '', minutes: timed ? spanMinutes(p.start as string, p.end as string) : 0, color: 'blue', state: 'Proposal', day: blockDay, ...(estimate ? { estimatedMinutes: estimate, note: `About ${estimate} min` } : {}), ...(explicitTime ? { pinned: true } : {}) };
+      const block: PlanBlock = { id: blockId, title, subject: p.subject.trim(), time: timed ? `${p.start}–${p.end}` : '', minutes: timed ? spanMinutes(p.start as string, p.end as string) : 0, color: 'blue', state: 'Proposal', day: blockDay, ...(estimate ? { estimatedMinutes: estimate, note: `About ${estimate} min` } : {}), ...(explicitTime ? { pinned: true } : {}), ...(finishByOf(p) ? { finishBy: finishByOf(p) } : {}) };
       if (cover.coverIds) { block.coverIds = cover.coverIds; block.note = withNote(cover.note, block.note); }
       if (extra) { block.extra = extra; block.note = withNote(block.note, extraNote({ day: blockDay, time: block.time, extra })); }
       // An unscheduled block occupies no time, so there is nothing to validate it against.
@@ -1673,7 +1730,12 @@ function placeAgain(userId: string, origin: Date, block: PlanBlock, fresh: Snaps
   if (fresh.calendarError) throw err instanceof Error ? err : new Error(fresh.calendarError);
   const settings = storage.getSomaSettings();
   const now = new Date();
-  const length = block.time ? spanMinutes(...block.time.split('–') as [string, string]) : block.minutes || 60;
+  // Every piece of a split card, not just the first (2026-11-30: placing a
+  // 3-hour card again kept only its first hour).
+  const span = (t: string) => spanMinutes(...t.split('–') as [string, string]);
+  const length = (block.time ? span(block.time) : block.minutes || 60) + (block.extra ?? []).reduce((n, x) => n + (x.time ? span(x.time) : 0), 0);
+  // A time the student gave isn't Soma's to change: they're asked instead.
+  if (block.pinned && !block.changeKind) throw new Error(`The time you gave for "${block.title}" is taken or over now. Dismiss it, or tell Soma the new time.`);
   const skipped = skippedKeys(userId);
   const own = new Set<string | number>([block.id, ...(block.bumps ?? [])]);
   // Other cards still waiting keep their spots: placing over one would only move the problem.
@@ -1690,26 +1752,45 @@ function placeAgain(userId: string, origin: Date, block: PlanBlock, fresh: Snaps
   const last = todo ? todoLastDay({ ...todo, dueDate: deadlineOf(todo) ?? undefined }, localDate(now)) : null;
   const weekdayOf = (d: number) => dateAt(origin, d).toLocaleDateString('en-US', { weekday: 'short' });
   const from = Math.max(0, block.day);
-  for (let d = from; d < 7; d++) {
-    if (last && localDate(dateAt(origin, d)) > last) break;
-    const slot = (free[d]?.free ?? []).map(rangeOf).find(([a, z]) => z - Math.ceil(a / 5) * 5 >= length);
-    if (!slot) continue;
-    const start = Math.ceil(slot[0] / 5) * 5;
-    const time = `${clockOf(start % 1440)}–${clockOf((start + length) % 1440)}`;
-    const day = d + Math.floor(start / 1440);
-    const range = formatClockRange(time);
-    const sameDay = day === block.day;
+  // Its deadline, to the minute: the one the student named, else the task's due time.
+  const zero = new Date(origin); zero.setHours(0, 0, 0, 0);
+  const limit = Math.min(dueAbsOf(block.finishBy, zero), todo ? dueAbsOf(deadlineOf(todo), zero) : Infinity);
+  const minPiece = minPieceOf(settings);
+  const open = free.flatMap((f, d) => f.free.map(rangeOf).map(([a, z]): [number, number] => [d * 1440 + Math.ceil(a / 5) * 5, Math.min(d * 1440 + z, limit)]))
+    .filter(([a, z]) => z > a && Math.floor(a / 1440) >= from && (!last || localDate(dateAt(origin, Math.floor(a / 1440))) <= last));
+  // One piece if a slot holds it; else pieces of at least the smallest piece, in order.
+  let pieces: [number, number][] = [];
+  const whole = open.find(([a, z]) => z - a >= length);
+  if (whole) pieces = [[whole[0], whole[0] + length]];
+  else {
+    let left = length;
+    for (const [a, z] of open) {
+      if (left <= 0) break;
+      let take = Math.min(left, z - a, 240);
+      if (left - take > 0 && left - take < minPiece) take = left - minPiece;
+      if (take < minPiece) continue;
+      pieces.push([a, a + take]); left -= take;
+    }
+    if (left > 0) pieces = [];
+  }
+  if (pieces.length) {
+    const timeOf = ([a, z]: [number, number]) => `${clockOf(a % 1440)}–${clockOf(z % 1440)}`;
+    const [first, ...rest] = pieces;
+    const time = timeOf(first);
+    const day = Math.floor(first[0] / 1440);
+    const range = pieces.map(x => formatClockRange(timeOf(x))).join(', ');
+    const sameDay = pieces.every(([a]) => Math.floor(a / 1440) === Math.max(0, block.day));
     const note = sameDay ? `Placed again at ${range}: the earlier time was taken` : `No room left ${block.day <= 0 ? 'today' : weekdayOf(block.day)}. Put it ${weekdayOf(day)} ${range}?`;
     for (const b of block.bumps ?? []) resolveProposal(userId, b, 'dismissed');
     updateProposals(userId, items => items.map(p => p.id !== block.id ? p : {
-      ...p, day, time, minutes: length, note, extra: undefined, bumps: undefined, needs: undefined, keepBoth: undefined,
+      ...p, day, time, minutes: span(time), note: block.finishBy ? `${note} · still before your deadline` : note, extra: rest.length ? rest.map(x => ({ day: Math.floor(x[0] / 1440), time: timeOf(x) })) : undefined, bumps: undefined, needs: undefined, keepBoth: undefined,
       ...(target ? { base: { day: target.day, time: target.time } } : {}),
     }));
     throw new PlacedAgain(sameDay
       ? `Your plan changed since Soma suggested this, so "${block.title}" now fits ${range}. Accept again to keep it.`
       : `There's no room left ${block.day <= 0 ? 'today' : `on ${weekdayOf(block.day)}`} for "${block.title}". Put it ${weekdayOf(day)} ${range}? It's waiting on ${weekdayOf(day)}: accept it there, or Accept all.`);
   }
-  throw new Error(`There's no open ${length}-minute time for "${block.title}" before it's due. Dismiss it, or ask Soma for another time.`);
+  throw new Error(`There's no open ${length}-minute time for "${block.title}" before ${block.finishBy ? 'the deadline you gave' : 'it\'s due'}. Dismiss it, or ask Soma for another time.`);
 }
 /** Whether a time on `day` (from origin) is already over. */
 function isOver(origin: Date, day: number, time: string) {
@@ -1838,6 +1919,12 @@ export async function applyProposal(userId: string, origin: Date, block: PlanBlo
       }
       if (opts.check) return;
       const todoId = await savePlanBlock(userId, origin, edited, fresh);
+      // What changed (moveLog.ts): a move the student accepted, and what it was for.
+      if (retimed && target.time) {
+        const at = (day: number, t: string, end = false) => { const [a, z] = rangeOf(t); const d = dateAt(origin, day); d.setHours(0, end ? (z < a ? z + 1440 : z) : a, 0, 0); return d.toISOString(); };
+        const forWhat = /to make room for "([^"]+)"/.exec(block.note ?? '')?.[1];
+        void logMoves(userId, [{ title: block.title, todoId, sessionId: target.sessionId, from: { start: at(target.day, target.time), end: at(target.day, target.time, true) }, to: { start: at(edited.day, edited.time), end: at(edited.day, edited.time, true) }, trigger: 'chat', status: 'moved', reason: forWhat ? `Made room for "${forWhat}" (you accepted it)` : 'You accepted this move from Soma' }]);
+      }
       if (block.pinned && edited.time) {
         pinBlock(userId, pinKey(todoId, localDate(dateAt(origin, edited.day)), edited.time.split('–')[0]));
         // On every device, so the scheduler there leaves it too. Before task_scheduler_migration.sql the browser pin still holds.
