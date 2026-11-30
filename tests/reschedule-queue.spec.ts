@@ -89,6 +89,16 @@ test('nothing runs at the same time, and one failing run doesn\'t stop the rest'
   expect(q.state()).toEqual({ running: null, waiting: [] });
 });
 
+test('when a run is announced, the queue no longer counts it as running', async () => {
+  // The dashboard's reclaim waits while the scheduler runs and checks again
+  // when it hears the run is over; it saw "still running" and waited for a
+  // minute (tests/reclaim-ui.spec.ts caught it).
+  const seen: (string | null)[] = [];
+  const q = createRescheduleQueue({ scheduler: async () => 'done', onRun: () => seen.push(q.state().running) });
+  await q.enqueue({ kind: 'scheduler', userId: 'u' });
+  expect(seen).toEqual([null]);
+});
+
 test('a non-scheduler trigger without its work is refused', async () => {
   const q = createRescheduleQueue({ scheduler: async () => 'x' });
   await expect(q.enqueue({ kind: 'hours', userId: 'u' })).rejects.toThrow(/needs its work/);

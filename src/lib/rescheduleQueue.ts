@@ -97,16 +97,19 @@ export function createRescheduleQueue(opts: QueueOptions): RescheduleQueue {
     for (let entry = next(); entry; entry = next()) {
       running = entry;
       const e = entry;
+      // `running` is cleared before anyone hears the run is over: a listener
+      // that checks the queue then (the dashboard's reclaim) must not see
+      // this run as still going, or it waits for a run that never comes.
+      let outcome: { result?: unknown; error?: unknown; failed: boolean };
       try {
-        const result = await lock(e.userId, () => e.run ? e.run() : opts.scheduler(e.userId, e.reasons));
-        for (const w of e.waiters) w.resolve(result);
-        opts.onRun?.({ kind: e.kind, userId: e.userId, reasons: e.reasons, result });
+        outcome = { result: await lock(e.userId, () => e.run ? e.run() : opts.scheduler(e.userId, e.reasons)), failed: false };
       } catch (error) {
-        for (const w of e.waiters) w.reject(error);
-        opts.onRun?.({ kind: e.kind, userId: e.userId, reasons: e.reasons, error });
-      } finally {
-        running = null;
+        outcome = { error, failed: true };
       }
+      running = null;
+      for (const w of e.waiters) outcome.failed ? w.reject(outcome.error) : w.resolve(outcome.result);
+      try { opts.onRun?.({ kind: e.kind, userId: e.userId, reasons: e.reasons, ...(outcome.failed ? { error: outcome.error } : { result: outcome.result }) }); }
+      catch { /* a listener's error never stops the queue */ }
     }
     active = false;
   }
