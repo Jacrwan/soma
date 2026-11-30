@@ -33,10 +33,11 @@ async function mock(context: BrowserContext, tables: Record<string, Row[]>, opts
       return route.fulfill({ json: null });
     }
     if (req.method() === 'GET') {
-      // Reading sittings takes a while, so two tabs that don't wait for each other both read "none".
-      if (table === 'todo_sessions' && opts.slowSessions) await new Promise(r => setTimeout(r, opts.slowSessions));
       let rows = state.tables[table] ?? [];
       for (const k of ['id', 'todo_id', 'date']) { const f = url.searchParams.get(k); if (f?.startsWith('eq.')) rows = rows.filter(r => String(r[k]) === f.slice(3)); }
+      // Reading sittings takes a while, and answers with what was there when
+      // it started: two tabs that don't wait for each other both read "none".
+      if (table === 'todo_sessions' && opts.slowSessions) await new Promise(r => setTimeout(r, opts.slowSessions));
       return route.fulfill({ json: req.headers().accept?.includes('vnd.pgrst.object') ? rows[0] ?? null : rows });
     }
     if (req.method() === 'POST') {
@@ -83,7 +84,7 @@ test('two tabs opening Tasks at once place a new task once, not twice', async ({
   // both read "no sittings yet", and both saved one.
   const state = await mock(context, {
     todos: [{ id: 'essay', user_id: account.id, text: 'Essay draft', status: 'nothing', subject_id: 'cs', date: offset(0), due_date: offset(5), estimated_minutes: 60, auto_schedule: true, assignment_id: null }],
-  }, { slowSessions: 400 });
+  }, { slowSessions: 1500 });
   const a: Page = await context.newPage(), b: Page = await context.newPage();
   await Promise.all([a.goto('/tasks'), b.goto('/tasks')]);
   for (const p of [a, b]) await expect(p.getByRole('listitem').filter({ hasText: 'Essay draft' }).getByText(/^Next:/)).toBeVisible({ timeout: 15_000 });
