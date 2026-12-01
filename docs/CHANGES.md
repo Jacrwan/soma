@@ -9,6 +9,51 @@ still needed.
 
 ---
 
+## 2026-11-30 (Soma can uncheck work, and checks off what the student says is finished)
+
+**Why:** the owner asked for the AI to "check off uncheck stuff", as a manager
+inside Soma that can do what a tap does. In a live chat, "yeah i finished
+checkpoint 2" got no check-off at all: the prompt only said to use "complete"
+when the student says it's finished, and the model just acknowledged it.
+
+**What:**
+- New change `{"action":"reopen","id":…}` takes a check back. The model's
+  "uncheck", "uncomplete", "undone", "incomplete" and "undo" are read as
+  reopen, and "check" as complete. On Accept the task (and its same-named
+  blocks, sections and Canvas status, via `setTaskStatus`) goes back to
+  in progress if it has logged time, or to not started. Unchecking something
+  that isn't checked off proposes nothing. The card reads "Not done · uncheck"
+  (AI tab: "Mark not done").
+- Prompt: whenever the student says something is finished or done, or asks for
+  a check-off, Soma sends "complete" in that same reply and says so. It never
+  checks off or unchecks anything the student didn't name.
+- lastWeek entries now carry ids on work that was checked off or has logged
+  time, so "uncheck yesterday's essay" or "I finished Thursday's set" can reach
+  them. Before, only yesterday's missed blocks had ids.
+- Both still wait for Accept, like every Soma change (docs/CLAUDE.md: AI
+  actions are confirmed before anything is saved).
+
+**Where:** `src/lib/assistant.ts` (INSTRUCTIONS, ACTIONS, change merging,
+doChange, applyProposal, lastWeek ids); card labels in `DashboardV2.tsx`,
+`LiveDashboard.tsx`, `AITab.tsx`; `PlanBlock.changeKind` in `PlanEditor.tsx`.
+
+**Not done:** habits and reading sections can't be checked or unchecked by Soma
+yet (sections can be marked read with "progress", not unmarked). Soma also can't
+uncheck work older than seven days. The Claude connector is unchanged.
+
+**Tests:** `tests/ai-check-off.spec.ts` (5). Four fail on the code before this
+change; "unchecking something not checked off proposes nothing" passes on old
+and new code alike and guards it.
+One test changed on purpose: `ai-past-work.spec.ts` › "a chat carried past
+midnight reads yesterday as yesterday" now expects the checked-off catch-up line
+to start with its id; the rest of the line is still matched exactly. Full run:
+940 passed, 1 failed (`ai-load-limit` › "documents that never load", already
+broken).
+
+**Setup:** none.
+
+---
+
 ## 2026-11-30 (One reschedule queue: every mover goes through `reschedule(trigger)`, in one order)
 
 - **Why:** the owner: rescheduling "didn't happen or went somewhere I didn't

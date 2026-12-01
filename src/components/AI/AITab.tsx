@@ -137,6 +137,7 @@ function ProposalCard({
     const d = dateAt(new Date(), p.day).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
     if (p.changeKind === 'remove') return `Delete · ${d}`;
     if (p.changeKind === 'complete') return 'Mark done';
+    if (p.changeKind === 'reopen') return 'Mark not done';
     return `${p.time ? formatClockRange(p.time) : 'Any time'} · ${d}`;
   };
   return (
