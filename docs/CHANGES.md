@@ -9,6 +9,47 @@ still needed.
 
 ---
 
+## 2026-11-30 (Check-off is per block; course change moves logged time; Done leaves Deadlines; undated work listed)
+
+- **Why:** the owner: "marking one block of multiple same named blocks
+  shouldnt mark the rest as complete"; a block moved from Personal to Physics
+  still showed as Personal on the calendar; a Canvas item set to Done
+  ("Oral Presentations") stayed under Overdue on Deadlines.
+- **What:**
+  - Same-named blocks no longer check off together (reverses 2026-10-04).
+    `setTaskStatus` (`liveData.ts`) changes only the task given; its sections
+    and Canvas assignment still follow. `sameTask` is gone, and so is the
+    "done twin" rule that hid an open same-named copy (`taskBlocks`,
+    `assistant.ts` matching, `catchUp.ts`): an open copy is open work now.
+  - Changing a block's course moves its logged Focus time with it
+    (`moveLoggedTime` in `courseItems.ts`, called from `savePlanBlock`). The
+    calendar and Insights draw logged time by its own course, so before this
+    the time stayed under the old course. Same guard as a rename: not when
+    another task in the old course has the same title.
+  - Deadlines: a Canvas item counts as done when its status is done (the
+    student's own status, else Canvas's) or it was cleared. A Done set on the
+    dashboard or by Soma sets the status without clearing, and the item
+    stayed in the active list showing "Done".
+- **Where:** `src/components/DashboardV2/liveData.ts`, `src/lib/courseItems.ts`,
+  `src/lib/assistant.ts`, `src/lib/catchUp.ts`,
+  `src/components/Deadlines/DeadlinesTab.tsx`, `src/lib/canvasDeepSync.ts`.
+- **Tests:** tests/live-dashboard.spec.ts (check-off leaves same-named blocks
+  alone), tests/session-times-and-calendar.spec.ts (course change moves logged
+  time), tests/canvas-extension.spec.ts (marked done elsewhere leaves the list),
+  tests/catch-up.spec.ts and tests/ai-whole-day.spec.ts (an open same-named copy
+  is open work; these used to test the reverse).
+  Full run: 932 passed; `ai-load-limit.spec.ts:31` fails on master too (pre-existing).
+- **Setup:** none. Time logged before this fix stays under the old course: set
+  the block's course to Personal and back to the new course, and it moves.
+  - Deadlines: Canvas work with no due date gets a "No due date" group at the
+    end (`undatedWork` in `canvasDeepSync.ts`). Physics 5A HW10 has no date
+    on bCourses (`due_at: null`), and every page skipped it. Listed only when
+    not handed in, graded or excused, and only from courses with dated work in
+    the last 60 days or ahead (orientation and training courses stay out).
+    Kept out of `mergeDeepSync`, whose readers all count on a date; the
+    dashboard (by day) still doesn't show undated work.
+  **Test:** tests/canvas-extension.spec.ts (undated work under No due date).
+
 ## 2026-11-30 (One reschedule queue: every mover goes through `reschedule(trigger)`, in one order)
 
 - **Why:** the owner: rescheduling "didn't happen or went somewhere I didn't

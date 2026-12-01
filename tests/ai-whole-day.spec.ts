@@ -172,7 +172,9 @@ test('every Soma reply uses the larger model, not only planning ones', async ({ 
   expect(model).toBe('sonnet');
 });
 
-test('a leftover copy of finished work is not offered as an open task', async ({ page }) => {
+// 2026-11-30: each block is its own work (the owner reversed checking same-named
+// blocks off together), so an open same-named copy is offered as open.
+test('an open copy of finished work is still offered as an open task', async ({ page }) => {
   const r = reply(() => ({ reply: 'ok' }));
   await setup(page, r.fn, d => {
     d.todos.push(
@@ -182,7 +184,7 @@ test('a leftover copy of finished work is not offered as an open task', async ({
   });
   await ask(page, 'what do i have left');
   await expect(page.getByRole('log')).toContainText('ok');
-  expect(lines(r.seen[0].tasks).join('\n')).not.toContain('Math 53 Homework — Chapters 13.1, 13.2, 14.1, 14.2');
+  expect(lines(r.seen[0].tasks).join('\n')).toContain('Math 53 Homework — Chapters 13.1, 13.2, 14.1, 14.2');
 });
 
 // Reported 2026-10-08 at 7 PM: "gotta study for my computer science midterm

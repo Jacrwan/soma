@@ -5,7 +5,7 @@ import { fetchAggregatedEvents } from '../../lib/googleCalendarConnections';
 import type { Subject, Todo, TodoSession, GoogleCalendarEvent } from '../../types';
 import { asTodoKind } from '../../types';
 import type { PlanBlock } from './PlanEditor';
-import { loadCourseItems, coveredBy, markDone, renameLoggedTime, type CourseItem } from '../../lib/courseItems';
+import { loadCourseItems, coveredBy, markDone, renameLoggedTime, moveLoggedTime, type CourseItem } from '../../lib/courseItems';
 import { rangeOf, spanMinutes } from '../../lib/clockRange';
 import { sameWork, subjectForCourse } from '../../lib/canvasDeepSync';
 import { isManaged } from '../../lib/taskScheduler';
@@ -140,31 +140,18 @@ export async function readPlan(userId:string,origin:Date,startDay=0,days=7):Prom
  */
 export function taskBlocks(snapshot:Pick<Snapshot,'blocks'|'todos'|'subjects'>):LiveBlock[] {
  const planned=new Set(snapshot.blocks.map(b=>b.todoId).filter(Boolean));
- // A copy left open after its same-named twin was checked off (before those
- // checked off together) is done work: Soma put finished homework back on the plan.
- const doneTwin=(t:Todo)=>sameTask(snapshot,t).some(x=>x.id!==t.id && x.status==='done');
- return snapshot.todos.filter(t=>t.status!=='done' && !planned.has(t.id) && !doneTwin(t)).map(t=>({id:t.id,todoId:t.id,subjectId:t.subjectId,title:t.text,subject:snapshot.subjects.find(s=>s.id===t.subjectId)?.name??'Personal',time:'',minutes:0,color:'blue',state:t.status==='in_progress' ? 'Partially completed' : 'Planned',day:0}));
+ // Each block is its own work since 2026-11-30: a same-named copy that is still open is still to do.
+ return snapshot.todos.filter(t=>t.status!=='done' && !planned.has(t.id)).map(t=>({id:t.id,todoId:t.id,subjectId:t.subjectId,title:t.text,subject:snapshot.subjects.find(s=>s.id===t.subjectId)?.name??'Personal',time:'',minutes:0,color:'blue',state:t.status==='in_progress' ? 'Partially completed' : 'Planned',day:0}));
 }
 /**
- * Blocks with the same title in the same course are one piece of work, the way
- * their logged time already is: checking off "CS 61A Lecture Review" on one day
- * checks off its other blocks, past or future, and unchecking undoes them all.
- * Personal blocks and commitments ("Gym") repeat without being the same task,
- * so they stay one block each.
+ * Set one task's status: its reading-list sections and any Canvas assignment
+ * it belongs to follow. Same-named blocks in the course used to follow too
+ * (2026-10-04); the owner reversed that on 2026-11-30: checking off one
+ * "Lecture review" must not check off the others.
  */
-// Case, spacing and punctuation don't make it different work: "Homework - Ch 13" is "Homework — Ch 13".
-const taskKey=(t:Todo)=>JSON.stringify([t.subjectId,t.text.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()]);
-export function sameTask(snapshot:Pick<Snapshot,'todos'|'subjects'>,todo:Todo):Todo[] {
- const subject=snapshot.subjects.find(s=>s.id===todo.subjectId);
- if(!subject || ['personal',commitmentSubject.toLowerCase()].includes(subject.name.toLowerCase()))return [todo];
- const key=taskKey(todo);
- return [todo,...snapshot.todos.filter(t=>t.id!==todo.id && taskKey(t)===key)];
-}
-/** Set a task's status, and its same-named blocks' (see sameTask): their
- *  reading-list sections and any Canvas assignment they belong to follow. */
 export async function setTaskStatus(userId:string,snapshot:Pick<Snapshot,'todos'|'subjects'|'items'>,todo:Todo,status:Todo['status'],save=true) {
- const group=sameTask(snapshot,todo).filter(t=>t.id===todo.id || t.status!==status);
- for(const t of group)if(save || t.id!==todo.id)await storage.saveTodo({...t,status});
+ const group=[todo];
+ if(save)await storage.saveTodo({...todo,status});
  // Checking a block off is what marks its sections read; unchecking takes that back.
  const covered=group.flatMap(t=>coveredBy(snapshot.items,t.id));
  if(status==='done')await markDone(userId,covered.filter(i=>!i.doneAt).map(i=>i.id));
@@ -233,12 +220,14 @@ export async function savePlanBlock(userId:string,origin:Date,block:PlanBlock,sn
  const kept=split ? (offDeadline ? {} : {kind:previous!.kind}) : previous;
  const todo:Todo={...kept,id:split ? crypto.randomUUID() : previous?.id??crypto.randomUUID(),text:block.title,subjectId:subject.id,status:block.state==='Completed' ? 'done' : block.state==='Partially completed' ? 'in_progress' : 'nothing',date:movedDay || split ? localDate(dateAt(origin,block.day)) : previous?.date??localDate(dateAt(origin,block.day)),estimatedMinutes:split ? block.minutes || undefined : previous?.estimatedMinutes??(block.estimatedMinutes || block.minutes)};
  await storage.saveTodo(todo);
- // Checked off (or unchecked) in the editor: its same-named blocks follow.
+ // Checked off (or unchecked) in the editor: its sections and Canvas assignment follow.
  if(previous && !split && previous.status!==todo.status)await setTaskStatus(userId,snapshot,previous,todo.status,false);
  // Logged time is found by title. A rename used to leave it under the old one:
  // the dashboard still spread it over the day's blocks, but Insights lost it
  // from the task. Not when another task shares the old title; that time is theirs too.
  if(previous && !split && previous.text!==todo.text && previous.subjectId && previous.subjectId===todo.subjectId && !snapshot.todos.some(t=>t.id!==previous.id && t.text===previous.text && t.subjectId===previous.subjectId))await renameLoggedTime(userId,previous.subjectId,previous.text,todo.text);
+ // Moved to another course: its logged time goes too, or the calendar and Insights keep it under the old one.
+ else if(previous && !split && previous.subjectId && previous.subjectId!==todo.subjectId && !snapshot.todos.some(t=>t.id!==previous.id && t.text===previous.text && t.subjectId===previous.subjectId))await moveLoggedTime(userId,previous.subjectId,previous.text,subject.id,subject.name,todo.text);
  try {
   if(!block.time && original?.sessionId){const {error}=await supabase.from('todo_sessions').delete().eq('id',original.sessionId).eq('user_id',userId);if(error)throw new Error(error.message);}
   if(block.time){const [start,end]=block.time.split('–');const date=localDate(dateAt(origin,block.day));const existing=snapshot.sessions.find(s=>s.id===original?.sessionId);/* Same time on another day is a move: only the same day and time keeps what's stored. */const unchanged=existing && original?.time===block.time && original?.day===block.day;await checkedWrite('todo_sessions',{id:original?.sessionId??crypto.randomUUID(),user_id:userId,todo_id:todo.id,date:unchanged ? existing.date : date,start_time:unchanged ? existing.startTime : new Date(`${date}T${start}:00`).toISOString(),end_time:unchanged ? existing.endTime : new Date(new Date(`${date}T${start}:00`).getTime()+spanMinutes(start,end)*60000).toISOString()});}

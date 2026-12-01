@@ -264,6 +264,19 @@ export function splitRanges(items: DraftItem[]): DraftItem[] {
   return out;
 }
 
+/**
+ * Keep recorded study time attached to a task moved to another course (and
+ * maybe renamed). The calendar and Insights draw logged time by its own course,
+ * so a block moved from Personal to Physics still showed its time as Personal
+ * (2026-11-30).
+ */
+export async function moveLoggedTime(userId: string, fromSubjectId: string, from: string, toSubjectId: string, toSubjectName: string, to: string) {
+  if (fromSubjectId === toSubjectId && from === to) return;
+  const { error } = await supabase.from('timer_sessions').update({ subject_id: toSubjectId, subject_name: toSubjectName, task_text: to }).eq('user_id', userId).eq('subject_id', fromSubjectId).eq('task_text', from);
+  if (error) throw new Error('The new course saved, but its recorded study time did not move with it. Please retry.');
+  window.dispatchEvent(new Event('soma_insights_changed'));
+}
+
 /** Keep recorded study time attached to a task whose title changed. */
 export async function renameLoggedTime(userId: string, subjectId: string, from: string, to: string) {
   if (from === to) return;

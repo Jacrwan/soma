@@ -20,7 +20,7 @@ const iso=(time:string)=>new Date(`${date}T${time}:00`).toISOString();
 
 async function setup(page:Page,{todos=[] as Record<string,unknown>[]}={}){
  const state={tables:{
-  subjects:[{id:'biology',user_id:account.id,name:'Biology',color:'#66bb6a',archived:false}],
+  subjects:[{id:'biology',user_id:account.id,name:'Biology',color:'#66bb6a',archived:false},{id:'physics',user_id:account.id,name:'Physics',color:'#42a5f5',archived:false}],
   todos:[{id:'review',user_id:account.id,text:'Cell review',subject_id:'biology',status:'nothing',date,estimated_minutes:45},...todos],
   todo_sessions:[{id:'review-slot',user_id:account.id,todo_id:'review',date,start_time:iso('09:00'),end_time:iso('09:45')}],
   // One recorded session, with the clock times the timer writes.
@@ -44,8 +44,9 @@ async function setup(page:Page,{todos=[] as Record<string,unknown>[]}={}){
    const row=req.postDataJSON();const items=Array.isArray(row)?row:[row];
    for(const item of items){const cur=state.tables[table]??[];state.tables[table]=[...cur.filter(r=>table==='active_timer'?r.user_id!==item.user_id:r.id!==item.id),item];}
   }else if(req.method()==='PATCH'){
-   const id=url.searchParams.get('id')?.slice(3);const body=req.postDataJSON();
-   state.tables[table]=(state.tables[table]??[]).map(r=>r.id===id?{...r,...body}:r);
+   // Every eq filter must match: by id, or by user, course and title (logged time following its task).
+   const eqs=[...url.searchParams].filter(([,v])=>v.startsWith('eq.')).map(([k,v])=>[k,v.slice(3)]);const body=req.postDataJSON();
+   state.tables[table]=(state.tables[table]??[]).map(r=>eqs.length && eqs.every(([k,v])=>String(r[k])===v)?{...r,...body}:r);
   }else if(req.method()==='DELETE'){
    const id=url.searchParams.get('id')?.slice(3);
    state.tables[table]=id?(state.tables[table]??[]).filter(r=>r.id!==id):[];
@@ -283,6 +284,17 @@ test('a correction reaches the calendar',async({page})=>{
  const top=await block.evaluate(el=>el.getBoundingClientRect().top);
  const eight=await page.getByText('8 AM').first().evaluate(el=>el.getBoundingClientRect().top);
  expect(top).toBeGreaterThan(eight);
+});
+
+// 2026-11-30: a block moved from Personal to Physics kept its logged time
+// under Personal, so the calendar and Insights still showed Personal.
+test('changing a block\'s course moves its logged time to that course',async({page})=>{
+ const state=await setup(page);
+ await openEditor(page);
+ await page.getByLabel('Subject',{exact:true}).selectOption('Physics');
+ await page.getByRole('button',{name:'Save block',exact:true}).click();
+ await expect.poll(()=>state.tables.todos.find(t=>t.id==='review')?.subject_id).toBe('physics');
+ await expect.poll(()=>state.tables.timer_sessions.find(t=>t.id==='real')).toMatchObject({subject_id:'physics',subject_name:'Physics',task_text:'Cell review'});
 });
 
 test('a session added by hand appears on the calendar',async({page})=>{

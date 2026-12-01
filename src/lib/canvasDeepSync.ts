@@ -365,6 +365,26 @@ export function mergeDeepSync(feed: CanvasAssignment[], snapshots = getLocalSnap
   return merged;
 }
 
+/**
+ * Canvas work with no due date that isn't handed in, graded or excused
+ * (2026-11-30: Physics HW10 had no date on bCourses, so no page showed it).
+ * Only from courses with dated work in the last 60 days or ahead, so
+ * orientation and training courses don't fill the list. Kept apart from
+ * mergeDeepSync: every reader of that list counts on a due date.
+ */
+export function undatedWork(snapshots = getLocalSnapshots(), now = new Date()): CanvasAssignment[] {
+  const out: CanvasAssignment[] = [];
+  const since = now.getTime() - 60 * 86_400_000;
+  for (const s of canvasSnapshots(snapshots)) {
+    const active = new Set(s.assignments.filter(a => a.dueAt && Date.parse(a.dueAt) >= since).map(a => a.courseId));
+    for (const a of s.assignments) {
+      if (a.dueAt || isTurnedIn(a) || a.score != null || !active.has(a.courseId)) continue;
+      out.push(enrich(undefined, a, s));
+    }
+  }
+  return out;
+}
+
 // ── Gradescope ──────────────────────────────────────────────────────────────
 
 // Departments spelled differently on the two sites.

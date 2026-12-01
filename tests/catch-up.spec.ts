@@ -29,16 +29,26 @@ test('a block that didn’t happen moves forward instead of making a copy; one w
   expect(plan.behind).toBe(1);
 });
 
-test('work already back on the plan, checked off, or done under the same name isn’t caught up again', () => {
+test('work already back on the plan or checked off isn’t caught up again', () => {
   const plan = buildCatchUp({
     snapshot: snap(
-      [block('s1', 't1', 'Reading 4.4', -2), block('s2', 't1', 'Reading 4.4', 1), block('s3', 't3', 'HW 6', -1), block('s4', 't4', 'Quiz prep', -1, { state: 'Completed' })],
-      [todo('t1', 'Reading 4.4'), todo('t3', 'HW 6'), todo('t3b', 'HW 6', { status: 'done' }), todo('t4', 'Quiz prep', { status: 'done' })],
+      [block('s1', 't1', 'Reading 4.4', -2), block('s2', 't1', 'Reading 4.4', 1), block('s4', 't4', 'Quiz prep', -1, { state: 'Completed' })],
+      [todo('t1', 'Reading 4.4'), todo('t4', 'Quiz prep', { status: 'done' })],
     ),
     assignments: [], settings, origin, now: morning,
   });
   expect(plan.planned).toEqual([]);
   expect(plan.skipped).toEqual([]);
+});
+
+// 2026-11-30: each block is its own work, so a same-named copy checked off
+// doesn't hide one that wasn't.
+test('a missed block is caught up even when a same-named copy is done', () => {
+  const plan = buildCatchUp({
+    snapshot: snap([block('s3', 't3', 'HW 6', -1)], [todo('t3', 'HW 6'), todo('t3b', 'HW 6', { status: 'done' })]),
+    assignments: [], settings, origin, now: morning,
+  });
+  expect(plan.planned.map(p => p.title)).toEqual(['HW 6']);
 });
 
 test('overdue goes first, then by due day, and what counts for more breaks a tie', () => {

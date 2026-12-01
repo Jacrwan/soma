@@ -83,8 +83,7 @@ function candidates({ snapshot, assignments, origin, now = new Date() }: CatchUp
   // Planned from today on (by task, or by name in the same course), or already done.
   const ahead = snapshot.blocks.filter(b => b.day >= 0 && !b.external && b.todoId);
   const plannedAhead = (t: Todo) => ahead.some(b => b.todoId === t.id || (b.subjectId === t.subjectId && norm(b.title) === norm(t.text)));
-  const doneTwin = (t: Todo) => snapshot.todos.some(x => x.id !== t.id && x.status === 'done' && x.subjectId === t.subjectId && norm(x.text) === norm(t.text));
-  const open = (t?: Todo): t is Todo => !!t && t.status !== 'done' && !doneTwin(t) && !plannedAhead(t);
+  const open = (t?: Todo): t is Todo => !!t && t.status !== 'done' && !plannedAhead(t);
   const seen = new Set<string>();
 
   // Blocks from the last week that didn't happen: not checked off, under 5 minutes logged.

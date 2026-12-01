@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { storage } from '../../lib/storage';
-import { subjectForCourse } from '../../lib/canvasDeepSync';
+import { subjectForCourse, undatedWork } from '../../lib/canvasDeepSync';
 import type { PlanTarget } from '../../lib/planIt';
 import { formatDateTime, useTimeFormat } from '../../lib/timeFormat';
 import { CanvasAssignment, Todo, TodoKind, isSubmittable } from '../../types';
@@ -355,7 +355,10 @@ export default function DeadlinesTab() {
     canvasCourseIds.map(([id], i) => [id, COURSE_COLORS[i % COURSE_COLORS.length]]),
   );
 
-  const canvasItems: Deadline[] = shownAssignments
+  // Canvas work with no due date (undatedWork) gets its own group at the end;
+  // dueKey '' keeps it out of the date groups.
+  const undatedAssignments = undatedWork().filter(a => !courseOf(a)?.archived && !assignments.some(x => x.id === a.id));
+  const canvasItems: Deadline[] = [...shownAssignments, ...undatedAssignments]
     .map(a => ({
       key: `canvas-${a.id}`,
       source: 'canvas' as const,
@@ -365,8 +368,8 @@ export default function DeadlinesTab() {
       courseName: courseOf(a)?.name ?? a.courseName,
       color: courseOf(a)?.color ?? courseColorMap[a.courseId] ?? '#888',
       plan: { key: `canvas-${a.id}`, title: a.name, subject: courseOf(a)?.name ?? a.courseName, subjectId: courseOf(a)?.id, color: 'blue', due: a.dueAt },
-      dueKey: dayKey(new Date(a.dueAt)),
-      dueLabel: fmtDueTime(a.dueAt),
+      dueKey: a.dueAt ? dayKey(new Date(a.dueAt)) : '',
+      dueLabel: a.dueAt ? fmtDueTime(a.dueAt) : 'No date',
       // A status the student set wins; otherwise what Canvas, Gradescope or
       // WebAssign say (handed in is done; WebAssign partly answered is in progress).
       status: (assignmentStatus[a.id] ?? a.status ?? 'not_started') as Status,
@@ -374,7 +377,7 @@ export default function DeadlinesTab() {
       ...(a.platform ? { platform: a.platform } : {}),
       ...(a.progress ? { progress: a.progress } : {}),
       ...(EXAM_NAME.test(a.name) ? { exam: true } : {}),
-      whenLabel: new Date(a.dueAt).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }),
+      whenLabel: a.dueAt ? new Date(a.dueAt).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'no due date',
     }));
 
   // A task imported from a course site already exists as a Canvas assignment
@@ -430,11 +433,13 @@ export default function DeadlinesTab() {
     a === NO_COURSE ? 1 : b === NO_COURSE ? -1 : a.localeCompare(b),
   );
 
-  // A Canvas item is done when the student cleared it, or when Canvas says it
-  // was handed in and the student hasn't set a status of their own.
+  // A Canvas item is done when the student cleared it, or when its status is
+  // done: the student's own status wins, else what Canvas says. A Done set
+  // on the dashboard or by Soma marks the status without clearing, and the item
+  // stayed under Overdue with "Done" showing (2026-11-30).
   const isDone = (item: Deadline) =>
     item.source === 'canvas'
-      ? !!clearedAssignments[item.canvasId!] || (assignmentStatus[item.canvasId!] === undefined && item.status === 'done')
+      ? !!clearedAssignments[item.canvasId!] || item.status === 'done'
       : item.status === 'done';
 
   const filtered = allItems
@@ -450,7 +455,9 @@ export default function DeadlinesTab() {
   // visible per row via its subject color and a filter above, instead of
   // owning the top-level grouping.
   const dateGroups = new Map<string, Deadline[]>();
+  const undatedShown = filtered.filter(i => !i.dueKey);
   for (const item of filtered) {
+    if (!item.dueKey) continue;
     if (!dateGroups.has(item.dueKey)) dateGroups.set(item.dueKey, []);
     dateGroups.get(item.dueKey)!.push(item);
   }
@@ -604,6 +611,17 @@ export default function DeadlinesTab() {
                     </div>
                   );
                 })}
+                {undatedShown.length > 0 && (
+                  <div className={styles.dateGroup} aria-label="No due date">
+                    <div className={styles.dateGroupHeader}>
+                      <span className={styles.dateGroupLabel}>No due date</span>
+                      <span className={styles.dateGroupCount}>{undatedShown.length}</span>
+                    </div>
+                    <div className={styles.assignmentList}>
+                      {undatedShown.map(renderRow)}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 

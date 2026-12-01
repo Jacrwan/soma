@@ -4,7 +4,7 @@
  * same kind of answer back — proposals the student accepts — so nothing can be
  * done in one that can't be done in the other. Only the chat UI around it differs.
  */
-import { readPlan, savePlanBlock, setTaskStatus, taskBlocks, deletePlanBlock, sameTask as twinsOf, dateAt, localDate, utcIso, type Snapshot } from '../components/DashboardV2/liveData';
+import { readPlan, savePlanBlock, setTaskStatus, taskBlocks, deletePlanBlock, dateAt, localDate, utcIso, type Snapshot } from '../components/DashboardV2/liveData';
 import type { PlanBlock } from '../components/DashboardV2/PlanEditor';
 import { validateProposal, freeTime, chunkSizes, SOMA_MAX_MINUTES, STATED_MAX_MINUTES } from './aiPlanning';
 import { storage } from './storage';
@@ -1474,7 +1474,6 @@ export async function askSoma(opts: {
       // scheduled a second copy instead of it. A scheduled block with a similar
       // name may be more of the work, so it is left alone.
       const padded = (x: string) => ` ${x.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
-      const doneTwin = (b: PlanBlock) => { const t = fresh.todos.find(x => x.id === (b as typeof fresh.blocks[number]).todoId); return !!t && twinsOf(fresh, t).some(x => x.id !== t.id && x.status === 'done'); };
       // An exam or quiz is never the study for it: "Calc midterm: Worksheet 3" is
       // work for the "Calc midterm" task, not that task moved to a study slot.
       const examTask = (b: PlanBlock) => {
@@ -1491,7 +1490,7 @@ export async function askSoma(opts: {
         const extra = [...numbers(b.title)].filter(n => !numbers(title).has(n));
         return !!from && extra.length > 0 && from < localDate(dateAt(origin, -7));
       };
-      const sameWork = (b: PlanBlock) => !b.external && b.state !== 'Completed' && !doneTwin(b) && !staleSpecific(b) && b.day >= 0 && !b.time
+      const sameWork = (b: PlanBlock) => !b.external && b.state !== 'Completed' && !staleSpecific(b) && b.day >= 0 && !b.time
         && b.subject.toLowerCase() === (p.subject as string).trim().toLowerCase() && (padded(b.title).includes(padded(title)) || padded(title).includes(padded(b.title)))
         && !(examTask(b) && padded(title).length > padded(b.title).length);
       let existing = working.blocks.find(sameTask) ?? working.blocks.find(sameWork) ?? tasks.find(b => !lifted.has(b.id) && (sameTask(b) || sameWork(b)));

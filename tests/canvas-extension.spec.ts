@@ -80,6 +80,43 @@ test('a synced submission is done, and work the feed missed is added', async ({ 
   expect(saved[0].host).toBe('school.instructure.com');
 });
 
+// 2026-11-30: marked Done on the dashboard (status set, not cleared), it sat
+// under Overdue on Deadlines with "Done" showing.
+test('an assignment marked done elsewhere leaves the active list', async ({ page }) => {
+  await setup(page);
+  await page.addInitScript(() => localStorage.setItem('canvas_assignment_status', JSON.stringify({ 124: 'done' })));
+  await page.goto('/deadlines');
+  await expect(page.getByRole('link', { name: 'Add to Chrome' })).toBeVisible();
+  await fromExtension(page, snapshot());
+  await expect(page.getByText('Microscope lab report')).toHaveCount(0);
+  await page.getByLabel('Filter by status').selectOption('done');
+  await expect(page.getByText('Microscope lab report')).toBeVisible();
+});
+
+// 2026-11-30: Physics HW10 had no due date on Canvas, and no page showed it.
+test('undated work from an active course is listed under No due date', async ({ page }) => {
+  await setup(page);
+  await page.goto('/deadlines');
+  await expect(page.getByRole('link', { name: 'Add to Chrome' })).toBeVisible();
+  const base = snapshot();
+  await fromExtension(page, {
+    ...base,
+    courses: [...base.courses, { id: 789, name: 'Orientation', courseCode: 'ORI', currentScore: null, currentGrade: null, weighted: false }],
+    assignments: [...base.assignments,
+      // Biology has dated work: its undated, unsubmitted homework is listed.
+      { id: 125, courseId: 456, name: 'Homework 10', dueAt: null, htmlUrl: 'https://school.instructure.com/courses/456/assignments/125', description: '', pointsPossible: 100, groupId: 9, workflowState: 'unsubmitted' },
+      // Graded with no date: done, not listed.
+      { id: 126, courseId: 456, name: 'Homework 9', dueAt: null, htmlUrl: '', description: '', pointsPossible: 100, groupId: 9, score: 90, workflowState: 'graded' },
+      // A course with nothing dated (orientation, training) stays out.
+      { id: 127, courseId: 789, name: 'Orientation quiz', dueAt: null, htmlUrl: '', description: '', pointsPossible: 0, groupId: 9, workflowState: 'unsubmitted' },
+    ],
+  });
+  const group = page.getByLabel('No due date');
+  await expect(group).toContainText('Homework 10');
+  await expect(page.getByText('Homework 9', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Orientation quiz')).toHaveCount(0);
+});
+
 test('a malformed snapshot is ignored', async ({ page }) => {
   const { saved } = await setup(page);
   await page.goto('/deadlines');
