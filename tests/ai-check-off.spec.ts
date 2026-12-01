@@ -13,6 +13,7 @@ async function setup(page:Page){
    if(table==='todos' && state.failTask)return route.fulfill({status:500,json:{message:'Task database unavailable'}});
    const body=req.postDataJSON();const rows=Array.isArray(body)?body:[body];for(const row of rows)state.rows[table]=[...(state.rows[table]??[]).filter(r=>r.id!==row.id),row];return route.fulfill({json:null});
   }
+  if(req.method()==='PATCH'){const ids=(url.searchParams.get('id')??'').replace(/^in\.\(|\)$/g,'').split(',');const body=req.postDataJSON();for(const r of state.rows[table]??[])if(ids.includes(String(r.id)))Object.assign(r,body);return route.fulfill({json:null});}
   if(req.method()==='DELETE'){state.deletes++;const id=url.searchParams.get('id')?.slice(3);const removed=(state.rows[table]??[]).filter(r=>r.id===id);state.rows[table]=(state.rows[table]??[]).filter(r=>r.id!==id);return route.fulfill({json:removed});}
   let rows=state.rows[table]??[];for(const key of ['user_id','id','todo_id','date']){const value=url.searchParams.get(key);if(value?.startsWith('eq.'))rows=rows.filter(r=>r[key]===value.slice(3));}
   return route.fulfill({json:req.headers().accept?.includes('vnd.pgrst.object') ? rows[0]??null : rows});
@@ -111,4 +112,52 @@ test('the prompt tells Soma how to check habits',async({page})=>{
  await expect(page.getByText('Hi.',{exact:true})).toBeVisible();
  expect(state.prompt).toContain('"habitChecks":[{"habit":"exact habit name","done":true,"date":"YYYY-MM-DD"}]');
  expect(state.prompt).not.toContain('They check habits off themselves');
+});
+
+// 60 days back and ahead (owner, 2026-11-30: "it should see insights and logged
+// time and everything 60 days back and forth").
+const dayOff=(n:number)=>{const d=new Date(now);d.setDate(d.getDate()+n);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
+const idIn=(prompt:string,title:string)=>new RegExp(`(b[0-9a-z]{6}) [^"]*${title}`).exec(prompt)?.[1];
+
+test('work checked off three weeks ago can be unchecked',async({page})=>{
+ const state=await setup(page);const d=dayOff(-20);
+ state.rows.todos=[{id:'old',user_id:user.id,text:'Old lab report',status:'done',date:d,subject_id:'biology'}];
+ state.reply=prompt=>{const id=idIn(prompt,'Old lab report');return JSON.stringify({reply:'Unchecked it.',changes:id ? [{action:'reopen',id}] : []});};
+ await page.goto('/ai');await ask(page,'uncheck the old lab report');
+ await page.getByRole('button',{name:'Accept: Old lab report'}).click();
+ await expect.poll(()=>state.rows.todos[0].status).toBe('nothing');
+});
+
+test('Soma sees work planned 8 to 60 days ahead and can check it off',async({page})=>{
+ const state=await setup(page);const d=dayOff(25);
+ state.rows.todos=[{id:'later',user_id:user.id,text:'Final project draft',status:'nothing',date:d,subject_id:'biology'}];
+ state.rows.todo_sessions=[{id:'s9',user_id:user.id,todo_id:'later',date:d,start_time:new Date(`${d}T14:00:00`).toISOString(),end_time:new Date(`${d}T16:00:00`).toISOString()}];
+ state.reply=prompt=>{const id=idIn(prompt,'Final project draft');return JSON.stringify({reply:'Checked off.',changes:id ? [{action:'complete',id}] : []});};
+ await page.goto('/ai');await ask(page,'I already finished the final project draft');
+ await expect(page.getByRole('button',{name:'Accept: Final project draft'})).toBeVisible();
+ expect(state.prompt).toMatch(/"ahead":\{"[^"]+":\["b[0-9a-z]{6} 14:00–16:00 Final project draft · Biology"\]/);
+ await page.getByRole('button',{name:'Accept: Final project draft'}).click();
+ await expect.poll(()=>state.rows.todos[0].status).toBe('done');
+});
+
+test('Soma sees Focus time by week, as on Insights',async({page})=>{
+ const state=await setup(page);
+ state.rows.timer_sessions=[{id:'f1',user_id:user.id,subject_id:'biology',task_text:'Existing task',date,start_time:new Date(`${date}T09:00:00`).toISOString(),end_time:new Date(`${date}T09:45:00`).toISOString(),duration_seconds:2700}];
+ state.reply=JSON.stringify({reply:'Hi.'});
+ await page.goto('/ai');await ask(page,'how much did I study this week');
+ await expect(page.getByText('Hi.',{exact:true})).toBeVisible();
+ expect(state.prompt).toMatch(/"week of [^"]+ \(this week\)":"total 45m · Biology 45m"/);
+ expect(state.prompt).toContain('studyWeeks (Focus time by week');
+});
+
+test('Soma can take reading sections back off',async({page})=>{
+ const state=await setup(page);
+ state.rows.course_items=['4.1','4.2','4.3'].map((label,position)=>({id:`c${position}`,user_id:user.id,subject_id:'biology',label,position,done_at:label==='4.3' ? null : new Date(now).toISOString(),todo_id:null}));
+ state.reply=prompt=>{const id=/(i\d+) 4\.2/.exec(prompt)?.[1];return JSON.stringify({reply:'Took 4.2 back off.',changes:id ? [{action:'unread',from:id,through:id}] : []});};
+ await page.goto('/ai');await ask(page,'I did not actually read 4.2');
+ await expect(page.getByRole('button',{name:'Accept: Biology: not read 4.2'})).toBeVisible();
+ expect(state.rows.course_items[1].done_at).not.toBeNull();
+ await page.getByRole('button',{name:'Accept: Biology: not read 4.2'}).click();
+ await expect.poll(()=>state.rows.course_items[1].done_at).toBeNull();
+ expect(state.rows.course_items[0].done_at).not.toBeNull();
 });

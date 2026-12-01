@@ -72,7 +72,12 @@ test('work 8 to 60 days back reaches Soma: checked off or logged only', async ({
   });
   await ask(page, 'did i review the 11-02 cs lecture sometime?');
   const { earlier, lastWeek } = contextOf(bodies.at(-1)!);
-  expect(earlier).toEqual({
+  // Task lines carry the task's id since 2026-11-30, so Soma can check them off
+  // or uncheck them; Focus time with no block has no task, so no id.
+  expect(earlier['Thu 2026-11-05'][0]).toMatch(/^b[0-9a-z]{6} /);
+  expect(earlier['Sat 2026-10-10'][0]).toMatch(/^b[0-9a-z]{6} /);
+  expect(earlier['Mon 2026-11-02'][0]).not.toMatch(/^b[0-9a-z]{6} /);
+  expect(Object.fromEntries(Object.entries(earlier as Record<string, string[]>).map(([d, ls]) => [d, ls.map(l => l.replace(/^b[0-9a-z]{6} /, ''))]))).toEqual({
     'Thu 2026-11-05': ['14:00–15:00 CS 61A Lecture Review · CS 61A · Completed · did 50m'],
     'Mon 2026-11-02': ['watch lecture 11-02 · CS 61A · did 40m · no block'],
     'Sat 2026-10-10': ['Physics HW 6 · Physics 7A · Partially completed'],

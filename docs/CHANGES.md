@@ -9,6 +9,51 @@ still needed.
 
 ---
 
+## 2026-11-30 (Soma sees and acts on 60 days back and ahead, with study time by week)
+
+**Why:** the owner: "i thought we agreed it should see insights and logged time
+and everything 60 days back and forth". Before this, Soma saw done or logged
+work 8–60 days back (`earlier`) but couldn't act on it, saw only the next seven
+days ahead, and had no week totals like Insights. It also couldn't take back
+reading sections it had marked read.
+
+**What:**
+- `earlier` lines carry the task's id, so "complete" and "reopen" work on them.
+- New `ahead`: blocks and dated tasks 8–60 days ahead, soonest first (at most
+  120 lines), with ids. Check off and uncheck work on them. Moves still only
+  place within the next seven days; the prompt has Soma say so.
+- New `studyWeeks`: Focus time per week for the last ten weeks, as a total and
+  by course, the way Insights adds it up.
+- New change `{"action":"unread","from","through"}` takes sections back off
+  the reading list. `courses` now lists each course's last ten read sections
+  with ids (`doneList`). The card reads "Not read · unmark"; on Accept those
+  sections are marked not read (`markDone(…, false)`).
+- On Accept, check off or uncheck on a task outside the loaded seven days acts
+  on the task itself through `setTaskStatus`, the same as a tap.
+- Everything comes from rows `readPlan` already loads (all tasks, sessions
+  and Focus history), so there are no extra reads.
+
+**Where:** `src/lib/earlierWork.ts` (ids, `aheadWork`, `studyWeeks`);
+`src/lib/courseItems.ts` (`doneList`); `src/lib/assistant.ts` (context, prompt,
+`unread`, out-of-range tasks in doChange and applyProposal); labels in
+`DashboardV2.tsx` and `AITab.tsx`.
+
+**Tests:** `tests/ai-check-off.spec.ts`, 4 new: uncheck work from 20 days back,
+check off work 25 days ahead (and it shows in `ahead`), week totals, and
+unmarking 4.2 leaves 4.1 read. One test changed on purpose:
+`ai-earlier-work.spec.ts` › "work 8 to 60 days back reaches Soma" now expects
+the task lines to start with an id and Focus-only lines not to. The lines are
+still compared exactly once the id is removed.
+The four new tests fail on the code before this change. Full run: 946 passed,
+3 failed: `ai-load-limit` (already broken), the timer pill drag (passes alone),
+and `ai-plan-changes` › "renaming one block of a task with two blocks". That one
+fails about 1 time in 8 under four workers on 834c2b4 too, before any of
+today's changes, so it was already flaky.
+
+**Setup:** none.
+
+---
+
 ## 2026-11-30 (Soma checks habits off and unchecks them from chat)
 
 **Why:** next step after unchecking work ("yes, habits next"): the owner wants
