@@ -184,6 +184,8 @@ export function courseProgress(items: CourseItem[], subjects: { id: string; name
         return { id: short, l: i.label, ...(i.title ? { t: i.title.length > 40 ? `${i.title.slice(0, 39)}…` : i.title } : {}), ...(i.due ? { due: withWeekday(i.due) } : {}), ...(i.todoId && ended.has(i.todoId) ? { planned: 'ended unchecked' } : i.todoId && upcoming.has(i.todoId) ? { planned: true } : {}) };
       }),
       ...(open.length > 10 ? { more: open.length - 10 } : {}),
+      // The last ten read, with ids, so Soma can take one back ("unread", 2026-11-30).
+      ...(list.some(i => i.doneAt) ? { doneList: list.filter(i => i.doneAt).slice(-10).map(i => { const short = `i${ids.size + 1}`; ids.set(short, i.id); return { id: short, l: i.label }; }) } : {}),
       ...(unconfirmed.length ? { unconfirmed: rangeLabel(unconfirmed) } : {}),
     });
   }

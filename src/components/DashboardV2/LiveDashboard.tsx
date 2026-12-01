@@ -533,7 +533,7 @@ export default function LiveDashboard({userId}:{userId:string}) {
   const withTime=b.id===active?.id ? {...b,actualSeconds:(b.actualSeconds??0)+timer.elapsed} : b;
   const c=pendingChange.get(b.id);
   const retimed=c && (c.time!==b.time || c.day!==b.day);
-  return c ? {...withTime,note:c.changeKind==='remove' ? 'Soma suggests deleting this' : c.changeKind==='complete' ? 'Soma suggests marking this done' : c.changeKind==='progress' ? `Soma suggests: ${c.note}` : [c.title!==b.title ? `Soma suggests renaming this to "${c.title}"` : '',retimed ? `${c.title!==b.title ? 'and' : 'Soma suggests'} moving this to ${formatClockRange(c.time)}${c.day!==b.day ? ` ${weekdayName(c.day)}` : ''}` : ''].filter(Boolean).join(' ')} : withTime;
+  return c ? {...withTime,note:c.changeKind==='remove' ? 'Soma suggests deleting this' : c.changeKind==='complete' ? 'Soma suggests marking this done' : c.changeKind==='reopen' ? 'Soma suggests marking this not done' : c.changeKind==='progress' ? `Soma suggests: ${c.note}` : [c.title!==b.title ? `Soma suggests renaming this to "${c.title}"` : '',retimed ? `${c.title!==b.title ? 'and' : 'Soma suggests'} moving this to ${formatClockRange(c.time)}${c.day!==b.day ? ` ${weekdayName(c.day)}` : ''}` : ''].filter(Boolean).join(' ')} : withTime;
  });
  /** Catch-Up's plan or the yesterday card's: added as Soma's suggestions and accepted together, as Accept all does. */
  async function applyBatch(batch:PlanBlock[]){

@@ -49,6 +49,130 @@ still needed.
     Kept out of `mergeDeepSync`, whose readers all count on a date; the
     dashboard (by day) still doesn't show undated work.
   **Test:** tests/canvas-extension.spec.ts (undated work under No due date).
+## 2026-11-30 (Soma sees and acts on 60 days back and ahead, with study time by week)
+
+**Why:** the owner: "i thought we agreed it should see insights and logged time
+and everything 60 days back and forth". Before this, Soma saw done or logged
+work 8–60 days back (`earlier`) but couldn't act on it, saw only the next seven
+days ahead, and had no week totals like Insights. It also couldn't take back
+reading sections it had marked read.
+
+**What:**
+- `earlier` lines carry the task's id, so "complete" and "reopen" work on them.
+- New `ahead`: blocks and dated tasks 8–60 days ahead, soonest first (at most
+  120 lines), with ids. Check off and uncheck work on them. Moves still only
+  place within the next seven days; the prompt has Soma say so.
+- New `studyWeeks`: Focus time per week for the last ten weeks, as a total and
+  by course, the way Insights adds it up.
+- New change `{"action":"unread","from","through"}` takes sections back off
+  the reading list. `courses` now lists each course's last ten read sections
+  with ids (`doneList`). The card reads "Not read · unmark"; on Accept those
+  sections are marked not read (`markDone(…, false)`).
+- On Accept, check off or uncheck on a task outside the loaded seven days acts
+  on the task itself through `setTaskStatus`, the same as a tap.
+- Everything comes from rows `readPlan` already loads (all tasks, sessions
+  and Focus history), so there are no extra reads.
+
+**Where:** `src/lib/earlierWork.ts` (ids, `aheadWork`, `studyWeeks`);
+`src/lib/courseItems.ts` (`doneList`); `src/lib/assistant.ts` (context, prompt,
+`unread`, out-of-range tasks in doChange and applyProposal); labels in
+`DashboardV2.tsx` and `AITab.tsx`.
+
+**Tests:** `tests/ai-check-off.spec.ts`, 4 new: uncheck work from 20 days back,
+check off work 25 days ahead (and it shows in `ahead`), week totals, and
+unmarking 4.2 leaves 4.1 read. One test changed on purpose:
+`ai-earlier-work.spec.ts` › "work 8 to 60 days back reaches Soma" now expects
+the task lines to start with an id and Focus-only lines not to. The lines are
+still compared exactly once the id is removed.
+The four new tests fail on the code before this change. Full run: 946 passed,
+3 failed: `ai-load-limit` (already broken), the timer pill drag (passes alone),
+and `ai-plan-changes` › "renaming one block of a task with two blocks". That one
+fails about 1 time in 8 under four workers on 834c2b4 too, before any of
+today's changes, so it was already flaky.
+
+**Setup:** none.
+
+---
+
+## 2026-11-30 (Soma checks habits off and unchecks them from chat)
+
+**Why:** next step after unchecking work ("yes, habits next"): the owner wants
+Soma to do anything a tap does. The prompt used to say students check habits
+off themselves.
+
+**What:**
+- New reply key `"habitChecks":[{"habit","done","date"}]`. Each becomes a card
+  ("Habit · check off" / "uncheck", note "Check off for today"). On Accept,
+  `applyProposal` reads the server's habits and sets that day to what was
+  asked, through `saveHabits` (merging save, so other settings stay). The
+  widget updates through HABITS_CHANGED.
+- Checks: the habit is matched by name and must be on the list; only days this
+  week up to today; a day already in that state proposes nothing. A newer card
+  for the same habit and day replaces the older one.
+- Soma now reads habits from the server when you send a message (with the same
+  load time limit as the other reads, falling back to the local copy).
+  Before, the browser's copy only got fresh habits once the Habits widget had
+  loaded, so on the AI tab or a second device Soma saw none.
+
+**Where:** `src/lib/assistant.ts` (HABITS prompt, habit cards, applyProposal,
+habits read); `PlanBlock` habit fields in `PlanEditor.tsx`; labels in
+`DashboardV2.tsx` and `AITab.tsx`.
+
+**Tests:** `tests/ai-check-off.spec.ts`, 4 new: check off on Accept only (other
+settings kept), uncheck, an unknown habit or a future day gets no card, and the
+prompt. Three fail on the code before this change; "no card" passes on both
+and guards it. `tests/habits.spec.ts` still passes. Full run: 942 passed; the
+failures were `ai-load-limit` (already broken) and two that pass alone
+(ai-plan-changes:263, ai-wiring:29).
+
+**Setup:** none.
+
+---
+
+## 2026-11-30 (Soma can uncheck work, and checks off what the student says is finished)
+
+**Why:** the owner asked for the AI to "check off uncheck stuff", as a manager
+inside Soma that can do what a tap does. In a live chat, "yeah i finished
+checkpoint 2" got no check-off at all: the prompt only said to use "complete"
+when the student says it's finished, and the model just acknowledged it.
+
+**What:**
+- New change `{"action":"reopen","id":…}` takes a check back. The model's
+  "uncheck", "uncomplete", "undone", "incomplete" and "undo" are read as
+  reopen, and "check" as complete. On Accept the task (and its same-named
+  blocks, sections and Canvas status, via `setTaskStatus`) goes back to
+  in progress if it has logged time, or to not started. Unchecking something
+  that isn't checked off proposes nothing. The card reads "Not done · uncheck"
+  (AI tab: "Mark not done").
+- Prompt: whenever the student says something is finished or done, or asks for
+  a check-off, Soma sends "complete" in that same reply and says so. It never
+  checks off or unchecks anything the student didn't name.
+- lastWeek entries now carry ids on work that was checked off or has logged
+  time, so "uncheck yesterday's essay" or "I finished Thursday's set" can reach
+  them. Before, only yesterday's missed blocks had ids.
+- Both still wait for Accept, like every Soma change (docs/CLAUDE.md: AI
+  actions are confirmed before anything is saved).
+
+**Where:** `src/lib/assistant.ts` (INSTRUCTIONS, ACTIONS, change merging,
+doChange, applyProposal, lastWeek ids); card labels in `DashboardV2.tsx`,
+`LiveDashboard.tsx`, `AITab.tsx`; `PlanBlock.changeKind` in `PlanEditor.tsx`.
+
+**Not done:** habits and reading sections can't be checked or unchecked by Soma
+yet (sections can be marked read with "progress", not unmarked). Soma also can't
+uncheck work older than seven days. The Claude connector is unchanged.
+
+**Tests:** `tests/ai-check-off.spec.ts` (5). Four fail on the code before this
+change; "unchecking something not checked off proposes nothing" passes on old
+and new code alike and guards it.
+One test changed on purpose: `ai-past-work.spec.ts` › "a chat carried past
+midnight reads yesterday as yesterday" now expects the checked-off catch-up line
+to start with its id; the rest of the line is still matched exactly. Full run:
+940 passed, 1 failed (`ai-load-limit` › "documents that never load", already
+broken).
+
+**Setup:** none.
+
+---
 
 ## 2026-11-30 (One reschedule queue: every mover goes through `reschedule(trigger)`, in one order)
 
