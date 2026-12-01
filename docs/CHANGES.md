@@ -9,6 +9,41 @@ still needed.
 
 ---
 
+## 2026-11-30 (Soma checks habits off and unchecks them from chat)
+
+**Why:** next step after unchecking work ("yes, habits next"): the owner wants
+Soma to do anything a tap does. The prompt used to say students check habits
+off themselves.
+
+**What:**
+- New reply key `"habitChecks":[{"habit","done","date"}]`. Each becomes a card
+  ("Habit · check off" / "uncheck", note "Check off for today"). On Accept,
+  `applyProposal` reads the server's habits and sets that day to what was
+  asked, through `saveHabits` (merging save, so other settings stay). The
+  widget updates through HABITS_CHANGED.
+- Checks: the habit is matched by name and must be on the list; only days this
+  week up to today; a day already in that state proposes nothing. A newer card
+  for the same habit and day replaces the older one.
+- Soma now reads habits from the server when you send a message (with the same
+  load time limit as the other reads, falling back to the local copy).
+  Before, the browser's copy only got fresh habits once the Habits widget had
+  loaded, so on the AI tab or a second device Soma saw none.
+
+**Where:** `src/lib/assistant.ts` (HABITS prompt, habit cards, applyProposal,
+habits read); `PlanBlock` habit fields in `PlanEditor.tsx`; labels in
+`DashboardV2.tsx` and `AITab.tsx`.
+
+**Tests:** `tests/ai-check-off.spec.ts`, 4 new: check off on Accept only (other
+settings kept), uncheck, an unknown habit or a future day gets no card, and the
+prompt. Three fail on the code before this change; "no card" passes on both
+and guards it. `tests/habits.spec.ts` still passes. Full run: 942 passed; the
+failures were `ai-load-limit` (already broken) and two that pass alone
+(ai-plan-changes:263, ai-wiring:29).
+
+**Setup:** none.
+
+---
+
 ## 2026-11-30 (Soma can uncheck work, and checks off what the student says is finished)
 
 **Why:** the owner asked for the AI to "check off uncheck stuff", as a manager

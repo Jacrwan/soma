@@ -3,12 +3,12 @@ import { triaged } from './triage';
 const user={id:'11111111-1111-4111-8111-111111111111',email:'student@example.com',aud:'authenticated',role:'authenticated',created_at:'2025-01-01T00:00:00Z',app_metadata:{},user_metadata:{}};
 const now=new Date();const date=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
 async function setup(page:Page){
- const state={user:{...user},reply:'' as string|((prompt:string)=>string),prompt:'',failTask:false,deletes:0,rows:{subjects:[{id:'biology',user_id:user.id,name:'Biology',color:'#66bb6a'}],todos:[{id:'original',user_id:user.id,text:'Existing task',status:'done',date,subject_id:'biology'}],todo_sessions:[],timer_sessions:[],chat_sessions:[],documents:[]} as Record<string,Record<string,unknown>[]>};
+ const state={settings:{onboardingCompleted:true,theme:'light'} as Record<string,unknown>,user:{...user},reply:'' as string|((prompt:string)=>string),prompt:'',failTask:false,deletes:0,rows:{subjects:[{id:'biology',user_id:user.id,name:'Biology',color:'#66bb6a'}],todos:[{id:'original',user_id:user.id,text:'Existing task',status:'done',date,subject_id:'biology'}],todo_sessions:[],timer_sessions:[],chat_sessions:[],documents:[]} as Record<string,Record<string,unknown>[]>};
  await page.addInitScript(user=>localStorage.setItem('sb-soma-regression-auth-token',JSON.stringify({access_token:'test-token',refresh_token:'test-refresh',token_type:'bearer',expires_at:Math.floor(Date.now()/1000)+3600,expires_in:3600,user})),user);
  await page.route('https://soma-regression.supabase.co/**',async route=>{
   const req=route.request(),url=new URL(req.url()),table=url.pathname.split('/').pop()!;
   if(url.pathname.includes('/auth/'))return route.fulfill({json:state.user});
-  if(table==='settings')return route.fulfill({json:{data:{onboardingCompleted:true,theme:'light'}}});
+  if(table==='settings'){if(req.method()==='POST'){Object.assign(state.settings,req.postDataJSON().data);return route.fulfill({json:null});}return route.fulfill({json:{data:state.settings}});}
   if(req.method()==='POST'){
    if(table==='todos' && state.failTask)return route.fulfill({status:500,json:{message:'Task database unavailable'}});
    const body=req.postDataJSON();const rows=Array.isArray(body)?body:[body];for(const row of rows)state.rows[table]=[...(state.rows[table]??[]).filter(r=>r.id!==row.id),row];return route.fulfill({json:null});
@@ -70,4 +70,45 @@ test('the prompt tells Soma to check off what the student says is finished, and 
  await expect(page.getByText('Hi.',{exact:true})).toBeVisible();
  expect(state.prompt).toContain('send "complete" in that same reply');
  expect(state.prompt).toContain('{"action":"reopen","id":"id from plan"}');
+});
+
+// Habits too (owner, 2026-11-30: "yes, habits next"). A card to accept, like every Soma change.
+const habitsWith=(done:string[])=>({items:[{id:'gym',title:'Gym',perWeek:6}],done:{gym:done}});
+const gymDone=(state:{settings:Record<string,unknown>})=>(state.settings.habits as {done:Record<string,string[]>}|undefined)?.done.gym;
+
+test('Soma checks off a habit the student says they did, on Accept only',async({page})=>{
+ const state=await setup(page);state.settings.habits=habitsWith([]);
+ state.reply=JSON.stringify({reply:'Nice, checking off the gym.',habitChecks:[{habit:'gym',done:true}]});
+ await page.goto('/ai');await ask(page,'went to the gym');
+ await expect(page.getByRole('button',{name:'Accept: Gym'})).toBeVisible();
+ expect(gymDone(state)).toEqual([]);
+ await page.getByRole('button',{name:'Accept: Gym'}).click();
+ await expect.poll(()=>gymDone(state)).toEqual([date]);
+ expect(state.settings.theme).toBe('light');
+});
+
+test('Soma unchecks a habit',async({page})=>{
+ const state=await setup(page);state.settings.habits=habitsWith([date]);
+ state.reply=JSON.stringify({reply:'Unchecked the gym.',habitChecks:[{habit:'Gym',done:false}]});
+ await page.goto('/ai');await ask(page,'uncheck the gym, I skipped it');
+ await page.getByRole('button',{name:'Accept: Gym'}).click();
+ await expect.poll(()=>gymDone(state)).toEqual([]);
+});
+
+test('a habit that is not on the list, or a future day, gets no card',async({page})=>{
+ const state=await setup(page);state.settings.habits=habitsWith([]);
+ const t=new Date(now);t.setDate(t.getDate()+1);const tomorrow=`${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,'0')}-${String(t.getDate()).padStart(2,'0')}`;
+ state.reply=JSON.stringify({reply:'Done.',habitChecks:[{habit:'Swimming',done:true},{habit:'Gym',done:true,date:tomorrow}]});
+ await page.goto('/ai');await ask(page,'check off swimming and tomorrow’s gym');
+ await expect(page.getByText('Done.',{exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:/^Accept: /})).toHaveCount(0);
+ expect(gymDone(state)).toEqual([]);
+});
+
+test('the prompt tells Soma how to check habits',async({page})=>{
+ const state=await setup(page);state.settings.habits=habitsWith([]);state.reply=JSON.stringify({reply:'Hi.'});
+ await page.goto('/ai');await ask(page,'hi');
+ await expect(page.getByText('Hi.',{exact:true})).toBeVisible();
+ expect(state.prompt).toContain('"habitChecks":[{"habit":"exact habit name","done":true,"date":"YYYY-MM-DD"}]');
+ expect(state.prompt).not.toContain('They check habits off themselves');
 });

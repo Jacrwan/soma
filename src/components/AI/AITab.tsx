@@ -138,6 +138,7 @@ function ProposalCard({
     if (p.changeKind === 'remove') return `Delete · ${d}`;
     if (p.changeKind === 'complete') return 'Mark done';
     if (p.changeKind === 'reopen') return 'Mark not done';
+    if (p.changeKind === 'habit') return p.habitDone ? 'Check off habit' : 'Uncheck habit';
     return `${p.time ? formatClockRange(p.time) : 'Any time'} · ${d}`;
   };
   return (
