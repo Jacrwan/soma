@@ -113,7 +113,7 @@ test('finishing during a calendar outage marks the task done without shifting ot
     d.timer_sessions.push({ id: 'h1', user_id: user, subject_id: 'phys', task_text: 'Reading assignment', date: today, start_time: at('09:00'), end_time: at('10:20'), duration_seconds: 4800 });
   }, '10:28');
   await page.route('**/api/google-calendar-events', r => r.fulfill({ status: 401, json: { error: 'Calendar unavailable' } }));
-  await page.getByRole('button', { name: 'Complete: Reading assignment', exact: true }).click();
+  await page.getByRole('button', { name: 'Complete: Reading assignment', exact: true }).first().click();
   await expect.poll(() => db.todos.find(t => t.id === 't-read')!.status).toBe('done');
   expect(db.todo_sessions.find(s => s.id === 's-next')!.start_time).toBe(at('10:00'));
   expect(db.todo_sessions.find(s => s.id === 's-read')!.end_time).toBe(at('10:00'));

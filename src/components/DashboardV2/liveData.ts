@@ -9,6 +9,7 @@ import { loadCourseItems, coveredBy, markDone, renameLoggedTime, moveLoggedTime,
 import { rangeOf, spanMinutes } from '../../lib/clockRange';
 import { sameWork, subjectForCourse } from '../../lib/canvasDeepSync';
 import { isManaged } from '../../lib/taskScheduler';
+import { carriedFrom, carriedTo, loggedPerBlock } from '../../lib/carryOver';
 
 /** `sitting`: one sitting of a task Soma schedules (lib/taskScheduler.ts); checked off on its own. */
 export type LiveBlock = PlanBlock & { todoId?: string; sessionId?: string; subjectId?: string; legacyId?: string; sitting?: boolean };
@@ -107,6 +108,12 @@ export async function readPlan(userId:string,origin:Date,startDay=0,days=7):Prom
   // Keep task-matched Focus separate: subject-wide display credit below is
   // not evidence that this particular block was started.
   block.focusedSeconds=block.actualSeconds=total*(weight ? block.minutes/weight : 1/peers.length);
+ }
+ // A block and the one carrying on from it: each shows its own time, or the new one would read as started.
+ for(const block of blocks){
+  const session=block.sessionId ? sessions.find(s=>s.id===block.sessionId) : undefined, todo=session && todos.find(t=>t.id===session.todoId);
+  if(!session || !todo || !(carriedTo(session,sessions) || carriedFrom(session,sessions)))continue;
+  block.focusedSeconds=block.actualSeconds=Math.round((loggedPerBlock(todo,sessions,history,todos).get(session.id) ?? 0)*60);
  }
  // Preserve subject-level time when a task was renamed or history has no task text.
  for(let day=startDay;day<startDay+days;day++)for(const subject of subjects){

@@ -38,6 +38,10 @@ export function addShowcase(db: Tables) {
   // The week is as planned: without this the scheduler fills it with dozens of sittings on every load.
   for (const t of db.todos) t.auto_schedule = false;
 
+  // The last thing worked on today is the unfinished reading, so starting Focus on anything else asks about it.
+  const last = [...db.timer_sessions].filter(t => t.date === today && /reading: 22/.test(String(t.task_text))).pop();
+  if (last) db.timer_sessions = db.timer_sessions.filter(t => t.date !== today || t === last || String(t.start_time) < String(last.start_time));
+
   // Moved by the student's calendar, and moved because it wasn't started.
   const quiz = todo('Psych Quizlet: Ch. 9 terms', 'psych', 0, 45);
   const quizBlock = block(quiz, 0, 17 * 60, 45, { pinned: true });

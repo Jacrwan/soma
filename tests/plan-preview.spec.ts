@@ -147,20 +147,6 @@ test('with nothing moved, the plan’s header says nothing', async ({ page }) =>
   await expect(preview(page)).toHaveCount(0);
 });
 
-test('"Add" never offers a time the scheduler just filled', async ({ page }) => {
-  await setup(page, {
-    todos: [T('e', 'Essay 2', { due_date: dateOf(0), kind: 'homework', auto_schedule: true }), T('y', 'HW 4', { date: dateOf(-1) })],
-    todo_sessions: [SES('sy', 'y', -1, '13:00', '14:00')],
-    timer_sessions: [{ id: 'l', user_id: account.id, subject_id: 'math', task_text: 'HW 4', duration_seconds: 2400, date: dateOf(-1), start_time: at(-1, '13:00'), end_time: at(-1, '13:40') }],
-  });
-  await page.goto('/dashboard');
-  const add = page.getByRole('button', { name: 'Add 20 min for HW 4' });
-  await looseEnd(page, add);
-  await expect(page.getByRole('button', { name: 'Edit: Essay 2' })).toContainText('Essay 2');
-  await expect(add).not.toHaveText(/9:00 AM/);
-  await expect(add).toHaveText(/at 10:/);
-});
-
 test('work that doesn’t fit before it’s due is said on the plan, every visit', async ({ page }) => {
   await setup(page, { todos: [T('e', 'Essay 2', { due_date: dateOf(0), estimated_minutes: 1200, auto_schedule: true })] });
   await page.goto('/dashboard');
