@@ -6,7 +6,7 @@ import { CLIPS, STEPS } from './steps';
 import { REVIEWS } from '../reviews';
 import { clamp, place } from './timeline';
 
-/** How long a clip runs. */
+/** How long a clip runs, unless it says. */
 const CLIP_MS = 7500;
 export const isPhone = () => window.matchMedia('(max-width: 760px)').matches;
 const still = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -108,7 +108,7 @@ export function Reviews() {
     let frame = 0, last = 0, seen = false;
     const draw = (now: number) => {
       const s = state.current;
-      if (playing) s.t += Math.min(64, now - (last || now)) / CLIP_MS;
+      if (playing) s.t += Math.min(64, now - (last || now)) / (CLIPS[s.at].ms ?? CLIP_MS);
       last = now;
       // Holds on its last frame a moment before the next.
       if (s.t > 1.12) { s.t = 0; if (!picked) { const n = (s.at + 1) % CLIPS.length; s.at = n; setAt(n); } }

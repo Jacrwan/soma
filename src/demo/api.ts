@@ -2,7 +2,7 @@
  * Answers the app's `/api/*` requests in demo mode, so Stripe, Google
  * Calendar, Canvas and the AI all respond without a server or real account.
  */
-import { calendarEvents, canvasAssignments, CONNECTIONS, PROMO, SUBJECTS, dateKey, type Tables } from './seed';
+import { calendarEvents, canvasAssignments, CONNECTIONS, dayAt, PROMO, SUBJECTS, dateKey, type Tables } from './seed';
 
 type Json = Record<string, unknown>;
 const json = (body: unknown, status = 200) =>
@@ -33,7 +33,8 @@ export function installDemoApi(db: Tables) {
       case '/api/google-calendar-connections':
         await wait(150);
         if (body.action === 'list') {
-          return json({ connections: CONNECTIONS.map(({ id, googleEmail, selectedCalendars, createdAt }) => ({ id, googleEmail, selectedCalendars, createdAt })) });
+          const none = (() => { try { return localStorage.getItem('soma_demo_no_google') === '1'; } catch { return false; } })();
+          return json({ connections: none ? [] : CONNECTIONS.map(({ id, googleEmail, selectedCalendars, createdAt }) => ({ id, googleEmail, selectedCalendars, createdAt })) });
         }
         if (body.action === 'list_calendars') {
           const c = CONNECTIONS.find(x => x.id === body.connectionId);
@@ -63,12 +64,25 @@ export function installDemoApi(db: Tables) {
         return json({ content: [{ type: 'text', text }], stop_reason: 'end_turn' });
       }
 
+      case '/api/import-schedule':
+        await wait(1100);
+        return json(body.known ? { unchanged: true } : courseSite());
+
       case '/api/extract-document':
         return json({ ok: true });
 
       default:
         return json({ error: 'Not available in the demo.' }, 400);
     }
+  };
+}
+
+/** A course site, read: what the importer finds on it. */
+function courseSite() {
+  const item = (title: string, type: string, days: number) => ({ title, type, due: dateKey(dayAt(days)), time: '23:59', evidence: title });
+  return {
+    course: 'CS 2110', source: 'Schedule', truncated: false, pageHash: 'demo',
+    items: [item('Assignment 5: Graphs', 'homework', 4), item('Lab 11: Heaps', 'lab', 5), item('Assignment 6: Dijkstra', 'homework', 9), item('Final project', 'project', 13)],
   };
 }
 
@@ -244,12 +258,34 @@ function readingReply(context: string, text: string, ctx: Context): string | nul
   });
 }
 
+/** "Clear my evening": what isn't pinned goes to tomorrow; what's pinned stays. */
+function clearReply(db: Tables, context: string, text: string): string | null {
+  if (!/\b(clear|move|push)\b.*\b(evening|tonight)\b/i.test(text)) return null;
+  try {
+    const c = JSON.parse(context.match(/CONTEXT[^:]*: (\{[^\n]*\})/)?.[1] ?? '{}') as { now: string; days: { d: string }[]; plan: Record<string, string[]> };
+    const today = c.now.slice(0, 10), pinned = new Set((db.todo_sessions ?? []).filter(t => t.date === today && t.pinned).map(t => String(t.todo_id)));
+    const todos = new Set((db.todos ?? []).map(t => String(t.text)));
+    const title = (id: string) => String((db.todos ?? []).find(t => String(t.id) === id)?.text ?? '');
+    const stay = [...pinned].map(title), changes: Json[] = [], moved: string[] = [], kept: string[] = [];
+    for (const line of c.plan[today] ?? []) {
+      const m = line.match(/^(\S+) (\d\d):\d\d–\S+ (.+?) · /);
+      if (!m || Number(m[2]) < 17 || !todos.has(m[3])) continue;   // not calendar events
+      if (stay.includes(m[3])) { kept.push(m[3]); continue; }
+      changes.push({ action: 'move', id: m[1], date: c.days[1].d }); moved.push(m[3]);
+    }
+    if (!moved.length) return null;
+    return JSON.stringify({ reply: `${moved.join(' and ')} can go to tomorrow.${kept.length ? ` You pinned ${kept.join(' and ')}, so ${kept.length > 1 ? 'those stay' : 'that stays'}.` : ''}`, changes });
+  } catch { return null; }
+}
+
 function reply(db: Tables, body: Json): string {
   if (String(body.systemPrompt ?? '').startsWith('You turn a course reading guide')) return sectionList(String(body.context ?? ''));
   const text = lastUserText(body);
   const readCtx = readContext(String(body.context ?? ''));
   const reading = readCtx ? readingReply(String(body.context ?? ''), text, readCtx) : null;
   if (reading) return reading;
+  const cleared = clearReply(db, String(body.context ?? ''), text);
+  if (cleared) return cleared;
   const ctx = readContext(String(body.context ?? ''));
   return ctx ? dashboardReply(db, text, ctx) : chatReply(db, text);
 }

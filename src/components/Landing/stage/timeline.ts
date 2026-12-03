@@ -8,6 +8,8 @@ export type Step = {
   id: string;
   /** The field behind the window: a course's colour, as everywhere in Soma. */
   color: string;
+  /** How long it runs as a clip, in ms. */
+  ms?: number;
   title: string;
   body: string;
   scenes: Key<string>[];
@@ -25,7 +27,7 @@ export type Step = {
   /** The page inside the window scrolls until this is in the middle. */
   scroll?: Key<string | 0>[];
   /** On a phone, what differs. */
-  phone?: Partial<Pick<Step, 'title' | 'body' | 'scenes' | 'cursor' | 'press' | 'over' | 'scroll' | 'type' | 'carry'>>;
+  phone?: Partial<Pick<Step, 'ms' | 'title' | 'body' | 'scenes' | 'cursor' | 'press' | 'over' | 'scroll' | 'type' | 'carry'>>;
 };
 
 export const clamp = (n: number, a = 0, b = 1) => Math.min(b, Math.max(a, n));

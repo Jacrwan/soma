@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
-import { MONTHLY_PRICE, SEMESTER_PER_MONTH, SEMESTER_PRICE, TRIAL_DAYS } from '../../lib/pricing';
+import { Check } from 'lucide-react';
+import { MONTHLY_PRICE, SEMESTER_PER_MONTH, SEMESTER_PRICE, SEMESTER_SAVINGS, TRIAL_DAYS } from '../../lib/pricing';
 import { UNIVERSITY_LOGOS } from './universityWall';
 import { FAQ } from './faq';
 import { READ_ON } from './reviews';
@@ -7,6 +8,13 @@ import Magnet from './Magnet';
 import { Reviews, Story } from './stage/Stage';
 import Nav from './Nav';
 import './Landing.css';
+
+const AI = ['Everything in Free', 'Ask Soma, the AI that plans with you', 'Deadlines from any course website', 'Reading guides read into checklists'];
+const PLANS: { name: string; price: string; per: string; note: string; has: string[]; act: string; save?: string; className?: string }[] = [
+  { name: 'Free', price: '$0', per: 'for as long as you like', note: 'No card to sign up.', has: ['Work that schedules itself', 'Canvas sync', 'Google Calendar', 'Focus timer and insights', 'Documents and grades'], act: 'Get started for free' },
+  { name: 'Premium, monthly', price: MONTHLY_PRICE, per: 'a month', note: `${TRIAL_DAYS} days free first. Cancel anytime.`, has: AI, act: `Try ${TRIAL_DAYS} days free` },
+  { name: 'Premium, by the semester', price: SEMESTER_PRICE, per: 'a semester', note: `Every 4 months, which is ${SEMESTER_PER_MONTH} a month. ${TRIAL_DAYS} days free first.`, has: AI, act: `Try ${TRIAL_DAYS} days free`, save: `Save ${SEMESTER_SAVINGS}`, className: 'is-best' },
+];
 
 /**
  * The landing page (2026-12-04). It shows Soma itself: every picture is the
@@ -64,12 +72,16 @@ export default function LandingPage() {
         </section>
 
         <section className="ln-price" id="pricing">
-          <h2>Free, and {MONTHLY_PRICE} if you want the AI</h2>
-          <div className="ln-price-rows">
-            <div><h3>Free</h3><p>Your plan, Canvas sync, work that schedules itself, calendar, Focus timer, documents, grades and insights.</p></div>
-            <div><h3>{MONTHLY_PRICE} a month</h3><p>Everything in Free, and Ask Soma. {TRIAL_DAYS} days free first. Or {SEMESTER_PRICE} for four months, which is {SEMESTER_PER_MONTH} a month.</p></div>
+          <h2>Free to plan. Pay only for the AI.</h2>
+          <div className="ln-plans">
+            {PLANS.map(p => <div className={`ln-plan ${p.className ?? ''}`} key={p.name}>
+              <h3>{p.name}{p.save && <small>{p.save}</small>}</h3>
+              <p className="ln-plan-price"><b>{p.price}</b> {p.per}</p>
+              <p className="ln-plan-note">{p.note}</p>
+              <ul>{p.has.map(f => <li key={f}><Check size={17} aria-hidden="true" />{f}</li>)}</ul>
+              <Magnet href="/signup" className={p.className === 'is-best' ? 'ln-on-color' : ''}>{p.act}</Magnet>
+            </div>)}
           </div>
-          <a href="/pricing" className="ln-quiet">All the details</a>
         </section>
 
         <section className="ln-faq" id="faq">

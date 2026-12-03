@@ -67,6 +67,9 @@ test('reviews are quoted with where they came from, without anyone’s name; sch
     await expect(reviews).toContainText(r.date);
     await expect(reviews).toContainText(r.title);
   }
+  await expect(page.locator('.ln-plan')).toHaveCount(3);
+  await expect(page.locator('.ln-price')).not.toContainText('All the details');
+  expect(REVIEWS.map(r => r.app)).toEqual(['Notion', 'Todoist', 'Sunsama', 'Motion', 'Motion']);
   await expect(page.getByText('in open beta')).toBeVisible();
   expect(await page.locator('.ln-wall img[alt$="logo"]').count()).toBeGreaterThan(5);
   expect(await page.getByRole('main').innerText()).not.toContain('—');
@@ -97,13 +100,14 @@ test('a phone gets the phone’s screens and no sideways scroll', async ({ page 
 });
 
 test('each review has its own clip; they go on by themselves until one is picked, and can be paused', async ({ page }) => {
+  test.setTimeout(60_000);
   expect(REVIEWS.map(r => r.clip)).toEqual(CLIPS.map(c => c.id));
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
   const reviews = page.locator('.ln-rv');
   await reviews.scrollIntoViewIfNeeded();
   await expect(reviews.locator('.ln-cursor')).toBeAttached();
-  await expect(reviews.getByRole('button', { name: REVIEWS[1].complaint })).toHaveAttribute('aria-pressed', 'true', { timeout: 12_000 });
+  await expect(reviews.getByRole('button', { name: REVIEWS[1].complaint })).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 });
   await reviews.getByRole('button', { name: REVIEWS[3].complaint }).click();
   await reviews.getByRole('button', { name: 'Pause the clips' }).click();
   const bar = () => reviews.locator('[aria-pressed=true] b').evaluate(e => e.style.transform);

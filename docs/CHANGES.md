@@ -9,6 +9,15 @@ still needed.
 
 ---
 
+## 2026-12-03 — Landing: reviews in a new order, plans as blocks, a fuller top
+
+- Reviews: Notion, Todoist, Sunsama, Motion, Motion. Notion Calendar's is gone. New clips: connect Google and import a course site, then Schedule; loose ends and Catch up; the pin; three things placed around events and pins. A clip has its own length (`ms`).
+- The pin's words say only what is true: Soma's chat won't move a pinned block unless asked (no-AI movers may).
+- Three plan blocks (Free, monthly, semester) replace the two lines and "All the details". Prices from pricing.ts. The headline fills the top.
+- Demo: `/api/import-schedule` answers, "clear my evening" respects pins, `soma_demo_no_google`. Captures rerun (scripts/landing-snap.mjs).
+- Fixed: work marked done in loose ends was still planned by Catch up (it didn't reread on `soma_todos_changed` / `CANVAS_CHANGED`).
+- Guard: tests/landing.spec.ts.
+
 ## 2026-12-04: Landing page, after the owner's first look
 
 - The top bar is drawn twice and cut at the coloured field's edge (`Nav.tsx`), so going into and out of the story has no jump. The story's window is whole at every size, and each step starts on the whole screen before going in close.

@@ -4,8 +4,7 @@ import type { Step } from './timeline';
 const edit = (name: string) => `[aria-label^="Edit: ${name}"]`;
 /** An open spot on Saturday. */
 const SATURDAY = { x: 0.465, y: 0.66 };
-const EARLIER = '[class*="foldLine"]', LOOSE = '[class*="_loose_"] [class*="foldLine"]', LEAVE = '[class*="looseActs"] > button:last-of-type';
-const BUILD = '[class*="head"] button', FIND = '[class*="modalFoot"] button:last-child';
+const LOOSE = '[class*="_loose_"] [class*="foldLine"]';
 const PLANIT = '[aria-label="Plan it: WebAssign 10.2"]', SCHEDULE = '[class*="planItGo"]';
 /** The middle of the plan's column, across the screen. */
 const PLAN = 0.44;
@@ -88,42 +87,25 @@ export const STEPS: Step[] = [
 
 /** What plays beside each review (reviews.ts): one short thing, on a loop. */
 const clip = (id: string, s: Omit<Step, 'id' | 'color' | 'title' | 'body'>): Step => ({ id, color: '', title: '', body: '', ...s });
-const QUIZ = edit('Psych Quizlet'), PUTBACK = '[class*="editorActs"] button:last-child';
+const FIRST = 'Pre-lab quiz 7', QUIZ = row('Psych Quizlet: Ch. 9'), PIN = '[aria-label="Pin: Psych Quizlet: Ch. 9 terms"]', PINNED = '[aria-label="Unpin: Psych Quizlet: Ch. 9 terms"]', ANKI = '[aria-label="Unpin: MCAT biochem Anki, deck 12"]';
+const GOOGLE = '[class*="connectBtn"]', CALENDARS = '[class*="gcalCalendarPicker"]', SITE = '[aria-label="Course website address"]', READ = '[class*="siteImport"] [class*="restoreBtn"]', KEEP = '[class*="siteImportResults"] [class*="courseActions"] [class*="restoreBtn"]', ADDED = '[class*="importReceipt"]';
+const task = (name: string) => `[aria-label="Details: ${name}"]`, scheduleOf = (name: string) => `*:has(> ${task(name)}) [class*="_link_"], li:has(${task(name)}) [class*="_link_"]`;
+const A5 = 'Assignment 5: Graphs', LAB = 'Lab 11: Heaps';
+const DONE = `[aria-label="It’s done: ${FIRST}"]`, NEXT = '[aria-label="Next loose end"]', CATCH = '[aria-label^="Catch up on"]', ADD = '[class*="_primary_"]';
+const ASK = 'textarea', SEND = '[aria-label="Send to Soma"]', ACCEPT = '[class*="_proposal_"] [class*="_actions_"] > button:first-child', SLIPPED = '[class*="_card_"] [class*="_lead_"]', ALL = '[class*="acceptAll"]', SOMA = { x: 0.82, y: 0.82 };
 export const CLIPS: Step[] = [
-  clip('moves', {
-    scenes: [[0, 'home'], [0.42, 'undo'], [0.72, 'undone']],
-    look: [[0, { zoom: 1 }], [0.18, { at: row('Psych Quizlet'), x: PLAN, zoom: 1.75 }], [0.4, { at: row('Psych Quizlet'), x: PLAN, zoom: 1.75 }], [0.52, { at: { x: 0.82, y: 0.24 }, zoom: 2.2 }], [0.7, { at: { x: 0.82, y: 0.24 }, zoom: 2.2 }], [0.82, { zoom: 1 }], [1, { zoom: 1 }]],
-    cursor: [[0, { x: 0.6, y: 0.5 }], [0.2, QUIZ], [0.419, QUIZ], [0.42, { x: 0.4, y: 0.76 }], [0.6, PUTBACK], [0.719, PUTBACK], [0.72, { x: 0.86, y: 0.18 }], [1, { x: 0.7, y: 0.5 }]],
-    press: [0.38, 0.68], over: [{ on: QUIZ, from: 0.16, to: 0.42 }, { on: PUTBACK, from: 0.56, to: 0.72 }],
-    phone: { cursor: [[0, { x: 0.6, y: 0.5 }], [0.2, QUIZ], [0.419, QUIZ], [0.42, { x: 0.6, y: 0.7 }], [0.6, PUTBACK], [0.719, PUTBACK], [0.72, { x: 0.6, y: 0.4 }], [1, { x: 0.6, y: 0.5 }]], scroll: [[0, 0], [0.2, QUIZ], [0.419, QUIZ], [0.42, PUTBACK], [0.719, PUTBACK], [0.72, 0]] },
-  }),
-  clip('class', {
-    scenes: [[0, 'week']],
-    look: [[0, { zoom: 1 }], [0.25, { at: { x: 0.36, y: 0.5 }, zoom: 1.85 }], [0.6, { at: { x: 0.36, y: 0.6 }, zoom: 1.85 }], [0.85, { at: { x: 0.66, y: 0.55 }, zoom: 1.85 }], [1, { at: { x: 0.66, y: 0.55 }, zoom: 1.85 }]],
-    cursor: [[0, { x: 0.7, y: 0.7 }], [0.3, edit('Review §15.2')], [0.45, edit('Review §15.2')], [0.65, edit('MCAT CARS')], [0.75, edit('MCAT CARS')], [1, edit('Myers Ch. 11')]],
-    over: [{ on: edit('Review §15.2'), from: 0.26, to: 0.48 }, { on: edit('MCAT CARS'), from: 0.6, to: 0.8 }, { on: edit('Myers Ch. 11'), from: 0.94, to: 1.1 }],
-    phone: { scroll: [[0, '[data-widget="calendar"]'], [0.5, '[data-widget="calendar"] [class*="weekDay"]:nth-child(2)']], cursor: [[0, { x: 0.7, y: 0.8 }], [1, { x: 0.7, y: 0.55 }]], over: [] },
-  }),
-  clip('left', {
-    scenes: [[0, 'home'], [0.4, 'earlier']],
-    look: [[0, { zoom: 1 }], [0.25, { at: { x: PLAN, y: 0.46 }, zoom: 1.75 }], [1, { at: { x: PLAN, y: 0.56 }, zoom: 1.75 }]],
-    cursor: [[0, { x: 0.6, y: 0.9 }], [0.26, EARLIER], [0.44, EARLIER], [0.64, 'article[data-kind="study"] ' + edit('Physics reading')], [1, '[aria-label^="Start focus: Physics reading"]']],
-    press: [0.36], over: [{ on: EARLIER, from: 0.2, to: 0.5 }],
-    phone: { scroll: [[0, 0], [0.25, EARLIER], [0.6, EARLIER], [1, '[aria-label^="Start focus: Physics reading"]']] },
-  }),
   clip('build', {
-    scenes: [[0, 'fold'], [0.3, 'loose'], [0.52, 'loose2'], [0.8, 'left']],
-    look: [[0, { zoom: 1 }], [0.2, { at: { x: PLAN, y: 0.5 }, zoom: 1.75 }], [1, { at: { x: PLAN, y: 0.5 }, zoom: 1.75 }]],
-    cursor: [[0, { x: 0.6, y: 0.8 }], [0.2, LOOSE], [0.299, LOOSE], [0.3, LOOSE], [0.46, '[aria-label="Next loose end"]'], [0.56, '[aria-label="Next loose end"]'], [0.74, LEAVE], [0.8, LEAVE], [1, { x: 0.6, y: 0.7 }]],
-    press: [0.26, 0.5, 0.78], over: [{ on: '[aria-label="Next loose end"]', from: 0.42, to: 0.58 }, { on: LEAVE, from: 0.7, to: 0.8 }],
-    phone: { scroll: [[0, LOOSE], [1, LOOSE]] },
-  }),
-  clip('read', {
-    scenes: [[0, 'documents'], [0.28, 'build'], [0.56, 'sections']],
-    look: [[0, { zoom: 1 }], [0.2, { at: { x: 0.8, y: 0.2 }, zoom: 1.6 }], [0.27, { at: { x: 0.8, y: 0.2 }, zoom: 1.6 }], [0.4, { zoom: 1.75 }], [1, { zoom: 1.75 }]],
-    cursor: [[0, { x: 0.5, y: 0.6 }], [0.18, BUILD], [0.28, BUILD], [0.4, FIND], [0.56, FIND], [0.8, { x: 0.5, y: 0.6 }], [1, { x: 0.6, y: 0.64 }]],
-    press: [0.25, 0.53], over: [{ on: BUILD, from: 0.14, to: 0.28 }, { on: FIND, from: 0.36, to: 0.56 }],
-    phone: { scroll: [[0, 0]] },
+    ms: 16000,
+    scenes: [[0, 'gcalNo'], [0.13, 'gcalYes'], [0.26, 'site'], [0.45, 'siteFound'], [0.58, 'siteDone'], [0.68, 'tasks'], [0.77, 'tasks1'], [0.85, 'tasks2'], [0.9, 'placed']],
+    look: [[0, { at: { x: 0.36, y: 0.2 }, zoom: 1.35 }], [0.07, { at: { x: 0.5, y: 0.26 }, zoom: 1.75 }], [0.24, { at: { x: 0.5, y: 0.32 }, zoom: 1.75 }], [0.26, { at: { x: 0.5, y: 0.5 }, zoom: 1.55 }], [0.66, { at: { x: 0.5, y: 0.62 }, zoom: 1.65 }], [0.68, { at: { x: 0.58, y: 0.32 }, zoom: 1.2 }], [0.89, { at: { x: 0.58, y: 0.3 }, zoom: 1.2 }], [0.9, { at: { x: 0.6, y: 0.4 }, zoom: 1.3 }], [1, { at: { x: 0.66, y: 0.4 }, zoom: 1.7 }]],
+    cursor: [[0, { x: 0.36, y: 0.4 }], [0.09, GOOGLE], [0.129, GOOGLE], [0.13, GOOGLE], [0.21, CALENDARS], [0.259, CALENDARS], [0.26, { x: 0.6, y: 0.6 }], [0.3, SITE], [0.38, SITE], [0.42, READ], [0.449, READ], [0.45, READ], [0.54, KEEP], [0.579, KEEP], [0.58, ADDED], [0.64, ADDED], [0.679, ADDED], [0.68, { x: 0.8, y: 0.5 }], [0.74, scheduleOf(A5)], [0.769, scheduleOf(A5)], [0.77, task(A5)], [0.82, scheduleOf(LAB)], [0.849, scheduleOf(LAB)], [0.85, { x: 0.9, y: 0.36 }], [0.899, { x: 0.8, y: 0.4 }], [0.9, { x: 0.78, y: 0.3 }], [1, edit(A5)]],
+    press: [0.11, 0.3, 0.43, 0.56, 0.755, 0.835],
+    type: { into: SITE, text: 'https://cs2110.campus.edu', from: 0.31, to: 0.39 },
+    over: [{ on: GOOGLE, from: 0.07, to: 0.13 }, { on: READ, from: 0.4, to: 0.45 }, { on: KEEP, from: 0.52, to: 0.58 }, { on: scheduleOf(A5), from: 0.71, to: 0.77 }, { on: scheduleOf(LAB), from: 0.8, to: 0.85 }, { on: edit(A5), from: 0.97, to: 1.1 }],
+    phone: {
+      cursor: [[0, { x: 0.5, y: 0.7 }], [0.09, GOOGLE], [0.129, GOOGLE], [0.13, GOOGLE], [0.21, CALENDARS], [0.259, CALENDARS], [0.26, { x: 0.6, y: 0.7 }], [0.3, SITE], [0.38, SITE], [0.42, READ], [0.449, READ], [0.45, READ], [0.54, KEEP], [0.579, KEEP], [0.58, ADDED], [0.64, ADDED], [0.679, ADDED], [0.68, { x: 0.8, y: 0.7 }], [0.74, scheduleOf(A5)], [0.769, scheduleOf(A5)], [0.77, task(A5)], [0.82, scheduleOf(LAB)], [0.849, scheduleOf(LAB)], [0.85, task(LAB)], [0.899, task(LAB)], [0.9, { x: 0.6, y: 0.7 }], [1, edit(A5)]],
+      scroll: [[0, 0], [0.259, 0], [0.26, SITE], [0.45, SITE], [0.53, KEEP], [0.579, KEEP], [0.58, ADDED], [0.679, ADDED], [0.68, 0], [0.73, task(A5)], [0.899, task(A5)], [0.9, edit(A5)], [1, edit(A5)]],
+    },
   }),
   clip('plain', {
     scenes: [[0, 'home'], [0.78, 'checked']],
@@ -131,5 +113,36 @@ export const CLIPS: Step[] = [
     cursor: [[0, { x: 0.6, y: 0.4 }], [0.2, edit('Lab 13')], [0.34, edit('Orgo mechanisms')], [0.5, edit('Calc III written')], [0.66, '[aria-label^="Complete: Calc III written"]'], [0.779, '[aria-label^="Complete: Calc III written"]'], [0.78, { x: 0.616, y: 0.613 }], [1, { x: 0.5, y: 0.8 }]],
     press: [0.74], over: [{ on: edit('Lab 13'), from: 0.17, to: 0.27 }, { on: edit('Orgo mechanisms'), from: 0.3, to: 0.42 }, { on: edit('Calc III written'), from: 0.46, to: 0.6 }, { on: '[aria-label^="Complete: Calc III written"]', from: 0.6, to: 0.78 }],
     phone: { scenes: [[0, 'home']], press: [], scroll: [[0, 0], [0.2, row('Calc III written')], [1, row('Alberts')]], cursor: [[0, { x: 0.7, y: 0.6 }], [0.25, edit('Calc III written')], [0.5, edit('Orgo mechanisms')], [0.9, edit('Alberts')]], over: [{ on: edit('Calc III written'), from: 0.2, to: 0.36 }, { on: edit('Orgo mechanisms'), from: 0.44, to: 0.62 }] },
+  }),
+  clip('left', {
+    ms: 12500,
+    scenes: [[0, 'fold'], [0.18, 'loose'], [0.38, 'looseB'], [0.52, 'looseC'], [0.66, 'catch'], [0.84, 'caught']],
+    look: [[0, { zoom: 1 }], [0.13, { at: { x: PLAN, y: 0.38 }, zoom: 1.75 }], [0.65, { at: { x: PLAN, y: 0.38 }, zoom: 1.75 }], [0.66, { at: { x: PLAN, y: 0.5 }, zoom: 1.45 }], [0.83, { at: { x: PLAN, y: 0.5 }, zoom: 1.45 }], [0.84, { at: { x: PLAN, y: 0.6 }, zoom: 1.5 }], [1, { at: { x: PLAN, y: 0.6 }, zoom: 1.65 }]],
+    cursor: [[0, { x: 0.6, y: 0.8 }], [0.13, LOOSE], [0.179, LOOSE], [0.18, LOOSE], [0.32, DONE], [0.379, DONE], [0.38, { x: 0.3, y: 0.47 }], [0.47, NEXT], [0.519, NEXT], [0.52, NEXT], [0.61, CATCH], [0.659, CATCH], [0.66, { x: 0.4, y: 0.6 }], [0.79, ADD], [0.839, ADD], [0.84, { x: 0.3, y: 0.8 }], [1, edit('Myers Ch. 10')]],
+    press: [0.16, 0.36, 0.5, 0.645, 0.82], over: [{ on: DONE, from: 0.28, to: 0.38 }, { on: NEXT, from: 0.44, to: 0.52 }, { on: CATCH, from: 0.58, to: 0.66 }, { on: ADD, from: 0.76, to: 0.84 }, { on: edit('Myers Ch. 10'), from: 0.97, to: 1.1 }],
+    scroll: [[0, LOOSE], [0.659, LOOSE], [0.66, SLIPPED], [0.72, SLIPPED], [0.79, ADD], [0.839, ADD], [0.84, 0], [1, 0]],
+    phone: { scroll: [[0, LOOSE], [0.379, LOOSE], [0.38, LOOSE], [0.659, LOOSE], [0.66, ADD], [0.839, ADD], [0.84, edit('Myers Ch. 10')], [1, edit('Myers Ch. 10')]] },
+  }),
+  clip('moves', {
+    ms: 12500,
+    scenes: [[0, 'home'], [0.22, 'pinned'], [0.56, 'asked'], [0.78, 'kept']],
+    look: [[0, { zoom: 1 }], [0.14, { at: { x: PLAN, y: 0.76 }, zoom: 1.85 }], [0.3, { at: { x: PLAN, y: 0.76 }, zoom: 1.85 }], [0.36, { at: SOMA, zoom: 1.7 }], [0.55, { at: SOMA, zoom: 1.7 }], [0.56, { at: { x: 0.64, y: 0.42 }, zoom: 1.3 }], [0.77, { at: { x: 0.64, y: 0.42 }, zoom: 1.4 }], [0.78, { at: { x: PLAN, y: 0.7 }, zoom: 1.5 }], [1, { at: { x: PLAN, y: 0.8 }, zoom: 1.85 }]],
+    cursor: [[0, { x: 0.5, y: 0.5 }], [0.1, QUIZ], [0.17, PIN], [0.219, PIN], [0.22, PINNED], [0.28, PINNED], [0.36, ASK], [0.48, ASK], [0.53, SEND], [0.559, SEND], [0.56, { x: 0.8, y: 0.6 }], [0.71, ACCEPT], [0.779, ACCEPT], [0.78, { x: 0.6, y: 0.5 }], [0.9, PINNED], [1, PINNED]],
+    press: [0.2, 0.37, 0.545, 0.76], type: { into: ASK, text: 'clear my evening, move it to tomorrow', from: 0.38, to: 0.49 },
+    over: [{ on: QUIZ, from: 0.08, to: 0.15 }, { on: PIN, from: 0.15, to: 0.22 }, { on: PINNED, from: 0.22, to: 0.3 }, { on: QUIZ, from: 0.9, to: 1.1 }],
+    scroll: [[0, 0], [0.559, 0], [0.56, ACCEPT], [0.779, ACCEPT], [0.78, 0], [1, 0]],
+    phone: {
+      cursor: [[0, { x: 0.5, y: 0.5 }], [0.16, ANKI], [0.28, ANKI], [0.36, ASK], [0.48, ASK], [0.53, SEND], [0.559, SEND], [0.56, { x: 0.8, y: 0.6 }], [0.71, ACCEPT], [0.779, ACCEPT], [0.78, { x: 0.6, y: 0.5 }], [0.9, ANKI], [1, ANKI]],
+      over: [], press: [0.37, 0.545, 0.76], scroll: [[0, 0], [0.14, ANKI], [0.28, ANKI], [0.36, ASK], [0.559, ASK], [0.56, ACCEPT], [0.779, ACCEPT], [0.78, 0], [0.9, ANKI], [1, ANKI]],
+    },
+  }),
+  clip('class', {
+    ms: 11500,
+    scenes: [[0, 'sat'], [0.44, 'satAsked'], [0.74, 'satDone']],
+    look: [[0, { zoom: 1 }], [0.08, { at: { x: PLAN, y: 0.36 }, zoom: 1.6 }], [0.16, { at: { x: PLAN, y: 0.36 }, zoom: 1.6 }], [0.23, { at: SOMA, zoom: 1.7 }], [0.43, { at: SOMA, zoom: 1.7 }], [0.44, { at: { x: PLAN, y: 0.52 }, zoom: 1.35 }], [0.73, { at: { x: PLAN, y: 0.52 }, zoom: 1.5 }], [0.74, { at: { x: PLAN, y: 0.5 }, zoom: 1.5 }], [1, { at: { x: PLAN, y: 0.5 }, zoom: 1.7 }]],
+    cursor: [[0, { x: 0.6, y: 0.6 }], [0.12, row('Psych Quizlet: Ch. 11')], [0.16, row('Psych Quizlet: Ch. 11')], [0.23, ASK], [0.36, ASK], [0.41, SEND], [0.439, SEND], [0.44, { x: 0.56, y: 0.4 }], [0.56, { x: 0.5, y: 0.74 }], [0.68, ALL], [0.739, ALL], [0.74, { x: 0.6, y: 0.4 }], [0.86, edit('Orgo Midterm 1: practice exam (timed)')], [1, edit('Paper summary 2')]],
+    press: [0.24, 0.425, 0.715], type: { into: ASK, text: 'Saturday: fit in orgo practice, calc and my paper', from: 0.25, to: 0.38 },
+    over: [{ on: ALL, from: 0.65, to: 0.74 }, { on: edit('Orgo Midterm 1: practice exam (timed)'), from: 0.83, to: 0.9 }, { on: edit('Paper summary 2'), from: 0.96, to: 1.1 }],
+    phone: { scroll: [[0, 0], [0.12, row('Psych Quizlet: Ch. 11')], [0.16, row('Psych Quizlet: Ch. 11')], [0.23, ASK], [0.439, ASK], [0.44, 0], [0.56, 0], [0.739, ALL], [0.74, 0], [0.86, edit('Orgo Midterm 1: practice exam (timed)')], [1, edit('Paper summary 2')]] },
   }),
 ];
