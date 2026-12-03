@@ -15,9 +15,10 @@
   --chart-hour-top: oklch(73% 0.170 51);
 
   width: 100%;
-  max-width: 1240px;
+  box-sizing: border-box;
+  max-width: var(--page-max);
   margin: 0 auto;
-  padding: 40px 48px 80px;
+  padding: var(--page-top) var(--page-x) 64px;
   display: flex;
   flex-direction: column;
   gap: 20px;

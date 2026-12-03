@@ -9,6 +9,19 @@ still needed.
 
 ---
 
+## 2026-12-03 (one page layout, pin or unpin, message button, branch daily-brief-widget)
+
+Owner: margins and titles "don't match throughout the pages"; the clock pushes the buttons; let the user pin or unpin; Focus covered the pin; "I don't remember asking" for "1 block needs you"; the chat bubble bigger, hidden until you come to the corner, and clearly for the developer.
+
+- `shared/PageHeader`: every page (Dashboard, Deadlines, Tasks, Grades, Documents, Calendar, AI, Insights, Settings) has one width and margins (`--page-max`, `--page-x`, `--page-top` in index.css), a title and one line about it at the same size. Calendar, AI and Settings fill the window in one panel. Pages scroll at the window's edge (Tasks and Grades had a scrollbar mid-page); `scrollbar-gutter` keeps the centre still.
+- Pin: hovering a block shows it, a click pins or unpins (filled while pinned); `unpinBlock` also clears the account's mark. Focus and the check sit beside it.
+- The dashboard's clock keeps its width. "Earlier today" and loose ends: a chevron, no gray box or underline.
+- Focus card: the question is a quiet inset ("Did you finish X? 40 of 60 min"), no divider line.
+- Tasks: "1 block needs you" is gone (it's a loose end); "Recent changes" with Undo is one line at the end of the page.
+- Message the developer: a 46px labelled button that waits at the corner's edge and comes out when the pointer is near, on focus, or with an unread reply; round on touch. The Focus pill sits above it.
+- Documents and Deadlines columns line up.
+- Tests updated where labels changed.
+
 ## 2026-12-03 (overlaps side by side, branch daily-brief-widget)
 
 Owner: "I'd rather see it side by side … what if they start at the exact same time?"; approved after a look at Align, Memry, UT Law's planner and School Timetable.

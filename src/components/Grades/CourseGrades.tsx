@@ -4,6 +4,7 @@ import { byPoints, categoriesFromGroups, normalizeCategories, NOT_COUNTED, readG
 import { getCachedDocuments, listDocuments } from '../../lib/documents';
 import type { SomaDocument } from '../../types';
 import ScoreImport from './ScoreImport';
+import frame from '../shared/PageHeader.module.css';
 import styles from './GradesTab.module.css';
 
 /**
@@ -556,7 +557,7 @@ export default function CourseGrades({ course, title, code, onChange, onBack, he
   ].filter(Boolean).join(' · ');
 
   return (
-    <div className={styles.page}>
+    <div className={frame.frame}>
       <button type="button" className={styles.back} onClick={onBack}>← All courses</button>
       <header className={styles.detailHead}>
         <div className={styles.detailName}>

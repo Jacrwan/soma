@@ -104,7 +104,7 @@
 .planTools{display:flex;align-items:center;gap:6px}.planTools button{min-height:26px;padding:4px 9px;font-size:11px}.editGap{display:flex!important;width:100%;justify-content:space-between!important;min-height:48px!important;border:1px dashed var(--border)!important;background:var(--bg)!important;margin:6px 0;padding:10px 12px!important;color:var(--text-secondary)!important}.editGap strong{font-weight:500}.editor{background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:16px;margin-bottom:12px}.editor form{display:grid;gap:12px}.editor label{display:flex;flex-direction:column;gap:5px;font-size:11px;color:var(--text-secondary);min-width:0}.editor input,.editor select{width:100%;min-width:0;min-height:34px;padding:7px;border:1px solid var(--border);border-radius:5px;background:var(--bg-secondary);color:var(--text-primary);font:inherit}.editorFields{display:grid;grid-template-columns:1fr 1fr;gap:10px}.editorNote,.overlapNotice{font-size:11px;line-height:1.6;color:var(--text-secondary)}.overlapNotice{background:var(--bg-secondary);padding:10px;border-radius:6px}.editorButtons{display:flex;justify-content:flex-end;gap:8px}.editorButtons button:last-child{background:var(--text-primary);color:var(--bg)}
 
 .live{min-height:0;width:100%;background:var(--bg-secondary)}
-.live .main{max-width:1600px;margin:0 auto;padding:24px 28px}
+.live .main{max-width:var(--page-max);margin:0 auto;padding:var(--page-top) var(--page-x) 40px}
 .loading,.liveNotice{padding:16px 28px;color:var(--text-secondary)}
 .liveNotice:empty{display:none}.liveNotice p{margin:4px 0}.liveNotice button{font:inherit;padding:4px 8px;margin-left:8px}
 .live :is(.chat,.editor,.focus){min-width:0}
@@ -689,3 +689,10 @@
 .beforeThis>div{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .r1 .beforeThis{margin:6px 0 8px;padding:8px 10px}
 .row[data-next]:not(.cell) .rowPin{align-self:center;margin:0}
+
+/* As every page's title (shared/PageHeader). */
+.page.live .main{box-sizing:border-box;max-width:var(--page-max);padding:var(--page-top) var(--page-x) 40px}
+.page.live .header{align-items:flex-end}
+.page.live .header h1{font-size:24px;font-weight:600;line-height:1.2;letter-spacing:-.5px}
+.lede{margin:4px 0 0;font-size:13px;line-height:1.5;color:var(--text-secondary)}
+.page:not(.live) .lede{display:none}

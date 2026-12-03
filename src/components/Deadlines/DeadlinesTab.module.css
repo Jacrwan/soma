@@ -257,9 +257,7 @@
 /* ── Main content ──────────────────────────────────────────────────────── */
 
 .main {
-  flex: 1;
-  overflow-y: auto;
-  padding: var(--space-md);
+  min-width: 0;
 }
 
 .loading {
@@ -444,6 +442,9 @@
 }
 
 .dueTime {
+  min-width: 60px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
   color: var(--text-muted);
   white-space: nowrap;

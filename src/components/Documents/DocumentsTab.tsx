@@ -6,6 +6,8 @@ import {
   extractDocumentText, DocumentError, ACCEPT_ATTR, DOCUMENT_TYPES,
 } from '../../lib/documents';
 import { SkeletonBlock, SkeletonPage } from '../UI/Skeleton';
+import PageHeader from '../shared/PageHeader';
+import frame from '../shared/PageHeader.module.css';
 import styles from './DocumentsTab.module.css';
 import ReadingLists from './ReadingLists';
 import CourseSiteImport from '../Settings/CourseSiteImport';
@@ -182,7 +184,7 @@ export default function DocumentsTab() {
     // Shaped like the page it becomes — header, toolbar, then file rows — so
     // nothing jumps when the real content replaces it.
     return (
-      <div className={styles.container}>
+      <div className={frame.frame}>
         <SkeletonPage label="Loading documents…">
           <div className={styles.header}>
             <SkeletonBlock width={168} height={27} />
@@ -214,7 +216,7 @@ export default function DocumentsTab() {
 
   if (state === 'not_set_up') {
     return (
-      <div className={styles.container}>
+      <div className={frame.frame}>
         <div className={styles.setupNotice}>
           <h2 className={styles.setupTitle}>Documents isn't set up yet</h2>
           <p className={styles.setupBody}>
@@ -228,7 +230,7 @@ export default function DocumentsTab() {
 
   if (state === 'error') {
     return (
-      <div className={styles.container}>
+      <div className={frame.frame}>
         <div className={styles.setupNotice}>
           <h2 className={styles.setupTitle}>Couldn't load documents</h2>
           <button type="button" className={styles.retryBtn} onClick={load}>Try again</button>
@@ -303,11 +305,8 @@ export default function DocumentsTab() {
   }
 
   return (
-    <div className={styles.container}>
-      <div className={styles.header} data-tour="documents">
-        <h1 className={styles.title}>Documents</h1>
-        <p className={styles.subtitle}>Syllabi, readings, and guides — Soma's AI reads these when you ask about a subject.</p>
-      </div>
+    <div className={frame.frame}>
+      <PageHeader tour="documents" title="Documents" description="Syllabi, readings and guides. Soma reads these when you ask about a course."/>
 
       <ReadingLists subjects={subjects} docs={docs} />
 

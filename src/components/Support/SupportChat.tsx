@@ -43,6 +43,14 @@ export default function SupportChat({ userId }: { userId: string }) {
   // A student's newest unread reply, shown as a card beside the closed bubble
   // until they open the chat or close the card (remembered per reply).
   const [preview, setPreview] = useState<SupportMessage | null>(null);
+  // It waits half out of sight in the corner, and comes out when the pointer is near it.
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    if (!window.matchMedia('(hover: hover)').matches) return;
+    const move = (e: PointerEvent) => setNear(window.innerWidth - e.clientX < 280 && window.innerHeight - e.clientY < 130);
+    window.addEventListener('pointermove', move, { passive: true });
+    return () => window.removeEventListener('pointermove', move);
+  }, []);
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -261,13 +269,13 @@ export default function SupportChat({ userId }: { userId: string }) {
         </section>
       )}
       <button
-        className={styles.launcher}
+        className={`${styles.launcher}${open || unread > 0 || near ? ` ${styles.launcherOut}` : ''}`}
         onClick={() => setOpen(o => !o)}
         aria-label={open ? 'Close messages' : unread ? `Messages, ${unread} unread` : owner ? 'Messages' : 'Message the developer'}
         aria-expanded={open}
-        title={owner ? 'Messages' : 'Message the developer'}
       >
-        {open ? <X size={17} /> : <MessageCircle size={17} />}
+        {open ? <X size={20} aria-hidden="true" /> : <MessageCircle size={20} aria-hidden="true" />}
+        <span className={styles.launcherWords} aria-hidden="true">{open ? 'Close' : owner ? 'Student messages' : 'Message the developer'}</span>
         {!open && unread > 0 && <span className={styles.badge}>{unread > 9 ? '9+' : unread}</span>}
       </button>
     </>

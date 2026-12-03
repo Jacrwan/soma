@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { summarizeInsights } from '../../lib/insights';
 import { useInsights } from '../../lib/useInsights';
 import { SkeletonBlock, SkeletonPage } from '../UI/Skeleton';
+import PageHeader from '../shared/PageHeader';
 import styles from './InsightsTab.module.css';
 
 const PEAK_HOURS = Array.from({ length: 24 }, (_, i) => i); // midnight–11pm
@@ -388,11 +389,7 @@ export default function InsightsTab({ userId }: { userId: string | null }) {
   return (
     <div className={styles.page} aria-busy={loading}>
       {errorNotice}
-      <header className={styles.pageHeader}>
-        <div className={styles.pageTitleBlock}>
-          <h1 className={styles.pageTitle}>Insights</h1>
-          <p className={styles.pageSubtitle}>Your study rhythm, organized by time, subject, and follow-through.</p>
-        </div>
+      <PageHeader title="Insights" description="Your study rhythm, organized by time, course and follow-through.">
         <div className={styles.summaryRail} aria-label="Insights summary">
           <div className={styles.summaryItem}>
             <span className={styles.summaryLabel}>This week</span>
@@ -407,7 +404,7 @@ export default function InsightsTab({ userId }: { userId: string | null }) {
             <span className={styles.summaryValue}>{breakdown[0]?.subjectName ?? 'None'}</span>
           </div>
         </div>
-      </header>
+      </PageHeader>
 
       {/* ── Study time — full width ── */}
       <section className={styles.section}>
