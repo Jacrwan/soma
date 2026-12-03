@@ -25,6 +25,7 @@ function capture() {
   // Not part of the picture: the message button, live regions, popups' leftovers.
   const clone = root.cloneNode(true);
   clone.querySelectorAll('script,[class*=launcher],[aria-label="Message the developer"],[aria-label="Student messages"],link').forEach(e => e.remove());
+  for (const b of clone.querySelectorAll('button')) if (b.textContent.trim() === 'Widget ideas') b.remove();   // the owner's own button
   for (const el of clone.querySelectorAll('*')) {
     for (const a of [...el.attributes]) if (/^(href|id|for|title|name|tabindex|on|src$|data-tour|draggable|autofocus|aria-(labelledby|controls|describedby|live))/.test(a.name)) el.removeAttribute(a.name);
     if (el.tagName === 'SELECT' || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'BUTTON') el.setAttribute('tabindex', '-1');
