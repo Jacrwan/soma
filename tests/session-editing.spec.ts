@@ -18,6 +18,8 @@ async function setup(page:Page){
   active_timer:[] as Record<string,unknown>[],
  } as Record<string,Record<string,unknown>[]>};
 
+ // Before the day's blocks: later on, an unfinished one would be planned again.
+ await page.clock.setFixedTime(new Date(`${date}T03:00:00`));
  await page.addInitScript(a=>{localStorage.setItem('sb-soma-regression-auth-token',JSON.stringify({access_token:'t',refresh_token:'r',token_type:'bearer',expires_at:Math.floor(Date.now()/1000)+3600,expires_in:3600,user:a}));},account);
  await page.route('https://soma-regression.supabase.co/**',async route=>{
   const req=route.request(),url=new URL(req.url()),table=url.pathname.split('/').pop()!;
