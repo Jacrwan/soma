@@ -36,21 +36,3 @@ test('the move is named on today\'s plan, and Undo puts the block back for the r
   expect(sessionStart(db).getHours()).toBe(9);
 });
 
-// Owner's sketch, 2026-11-10: Compare splits today's plan in two, the plan
-// as it is now on the left and an earlier version on the right, instead of
-// adding a section.
-test('Compare splits today\'s plan: now on the left, the earlier version beside it', async ({ page }) => {
-  await setup(page, () => ({ reply: 'ok' }), missedReading);
-  await expect(page.getByRole('region', { name: 'What moved today' })).toContainText('you hadn’t started it');
-  await page.getByRole('button', { name: 'Plan options' }).click(); await page.getByRole('menuitem', { name: 'Compare' }).click();
-  const earlier = page.getByLabel('Compare today’s plan');
-  await expect(earlier.getByLabel('Earlier')).toHaveValue(/^original:/);
-  const reading = earlier.getByRole('listitem').filter({ hasText: 'Physics reading: 6.2–6.4' });
-  await expect(reading).toContainText('9:00');
-  await expect(reading).toContainText('Now 1:00 PM');
-  await expect(earlier.getByRole('listitem').filter({ hasText: 'CS 61A Lecture' })).not.toContainText('Now');
-  // Side by side with the plan as it is now, not below it.
-  const plan = page.getByRole('heading', { name: 'Physics reading: 6.2–6.4' }).first();
-  const [left, right] = [await plan.boundingBox(), await earlier.boundingBox()];
-  expect(right!.x).toBeGreaterThan(left!.x + left!.width - 1);
-});

@@ -9,6 +9,20 @@ still needed.
 
 ---
 
+## 2026-12-03 (priority goes next, pins, overlaps; Compare removed, branch daily-brief-widget)
+
+Owner: "if I missed something … and what I just missed is higher priority than the thing that's next … that missed thing should come right after"; "everything should auto reschedule", but "the AI cannot move around my thing".
+
+- `src/lib/goesNext.ts` + `nextByPriority` (taskSchedule.ts): today's missed work, and the rest of unfinished work, takes the first time today not held by something at least as urgent. Less urgent study in the way moves to its next open time, before its own deadline; what can't move stays. Urgency is the Tasks order (`urgencyOf`: deadline and kind, or the student's own order); undated work comes after dated. Any kind of study can push any other (missed undated work used to see only gaps; missed due work only other due work). Equal isn't more urgent. A chapter that comes first is never pushed by a later one; steps wait their turn.
+- Nothing is exempt from no-AI rescheduling: blocks the student placed move when missed, when a more urgent miss needs their time, and in Catch-Up (no more "You placed these yourself"). They stay marked as theirs at the new time. An unmissed one is still never moved just to tidy up.
+- The AI may not move a block the student placed when a message rearranges several; only when it's the one asked about, or named (`mentionsBlock`). Soma says it left it and how to move it. Making room never picks one (unchanged).
+- A pin on blocks the student placed: "You placed this. Soma's AI won't move it."
+- Loose ends come most urgent first.
+- Overlaps: things on at once share a box, and the study block says "Overlaps Office hours, 5:45 PM–6:00 PM".
+- Compare removed from the dashboard (`DayCompare.tsx` deleted; day versions are still kept).
+- The Focus question ignores sessions dated ahead of now.
+- Tests: `goes-next.spec.ts`; `ai-plan-changes.spec.ts` (the AI leaves a placed block; the two-block rename test no longer flakes); pins in `reclaim-today.spec.ts`; the Compare test removed.
+
 ## 2026-12-03 (work started and not checked off is planned again, branch daily-brief-widget)
 
 Owner: "if it's not marked complete by the user, it's not complete. don't guess." Treated like a miss instead of a question, so questions can't pile up.

@@ -12,7 +12,7 @@ const block = (patch: Partial<LiveDayBlock> & Pick<LiveDayBlock, 'id' | 'title' 
   subject: 'Math', minutes: 60, day: 0, state: 'Planned', ...patch,
 });
 
-test('a pinned time and a started block stay fixed', () => {
+test('a started block stays fixed; one the student placed moves like any other (2026-12-03)', () => {
   const date = '2026-11-10';
   const pins = new Set([pinKey('todo-a', date, '11:00')]);
   const blocks = [
@@ -21,7 +21,7 @@ test('a pinned time and a started block stay fixed', () => {
     block({ id: 'c', title: 'Open', time: '15:00–16:00', note: 'Exam plan · Midterm · Mon Nov 16 · p5' }),
   ];
   const day = asDayBlocks(blocks, { pins, date });
-  expect(day.find(b => b.id === 'a')!.fixed).toBe(true);
+  expect(day.find(b => b.id === 'a')!.fixed).toBe(false);
   expect(day.find(b => b.id === 'b')!.started).toBe(true);
   expect(day.find(b => b.id === 'c')!.priority).toBe(5);
 });
