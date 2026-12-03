@@ -41,13 +41,13 @@ export function Story() {
     let frame = 0, shown = -1, last = -1;
     const draw = () => {
       const r = el.getBoundingClientRect();
-      el.closest('.ln')?.toggleAttribute('data-story', r.top <= 40 && r.bottom > 60);
+      el.closest('.ln')?.toggleAttribute('data-story', r.top <= 40 && r.bottom > window.innerHeight * 0.12);
       const target = clamp(-r.top / Math.max(1, r.height - window.innerHeight));
       // A little behind the wheel, so notches of it don't show.
       shown = shown < 0 || still() ? target : shown + (target - shown) * 0.16;
       if (Math.abs(target - shown) < 0.0001) shown = target;
       const { step, t } = place(shown, STEPS.length);
-      player.render(step, still() ? (t < 0.5 ? 0 : 1) : t);
+      player.render(step, still() ? 1 : t);
       if (step !== last) { last = step; setAt(step); }
       frame = shown === target ? 0 : requestAnimationFrame(draw);
     };
@@ -64,12 +64,12 @@ export function Story() {
     window.scrollTo({ top: top + ((i + 0.02) / STEPS.length) * (el.offsetHeight - window.innerHeight), behavior: still() ? 'auto' : 'smooth' });
   };
   return (
-    <section ref={root} className="ln-story" id="how" style={{ height: `${STEPS.length * 190 + 100}vh` }} aria-label="How Soma works">
+    <section ref={root} className="ln-story" id="how" style={{ height: `${STEPS.length * (still() ? 100 : 190) + 100}vh` }} aria-label="How Soma works">
       <div ref={field} className="ln-field" style={{ background: STEPS[at].color }}>
         <div className="ln-says">
           {STEPS.map((s, i) => <div key={s.id} className="ln-say" data-on={i === at || undefined} aria-hidden={i !== at}>
-            <h2>{s.title}</h2>
-            <p>{s.body}</p>
+            <h2>{(kind === 'mobile' && s.phone?.title) || s.title}</h2>
+            <p>{(kind === 'mobile' && s.phone?.body) || s.body}</p>
           </div>)}
         </div>
         <ol className="ln-steps" aria-label="Parts of the story">
@@ -78,7 +78,7 @@ export function Story() {
         <div className="ln-window" aria-hidden="true"><div ref={view} className="ln-view"/></div>
       </div>
       {/* The same story for anyone not following the window. */}
-      <ul className="ln-sr">{STEPS.map(s => <li key={s.id}><strong>{s.title}</strong> {s.body}</li>)}</ul>
+      <ul className="ln-sr">{STEPS.map(s => <li key={s.id}><h2>{s.title}</h2><p>{s.body}</p></li>)}</ul>
     </section>
   );
 }
@@ -89,7 +89,7 @@ export function HeroWindow() {
   const kind = useKind(), snaps = useSnaps(root, kind);
   useEffect(() => {
     if (!snaps || !view.current || !root.current) return;
-    const steps = [{ ...STEPS[1], look: [[0, { zoom: 1 }]] as typeof STEPS[1]['look'], phone: { ...STEPS[1].phone, scroll: [[0, 0]] as [number, 0][] } }];
+    const steps = [{ ...STEPS[1], look: [[0, { zoom: 1 }]] as typeof STEPS[1]['look'], scroll: undefined, scenes: [[0, 'home']] as [number, string][], press: [0.5], cursor: [[0, { x: 0.62, y: 0.1 }], [0.16, '[class*="week"] button:nth-child(3)'], [0.3, { x: 0.36, y: 0.36 }], [0.52, '[aria-label^="Start focus: Physics reading"]'], [0.75, '[aria-label^="Edit: Calc III written"]'], [1, { x: 0.62, y: 0.1 }]] as typeof STEPS[1]['cursor'], over: [{ on: '[class*="week"] button:nth-child(3)', from: 0.12, to: 0.24 }, { on: '[aria-label^="Start focus: Physics reading"]', from: 0.46, to: 0.6 }, { on: '[aria-label^="Edit: Calc III written"]', from: 0.68, to: 0.86 }], phone: undefined }];
     const player = new Player(view.current, snaps, steps, kind === 'mobile');
     player.render(0, 0); player.prepare();
     if (still()) { player.render(0, 0.3); return () => player.destroy(); }

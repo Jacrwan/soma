@@ -11,7 +11,8 @@ export default function Magnet({ href, className = '', pull = 0.28, children }: 
     const r = a.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
     a.style.setProperty('--x', `${(x / r.width) * 100}%`); a.style.setProperty('--y', `${(y / r.height) * 100}%`);
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    a.style.setProperty('--dx', `${(x - r.width / 2) * pull}px`); a.style.setProperty('--dy', `${(y - r.height / 2) * pull}px`);
+    const lean = (n: number) => `${Math.max(-11, Math.min(11, n * pull))}px`;
+    a.style.setProperty('--dx', lean(x - r.width / 2)); a.style.setProperty('--dy', lean(y - r.height / 2));
   };
   const leave = () => { el.current?.style.setProperty('--dx', '0px'); el.current?.style.setProperty('--dy', '0px'); };
   // The ring around it feels the cursor before it arrives.

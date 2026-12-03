@@ -12,14 +12,14 @@ export const REVIEWS: Review[] = [
   {
     quote: 'Doesn’t keep any tasks where I move them and moved everything around constantly.', app: 'Motion', stars: 1, date: 'February 2026', where: store(1580440623),
     title: 'Moves come with a reason, and a way back',
-    answer: 'A block that moves says where it was and why, right under its name. Open it to put it back. Soma’s chat leaves pinned blocks alone unless you ask.',
+    answer: 'A block that moves says where it was and why, right under its name. Open it to put it back. A block you pin stays put unless you ask Soma’s chat, or a clash forces it.',
     scene: 'home', on: 'article:has([aria-label^="Edit: Psych Quizlet"])', over: '[aria-label^="Edit: Psych Quizlet"]', height: 190,
   },
   {
     quote: 'Motion scheduled tasks directly on top of existing calendar events', app: 'Motion', stars: 1, date: 'June 2026', where: store(1580440623),
     title: 'Your classes come first',
-    answer: 'Soma reads Google Calendar and puts work in the open time around it. When something does overlap, the two sit side by side so you can see it.',
-    scene: 'home', on: '[aria-label="Overlapping commitments"]', height: 300,
+    answer: 'Soma reads Google Calendar and puts work in the open time around it. If an event lands on a block later, the block moves and says so.',
+    scene: 'home', on: 'article[data-kind="event"]', height: 230,
   },
   {
     quote: 'Stuck with a massive list every day if I didn’t do everything', app: 'Sunsama', stars: 1, date: 'November 2025', where: store(1475755747),

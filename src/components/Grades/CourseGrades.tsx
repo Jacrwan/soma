@@ -520,7 +520,7 @@ function Scores({ course, onChange }: Pick<Props, 'course' | 'onChange'>) {
           </span>
         )}
       </div>
-      <p className={styles.hint}>Scores from Gradescope and other sites Soma can’t read: add them here, or import a spreadsheet, and they count with the rest.</p>
+      <p className={styles.hint}>Scores from sites Soma can’t read: add them here, or import a spreadsheet, and they count with the rest.</p>
       {importing && <ScoreImport course={course} onImport={onChange} onCancel={() => setImporting(false)} onDone={m => { setImporting(false); setNotice(m); }} />}
       {notice && <p className={styles.notice} role="status">{notice}</p>}
       {form && !form.id && <EntryEditor initial={form} categories={categories} onSave={saveEntry} onCancel={() => setForm(null)} />}

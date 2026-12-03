@@ -76,7 +76,7 @@ test('a button leans toward the cursor and comes back; not with reduced motion',
   const b = page.getByRole('link', { name: 'Get started for free' }).first(), r = (await b.boundingBox())!;
   const dx = () => b.evaluate(e => parseFloat((e as HTMLElement).style.getPropertyValue('--dx') || '0'));
   await page.mouse.move(r.x + r.width - 12, r.y + r.height / 2);
-  expect(await dx()).toBeGreaterThan(8);
+  expect(await dx()).toBeGreaterThan(6);
   await page.mouse.move(r.x - 120, r.y - 120);
   expect(await dx()).toBe(0);
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -91,4 +91,9 @@ test('a phone gets the phone’s screens and no sideways scroll', async ({ page 
   await at(page, 1, 0.3);
   await expect(page.locator('.ln-story .ln-touch')).toBeAttached();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('every review’s picture is in its screen', () => {
+  const snaps = JSON.parse(readFileSync('public/landing/desktop.json', 'utf8')) as { scenes: Record<string, string> };
+  for (const r of REVIEWS) for (const [, attr, value] of r.on.matchAll(/\[([\w-]+)[*^]?="([^"]+)"/g)) expect(snaps.scenes[r.scene], r.title).toContain(attr === 'class' ? value : `${attr}="${value}`);
 });

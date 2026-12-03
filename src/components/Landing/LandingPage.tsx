@@ -28,16 +28,17 @@ export default function LandingPage() {
 
   return (
     <div className="ln">
+      <a href="#main" className="ln-skip">Skip to the page</a>
       <header className="ln-nav">
         <a href="/" className="ln-word">soma</a>
         <nav aria-label="Page"><a href="#how">How it works</a><a href="#others">Other planners</a><a href="/pricing">Pricing</a><a href="#faq">Questions</a></nav>
         <div><a href="/login" className="ln-login">Log in</a><Magnet href="/signup" className="ln-small" pull={0.18}>Get started</Magnet></div>
       </header>
 
-      <main>
+      <main id="main">
         <section className="ln-hero">
           <div className="ln-hero-words">
-            <h1>Your week, already planned.</h1>
+            <h1>Your week,<br />already planned.</h1>
             <div>
               <p>Soma reads your classes, gives every assignment a time, and replans when you don’t get to it.</p>
               <div className="ln-acts"><Magnet href="/signup">Get started for free</Magnet><a href="#how" className="ln-quiet">Watch it work</a></div>
@@ -97,7 +98,7 @@ export default function LandingPage() {
         </section>
 
         <section className="ln-end">
-          <h2>Open your laptop and start.</h2>
+          <h2>Sit down and start.</h2>
           <p>Connect Canvas once. The plan is there every day after.</p>
           <Magnet href="/signup" className="ln-on-color" pull={0.34}>Get started for free</Magnet>
         </section>

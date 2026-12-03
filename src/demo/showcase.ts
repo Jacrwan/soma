@@ -5,7 +5,7 @@
  * Not in `npm run promo`, which stays calm for recordings.
  */
 import type { SnapshotChange } from '../lib/canvasDeepSync';
-import { DEMO_USER_ID, SUBJECTS, SHOWCASE_EVENT, SHOWCASE_IDS, atMinute, dateKey, dayAt, type Tables } from './seed';
+import { CALM, DEMO_USER_ID, SUBJECTS, SHOWCASE_EVENT, SHOWCASE_IDS, atMinute, dateKey, dayAt, type Tables } from './seed';
 
 type Row = Record<string, unknown>;
 type Key = keyof typeof SUBJECTS;
@@ -44,12 +44,12 @@ export function addShowcase(db: Tables) {
 
   // Moved by the student's calendar, and moved because it wasn't started.
   const quiz = todo('Psych Quizlet: Ch. 9 terms', 'psych', 0, 45);
-  const quizBlock = block(quiz, 0, 17 * 60, 45, { pinned: true });
+  const quizBlock = block(quiz, 0, 17 * 60, 45, { pinned: !CALM });
   const alberts = todo('Alberts Ch. 12 outline', 'bio', 0, 50);
-  const albertsBlock = block(alberts, 0, 18 * 60 + 45, 50, { pinned: true });
+  const albertsBlock = block(alberts, 0, 18 * 60 + 45, 50, { pinned: !CALM });
   // Stuck: the event sits on its second half, so Soma offers to shorten it.
   const deck = todo('MCAT biochem Anki, deck 12', 'mcat', 0, 90);
-  const deckBlock = block(deck, 0, SHOWCASE_EVENT.start - 45, 90, { pinned: true });
+  const deckBlock = CALM ? block(deck, 0, SHOWCASE_EVENT.start - 80, 75, { pinned: true }) : block(deck, 0, SHOWCASE_EVENT.start - 45, 90, { pinned: true });
   // Due today: one with time planned, one without (it's in the Daily brief only).
   const lab = todo('Lab 13: RC circuits', 'phys', 0, 60, { due_date: today, kind: 'lab', assignment_id: SHOWCASE_IDS.planned });
   block(lab, 0, 13 * 60 + 15, 60, { pinned: true });
@@ -68,10 +68,15 @@ export function addShowcase(db: Tables) {
     id: uuid(), user_id: u, title, session_id: session, todo_id: task, trigger, reason, status, created_at: new Date(Date.now() - minutesAgo * 60_000).toISOString(),
     from_start: from ? iso(0, from[0]) : null, from_end: from ? iso(0, from[1]) : null, to_start: to ? iso(0, to[0]) : null, to_end: to ? iso(0, to[1]) : null,
   });
+  if (CALM) {
+    // One sitting of a task a day, so a series is in order.
+    const seen = new Set<string>();
+    db.todo_sessions = db.todo_sessions.filter(s => { const t = db.todos.find(x => x.id === s.todo_id); const k = `${s.date} ${t?.text}`; if (!/^Orgo Midterm/.test(String(t?.text)) || !seen.has(k)) { seen.add(k); return true; } return false; });
+  }
   db.block_moves = [];
   move(20, 'Psych Quizlet: Ch. 9 terms', [SHOWCASE_EVENT.start + 45, SHOWCASE_EVENT.start + 90], [17 * 60, 17 * 60 + 45], 'calendar', `“${SHOWCASE_EVENT.title}” is on that time now\nFirst open time`, 'moved', quizBlock, quiz);
   move(50, 'Alberts Ch. 12 outline', [10 * 60, 10 * 60 + 50], [18 * 60 + 45, 19 * 60 + 35], 'reclaim', 'You hadn’t started it\nNext open time today', 'moved', albertsBlock, alberts);
-  move(19, 'MCAT biochem Anki, deck 12', [SHOWCASE_EVENT.start - 45, SHOWCASE_EVENT.start + 45], null, 'calendar', `“${SHOWCASE_EVENT.title}” is on its time, and you pinned it there. Move it yourself in Edit plan.`, 'needs-you', deckBlock, deck);
+  if (!CALM) move(19, 'MCAT biochem Anki, deck 12', [SHOWCASE_EVENT.start - 45, SHOWCASE_EVENT.start + 45], null, 'calendar', `“${SHOWCASE_EVENT.title}” is on its time, and you pinned it there. Move it yourself in Edit plan.`, 'needs-you', deckBlock, deck);
 }
 
 /** News from class in the last day, of each kind. */

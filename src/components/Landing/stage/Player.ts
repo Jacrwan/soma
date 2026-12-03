@@ -34,12 +34,18 @@ export class Player {
   }
   private find(scene: string, sel: string): HTMLElement | null { return this.host(scene).shadowRoot!.querySelector<HTMLElement>(sel); }
   /** Where a target's middle is, in the screen's own pixels. */
+  private spots = new Map<string, { x: number; y: number; top: number }>();
   private spot(scene: string, target: Target): { x: number; y: number } {
     if (typeof target !== 'string') return { x: target.x * this.snaps.size.width, y: target.y * this.snaps.size.height };
-    const host = this.host(scene), el = this.find(scene, target);
+    const host = this.host(scene), top = this.find(scene, 'main')?.scrollTop ?? 0, key = `${scene} ${target}`, known = this.spots.get(key);
+    // Places only change when the screen inside scrolls, and then by that much.
+    if (known) return { x: known.x, y: known.y + known.top - top };
+    const el = this.find(scene, target);
     if (!el) return { x: this.snaps.size.width * 0.5, y: this.snaps.size.height * 0.6 };
     const a = host.getBoundingClientRect(), b = el.getBoundingClientRect(), k = a.width / this.snaps.size.width || 1;
-    return { x: (b.left - a.left + Math.min(b.width / 2, 260 * k)) / k, y: (b.top - a.top + b.height / 2) / k };
+    const at = { x: (b.left - a.left + Math.min(b.width / 2, 260 * k)) / k, y: (b.top - a.top + b.height / 2) / k };
+    if (b.width) this.spots.set(key, { ...at, top });
+    return at;
   }
   private moving<T extends Target>(scene: string, keys: Key<T>[], t: number) {
     const { a, b, k } = between(keys, t), from = this.spot(scene, a), to = this.spot(scene, b), e = ease(k);
@@ -57,10 +63,12 @@ export class Player {
       if (main) {
         const at = (v: string | 0) => { if (!v) return 0; const el = this.find(scene, v); if (!el) return 0; const k = host.getBoundingClientRect().width / W || 1; return clamp((el.getBoundingClientRect().top - main.getBoundingClientRect().top) / k + main.scrollTop - H * 0.35, 0, main.scrollHeight - main.clientHeight); };
         const { a, b, k } = between(s.scroll, t); const from = at(a), to = at(b);
-        main.scrollTop = from + (to - from) * ease(k);
+        const top = Math.round(from + (to - from) * ease(k));
+        if (Math.abs(main.scrollTop - top) > 0.5) main.scrollTop = top;
       }
     }
 
+    const c = this.moving(scene, s.cursor, t);
     const vw = this.view.clientWidth, vh = this.view.clientHeight;
     const base = this.phone ? vw / W : Math.max(vw / W, vh / H);
     let zoom = 1, cx = W / 2, cy = H / 2;
@@ -71,11 +79,11 @@ export class Player {
       if (b.x !== undefined) q.x = b.x * W;
       zoom = a.zoom + (b.zoom - a.zoom) * e; cx = p.x + (q.x - p.x) * e; cy = p.y + (q.y - p.y) * e;
     }
+    if (this.phone) cy = c.y;   // the window is shorter than the screen: it follows the finger
     const scale = base * zoom;
     const tx = clamp(vw / 2 - cx * scale, Math.min(0, vw - W * scale), 0), ty = clamp(vh / 2 - cy * scale, Math.min(0, vh - H * scale), 0);
     this.layer.style.transform = `translate3d(${tx}px,${ty}px,0) scale(${scale})`;
 
-    const c = this.moving(scene, s.cursor, t);
     let press = 0;
     for (const at of s.press ?? []) { const d = (t - at) / 0.05; if (d > -0.5 && d < 1) press = Math.max(press, d < 0 ? (d + 0.5) * 2 : 1 - d); }
     const held = s.carry && t > s.carry.from && t < s.carry.to;
@@ -97,7 +105,6 @@ export class Player {
       const el = this.find(scene, s.carry.what);
       if (el) {
         if (held) {
-          el.style.transform = '';
           const from = this.spot(scene, s.carry.what);
           el.style.transform = `translate(${c.x - from.x}px,${c.y - from.y}px) rotate(-1.5deg)`;
           el.style.position = 'relative'; el.style.zIndex = '5'; el.style.boxShadow = '0 14px 30px oklch(20% .02 265 / .22)';

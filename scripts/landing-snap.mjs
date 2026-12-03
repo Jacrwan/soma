@@ -63,7 +63,7 @@ async function shoot(browser, kind, size, scenes) {
   for (const [name, run] of scenes) {
     // A new browser each: a timer started in one isn't running in the next.
     const ctx = await browser.newContext({ viewport: size, ...(kind === 'mobile' ? { hasTouch: true, isMobile: true } : {}) });
-    await ctx.addInitScript(() => { localStorage.setItem('soma_updates_off', '1'); });
+    await ctx.addInitScript(() => { localStorage.setItem('soma_updates_off', '1'); localStorage.setItem('soma_demo_calm', '1'); });
     const page = await ctx.newPage();
     try {
       await run(page, async (as = name) => { await page.waitForTimeout(500); await page.mouse.move(1, 1); const { html, rules } = await page.evaluate(capture); rules.forEach(r => css.add(r)); htmls[as] = html; if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/${kind}-${as}.png` }); });
@@ -83,7 +83,7 @@ const scenes = mobile => [
   ['home', async (p, snap) => {
     await go(p, '/dashboard'); await snap();
     if (mobile) await p.locator('[data-widget=plan]').evaluate(e => e.scrollIntoView({ block: 'start' }));
-    await p.getByRole('button', { name: /^Start focus: Lab 13/ }).first().click(); await p.waitForTimeout(1500);
+    await p.getByRole('button', { name: /^Start focus: Physics reading/ }).first().click(); await p.waitForTimeout(1500);
     await snap('focus');
   }],
   ['loose', async (p, snap) => {
@@ -98,22 +98,23 @@ const scenes = mobile => [
     await go(p, '/dashboard'); const week = p.locator('[data-widget=calendar]');
     await week.evaluate(e => e.scrollIntoView({ block: 'center' })); await snap();
     if (mobile) return;
-    await week.getByRole('button', { name: /^Edit: Paper summary/ }).first().dragTo(week.getByRole('button', { name: /^Saturday/ }));
+    await week.getByRole('button', { name: /^Edit: Review §15.2/ }).first().dragTo(week.getByRole('button', { name: /^Saturday/ }));
     await p.waitForTimeout(1800); await week.evaluate(e => { e.scrollIntoView({ block: 'center' }); e.querySelectorAll('*').forEach(x => { x.scrollTop = 0; }); }); await snap('week2');
   }],
   ['ai', async (p, snap) => {
     await go(p, '/ai'); await p.getByRole('button', { name: 'New chat' }).click(); await snap();
-    await p.getByPlaceholder('Message Soma…').fill('plan my Saturday, orgo first'); await snap('aiTyped');
+    await p.getByPlaceholder('Message Soma…').fill('plan my Sunday, orgo first'); await snap('aiTyped');
     await p.getByRole('button', { name: 'Send', exact: true }).click(); await p.getByRole('button', { name: /^Accept/ }).first().waitFor({ timeout: 15000 }); await snap('aiAsked');
     await p.getByRole('button', { name: /^Accept all/ }).first().click(); await p.waitForTimeout(7000); await snap('aiDone');
   }],
   ['planit', async (p, snap) => {
     await go(p, '/deadlines'); await p.getByRole('button', { name: 'Plan it: WebAssign 10.2' }).click({ force: true }); await p.waitForTimeout(2500); await snap();
+    await p.getByRole('button', { name: 'Schedule it' }).click(); await p.waitForTimeout(3500); await snap('planned');
   }],
   ['insights', async (p, snap) => { await go(p, '/insights'); await snap(); }],
   ['calendar', async (p, snap) => { await go(p, '/calendar'); await snap(); }],
 ];
 const browser = await chromium.launch();
 await shoot(browser, 'desktop', { width: 1440, height: 900 }, scenes(false));
-if (!process.env.DESKTOP_ONLY) await shoot(browser, 'mobile', { width: 390, height: 780 }, scenes(true));
+if (!process.env.DESKTOP_ONLY) await shoot(browser, 'mobile', { width: 390, height: 640 }, scenes(true));
 await browser.close();

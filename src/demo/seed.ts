@@ -138,6 +138,9 @@ function eventsOn(offset: number): { id: string; title: string; start: number; e
   return out;
 }
 
+/** For the landing page's pictures (scripts/landing-snap.mjs): no overlaps today. */
+export const CALM = (() => { try { return localStorage.getItem('soma_demo_calm') === '1'; } catch { return false; } })();
+
 /** Google Calendar events between two instants, shaped like the real aggregator's output. */
 export function calendarEvents(timeMin: string, timeMax: string): GoogleCalendarEvent[] {
   const from = new Date(timeMin), to = new Date(timeMax);
@@ -148,6 +151,7 @@ export function calendarEvents(timeMin: string, timeMax: string): GoogleCalendar
     const day = dayAt(offset);
     const extra = !PROMO && offset === 0 ? [{ id: 'showcase', cal: 'personal' as CalKey, ...SHOWCASE_EVENT }] : [];
     for (const e of [...eventsOn(offset), ...extra]) {
+      if (CALM && offset === 0 && e.id === 'bio-lec') continue;
       const start = atMinute(day, e.start), end = atMinute(day, e.end);
       if (end <= from || start >= to) continue;
       const { conn, cal } = CAL[e.cal];
