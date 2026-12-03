@@ -7,7 +7,7 @@
 export const UPDATE = {
   id: '2026-12-04',
   /** Accounts made after this never saw the old version; the tour covers them. */
-  since: '2026-12-03T00:00:00Z',
+  since: '2026-12-03T23:30:00Z',
   title: 'What’s new in Soma',
   items: [
     { scene: 'rows', name: 'A calmer Soma', body: 'Your day is a plain list, and every page now looks and works the same. Point at a block to start it or check it off.' },

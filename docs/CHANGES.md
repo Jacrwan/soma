@@ -9,6 +9,10 @@ still needed.
 
 ---
 
+## 2026-12-03 — Live: dashboard pass, landing page, UI pass
+
+- daily-brief-widget, landing-page and ui-feedback merged to master with the owner's word. The update card's `since` is the merge.
+
 ## 2026-12-03 — Only the server writes subscriptions
 
 - subscriptions_lock_migration.sql, run on production 2026-12-03: drops leftover student write rules on `subscriptions` and revokes writes. The app never used them.
