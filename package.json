@@ -7,7 +7,7 @@
     "dev": "vite",
     "demo": "vite --mode demo --port 5174 --strictPort",
     "promo": "vite --mode promo --port 5175 --strictPort",
-    "build": "tsc -b && vite build",
+    "build": "test \"$VERCEL_ENV\" != production && tsc -b && vite build --mode demo",
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "playwright test",
