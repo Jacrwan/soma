@@ -1,7 +1,4 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { buildBrief, briefIsEmpty, planMyDayPrompt, type Brief } from '../../lib/brief';
-import { CANVAS_CHANGED } from '../../lib/canvasExtension';
 import { listMoves, MOVES_CHANGED, type MoveEntry } from '../../lib/moveLog';
 import { reasonParts } from '../../lib/moveReasons';
 import { stillNeeds } from '../../lib/moveNeeds';
@@ -86,22 +83,6 @@ export default function PlanPreview({ full, moves, needs, atRisk, open, onOpen, 
       </div>}
     </div>
   );
-}
-
-/** "Plan my day" in the plan's tools: takes what's due and what slipped to the AI page. No AI until pressed. */
-export function PlanMyDay({ worked }: { worked?: Set<string> }) {
-  const navigate = useNavigate();
-  const [brief, setBrief] = useState<Brief>(() => buildBrief(new Date(), worked));
-  useEffect(() => {
-    // Tasks and synced work load after the dashboard.
-    const refresh = () => setBrief(buildBrief(new Date(), worked));
-    refresh();
-    const events = ['soma_todos_changed', 'soma_subjects_changed', CANVAS_CHANGED];
-    events.forEach(e => window.addEventListener(e, refresh));
-    const t = setTimeout(refresh, 1500);
-    return () => { clearTimeout(t); events.forEach(e => window.removeEventListener(e, refresh)); };
-  }, [worked]);
-  return briefIsEmpty(brief) ? null : <button type="button" onClick={() => navigate('/ai', { state: { ask: planMyDayPrompt(brief) } })}>Plan my day</button>;
 }
 
 /** The note and the decision under a block. */

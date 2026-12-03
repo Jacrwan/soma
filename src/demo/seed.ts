@@ -34,10 +34,10 @@ function rng(seed: number) {
 const pad = (n: number) => String(n).padStart(2, '0');
 export const dateKey = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const mins = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
-function dayAt(offset: number): Date {
+export function dayAt(offset: number): Date {
   const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + offset); return d;
 }
-function atMinute(day: Date, minute: number): Date {
+export function atMinute(day: Date, minute: number): Date {
   const d = new Date(day); d.setMinutes(minute); return d;
 }
 let idCounter = 0;
@@ -121,6 +121,11 @@ const ALL_ONE_OFF: { offset: number; title: string; start: string; end: string; 
 ];
 const ONE_OFF = PROMO ? ALL_ONE_OFF.filter(e => [-6, 3, 8].includes(e.offset)) : ALL_ONE_OFF;
 
+/** Today's event that lands on planned study (demo only, see ./showcase). */
+export const SHOWCASE_EVENT = { title: 'Study group with Priya', start: mins('21:00'), end: mins('21:50') };
+/** Canvas work for ./showcase: missed, due today with a block, due today without one. */
+export const SHOWCASE_IDS = { missed: 890001, planned: 890002, open: 890003 };
+
 const SEMESTER_START = -63; // days from today
 const SEMESTER_END = 80;
 
@@ -141,7 +146,8 @@ export function calendarEvents(timeMin: string, timeMax: string): GoogleCalendar
   const events: GoogleCalendarEvent[] = [];
   for (let offset = first; offset <= last; offset++) {
     const day = dayAt(offset);
-    for (const e of eventsOn(offset)) {
+    const extra = !PROMO && offset === 0 ? [{ id: 'showcase', cal: 'personal' as CalKey, ...SHOWCASE_EVENT }] : [];
+    for (const e of [...eventsOn(offset), ...extra]) {
       const start = atMinute(day, e.start), end = atMinute(day, e.end);
       if (end <= from || start >= to) continue;
       const { conn, cal } = CAL[e.cal];
@@ -261,6 +267,14 @@ export function canvasAssignments(): { assignments: CanvasAssignment[]; status: 
   add('orgo', 'Midterm 1', atMinute(dayAt(8), mins('19:30')), 150);
   add('psych', 'Exam 1', atMinute(dayAt(11), mins('15:30')), 100);
   add('psych', 'Research participation (SONA) — 2 credits', atMinute(dayAt(12), mins('23:59')), 2);
+  // Missed, and due today (./showcase plans the first of the two due today).
+  const open = (id: number, key: SubjectKey, name: string, due: Date, points: number) => out.push({
+    id, name, courseId: SUBJECTS[key].courseId!, courseName: SUBJECTS[key].name, dueAt: due.toISOString(), htmlUrl: 'https://canvas.instructure.com/courses',
+    status: 'not_started', pointsPossible: points, score: null, submittedAt: null,
+  });
+  open(SHOWCASE_IDS.missed, 'bio', 'Concept check: membrane transport', atMinute(dayAt(-1), mins('23:59')), 10);
+  open(SHOWCASE_IDS.planned, 'phys', 'Lab 13: RC circuits', atMinute(dayAt(0), mins('18:00')), 20);
+  open(SHOWCASE_IDS.open, 'orgo', 'Pre-lab quiz 7', atMinute(dayAt(0), mins('23:59')), 10);
   // One upcoming item is already underway, as it would be in real life.
   const started = out.find(a => a.name === 'Paper Summary 2: CRISPR interference screens');
   if (started) status[started.id] = 'in_progress';
@@ -540,5 +554,7 @@ export function demoSettings() {
     onboardingCompleted: true,
     educationLevel: 'college',
     birthYear: 2006,
+    // The seeded week is the plan; with this on, dozens of sittings are added on every load.
+    ...(PROMO ? {} : { schedule: { autoImported: false } }),
   };
 }

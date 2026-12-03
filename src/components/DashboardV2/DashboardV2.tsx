@@ -113,7 +113,7 @@ export interface DashboardRuntime {
  preview?: () => ReactNode;
  /** The Daily brief widget, given what's due and what's past due. */
  brief?: (due: { today: BriefDue[]; coming: BriefDue[]; overdue: BriefDue[]; done: number }) => ReactNode;
- /** Plan my day and Catch up, with the plan's own buttons. */
+ /** Catch up, with the plan's own buttons. */
  planTools?: ReactNode;
  /** Why a block is where it is, and the one choice a stuck block needs. */
  blockNote?: (block: Block) => string | undefined;

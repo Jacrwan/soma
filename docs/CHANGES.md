@@ -9,6 +9,16 @@ still needed.
 
 ---
 
+## 2026-12-03 (no Plan my day button; the demo shows every new feature, branch daily-brief-widget)
+
+Owner: "also remove the plan my day button. is there a demo website thing where i can like check all these different features".
+
+- The dashboard's "Plan my day" button is gone (`PlanMyDay`, `planMyDayPrompt`, `briefIsEmpty`). The plan's buttons are Catch up, Edit plan and Compare. The AI page's "Plan my day" suggestion and the landing page's mention of it are unchanged.
+- `npm run demo`: `src/demo/showcase.ts` adds moves with reasons, a stuck block under an event (Shorten / Keep), work left from yesterday, missed work, work due today with and without a block, and news from class. The demo has the owner's tools.
+- `src/demo/clock.ts`: the demo opens at 12:40 PM whenever it's opened. `npm run promo` and the real app keep the real time.
+- The demo no longer keeps moves from an earlier visit (it said "106 changes"), and doesn't auto-schedule imported work.
+- Tests: `soma-agent.spec.ts`, `catch-up-dashboard.spec.ts` (the button is gone).
+
 ## 2026-12-03 (Daily brief: format and spacing)
 
 - **Why:** the owner disliked the format and the spacing; and "if there's nothing

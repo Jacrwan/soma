@@ -5,7 +5,7 @@ import { parseActions, gmailLink, mailtoLink, googleCalendarLink, icsFile } from
  * Soma as an agent (feat/soma-agent): emails and calendar events Soma gets
  * ready for the student to send or add themselves, and the morning brief.
  * Nothing is ever sent or saved by Soma: every action is a link the student
- * opens. The brief is worked out without the AI; only "Plan my day" asks it.
+ * opens. The brief is worked out without the AI.
  */
 
 const account = { id: '11111111-1111-4111-8111-111111111111', email: 'student@example.com', aud: 'authenticated', role: 'authenticated', created_at: '2025-01-01T00:00:00Z', app_metadata: {}, user_metadata: {} };
@@ -127,34 +127,27 @@ test('a reply with actions shows cards that open the student\'s own mail and cal
   expect((await download).suggestedFilename()).toBe('CS 170 Midterm 1.ics');
 });
 
-// The morning brief is in the plan's header now (2026-12-02, plan-preview.spec.ts); Plan my day sits with the plan's buttons.
-test('Plan my day takes what is due and what slipped to the AI, with no AI call until pressed', async ({ page }) => {
+// "Plan my day" was on the dashboard until 2026-12-03; the Daily brief says what's due and what slipped.
+test('the Daily brief says what is due and what slipped, with no AI call and no Plan my day button', async ({ page }) => {
   await setup(page, { todos: [
     { id: 'hw', user_id: account.id, text: 'Homework 6', subject_id: 'cs', status: 'nothing', date: today, due_date: today, kind: 'homework' },
     { id: 'lab', user_id: account.id, text: 'Lab 7', subject_id: 'cs', status: 'nothing', date: plus(1), due_date: plus(1), kind: 'lab' },
     { id: 'read', user_id: account.id, text: 'Read chapter 9', subject_id: 'cs', status: 'nothing', date: yesterday },
     { id: 'old', user_id: account.id, text: 'Finished thing', subject_id: 'cs', status: 'done', date: yesterday },
   ] });
-  const sent = await aiPageAnswering(page, { reply: 'Here is your day.', blocks: [] });
   let chatCalls = 0;
   page.on('request', r => { if (r.url().includes('/api/chat')) chatCalls++; });
   await page.goto('/dashboard');
-  await expect(page.getByRole('region', { name: 'Daily brief' })).toContainText('Homework 6');
-  const button = page.getByRole('button', { name: 'Plan my day' });
-  await expect(button).toBeVisible();
+  const brief = page.getByRole('region', { name: 'Daily brief' });
+  await expect(brief).toContainText('Homework 6');
+  await expect(brief).toContainText('Read chapter 9');
+  await expect(brief).not.toContainText('Finished thing');
   await page.waitForTimeout(2000);
   expect(chatCalls).toBe(0);
-  await button.click();
-  await expect(page).toHaveURL(/\/ai$/);
-  await expect(page.getByText('Here is your day.')).toBeVisible();
-  const asked = (sent[0].messages as { content: string }[]).at(-1)!.content;
-  expect(asked).toContain('Plan my day.');
-  expect(asked).toContain('Due today: Homework 6 (CS 170).');
-  expect(asked).toContain("Didn't happen yesterday: Read chapter 9 (CS 170).");
-  expect(asked).not.toContain('Finished thing');
+  await expect(page.getByRole('button', { name: 'Plan my day' })).toHaveCount(0);
 });
 
-test('nothing due, changed or slipped: no Plan my day', async ({ page }) => {
+test('nothing due, changed or slipped: the brief says you’re clear', async ({ page }) => {
   await setup(page);
   await page.goto('/dashboard');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();

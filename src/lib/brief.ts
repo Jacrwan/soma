@@ -3,11 +3,10 @@ import { canvasCourseOfChange, recentChanges, subjectForChange, subjectForCourse
 import { isSubmittable } from '../types';
 
 /**
- * What "Plan my day" starts from: what's due today and tomorrow and not
- * done, what changed in the last day, and what was planned yesterday but
- * didn't happen. Worked out here from what Soma already has, with no AI call,
- * so it costs nothing however often the dashboard opens. "Plan my day" is the
- * one step that asks the AI, and only when the student clicks it.
+ * What's due today and tomorrow and not done, what changed in the last day,
+ * and what was planned yesterday but didn't happen (the Daily brief's
+ * "planned yesterday" rows). Worked out here with no AI call, so it costs
+ * nothing however often the dashboard opens.
  */
 
 export type BriefItem = { title: string; course: string; due: string; source: 'canvas' | 'gradescope' | 'webassign' | 'task' };
@@ -57,18 +56,4 @@ export function buildBrief(now = new Date(), worked?: Set<string>): Brief {
       .map(c => ({ ...c, course: subjectForChange(storage.getSubjects(), c)?.name ?? canvasCourseOfChange(c)?.name ?? c.course })),
     slipped: slipped.filter((s, i) => slipped.findIndex(x => x.title === s.title && x.course === s.course) === i).slice(0, 5),
   };
-}
-
-export const briefIsEmpty = (b: Brief) => !b.today.length && !b.tomorrow.length && !b.changed.length && !b.slipped.length;
-
-/** What "Plan my day" asks Soma, naming what the brief found so the plan starts there. */
-export function planMyDayPrompt(b: Brief): string {
-  const list = (items: BriefItem[]) => items.map(i => `${i.title}${i.course ? ` (${i.course})` : ''}`).join('; ');
-  return [
-    'Plan my day.',
-    b.today.length ? `Due today: ${list(b.today)}.` : '',
-    b.tomorrow.length ? `Due tomorrow: ${list(b.tomorrow)}.` : '',
-    b.changed.length ? `Changed since yesterday: ${b.changed.map(c => `${c.name} (${c.type === 'due_moved' ? 'due date moved' : c.type === 'new' ? 'new' : c.type})`).join('; ')}.` : '',
-    b.slipped.length ? `Didn't happen yesterday: ${list(b.slipped)}.` : '',
-  ].filter(Boolean).join(' ').slice(0, 500);
 }

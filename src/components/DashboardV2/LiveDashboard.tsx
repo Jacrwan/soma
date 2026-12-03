@@ -20,7 +20,7 @@ import { pinBlock, pinKey, pinnedKeys } from '../../lib/pinnedBlocks';
 import { loadDayVersions, loadKept, pushVersion, saveDayVersions, saveKept, type DayVersion } from '../../lib/dayVersions';
 import AheadNote from './AheadNote';
 import DailyBrief from './DailyBrief';
-import PlanPreview, { BlockAsk, PlanMyDay, useMoves } from './PlanPreview';
+import PlanPreview, { BlockAsk, useMoves } from './PlanPreview';
 import { canUndo, changesToday, firstLook, markLooked, moveOf, noteOf, oldSpots, shortenTo, stuckReason } from '../../lib/planPreview';
 import { logMoves, setMoveStatus, undoMove, type MoveEntry } from '../../lib/moveLog';
 import { GRACE_MIN } from '../../lib/dayReclaim';
@@ -702,7 +702,7 @@ export default function LiveDashboard({userId}:{userId:string}) {
  const askNow=needs.filter(e=>e.sessionId && snapshot.blocks.some(b=>b.day===0 && b.sessionId===e.sessionId)).sort((a,b)=>(a.from?.start ?? '').localeCompare(b.from?.start ?? ''))[0];
  return <CatchUp key={localDate(origin)} userId={userId} origin={origin} onApply={applyBatch}>{slots=><><div className={styles.liveNotice} aria-live="polite">{error && <p role="alert">{error} <button disabled={busy} onClick={()=>{setError('');void reload().catch(e=>setError(e.message));}}>Refresh plan</button></p>}{snapshot.calendarError && <p role="alert">{snapshot.calendarError}</p>}{busy && <span>Saving your plan…</span>}</div><DashboardV2 key={localDate(origin)} runtime={{onEditingChange,initialConversation:memory.ui,onConversationChange:items=>{memory.ui=items;},blocks:[...blocks,...proposals],activeId:active?.id??null,timerActive:!!timer.activeSession,onSave:b=>save(b,b.state==='Proposal'),onState:change,onDismiss:id=>dismissProposal(userId,id),onStoppedAt:stoppedAt,onDelete:remove,onAcceptAll:acceptAll,planNotice:<>{slots.panel}{ahead && !askNow && <AheadNote title={ahead.title} opened={ahead.opened} from={ahead.from} start={ahead.start} end={ahead.end} busy={busy} onAccept={()=>{const offer=ahead;setAhead(null);void (async()=>{try{await acceptAhead(userId,offer);await reload();runSchedule(300);}catch(e){setError(e instanceof Error ? e.message : 'Could not move it.');}})();}} onDecline={()=>{declineAhead(userId);setAhead(null);}}/>}</>,
  preview:()=><PlanPreview full={fullPreview} moves={changed} needs={needs} atRisk={atRisk} open={whyOpen} onOpen={setWhyOpen} onUndo={undoChange} onKeep={e=>void setMoveStatus(userId,e.id,'undone')} onTasks={()=>navigate('/tasks')}/>,
- brief:d=><DailyBrief today={[...d.today,...alsoDue]} coming={d.coming} overdue={[...d.overdue,...taskOverdue]} done={d.done+alsoDone} worked={slots.worked}/>,planTools:<>{slots.button}<PlanMyDay worked={slots.worked}/></>,yesterday:slots.yesterday,
+ brief:d=><DailyBrief today={[...d.today,...alsoDue]} coming={d.coming} overdue={[...d.overdue,...taskOverdue]} done={d.done+alsoDone} worked={slots.worked}/>,planTools:slots.button,yesterday:slots.yesterday,
  oldSpots:whyOpen ? oldSpots(todayChanges,new Date()) : [],
  blockNote:b=>{const e=noted ? liveMove(b) : undefined;return e && b.state==='Planned' && !(b.focusedSeconds??0) ? noteOf(e,new Date(),formatClock) : undefined;},
  blockAsk:(b,edit)=>{const e=needs.find(x=>x.sessionId===String(b.id));if(!e || (b.day===0 && e!==askNow))return null;

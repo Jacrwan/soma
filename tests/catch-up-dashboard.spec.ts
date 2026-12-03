@@ -90,12 +90,12 @@ test('Catch-Up never opens by itself: one missed block shows only the button, an
   await expect(button).toBeVisible();
 });
 
-test('the Catch-Up button sits with the plan’s buttons, beside "Plan my day", and opens inside the plan', async ({ page }) => {
+test('the Catch-Up button sits with the plan’s buttons, with no "Plan my day" (2026-12-03), and opens inside the plan', async ({ page }) => {
   const missed = slipped('lab', 'Lab 7 report', -1);
   await setup(page, { todos: [missed.todo], todo_sessions: [missed.session] });
   await page.goto('/dashboard');
-  await expect(page.getByRole('button', { name: 'Plan my day' })).toBeVisible();
   await page.getByRole('button', { name: 'Catch up on 1 thing' }).click();
+  await expect(page.getByRole('button', { name: 'Plan my day' })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'A few things slipped.' })).toContainText('Lab 7 report');
   await expect(page.getByRole('heading', { name: 'Today’s plan' })).toBeVisible();
 });

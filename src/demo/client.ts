@@ -4,9 +4,11 @@
  * over tables seeded by ./seed. Nothing is persisted: every reload starts
  * from the same seeded student, which is what a screen recording wants.
  */
+import './clock';
 import type { SupabaseClient, Session, User } from '@supabase/supabase-js';
 import { buildTables, canvasAssignments, demoSettings, DEMO_EMAIL, DEMO_NAME, DEMO_USER_ID, PROMO, type Tables } from './seed';
 import { clearLocalSnapshots, setLocalSnapshot, SNAPSHOT_VERSION } from '../lib/canvasDeepSync';
+import { addShowcase, showcaseChanges } from './showcase';
 import { installDemoApi } from './api';
 
 type Row = Record<string, unknown>;
@@ -136,6 +138,7 @@ type AuthListener = (event: string, s: Session | null) => void;
 
 export function createDemoClient(): SupabaseClient {
   const db = buildTables();
+  if (!PROMO) addShowcase(db);
   prepareLocalStorage();
   installDemoApi(db);
   const listeners = new Set<AuthListener>();
@@ -153,7 +156,8 @@ export function createDemoClient(): SupabaseClient {
         delete: () => new Query(db, table, 'delete'),
       };
     },
-    rpc: () => ok(null),
+    // The demo student also gets the owner's tools, like reopening the update card.
+    rpc: (name: string) => ok(!PROMO && name === 'is_soma_owner' ? true : null),
     auth: {
       getUser: () => ok({ user: signedIn?.user ?? null }),
       getSession: () => ok({ session: signedIn }),
@@ -216,7 +220,7 @@ function prepareLocalStorage() {
     clearLocalSnapshots();
     setLocalSnapshot({
       kind: 'canvas', v: SNAPSHOT_VERSION, host: 'demo.instructure.com', syncedAt: new Date().toISOString(),
-      courses: courses.map(c => ({ ...c, currentScore: null, currentGrade: null, weighted: false })), groups: [], announcements: [], changes: [],
+      courses: courses.map(c => ({ ...c, currentScore: null, currentGrade: null, weighted: false })), groups: [], announcements: [], changes: PROMO ? [] : showcaseChanges(),
       assignments: assignments.map(a => {
         const done = a.status === 'done' || status[a.id] === 'done';
         // The promo carries the scores too, so Grades has grades to show.
@@ -225,7 +229,9 @@ function prepareLocalStorage() {
           submittedAt: done ? a.dueAt : null, workflowState: graded ? 'graded' : done ? 'submitted' : 'unsubmitted', score: graded ? a.score ?? null : null, grade: null, missing: false, late: false, excused: false };
       }),
     });
-    for (const key of ['soma_blocks', 'soma_sessions', 'soma_google_events', 'soma_google_cache_timestamp', 'soma_active_session_id', 'soma_chat_sessions', 'soma_trial_banner_dismissed']) {
+    // What an earlier visit left behind: the tables start over, so these do too.
+    for (const key of Object.keys(localStorage)) if (key.includes(DEMO_USER_ID) && !key.startsWith('soma_update_seen')) localStorage.removeItem(key);
+    for (const key of ['soma_seen_event_times', 'soma_blocks', 'soma_sessions', 'soma_google_events', 'soma_google_cache_timestamp', 'soma_active_session_id', 'soma_chat_sessions', 'soma_trial_banner_dismissed']) {
       localStorage.removeItem(key);
     }
   } catch { /* storage blocked: the app still runs from the in-memory tables */ }
