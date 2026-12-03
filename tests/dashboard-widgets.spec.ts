@@ -254,14 +254,14 @@ test('a widget’s height stays in its range, a new size starts at that size’s
 test('the Daily brief joins a saved layout once, at the top right, without moving the plan', () => {
   const next = withBrief(BEFORE_BRIEF, undefined);
   expect(next.find(w => w.id === 'plan')).toEqual(BEFORE_BRIEF[0]);
-  expect(next.find(w => w.id === 'brief')).toEqual({ id: 'brief', size: 'small', x: 2, y: 0 });
-  expect(next.find(w => w.id === 'ask')).toMatchObject({ x: 2, y: 1 });
+  expect(next.find(w => w.id === 'brief')).toEqual({ id: 'brief', size: 'tall', x: 2, y: 0 });
+  expect(next.find(w => w.id === 'ask')).toMatchObject({ x: 2, y: 2 });
   expect(withBrief(next, undefined)).toEqual(next);
   // Saved since: hidden stays hidden. An emptied dashboard stays empty.
   expect(withBrief(hideWidget(next, 'brief'), true).some(w => w.id === 'brief')).toBe(false);
   expect(withBrief([], undefined)).toEqual([]);
   // A full-width plan stays on top: the brief takes the first free spot.
-  expect(withBrief([{ id: 'plan', size: 'full', x: 0, y: 0 }], undefined)).toEqual([{ id: 'plan', size: 'full', x: 0, y: 0 }, { id: 'brief', size: 'small', x: 0, y: 2 }]);
+  expect(withBrief([{ id: 'plan', size: 'full', x: 0, y: 0 }], undefined)).toEqual([{ id: 'plan', size: 'full', x: 0, y: 0 }, { id: 'brief', size: 'tall', x: 0, y: 2 }]);
 });
 
 test('hidden in Customize, the Daily brief stays hidden after a reload; the week strip and bar stay in the plan', async ({ page }) => {
@@ -269,7 +269,7 @@ test('hidden in Customize, the Daily brief stays hidden after a reload; the week
   const state = await setup(page, { layout: BEFORE_BRIEF, old: true });
   await page.goto('/dashboard');
   const brief = page.locator('[data-widget=brief]');
-  await expect(brief).toContainText('Nothing new from your classes.');
+  await expect(brief).toContainText('Nothing due today.');
   await expect(page.locator('[data-widget=plan]').getByLabel('Next seven days')).toBeVisible();
   await expect(page.locator('[data-widget=plan]').getByLabel('Day progress')).toBeVisible();
   await page.getByRole('button', { name: 'Customize' }).click();

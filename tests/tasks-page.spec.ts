@@ -98,7 +98,7 @@ test('dashboard: a missed sitting moves to the next open time and says so', asyn
     todo_sessions: [{ id: 'missed', user_id: account.id, todo_id: 'essay', date: dateOf(0), start_time: at(0, '07:00'), end_time: at(0, '08:00') }],
   });
   await page.goto('/dashboard');
-  await expect(page.getByRole('region', { name: 'Today at a glance' })).toContainText(/moved to .*: you hadn’t started it/);
+  await expect(page.getByRole('region', { name: 'What moved today' })).toContainText(/moved to .*: you hadn’t started it/);
   const moved = state.tables.todo_sessions.find(s => s.id === 'missed')!;
   expect(moved.start_time).toBe(at(0, '09:00'));
   expect(moved.end_time).toBe(at(0, '10:00'));
@@ -447,7 +447,7 @@ test('dashboard: a sitting not started on time moves, with the dashboard left op
   await page.clock.runFor(61_000);
   await expect.poll(() => String(state.tables.todo_sessions.find(s => s.id === 'm')!.start_time) >= at(0, '09:50')).toBe(true);
   expect(state.tables.todo_sessions.find(s => s.id === 'm')!.date).toBe(dateOf(0));
-  await expect(page.getByRole('region', { name: 'Today at a glance' })).toContainText(/moved to .*: you hadn’t started it/);
+  await expect(page.getByRole('region', { name: 'What moved today' })).toContainText(/moved to .*: you hadn’t started it/);
 });
 
 // ── 2026-11-17 follow-ups ──
@@ -506,7 +506,7 @@ test('a sitting being focused on past its end time is not missed: it stays where
   await page.waitForTimeout(2500);   // the scheduler's runs on load, and the reclaim's
   const sitting = state.tables.todo_sessions.find(s => s.id === 'q1')!;
   expect([sitting.start_time, sitting.end_time]).toEqual([at(0, '07:00'), at(0, '08:00')]);
-  await expect(page.getByRole('region', { name: 'Today at a glance' })).not.toContainText('moved to');
+  await expect(page.getByRole('region', { name: 'What moved today' })).not.toContainText('moved to');
 });
 
 test('with two sittings of one task today, the running timer shows on the one it started in', async ({ page }) => {

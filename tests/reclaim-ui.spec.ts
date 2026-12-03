@@ -19,7 +19,7 @@ const sessionStart = (db: Record<string, Row[]>) => new Date(String(db.todo_sess
 
 test('the move is named on today\'s plan, and Undo puts the block back for the rest of the day', async ({ page }) => {
   const db = await setup(page, () => ({ reply: 'ok' }), missedReading);
-  await expect(page.getByRole('region', { name: 'Today at a glance' })).toContainText('Physics reading: 6.2–6.4 moved to 1:00 PM: you hadn’t started it.');
+  await expect(page.getByRole('region', { name: 'What moved today' })).toContainText('Physics reading: 6.2–6.4 moved to 1:00 PM: you hadn’t started it.');
   await page.getByRole('button', { name: 'See why' }).click();
   const note = page.getByRole('region', { name: 'What changed' });
   await expect(note).toContainText(/9:00 AM\s*→\s*to\s*1:00 PM|9:00 AM → 1:00 PM/);
@@ -42,7 +42,7 @@ test('the move is named on today\'s plan, and Undo puts the block back for the r
 // adding a section.
 test('Compare splits today\'s plan: now on the left, the earlier version beside it', async ({ page }) => {
   await setup(page, () => ({ reply: 'ok' }), missedReading);
-  await expect(page.getByRole('region', { name: 'Today at a glance' })).toContainText('you hadn’t started it');
+  await expect(page.getByRole('region', { name: 'What moved today' })).toContainText('you hadn’t started it');
   await page.getByRole('button', { name: 'Compare', exact: true }).click();
   const earlier = page.getByLabel('Compare today’s plan');
   await expect(earlier.getByLabel('Earlier')).toHaveValue(/^original:/);

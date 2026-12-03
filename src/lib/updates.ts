@@ -10,9 +10,9 @@ export const UPDATE = {
   since: '2026-12-03T00:00:00Z',
   title: 'What’s new in Soma',
   items: [
-    { scene: 'plan', name: 'A plan that explains itself', body: 'The top of today’s plan says what’s due and what Soma moved. See why shows every reason, with Undo.' },
+    { scene: 'plan', name: 'A plan that explains itself', body: 'When Soma moves something, the top of today’s plan says so. See why shows every reason, with Undo.' },
     { scene: 'due', name: 'Deadlines on your blocks', body: 'Each block shows when its work is due. Open one to finish the whole assignment.' },
-    { scene: 'brief', name: 'Daily brief', body: 'Announcements, new grades and moved dates from your classes, right on the dashboard.' },
+    { scene: 'brief', name: 'Daily brief', body: 'What you missed, what’s due and what’s coming, with announcements and grades from your classes.' },
     { scene: 'less', name: 'Less to click through', body: 'Work left from yesterday is one quiet row, and Soma asks about one block at a time.' },
     { scene: 'chat', name: 'A more natural Soma', body: 'Soma talks like a person, and plans homework in your class’s order. Something off? Tell us in the chat bubble.' },
   ],

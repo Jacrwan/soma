@@ -4,12 +4,11 @@ import { reasonParts } from './moveReasons';
 
 /**
  * The preview in the plan's header (2026-12-02, replacing the morning brief,
- * the From yesterday card and the two move notices): what's due, what Soma
- * moved and why, in sentences. Worked out here, with no AI. Kept free of
+ * the From yesterday card and the two move notices): what Soma moved
+ * and why, in sentences (what's due is in the Daily brief). Worked out here, with no AI. Kept free of
  * runtime imports so tests load it on its own.
  */
 
-export type PreviewDue = { title: string; dueAt: string };
 type Clock = (hhmm: string) => string;
 const hm = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
@@ -27,22 +26,6 @@ export function names(titles: string[]): string {
 }
 /** Mid-sentence: "You hadn't started it" → "you hadn't started it". Names keep theirs. */
 const lower = (s: string) => s.startsWith('You ') || /^(It|Its|That|Less|Made|Back|The|Something) /.test(s) ? s[0].toLowerCase() + s.slice(1) : s;
-
-export function dueSentence(today: PreviewDue[], tomorrow: PreviewDue[], now: Date, clock: Clock, done = 0): string {
-  const list = [...today].sort((a, b) => a.dueAt.localeCompare(b.dueAt));
-  const none = done ? (done === 1 ? 'What was due today is done.' : 'Everything due today is done.') : 'Nothing due today.';
-  if (!list.length) return tomorrow.length ? `${none} ${names(tomorrow.map(x => x.title))} ${new Set(tomorrow.map(x => x.title)).size > 1 ? 'are' : 'is'} due tomorrow.` : none;
-  const late = list.filter(x => new Date(x.dueAt) < now), ahead = list.filter(x => new Date(x.dueAt) >= now);
-  const at = (x: PreviewDue) => clock(hm(new Date(x.dueAt)));
-  const out: string[] = [];
-  if (late.length) out.push(late.length === 1 ? `${late[0].title} was due at ${at(late[0])}.` : `${names(late.map(x => x.title))} were due earlier today.`);
-  if (ahead.length > 3) out.push(`${ahead.length} things are due today, starting with ${ahead[0].title} at ${at(ahead[0])}.`);
-  else if (ahead.length) {
-    const parts = ahead.map((x, i) => `${x.title}${i === 0 ? ' is due' : ''} at ${at(x)}`);
-    out.push(`${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0]}.`);
-  }
-  return out.join(' ');
-}
 
 const BY_SOMA = new Set<MoveEntry['trigger']>(['scheduler', 'calendar', 'reclaim', 'overrun']);
 /** What Soma changed by itself today: each block once, as it stands now. Moves the student accepted are theirs. */
@@ -81,8 +64,8 @@ export function changeSentences(changes: MoveEntry[], now: Date, clock: Clock): 
   return lines;
 }
 
-/** "2 due · 1 change", the header after the first look. */
-export const summaryLine = (due: number, changes: number, done = 0) => [due ? `${due} due` : done ? 'All due work done' : 'Nothing due', changes ? `${changes} ${changes === 1 ? 'change' : 'changes'}` : ''].filter(Boolean).join(' · ');
+/** "1 change · 1 block is stuck", the header after the first look. */
+export const summaryLine = (changes: number, stuck: number) => [changes ? `${changes} ${changes === 1 ? 'change' : 'changes'}` : '', stuck ? `${stuck} ${stuck === 1 ? 'block is' : 'blocks are'} stuck` : ''].filter(Boolean).join(' · ') || 'Changed today.';
 
 /** The move that put this block where it is now, for the note on it. */
 export const moveOf = (changes: MoveEntry[], sessionId: string, start: Date) =>

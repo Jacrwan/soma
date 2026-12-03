@@ -359,6 +359,7 @@ test('the Daily brief shows the last day’s announcements, grades and moved dat
   await expect(brief.getByRole('listitem').filter({ hasText: 'Missing Homeworks' })).toContainText('Announcement');
   await expect(brief.getByRole('listitem').filter({ hasText: 'Lab 2' })).toContainText('9 / 10');
   await expect(brief).not.toContainText('Older news');
+  await expect(brief.getByRole('group').first()).toHaveAccessibleName('New from your classes');
   await brief.getByRole('button', { name: /Missing Homeworks/ }).click();
   await expect(page).toHaveURL(/\/deadlines$/);
 });

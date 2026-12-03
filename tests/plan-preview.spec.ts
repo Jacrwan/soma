@@ -1,10 +1,10 @@
 import { test, expect, type Page } from '@playwright/test';
-import { canUndo, changeSentences, changesToday, dueSentence, noteOf, oldSpots, shortenTo, summaryLine } from '../src/lib/planPreview';
+import { canUndo, changeSentences, changesToday, noteOf, oldSpots, shortenTo, summaryLine } from '../src/lib/planPreview';
 import type { MoveEntry } from '../src/lib/moveLog';
 
 /**
  * The preview in today's plan (2026-12-02; owner approved the mockup): the
- * plan's header says what's due and what moved and why. No morning brief, no
+ * plan's header says what moved and why (what's due: the Daily brief). No morning brief, no
  * From yesterday card, one place for changes, at most one decision.
  */
 
@@ -13,18 +13,6 @@ const clock = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number); re
 const N = new Date(2026, 11, 2, 9, 0);
 const iso = (day: number, h: number, m = 0) => new Date(2026, 11, day, h, m).toISOString();
 const move = (id: string, o: Partial<MoveEntry> = {}): MoveEntry => ({ id, at: iso(2, 8), title: id, sessionId: `s-${id}`, from: { start: iso(2, 13), end: iso(2, 14) }, to: { start: iso(2, 17, 35), end: iso(2, 18, 35) }, trigger: 'scheduler', reason: 'You hadn’t started it\nFirst open time', status: 'moved', ...o });
-
-test('what is due, in one sentence', () => {
-  const due = (title: string, h: number) => ({ title, dueAt: iso(2, h) });
-  expect(dueSentence([due('Essay 2', 22), due('Lab 11', 23)], [], N, clock)).toBe('Essay 2 is due at 10:00 PM and Lab 11 at 11:00 PM.');
-  expect(dueSentence([due('Quiz 8', 8), due('Lab 11', 23)], [], N, clock)).toBe('Quiz 8 was due at 8:00 AM. Lab 11 is due at 11:00 PM.');
-  expect(dueSentence([10, 11, 12, 13].map(h => due(`W${h}`, h)), [], N, clock)).toBe('4 things are due today, starting with W10 at 10:00 AM.');
-  expect(dueSentence([], [due('Lab 12', 23)], N, clock)).toBe('Nothing due today. Lab 12 is due tomorrow.');
-  expect(dueSentence([], [], N, clock)).toBe('Nothing due today.');
-  expect(dueSentence([], [], N, clock, 3)).toBe('Everything due today is done.');
-  expect(summaryLine(0, 0, 3)).toBe('All due work done');
-  expect(summaryLine(2, 1)).toBe('2 due · 1 change');
-});
 
 test('changes are grouped by cause and still name the blocks', () => {
   const office = { reason: '“Office hours” is on that time now\nOpen time on Wed' };
@@ -39,6 +27,11 @@ test('only what Soma did by itself today counts, each block once, as it stands n
   expect(changesToday(list, N).map(e => e.id)).toEqual(['a2']);
   expect(noteOf(move('a'), N, clock)).toBe('Moved from 1:00 PM · you hadn’t started it');
   expect(oldSpots([move('a'), move('b', { from: { start: iso(3, 9), end: iso(3, 10) } })], N)).toEqual([{ id: 'a', title: 'a', start: 780 }]);
+});
+
+test('the one line counts what moved and what is stuck', () => {
+  expect(summaryLine(1, 0)).toBe('1 change');
+  expect(summaryLine(2, 1)).toBe('2 changes · 1 block is stuck');
 });
 
 test('undo is offered while the old time is ahead, and all day for today’s reclaim', () => {
@@ -97,19 +90,20 @@ const A = '22222222-2222-4222-8222-222222222222', S = '44444444-4444-4444-8444-4
 const T = (id: string, text: string, extra: Record<string, unknown> = {}) => ({ id, user_id: account.id, text, subject_id: 'math', status: 'nothing', date: dateOf(0), estimated_minutes: 60, ...extra });
 const SES = (id: string, todo: string, offset: number, a: string, z: string) => ({ id, user_id: account.id, todo_id: todo, date: dateOf(offset), start_time: at(offset, a), end_time: at(offset, z) });
 const logged = (id: string, o: Record<string, unknown>) => ({ id, user_id: account.id, title: 'Reading 5', session_id: S, todo_id: A, from_start: at(0, '13:00'), from_end: at(0, '14:00'), to_start: at(0, '17:00'), to_end: at(0, '18:00'), trigger: 'reclaim', reason: 'You hadn’t started it\nNext open time today', status: 'moved', created_at: at(0, '08:00'), ...o });
-const preview = (page: Page) => page.getByRole('region', { name: 'Today at a glance' });
+const preview = (page: Page) => page.getByRole('region', { name: 'What moved today' });
 
 test('the plan’s header is the preview: full on the first look, one line after, no cards above the plan', async ({ page }) => {
   await setup(page, { todos: [T(A, 'Reading 5'), T('hw', 'Homework 6', { due_date: dateOf(0), kind: 'homework' })], todo_sessions: [SES(S, A, 0, '17:00', '18:00')], block_moves: [logged('m1', {})] });
   await page.goto('/dashboard');
-  await expect(preview(page)).toContainText('Homework 6 is due at 11:59 PM.');
   await expect(preview(page)).toContainText('Reading 5 moved to 5:00 PM: you hadn’t started it.');
   await expect(page.getByRole('region', { name: /Here’s your day/ })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'From yesterday' })).toHaveCount(0);
   await expect(page.getByText(/blocks? needs? you/)).toHaveCount(0);
   await page.reload();
-  await expect(preview(page)).toContainText(/1 due · \d changes?/);
-  await expect(preview(page)).not.toContainText('is due at');
+  await expect(preview(page)).toContainText(/^\d changes?/);
+  await expect(preview(page)).not.toContainText('moved to');
+  // What's due is in the Daily brief, not repeated here.
+  await expect(preview(page)).not.toContainText('due');
 });
 
 test('See why opens the reasons in place, with the old spot on the timeline; the block carries a note', async ({ page }) => {
@@ -151,10 +145,12 @@ test('a stuck block asks once, on the block, with a real choice', async ({ page 
   expect(state.tables.todo_sessions.find(s => s.id === S2)!.start_time).toBe(at(0, '20:00'));
 });
 
-test('a quiet day is one sentence', async ({ page }) => {
+test('with nothing moved, the plan’s header says nothing', async ({ page }) => {
   await setup(page, { todos: [T(A, 'Reading 5')], todo_sessions: [SES(S, A, 0, '17:00', '18:00')] });
   await page.goto('/dashboard');
-  await expect(preview(page)).toHaveText('Nothing due today. Reading 5 is at 5:00 PM.');
+  await expect(page.getByRole('button', { name: 'Edit: Reading 5' })).toBeVisible();
+  await page.waitForTimeout(800);
+  await expect(preview(page)).toHaveCount(0);
 });
 
 test('"Add" never offers a time the scheduler just filled', async ({ page }) => {

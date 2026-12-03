@@ -83,7 +83,7 @@ test('a block carries the deadline, so it shows once; Finish assignment is in it
   await expect.poll(() => state.tables.todos.find(t => t.id === A)!.status).toBe('done');
   // One line, and its undo behind it.
   await expect(page.getByText('Essay 2 is done')).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Today at a glance' })).toContainText('What was due today is done.');
+  await expect(page.getByRole('region', { name: 'Daily brief' })).toContainText('Everything due today is done.');
   await page.getByRole('button', { name: 'Show', exact: true }).click();
   await page.getByRole('button', { name: 'Undo done: Essay 2' }).click();
   await expect.poll(() => state.tables.todos.find(t => t.id === A)!.status).toBe('nothing');
@@ -109,22 +109,31 @@ test('with its only block over or checked off, or on another day, the deadline k
 test('work due today with no time set counts as due in the header', async ({ page }) => {
   await setup(page, { todos: [T(A, 'Problem set', { due_date: dateOf(0) })] });
   await page.goto('/dashboard');
-  await expect(page.getByRole('region', { name: 'Today at a glance' })).toContainText('Problem set is due at 11:59 PM.');
+  await expect(page.getByRole('region', { name: 'Daily brief' }).getByRole('group', { name: 'Due today' })).toContainText('Problem set');
 });
 
 test('finishing work filed on its own due day still reads as done, not as nothing due', async ({ page }) => {
   await setup(page, { todos: [T(A, 'Essay 2', { due_date: dateOf(0), status: 'done', kind: 'homework' })] });
   await page.goto('/dashboard');
-  await expect(page.getByRole('region', { name: 'Today at a glance' })).toContainText('What was due today is done.');
+  await expect(page.getByRole('region', { name: 'Daily brief' })).toContainText('Everything due today is done.');
 });
 
-test('work due tomorrow is in the Daily brief, and the plan’s header keeps to today', async ({ page }) => {
-  await setup(page, { todos: [T(A, 'Lab 12', { due_date: dateOf(1), kind: 'lab', auto_schedule: true })], todo_sessions: [SES(S, A, 0, '17:00', '18:00')] });
+test('the Daily brief says what was missed, what’s due and what’s coming', async ({ page }) => {
+  const B = `5${A.slice(1)}`, C = `6${A.slice(1)}`, E = `7${A.slice(1)}`, F = `9${A.slice(1)}`;
+  await setup(page, { todos: [
+    T(A, 'Lab 12', { due_date: dateOf(1), kind: 'lab', auto_schedule: true }), T(B, 'Essay 2', { due_date: dateOf(0), kind: 'homework', auto_schedule: true }),
+    T(C, 'Problem set 4', { due_date: dateOf(-2), kind: 'homework', date: dateOf(-4) }), T(E, 'Read chapter 9', { date: dateOf(-1) }), T(F, 'Old reading', { due_date: dateOf(-20), date: dateOf(-30) }),
+  ], todo_sessions: [SES(S, A, 0, '17:00', '18:00')] });
   await page.goto('/dashboard');
-  const brief = page.getByRole('region', { name: 'Daily brief' });
-  await expect(brief).toContainText('Due tomorrow');
-  await expect(brief.getByRole('listitem').filter({ hasText: 'Lab 12' })).toContainText('11:59 PM');
-  await expect(page.getByRole('region', { name: 'Today at a glance' })).not.toContainText('tomorrow');
+  const part = (name: string) => page.getByRole('region', { name: 'Daily brief' }).getByRole('group', { name });
+  await expect(part('Missed')).toContainText('Problem set 4');
+  await expect(part('Missed')).toContainText('Was due Tue');
+  await expect(part('Missed').getByRole('listitem').filter({ hasText: 'Read chapter 9' })).toContainText('Planned yesterday');
+  await expect(part('Missed')).not.toContainText('Old reading');
+  await expect(part('Due today').getByRole('listitem').filter({ hasText: 'Essay 2' })).toContainText('11:59 PM');
+  await expect(part('Coming up').getByRole('listitem').filter({ hasText: 'Lab 12' })).toContainText('Fri 11:59 PM');
+  await expect(part('New from your classes')).toContainText('Nothing new in the last day.');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}brief.png` });
 });
 
 // 2026-12-02: hovering highlighted only the text. The whole card pops up, like the Mac dock.

@@ -5,7 +5,7 @@ import { CANVAS_CHANGED } from '../../lib/canvasExtension';
 import { listMoves, MOVES_CHANGED, type MoveEntry } from '../../lib/moveLog';
 import { reasonParts } from '../../lib/moveReasons';
 import { stillNeeds } from '../../lib/moveNeeds';
-import { canUndo, changeSentences, changesToday, dueSentence, stuckReason, summaryLine, whenWords, type PreviewDue } from '../../lib/planPreview';
+import { canUndo, changeSentences, changesToday, stuckReason, summaryLine, whenWords } from '../../lib/planPreview';
 import { storage } from '../../lib/storage';
 import { formatClock } from '../../lib/timeFormat';
 import styles from './DashboardV2.module.css';
@@ -32,27 +32,29 @@ export function useMoves(userId: string) {
 }
 
 type Props = {
-  full: boolean; /** Due today and finished. */ done: number; due: PreviewDue[]; tomorrow: PreviewDue[]; moves: MoveEntry[]; needs: MoveEntry[];
+  full: boolean; moves: MoveEntry[]; needs: MoveEntry[];
   /** Names of work that doesn't fit before it's due. */
-  atRisk: string[]; next?: { title: string; time: string };
+  atRisk: string[];
   open: boolean; onOpen: (open: boolean) => void;
   onUndo: (e: MoveEntry) => Promise<void>; onKeep: (e: MoveEntry) => void; onTasks: () => void;
 };
 
 /**
- * The preview in today's plan (2026-12-02): sentences on the day's first look,
- * one line after. "See why" opens every change in place, with its reasons and
+ * What moved, in today's plan's header (2026-12-02; what's due moved to the
+ * Daily brief on 2026-12-03): sentences on the day's first look, one line after,
+ * nothing when nothing moved. "See why" opens every change in place, with its reasons and
  * Undo. Never a card of its own, and it doesn't collapse while in use.
  */
-export default function PlanPreview({ full, done, due, tomorrow, moves, needs, atRisk, next, open, onOpen, onUndo, onKeep, onTasks }: Props) {
+export default function PlanPreview({ full, moves, needs, atRisk, open, onOpen, onUndo, onKeep, onTasks }: Props) {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [all, setAll] = useState(false);
   const now = new Date();
   const changes = changesToday(moves, now);
   const list = [...moves].sort((a, b) => b.at.localeCompare(a.at));
-  const why = list.length > 0 || needs.length > 0
-    ? <button type="button" className={styles.previewWhy} aria-expanded={open} onClick={() => onOpen(!open)}>{open ? 'Hide' : changes.length || needs.length ? 'See why' : 'Recent changes'}</button> : null;
+  // Only when something changed today or is stuck (or the list is open): older changes are on Tasks.
+  const why = changes.length > 0 || needs.length > 0 || open
+    ? <button type="button" className={styles.previewWhy} aria-expanded={open} onClick={() => onOpen(!open)}>{open ? 'Hide' : 'See why'}</button> : null;
   const undo = async (e: MoveEntry) => {
     setBusy(e.id); setError('');
     try { await onUndo(e); }
@@ -61,14 +63,13 @@ export default function PlanPreview({ full, done, due, tomorrow, moves, needs, a
   };
   const when = (iso: string) => whenWords(iso, now, formatClock);
   const facts = (e: MoveEntry) => { const { left, landed } = reasonParts(e.reason); return `${left}.${landed ? ` ${landed}.` : ''}`; };
+  if (!why && !atRisk.length) return null;
   return (
-    <div className={styles.preview2} role="region" aria-label="Today at a glance">
-      {full ? <>
-        <p>{dueSentence(due, tomorrow, now, formatClock, done)}{!due.length && next ? ` ${next.title} is at ${formatClock(next.time)}.` : ''}</p>
-        {changes.length > 0 && <p className={styles.previewSoft}>{changeSentences(changes, now, formatClock).join(' ')} {why}</p>}
-      </> : <p className={styles.previewSoft}>{summaryLine(due.length, changes.filter(e => e.from).length, done)} {why}</p>}
+    <div className={styles.preview2} role="region" aria-label="What moved today">
+      {full && changes.length > 0
+        ? <p className={styles.previewSoft}>{changeSentences(changes, now, formatClock).join(' ')} {why}</p>
+        : why && <p className={styles.previewSoft}>{summaryLine(changes.filter(e => e.from).length, needs.length)} {why}</p>}
       {atRisk.length > 0 && <p className={styles.previewRisk}>{atRisk.length === 1 ? `${atRisk[0]} doesn’t fit before it’s due.` : `These don’t fit before they’re due: ${atRisk.join(', ')}.`} <button type="button" className={styles.previewWhy} onClick={onTasks}>See tasks</button></p>}
-      {full && changes.length === 0 && why && <p className={styles.previewSoft}>{why}</p>}
       {open && why && <div className={styles.previewList} role="region" aria-label="What changed">
         {error && <p role="alert" className={styles.previewRisk}>{error}</p>}
         <ul>

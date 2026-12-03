@@ -74,9 +74,9 @@ export const STOPS: Stop[] = [
   {
     section: 'Dashboard',
     route: '/dashboard',
-    title: 'Your day at a glance',
-    body: 'At the top of today’s plan: what’s due, and what Soma moved. See why opens every change with its reason and Undo. Plan my day hands the day to Soma, and when something slipped, Catch up offers a plan to fit it back in.',
-    find: () => q('[aria-label="Today at a glance"]'),
+    title: 'Daily brief',
+    body: 'What you missed, what’s due, what’s coming this week, and what’s new from your classes. When Soma moves something, the top of today’s plan says so, and See why has the reason and Undo.',
+    find: () => q('[data-widget="brief"]'),
     optional: true,
   },
   {

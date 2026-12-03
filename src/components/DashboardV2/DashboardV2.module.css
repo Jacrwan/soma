@@ -587,5 +587,6 @@
 .briefCard small{grid-column:1/-1;font-size:11px;color:var(--text-secondary)}
 .briefCard li span{overflow-wrap:anywhere;font-weight:500}
 .briefCard em{font-style:normal;font-size:12px;color:var(--text-secondary);font-variant-numeric:tabular-nums;text-align:right}
-.briefCard h3{margin:12px 0 2px;font-size:12px;font-weight:600;color:var(--text-secondary)}
-.briefQuiet{margin:4px 0 0;font-size:13px;color:var(--text-secondary)}
+.briefPart+.briefPart{margin-top:10px;padding-top:10px;border-top:1px solid var(--border)}
+.briefCard h3{margin:0 0 2px;font-size:12px;font-weight:600;color:var(--text-secondary)}
+.briefQuiet{margin:2px 4px 0;font-size:13px;color:var(--text-secondary)}

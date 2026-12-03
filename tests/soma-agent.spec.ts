@@ -139,7 +139,7 @@ test('Plan my day takes what is due and what slipped to the AI, with no AI call 
   let chatCalls = 0;
   page.on('request', r => { if (r.url().includes('/api/chat')) chatCalls++; });
   await page.goto('/dashboard');
-  await expect(page.getByRole('region', { name: 'Today at a glance' })).toContainText('Homework 6');
+  await expect(page.getByRole('region', { name: 'Daily brief' })).toContainText('Homework 6');
   const button = page.getByRole('button', { name: 'Plan my day' });
   await expect(button).toBeVisible();
   await page.waitForTimeout(2000);
@@ -160,7 +160,7 @@ test('nothing due, changed or slipped: no Plan my day', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await page.waitForTimeout(1800);
   await expect(page.getByRole('button', { name: 'Plan my day' })).toHaveCount(0);
-  await expect(page.getByRole('region', { name: 'Today at a glance' })).toContainText('Nothing due today.');
+  await expect(page.getByRole('region', { name: 'Daily brief' })).toContainText('Nothing due today.');
 });
 
 test('drafts asked for on the dashboard are noted there and kept for the AI page', async ({ page }) => {

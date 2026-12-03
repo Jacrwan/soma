@@ -9,6 +9,25 @@ still needed.
 
 ---
 
+## 2026-12-03 (Daily brief: missed, due, coming up; the plan's "1 due" line is gone)
+
+- **Why:** the owner: with the brief back, drop the due line, and have the brief
+  report what's been missed, what's coming and what's due.
+- **What:**
+  - Daily brief: Missed (past due in the last week, and planned yesterday but
+    didn't happen), Due today, Coming up (next six days), New from your classes
+    (first when there's any). Four rows each, the rest on Deadlines. Two rows
+    tall by default; the plan is five tall beside it.
+  - The plan's header says only what moved, what's stuck and what doesn't fit,
+    and nothing on a day nothing moved. Older changes are on Tasks.
+  - Adding the brief to a saved layout pushes the column down instead of swapping
+    with a same-size widget.
+- **Where:** `DashboardV2/{DailyBrief,PlanPreview,LiveDashboard,DashboardV2}.tsx`,
+  `src/lib/{briefRows,planPreview,dashboardLayout,updates}.ts`, `Walkthrough.tsx`.
+- **Tests:** plan-preview, due-on-blocks, dashboard-widgets, canvas-extension,
+  walkthrough and the specs that read the header. RESULT
+- **Setup:** none. Branch `daily-brief-widget`; not on master.
+
 ## 2026-12-03 (Settings: Scheduling takes in Study hours; Subscription takes in Invite friends)
 
 - **Why:** the owner asked to merge the two pairs.
