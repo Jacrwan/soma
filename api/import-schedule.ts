@@ -1,4 +1,5 @@
 /// <reference types="node" />
+import { htmlToText } from './_html';
 import { verifyUserAndSubscription, defaultBudget } from './chat';
 import { recordUsage, type Usage } from './_usage';
 import type { BudgetStatus } from './_budget';
@@ -62,22 +63,7 @@ export function matchExisting(items: ScheduleItem[], rawItems: unknown, rawGone:
 const TYPES = ['homework', 'lab', 'project', 'exam', 'quiz', 'reading', 'discussion', 'other'];
 const MAX_PAGE_CHARS = 60_000;
 
-/** HTML to readable text, keeping the line breaks that separate schedule rows. */
-export function htmlToText(html: string): string {
-  return html
-    .replace(/<(script|style|noscript|svg|template)[\s\S]*?<\/\1>/gi, ' ')
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<(br|\/p|\/div|\/li|\/tr|\/h[1-6]|\/section|\/article|\/header|\/table)[^>]*>/gi, '\n')
-    .replace(/<(td|th)[^>]*>/gi, ' | ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&ndash;/g, '–').replace(/&mdash;/g, '—')
-    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
-    .replace(/[ \t]+/g, ' ')
-    .replace(/ *\n */g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-}
+export { htmlToText };
 
 const normalise = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
 
@@ -88,7 +74,7 @@ const normalise = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
  * the page is such a stub.
  */
 export function metaRefreshTarget(html: string, base: string): string | null {
-  const tag = html.match(/<meta[^>]+http-equiv=["']?refresh["']?[^>]*>/i)?.[0];
+  const tag = html.slice(0, 20_000).match(/<meta[^>]{1,300}http-equiv=["']?refresh["']?[^>]*>/i)?.[0];
   const target = tag?.match(/content=["']?\s*\d+\s*;\s*url=([^"'>\s]+)/i)?.[1];
   if (!target) return null;
   try { return new URL(target, base).toString(); } catch { return null; }
@@ -242,7 +228,7 @@ export function createImportHandler(deps: Deps = {}) {
         source = page.url;
         pageText = page.contentType.includes('html') ? htmlToText(page.body) : page.body;
       } else {
-        pageText = /<[a-z][\s\S]*>/i.test(pasted) ? htmlToText(pasted) : pasted.trim();
+        pageText = pasted.lastIndexOf('>') > pasted.search(/<[a-z]/i) && /<[a-z]/i.test(pasted) ? htmlToText(pasted) : pasted.trim();
       }
       if (pageText.length < 20) return res.status(422).json({ error: 'page_empty' });
       const truncated = pageText.length > MAX_PAGE_CHARS;

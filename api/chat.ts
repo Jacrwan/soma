@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { loadMemoryContext, learnFromMessage } from './_memory';
 import { waitUntil } from '@vercel/functions';
 import { computeStatus } from './_trial';
+import { isConnectedAppToken } from './_delegated';
 import { recordUsage, type Usage } from './_usage';
 import { budgetStatus, type BudgetStatus } from './_budget';
 import { loadConversationNotes, noteFromChat, isConversationId } from './_notes';
@@ -30,6 +31,8 @@ export async function authorizeChat(admin:ReturnType<typeof createClient>,token:
  }catch{return {ok:false,status:503,error:'auth_service_unavailable'};}
 }
 export async function verifyUserAndSubscription(token:string):Promise<Authorization>{
+ // The connector checks its own tokens (_mcp.ts); they don't work here.
+ if(isConnectedAppToken(token))return {ok:false,status:403,error:'not_for_connected_apps'};
  const url=process.env.VITE_SUPABASE_URL,key=process.env.SUPABASE_SERVICE_ROLE_KEY;
  if(!url || !key)return {ok:false,status:503,error:'server_not_configured'};
  return authorizeChat(createClient(url,key,{auth:{autoRefreshToken:false,persistSession:false}}),token,process.env.DEVELOPER_EMAIL);
@@ -132,6 +135,20 @@ export async function relayStream(body:ReadableStream<Uint8Array>,res:any,hooks:
  res.end();
 }
 
+/** Replies a student may have under way at once here: each is checked against the budget before its cost is known. */
+const UNDER_WAY_MAX=4;
+const underWay=new Map<string,number>();
+export function startReply(id:string):boolean{
+ const n=underWay.get(id)??0;
+ if(n>=UNDER_WAY_MAX)return false;
+ underWay.set(id,n+1);
+ return true;
+}
+export function endReply(id:string){
+ const n=(underWay.get(id)??1)-1;
+ if(n>0)underWay.set(id,n);else underWay.delete(id);
+}
+
 export function createChatHandler(deps:{authorize?:(token:string)=>Promise<Authorization>;request?:typeof fetch;apiKey?:()=>string|undefined;limited?:(id:string)=>boolean;memory?:(userId:string,query:string)=>Promise<string>;learn?:(userId:string,message:string,assistantContext:string,apiKey:string)=>Promise<void>;defer?:(task:Promise<unknown>)=>void;record?:(userId:string,kind:'reply'|'triage',model:string,usage:Usage)=>Promise<void>;budget?:(userId:string)=>Promise<BudgetStatus|null>;notes?:(userId:string,query:string,conversationId?:string)=>Promise<string>;noteChat?:(userId:string,conversationId:string,message:string,reply:string,apiKey:string)=>Promise<void>}={}){
  return async function handler(req:any,res:any){
   const origin=req.headers.origin;
@@ -144,10 +161,13 @@ export function createChatHandler(deps:{authorize?:(token:string)=>Promise<Autho
   if(!token)return res.status(401).json({error:'auth_required'});
   const invalid=validateChatInput(req.body);
   if(invalid)return res.status(400).json({error:invalid});
+  let started='';
   try {
    const auth=await (deps.authorize??verifyUserAndSubscription)(token);
    if(!auth.ok)return res.status(auth.status).json({error:auth.error});
    if((deps.limited??rateLimited)(auth.userId)){res.setHeader('Retry-After','60');return res.status(429).json({error:'rate_limit'});}
+   if(!startReply(auth.userId)){res.setHeader('Retry-After','10');return res.status(429).json({error:'rate_limit'});}
+   started=auth.userId;
    // Each plan includes a monthly AI budget; past it, Soma pauses until the
    // reset or a top-up. The owner's account (DEVELOPER_EMAIL) has no limit.
    if(!auth.unlimited){
@@ -201,7 +221,7 @@ export function createChatHandler(deps:{authorize?:(token:string)=>Promise<Autho
     // This conversation's note, updated with what was just said.
     if(!triage && isConversationId(conversationId))(deps.defer??waitUntil)((deps.noteChat??noteFromChat)(auth.userId,conversationId,query,text,key).catch(()=>{}));
    };
-   if(stream===true && response.ok && response.body)return relayStream(response.body,res,{
+   if(stream===true && response.ok && response.body)return await relayStream(response.body,res,{
     record:(model:string,usage:Usage)=>(deps.defer??waitUntil)((deps.record??recordUsage)(auth.userId,'reply',model,usage).catch(()=>{})),
     done:afterReply,
    });
@@ -221,6 +241,8 @@ export function createChatHandler(deps:{authorize?:(token:string)=>Promise<Autho
   }catch(error){
    const timedOut=error instanceof Error && ['TimeoutError','AbortError'].includes(error.name);
    return res.status(timedOut ? 504 : 503).json({error:timedOut ? 'request_timeout' : 'service_unavailable'});
+  }finally{
+   if(started)endReply(started);
   }
  };
 }

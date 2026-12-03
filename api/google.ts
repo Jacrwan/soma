@@ -1,4 +1,5 @@
 /// <reference types="node" />
+import { isConnectedAppToken } from './_delegated';
 import { createClient } from '@supabase/supabase-js';
 import { refreshGoogleToken } from './_googleAuth';
 
@@ -38,6 +39,7 @@ export default async function handler(req: any, res: any) {
   const admin = createClient(supabaseUrl, serviceKey, { auth: { autoRefreshToken: false, persistSession: false } });
   const { data: { user }, error: authErr } = await admin.auth.getUser(sbToken);
   if (authErr || !user) return res.status(401).json({ error: 'Unauthorized' });
+  if (isConnectedAppToken(sbToken)) return res.status(403).json({ error: 'not_for_connected_apps' });
   const userId = user.id;
 
   let body = req.body as Record<string, unknown> | string | undefined;

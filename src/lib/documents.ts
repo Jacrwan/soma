@@ -100,7 +100,7 @@ export async function uploadDocument(file: File, subjectId: string | null, docTy
 
   const id = await uid();
   const docId = crypto.randomUUID();
-  const storagePath = `${id}/${docId}-${file.name}`;
+  const storagePath = `${id}/${docId}-${file.name.replace(/[^\w.() -]/g, '_')}`;
 
   const { error: uploadError } = await supabase.storage
     .from(BUCKET)

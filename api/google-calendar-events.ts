@@ -1,4 +1,5 @@
 /// <reference types="node" />
+import { isConnectedAppToken } from './_delegated';
 import { createClient } from '@supabase/supabase-js';
 import { getFreshAccessToken, type CalendarConnectionRow } from './_googleCalendarAuth';
 import { isRateLimited } from './_rateLimit';
@@ -62,6 +63,7 @@ export default async function handler(req: any, res: any) {
   const { data: { user }, error: authErr } = await admin.auth.getUser(sbToken);
   if (authErr || !user) return res.status(401).json({ error: 'Unauthorized' });
 
+  if (isConnectedAppToken(sbToken)) return res.status(403).json({ error: 'not_for_connected_apps' });
   const { timeMin, timeMax } = (req.body ?? {}) as { timeMin?: string; timeMax?: string };
   if (!timeMin || !timeMax) return res.status(400).json({ error: 'timeMin and timeMax required' });
 

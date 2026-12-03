@@ -379,6 +379,14 @@ Owner: "also remove the plan my day button. is there a demo website thing where 
   in "didn't happen". Full run: 963 passed; `ai-load-limit:31` failed (already
   broken on master).
 - **Setup:** none. Branch `calmer-dashboard-fixes`, not on master.
+## 2026-12-03: Accounts, files and limits tightened
+
+- Linking a Google Calendar is finished by the signed-in browser that started it (`api/_googleCalendarLink.ts`, `src/lib/googleCalendarConnections.ts`).
+- A connected app's sign-in is for the connector only (`api/_delegated.ts`, `delegated_tokens_migration.sql`: **owner runs in Supabase**; deploy the code first).
+- Stored files are one plain name in the student's folder; pages and feeds are read in one pass (`api/_html.ts`) with a size limit.
+- AI use: every row is counted, an unknown model is priced, four replies under way at once. An earned week is given once. One trial per account.
+- Another account in the same browser starts clean, and a sign-in link doesn't replace a signed-in account.
+- Packages updated. Tests: `calendar-link`, `limits`, and additions to `delete-account`, `ai-backend`, `referrals`.
 
 ## 2026-12-02 (Homework in guide order; renames go through; Soma talks like a person)
 
