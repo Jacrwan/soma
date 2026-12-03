@@ -6,7 +6,11 @@ export default defineConfig({
   retries: 0,
   timeout: 15_000,
   workers: 2,
-  use: { baseURL: 'http://127.0.0.1:5179', headless: true },
+  use: {
+    baseURL: 'http://127.0.0.1:5179', headless: true,
+    // The update card (lib/updates.ts) would sit over every test; update-card.spec.ts turns it back on.
+    storageState: { cookies: [], origins: [{ origin: 'http://127.0.0.1:5179', localStorage: [{ name: 'soma_updates_off', value: '1' }] }] },
+  },
   webServer: {
     command: 'npm run dev -- --host 127.0.0.1 --port 5179',
     url: 'http://127.0.0.1:5179',

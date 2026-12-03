@@ -47,6 +47,8 @@ export interface SomaSettings {
   dashboardLayout?: unknown;
   /** The layout was saved since the Daily brief existed: it's only there if the student keeps it. */
   dashboardBrief?: boolean;
+  /** The last update card this account saw (lib/updates.ts). */
+  updateSeen?: string;
   /** Habits and their check-offs; read through readHabits (lib/habits.ts), never trusted as-is. */
   habits?: unknown;
   /** Course websites re-checked for new dates; read through readSites (lib/courseSites.ts), never trusted as-is. */

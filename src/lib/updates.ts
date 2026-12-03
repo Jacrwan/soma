@@ -1,0 +1,31 @@
+/**
+ * The update card (shared/UpdateCard.tsx): what changed in Soma, shown once
+ * per account the first time it's opened after an update. For the next one,
+ * change `id`, `since` and `items`.
+ */
+export const UPDATE = {
+  id: '2026-12-03',
+  /** Accounts made after this never saw the old version; the tour covers them. */
+  since: '2026-12-03T00:00:00Z',
+  title: 'What’s new in Soma',
+  items: [
+    { name: 'A plan that explains itself', body: 'The top of today’s plan says what’s due and what Soma moved. See why shows every reason, with Undo.' },
+    { name: 'Deadlines on your blocks', body: 'Each block shows when its work is due. Open one to finish the whole assignment.' },
+    { name: 'Daily brief', body: 'Announcements, new grades and moved dates from your classes, right on the dashboard.' },
+    { name: 'Less to click through', body: 'Work left from yesterday is one quiet row, and Soma asks about one block at a time.' },
+    { name: 'A more natural Soma', body: 'Soma talks like a person, and plans homework in the order your class assigned it.' },
+  ],
+} as const;
+
+const key = (userId: string) => `soma_update_seen:${userId}`;
+export function seenHere(userId: string): boolean {
+  try { return localStorage.getItem(key(userId)) === UPDATE.id; } catch { return false; }
+}
+export function markSeenHere(userId: string) {
+  try { localStorage.setItem(key(userId), UPDATE.id); } catch { /* the account remembers it */ }
+}
+/** Whether this account gets the card: it was here before the update and hasn't seen it, here or elsewhere. */
+export const shouldShow = (user: { id: string; created_at?: string }, accountSeen: unknown): boolean =>
+  !(Date.parse(user.created_at ?? '') >= Date.parse(UPDATE.since)) && accountSeen !== UPDATE.id && !seenHere(user.id);
+/** The regression tests turn the card off in every browser they open (playwright.config.ts), except its own. */
+export const updatesOff = () => { try { return localStorage.getItem('soma_updates_off') === '1'; } catch { return false; } };

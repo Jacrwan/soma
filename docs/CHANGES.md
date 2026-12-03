@@ -9,6 +9,26 @@ still needed.
 
 ---
 
+## 2026-12-03 (Update card; Open beta tag)
+
+- **Why:** the owner: a card that shows once and goes over the updates, and an
+  "open beta" tag beside the logo.
+- **What:**
+  - `UpdateCard` (words in `src/lib/updates.ts`): on the first load after an
+    update, for accounts made before it. Counted as seen when it opens, in this
+    browser and on the account (`settings.updateSeen`), so a refresh or another
+    device doesn't repeat it. If settings can't be read it waits for a later
+    load. Not during sign-up or the tour; the invite popup waits until it closes.
+  - For the next update: change `id`, `since` and `items` in `updates.ts`.
+  - "Open beta" beside the wordmark in the sidebar; hidden when it's collapsed.
+- **Where:** `src/App.tsx`, `App.module.css`, `shared/UpdateCard.*`,
+  `src/lib/{updates,storage}.ts`.
+- **Tests:** update-card.spec.ts (new). playwright.config.ts turns the card off
+  for every other test (`soma_updates_off`). Full run: 999 passed; failed:
+  `ai-load-limit:31` (broken on master), `ai-plan-changes:263` (flaky).
+- **Setup:** none. `since` is 2026-12-03: move it to the merge day if that's
+  later. Branch `daily-brief-widget`; not on master.
+
 ## 2026-12-02 (Blocks pop up on hover)
 
 - **Why:** hovering a block or a due row highlighted only its text; the owner

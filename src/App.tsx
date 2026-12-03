@@ -32,6 +32,7 @@ import PaywallScreen from './components/Paywall/PaywallScreen';
 import SemesterEndModal from './components/shared/SemesterEndModal';
 import SupportChat from './components/Support/SupportChat';
 import InviteNudge from './components/shared/InviteNudge';
+import UpdateCard from './components/shared/UpdateCard';
 import { captureRef, claimPendingRef } from './lib/referrals';
 import styles from './App.module.css';
 
@@ -109,7 +110,7 @@ function AppSkeleton() {
   return (
     <div className={styles.app}>
       <nav className={styles.sidebar}>
-        <div className={styles.brand}>soma<span>study with intention</span></div>
+        <div className={styles.brand}>soma<em className={styles.beta}>Open beta</em><span>study with intention</span></div>
         <div className={styles.navItems}>
           {[100, 80, 90, 50, 85].map((w, i) => (
             <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 10, height: 40, padding: '0 20px' }}>
@@ -266,7 +267,7 @@ function AppShell({ user, sessionResolved, onLogout }: {
       )}
       <nav className={`${styles.sidebar}${navCollapsed ? ` ${styles.sidebarCollapsed}` : ''}`}>
         <div className={styles.brandRow}>
-          <div className={styles.brand}>soma<span>study with intention</span></div>
+          <div className={styles.brand}>soma<em className={styles.beta}>Open beta</em><span>study with intention</span></div>
           <button
             className={styles.navToggle}
             onClick={toggleNav}
@@ -419,6 +420,8 @@ export default function App() {
   const [showOnboarding, setShowOnboarding]   = useState(false);
   // `?walkthrough` replays the app tour on demand (Settings links to it).
   const [showWalkthrough, setShowWalkthrough] = useState(false);
+  // The update card has had its turn (shown and closed, or nothing to show): one popup at a time.
+  const [updateDone, setUpdateDone] = useState('');
   const userId = user?.id;
   const location = useLocation();
   useEffect(() => {
@@ -639,8 +642,9 @@ export default function App() {
       <Walkthrough onDone={finishWalkthrough} />
     )}
     {/* Daily invite popup for students who aren't paying (InviteNudge.tsx). */}
+    {/* What's new, once after an update (UpdateCard.tsx); the invite popup waits for it. */}
     {user && !showOnboarding && !showWalkthrough && ['/dashboard','/day-view','/deadlines','/tasks','/canvas','/grades','/documents','/calendar','/ai','/insights','/settings'].includes(location.pathname) && sessionResolved && (
-      <InviteNudge user={user} />
+      updateDone === user.id ? <InviteNudge user={user} /> : <UpdateCard key={user.id} user={user} onDone={() => setUpdateDone(user.id)} />
     )}
     </>
     </ErrorBoundary>
