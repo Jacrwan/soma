@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { firstFree, goesNext, type Held } from '../src/lib/goesNext';
+import { lanesOf, overlapMinutes } from '../src/lib/overlapLanes';
 import { mentionsBlock } from '../src/lib/placementRules';
 import { looseEnd } from './looseEnds';
 
@@ -28,6 +29,17 @@ test('a message is about a block when it names it, its number or its time', () =
   expect(mentionsBlock('push my 1pm back', 'Orgo flashcards', '13:00–14:00')).toBe(true);
   expect(mentionsBlock('plan 1 hour of work', 'Orgo flashcards', '13:00–14:00')).toBe(false);
   expect(mentionsBlock('rearrange my reading', 'Physics reading 4.6', '13:00–14:00')).toBe(false);
+});
+
+test('lanes: earliest first, the longer first on a tie, and back to back share one', () => {
+  const x = (id: string, start: number, end: number) => ({ id, start, end });
+  const ids = (l: { id: string }[][]) => l.map(a => a.map(b => b.id));
+  expect(ids(lanesOf([x('b', 75, 135), x('a', 60, 135)]))).toEqual([['a'], ['b']]);
+  expect(ids(lanesOf([x('short', 60, 110), x('long', 60, 150)]))).toEqual([['long'], ['short']]);
+  expect(ids(lanesOf([x('class', 60, 150), x('one', 70, 100), x('two', 100, 140)]))).toEqual([['class'], ['one', 'two']]);
+  expect(overlapMinutes([x('a', 60, 135), x('b', 75, 135)])).toBe(60);
+  expect(overlapMinutes([x('a', 60, 150), x('b', 70, 100), x('c', 100, 140)])).toBe(70);
+  expect(overlapMinutes([x('a', 0, 60), x('b', 0, 60), x('c', 30, 60)])).toBe(60);
 });
 
 // ── On the dashboard ──────────────────────────────────────────────────────
@@ -108,11 +120,20 @@ test('loose ends come most urgent first, and Compare is gone', async ({ page }) 
   await expect(page.getByRole('menuitem')).toHaveText(['Edit plan']);
 });
 
-test('a study block over a calendar event shares a box with it and says when they overlap', async ({ page }) => {
+test('a study block over a calendar event sits beside it, with how long they overlap', async ({ page }) => {
   const event = { id: 'oh', summary: 'Office hours', start: { dateTime: at(0, '17:45') }, end: { dateTime: at(0, '19:00') }, source: { connectionId: 'c', calendarId: 'k' } };
   await setup(page, { todos: [todo(A, 'Reading 5')], todo_sessions: [ses(SA, A, '17:00', '18:00')] }, [event]);
   const box = page.getByLabel('Overlapping commitments');
   await expect(box.locator('article')).toHaveCount(2);
-  await expect(box).toContainText('Overlaps Office hours, 5:45 PM–6:00 PM');
+  await expect(box).toContainText('15 min overlap');
+  await expect(box).toContainText('5:45 PM–7:00 PM');
+  const [left, right] = await Promise.all([0, 1].map(i => box.locator('article').nth(i).boundingBox()));
+  expect(Math.round(left!.y)).toBe(Math.round(right!.y));
+  expect(right!.x).toBeGreaterThan(left!.x + left!.width - 2);
+  expect(Math.abs(left!.width - right!.width)).toBeLessThan(2);
+  // Where there's no room for two, they stack.
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expect.poll(async () => { const [a, b] = await Promise.all([0, 1].map(i => box.locator('article').nth(i).boundingBox())); return b!.y > a!.y + 10; }).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await expect(box).toContainText('Office hours');
 });

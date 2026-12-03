@@ -6,6 +6,7 @@ import { Check, Play, Pause, ArrowUpRight, CalendarDays, Mic, Square, ChevronLef
 import { useSpeechInput } from '../../lib/useSpeechInput';
 import { progressSegments, overlapGroups, clockLabel } from './progress';
 import PlanEditor, { type PlanState, type PlanBlock, type EditorDraft } from './PlanEditor';
+import { lanesOf, overlapMinutes } from '../../lib/overlapLanes';
 import LooseEnds, { type LooseEnd } from './LooseEnds';
 import PlanIt, { type ScheduleOutcome } from './PlanIt';
 import type { PlanTarget } from '../../lib/planIt';
@@ -270,9 +271,8 @@ export default function DashboardV2({runtime}:{runtime?:DashboardRuntime}) {
   const endOf = (b: Block) => { const [f,t]=b.time.split('–').map(x=>{const [h,m]=x.split(':').map(Number);return h*60+m;}); return t<=f ? t+1440 : t; };
   /** The running block, else the next one to start: the only one that shows Focus without hovering. */
   const nextUp = day!==0 ? undefined : (visible.find(b=>b.id===active) ?? visible.find(b=>!b.external && b.time && (b.state==='Planned' || b.state==='Partially completed') && endOf(b)>nowMin))?.id;
-  function rowCard(b: Block, x: { title: string; heading: string; under?: string; due: ReactNode; moved?: string; stop: ReactNode }) {
+  function rowCard(b: Block, x: { title: string; heading: string; under?: string; due: ReactNode; moved?: string; stop: ReactNode }, cell = false) {
     const [from] = b.time.split('–');
-    const clash = b.external || finishedOf(b) ? undefined : clashWords(b);
     const isNext = b.id === nextUp, finished = b.state === 'Completed';
     const state = b.external ? (b.manual ? 'Personal commitment' : 'Read-only commitment') : active===b.id ? 'Timer on' : b.state;
     const body = <>
@@ -281,26 +281,15 @@ export default function DashboardV2({runtime}:{runtime?:DashboardRuntime}) {
       {/* Said to everyone when it's news; "Planned" and "Completed" show by themselves. */}
       <span className={styles.rowSub}><span className={state==='Planned' || finished || b.external ? styles.srOnly : undefined}>{state}</span>{x.under && <> <span aria-hidden="true" className={state==='Planned' || finished || b.external ? styles.srOnly : undefined}>· </span>{x.under}</>}{x.due && <span className={x.under || !(state==='Planned' || finished || b.external) ? undefined : styles.dueFirst}>{x.due}</span>}</span>
       {x.moved && <span className={styles.movedNote}>{x.moved}</span>}
-      {clash && <span className={styles.clashNote}>{clash}</span>}
     </>;
-    return <article key={b.id} data-kind={b.external ? 'event' : 'study'} data-next={isNext || undefined} data-done={finished || undefined} className={`${styles.row} ${styles[b.color] ?? ''}`}>
-      <div className={styles.rowTime} title={formatClockRange(b.time,timeFormat) || undefined}>{isNext && <em>{active===b.id ? 'Now' : b.time && rangeStartMin(b)<=nowMin ? 'Now' : 'Next'}</em>}<span aria-hidden="true">{from ? formatClock(from,timeFormat) : 'Any time'}</span><span className={styles.srOnly}>{formatClockRange(b.time,timeFormat) || 'Any time'}</span></div>
+    return <article key={b.id} data-kind={b.external ? 'event' : 'study'} data-next={isNext || undefined} data-done={finished || undefined} className={`${styles.row} ${cell ? styles.cell : ''} ${styles[b.color] ?? ''}`}>
+      <div className={styles.rowTime} title={formatClockRange(b.time,timeFormat) || undefined}>{isNext && <em>{active===b.id ? 'Now' : b.time && rangeStartMin(b)<=nowMin ? 'Now' : 'Next'}</em>}<span aria-hidden="true">{cell ? formatClockRange(b.time,timeFormat) : from ? formatClock(from,timeFormat) : 'Any time'}</span><span className={styles.srOnly}>{formatClockRange(b.time,timeFormat) || 'Any time'}</span></div>
       <i className={styles.rowDot} aria-hidden="true"/>
       {canEdit(b) ? <button type="button" className={styles.rowBody} aria-label={`Edit: ${x.title}`} onClick={()=>openEditor(b)}>{body}</button> : <div className={styles.rowBody}>{body}</div>}
       {runtime?.placedByYou?.(b) && !finished && <span className={styles.rowPin} title="You placed this. Soma’s AI won’t move it."><Pin size={12} aria-hidden="true"/><span className={styles.srOnly}>You placed this</span></span>}
       <span className={styles.rowLen}>{finished ? <Check size={16} aria-label="Completed"/> : b.minutes ? `${b.minutes} min` : ''}</span>
       {!b.external && !finished && <div className={`${styles.rowActs}${isNext ? ` ${styles.rowActsShown}` : ''}`}>{tracking && day>=0 && <button disabled={runtime!.timerActive} aria-label={`Start focus: ${x.title}`} onClick={()=>start(b.id)}><Play size={13}/> Focus</button>}{x.stop}<button className={isNext ? styles.rowCheck : undefined} disabled={active===b.id} aria-label={`Complete: ${x.title}`} title="Mark done" onClick={()=>update(b.id,'Completed')}><Check size={14}/></button></div>}
     </article>;
-  }
-  const finishedOf = (b: Block) => b.state === 'Completed';
-  /** What else is on at the same time, and for how long: "Overlaps Study group, 9:00–9:45 PM". */
-  function clashWords(b: Block): string | undefined {
-    if (!b.time) return undefined;
-    const a = rangeStartMin(b), z = endOf(b);
-    const over = visible.filter(x => x.id !== b.id && x.time && x.state !== 'Proposal' && !finishedOf(x) && rangeStartMin(x) < z && endOf(x) > a);
-    if (!over.length) return undefined;
-    const words = over.slice(0, 2).map(x => { const s = Math.max(a, rangeStartMin(x)), e = Math.min(z, endOf(x)); return `${x.title}, ${s === a && e === z ? 'the whole time' : formatClockRange(`${clockLabel(s)}–${clockLabel(e % 1440)}`, timeFormat)}`; });
-    return `Overlaps ${words.join(' and ')}${over.length > 2 ? ` and ${over.length - 2} more` : ''}`;
   }
   const rangeStartMin = (b: Block) => { const [h,m]=b.time.split('–')[0].split(':').map(Number); return h*60+m; };
   // Over for today: folded, unless it's running or waiting for an answer.
@@ -314,6 +303,17 @@ export default function DashboardV2({runtime}:{runtime?:DashboardRuntime}) {
     const from = day===0 ? Math.max(before?.end ?? 0, nowMin) : before!.end, free = group.start-from;
     if (free<15) return null;
     return <p className={styles.freeLine} style={{ '--free': `${Math.min(30, Math.round(free/8))}px` } as CSSProperties}><span>{free>=60 ? `${Math.floor(free/60)}h${free%60 ? ` ${free%60}m` : ''}` : `${free} min`} free</span><i aria-hidden="true"/></p>;
+  }
+  /** Things on at once share a box, side by side, with how long they overlap. Past three, they're rows in the box. */
+  function overlapBox(group: typeof groups[number]) {
+    const spans = group.items.map(b => ({ id: b.id, start: rangeStartMin(b), end: endOf(b), block: b }));
+    const lanes = lanesOf(spans), minutes = overlapMinutes(spans);
+    return <div className={styles.clashGroup} role="group" aria-label="Overlapping commitments">
+      <p className={styles.clashLabel}>{minutes>=60 ? `${Math.floor(minutes/60)}h${minutes%60 ? ` ${minutes%60}m` : ''}` : `${minutes} min`} overlap</p>
+      {lanes.length<=3 && !group.items.some(b=>b.state==='Proposal')
+        ? <div className={styles.lanes}>{lanes.map(l=><div key={l[0].id}>{l.map(x=>blockCard(x.block,true))}</div>)}</div>
+        : group.items.map(b=>blockCard(b))}
+    </div>;
   }
   function earlierWords() {
     const all=[...earlierGroups.flatMap(g=>g.items),...earlierAny], work=all.filter(b=>!b.external);
@@ -330,7 +330,7 @@ export default function DashboardV2({runtime}:{runtime?:DashboardRuntime}) {
   }));
   const hmOf = (iso: string) => { const d=new Date(iso); return `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; };
   // One card for both the timed agenda and the unscheduled list.
-  function blockCard(b: Block) {
+  function blockCard(b: Block, cell = false) {
     const stop = stoppedAt(b);
     const moved = b.external || b.state === 'Proposal' || active === b.id ? undefined : runtime?.blockNote?.(b);
     const title = examBlockLabel(b);
@@ -340,7 +340,7 @@ export default function DashboardV2({runtime}:{runtime?:DashboardRuntime}) {
     const blockDate = new Date(origin); blockDate.setDate(blockDate.getDate() + b.day);
     const due = dueItem ? <><span className={styles.sep}> · </span><strong className={styles.dueWords}>{dueWords(dueItem.dueAt, blockDate, now, c => formatClock(c, timeFormat))}</strong></> : null;
     const heading = b.step ?? title, under = b.step ? title : b.note;
-    if (reading && b.state !== 'Proposal') return rowCard(b, { title, heading, under, due, moved, stop });
+    if (reading && b.state !== 'Proposal') return rowCard(b, { title, heading, under, due, moved, stop }, cell);
     return <article key={b.id} {...dropZone(b.time)} data-dragging={dragging?.id===b.id || undefined} data-kind={b.external ? 'event' : 'study'} className={`${styles.block} ${styles[b.color]} ${b.state==='Proposal' ? styles.proposal : ''}${b.changeKind==='remove' && b.loggedMinutes ? ` ${styles.blockWithChoice}` : ''}`}>{dragGrip(b, title)}<div className={styles.blockTime}>{b.changeKind==='remove' ? (b.deleteTask ? 'Delete' : 'Off the clock') : b.changeKind==='complete' ? 'Done' : b.changeKind==='reopen' ? 'Not done' : b.changeKind==='unread' ? 'Not read' : b.changeKind==='steps' ? 'Steps' : b.changeKind==='habit' ? 'Habit' : b.changeKind==='progress' ? 'Read' : formatClockRange(b.time,timeFormat) || 'Any time'}<span>{b.changeKind==='remove' ? (b.deleteTask ? 'task' : 'stays on your list') : b.changeKind==='complete' ? 'mark complete' : b.changeKind==='reopen' ? 'uncheck' : b.changeKind==='unread' ? 'unmark' : b.changeKind==='steps' ? (b.steps?.length ? 'of a task' : 'cleared') : b.changeKind==='habit' ? (b.habitDone ? 'check off' : 'uncheck') : b.changeKind==='progress' ? 'mark progress' : b.minutes ? `${b.minutes} min` : 'Unscheduled'}</span></div>{canEdit(b) ? <button type="button" className={styles.blockBody} aria-label={`Edit: ${title}`} onClick={()=>openEditor(b)}><span className={styles.subject}>{b.subject}</span><h3>{heading}</h3><span className={styles.state}>{b.external ? 'Personal commitment' : active===b.id ? (started ? 'In progress' : 'Paused') : b.state}{under && ` · ${under}`}{due}{b.state==='Completed' && <Check size={13}/>}</span>{moved && <span className={styles.movedNote}>{moved}</span>}</button> : <div className={styles.blockBody}><span className={styles.subject}>{b.subject}</span><h3>{heading}</h3><span className={styles.state}>{b.external ? (b.manual ? 'Personal commitment' : 'Read-only commitment') : active===b.id ? (started ? 'In progress' : 'Paused') : b.state}{under && ` · ${under}`}{b.state==='Completed' && <Check size={13}/>}</span></div>}{b.changeKind==='remove' && !!b.loggedMinutes && <label className={styles.dropLogged}><input type="checkbox" checked={dropLogged.has(b.id)} aria-label={`Also delete the ${b.loggedMinutes} minutes recorded on ${title}`} onChange={e=>setDropLogged(prev=>{const next=new Set(prev);if(e.target.checked)next.add(b.id);else next.delete(b.id);return next;})}/> Also delete {b.loggedMinutes} min of recorded study time</label>}{(!b.external || (editing && canEdit(b) && !!runtime?.onDelete)) && <div className={`${styles.actions}${stop ? ` ${styles.actionsWide}` : ''}`}>{b.state==='Proposal' ? <><button onClick={()=>update(b.id,'Planned',{deleteLoggedTime:dropLogged.has(b.id)})}>Accept</button>{b.bumps?.length && runtime?.onKeepBoth ? <button aria-label={`Keep both: ${title}`} title="Add this without moving what's there" onClick={()=>void runtime.onKeepBoth!(b.id).catch(e=>setMessage(e instanceof Error ? e.message : 'Could not add it.'))}>Keep both</button> : null}<button onClick={()=>runtime ? runtime.onDismiss(b.id) : setBlocks(bs=>bs.filter(x=>x.id!==b.id))}>Dismiss</button></> : editing && canEdit(b) && runtime?.onDelete ? <button className={styles.deleteBlock} aria-label={`${b.time ? 'Remove' : 'Delete'}: ${title}`} onClick={()=>void removeBlock(b)}><Trash2 size={13}/> {b.time ? 'Remove' : 'Delete'}</button> : b.state==='Completed' ? <Check size={18}/> : <>{tracking && day>=0 && <button disabled={runtime ? runtime.timerActive : active!==null} aria-label={`Start focus: ${title}`} onClick={()=>start(b.id)}><Play size={13}/> Focus</button>}{stop}<button disabled={active===b.id} aria-label={`Complete: ${title}`} onClick={()=>update(b.id,'Completed')}><Check size={14}/></button></>}</div>}</article>;
   }
 
@@ -431,7 +431,7 @@ export default function DashboardV2({runtime}:{runtime?:DashboardRuntime}) {
       {reading && day===0 && showEarlier && <div className={styles.earlier}>{earlierAny.map(b=>blockCard(b))}{doneOn(0).map(x=>dueCard(x))}{earlierGroups.flatMap(g=>g.items).map(b=>blockCard(b))}</div>}
       {reading && day===0 ? ghostsOn(0).map(x=>dueCard(x)) : (dueToday.length>0 || ghostsOn(day).length>0 || doneOn(day).length>0) && <div className={styles.unscheduledGroup}>{dueToday.length>0 && <p className={styles.unscheduledLabel}>Due {day===0 ? 'today' : 'this day'}</p>}<div className={styles.single}>{dueToday.map(x=>dueCard(x))}{doneOn(day).length>0 && <p className={styles.dueDoneLine}><Check size={13}/>{doneOn(day).length===1 ? `${doneOn(day)[0].title} is done` : `${doneOn(day).length} due ${day===0 ? 'today' : 'this day'} are done`}<button type="button" className={styles.previewWhy} aria-expanded={showDone} onClick={()=>setShowDone(!showDone)}>{showDone ? 'Hide' : 'Show'}</button></p>}{showDone && doneOn(day).map(x=>dueCard(x))}{ghostsOn(day).map(x=>dueCard(x))}</div></div>}
       {laterAny.length>0 && <div className={reading ? undefined : styles.unscheduledGroup}>{!reading && <p className={styles.unscheduledLabel}>Any time today</p>}<div className={styles.single}>{laterAny.map(b=>blockCard(b))}</div></div>}
-      {editing && groups.length>0 && groups[0].start>0 && gapBox(0,groups[0].start)}{visible.length===0 && dueToday.length===0 && ghostsOn(day).length===0 && doneOn(day).length===0 && <p className={styles.empty}>{day<0 ? 'Nothing was planned for this day.' : 'Nothing planned yet. Add a block or tell Soma what you need to do.'}</p>}{laterGroups.map((group,index)=>{const previous=laterGroups[index-1];const gap=previous ? group.start-previous.end : 0;return <Fragment key={group.items[0].id}>{reading && freeLine(index,group)}{!reading && gap>=(editing ? 1 : 15) && (editing ? gapBox(previous.end,group.start) : <div className={styles.gap}><span>{formatClock(clockLabel(previous.end),timeFormat)}–{formatClock(clockLabel(group.start),timeFormat)}</span><strong>{gap>=60 ? `${Math.floor(gap/60)}h${gap%60 ? ` ${gap%60}m` : ''}` : `${gap} min`} open</strong><i/></div>)}<div className={group.items.length>1 ? reading ? `${styles.single} ${styles.clashGroup}` : styles.concurrent : styles.single} aria-label={group.items.length>1 ? 'Overlapping commitments' : undefined}>{group.items.map(b=>blockCard(b))}</div></Fragment>})}{editing && groups.length>0 && groups[groups.length-1].end<1439 && gapBox(groups[groups.length-1].end,1439)}{editing && groups.length===0 && gapBox(9*60,17*60)}{dragging && <div className={styles.dragLabel} style={{ left: dragging.x + 14, top: dragging.y + 10 }} aria-live="polite">{dragging.at === null ? 'Drop on a time' : `Move to ${formatClockRange(`${clockLabel(dragging.at)}–${clockLabel((dragging.at + dragging.minutes) % 1440)}`, timeFormat)}`}</div>}{reading && day===0 && <>{runtime.planNotice}<LooseEnds items={[...dueEnds(),...(runtime.looseEnds?.(b=>openEditor(b)) ?? [])]} note={runtime.looseNote} leftKey={runtime.looseKey ?? 'soma_loose_left'}/></>}</div></div></section>;
+      {editing && groups.length>0 && groups[0].start>0 && gapBox(0,groups[0].start)}{visible.length===0 && dueToday.length===0 && ghostsOn(day).length===0 && doneOn(day).length===0 && <p className={styles.empty}>{day<0 ? 'Nothing was planned for this day.' : 'Nothing planned yet. Add a block or tell Soma what you need to do.'}</p>}{laterGroups.map((group,index)=>{const previous=laterGroups[index-1];const gap=previous ? group.start-previous.end : 0;return <Fragment key={group.items[0].id}>{reading && freeLine(index,group)}{!reading && gap>=(editing ? 1 : 15) && (editing ? gapBox(previous.end,group.start) : <div className={styles.gap}><span>{formatClock(clockLabel(previous.end),timeFormat)}–{formatClock(clockLabel(group.start),timeFormat)}</span><strong>{gap>=60 ? `${Math.floor(gap/60)}h${gap%60 ? ` ${gap%60}m` : ''}` : `${gap} min`} open</strong><i/></div>)}{group.items.length>1 && reading ? overlapBox(group) : <div className={group.items.length>1 ? styles.concurrent : styles.single} aria-label={group.items.length>1 ? 'Overlapping commitments' : undefined}>{group.items.map(b=>blockCard(b))}</div>}</Fragment>})}{editing && groups.length>0 && groups[groups.length-1].end<1439 && gapBox(groups[groups.length-1].end,1439)}{editing && groups.length===0 && gapBox(9*60,17*60)}{dragging && <div className={styles.dragLabel} style={{ left: dragging.x + 14, top: dragging.y + 10 }} aria-live="polite">{dragging.at === null ? 'Drop on a time' : `Move to ${formatClockRange(`${clockLabel(dragging.at)}–${clockLabel((dragging.at + dragging.minutes) % 1440)}`, timeFormat)}`}</div>}{reading && day===0 && <>{runtime.planNotice}<LooseEnds items={[...dueEnds(),...(runtime.looseEnds?.(b=>openEditor(b)) ?? [])]} note={runtime.looseNote} leftKey={runtime.looseKey ?? 'soma_loose_left'}/></>}</div></div></section>;
   /** The assignment a block works toward, for its editor: finish it, or open its details. */
   function editorDue() {
     const x = editor?.block && carries(editor.block, -Infinity) ? runtime?.dueFor?.(editor.block) : undefined;
