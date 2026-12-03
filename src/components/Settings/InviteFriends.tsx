@@ -3,7 +3,7 @@ import { FRIENDS_NEEDED, ReferralsNotSetUpError, inviteLink, loadReferralStatus,
 import styles from './InviteFriends.module.css';
 
 /**
- * Settings → Invite friends (api/_referrals.ts): the student's link, how many
+ * Settings → Subscription → Invite friends (api/_referrals.ts): the student's link, how many
  * friends count toward the next free week, and the weeks earned.
  */
 

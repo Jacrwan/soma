@@ -272,11 +272,13 @@ test('the owner’s bubble is an inbox; ?support=<id> opens that conversation an
   expect(state.messages.at(-1)).toMatchObject({ thread_user_id: stu, sender: 'owner', body: 'Thanks, on it' });
 });
 
-test('Settings → Invite friends shows the link and progress', async ({ page }) => {
+test('Settings → Subscription has Invite friends, with the link and progress; its old link opens there', async ({ page }) => {
   await signIn(page);
   await page.goto('/settings?section=invite');
   await expect(page.getByRole('textbox', { name: 'Your invite link' })).toHaveValue('https://somastudy.app/?ref=abcd2345');
   await expect(page.getByText('2 of 5 friends in the last 2 months.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Subscription' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Invite friends' })).toHaveCount(0);
 });
 
 test('a new account that came from an invite link claims it once', async ({ page }) => {

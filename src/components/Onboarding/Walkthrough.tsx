@@ -163,7 +163,7 @@ export const STOPS: Stop[] = [
     section: 'Settings',
     route: '/settings',
     title: 'Settings',
-    body: 'Connect Canvas and Google Calendar in Integrations. Study hours sets when Soma may plan study, Scheduling sets how tasks are placed (how early to finish, sitting length, hours by weekday), Courses holds your courses and their colours, and Memory shows what Soma remembers about you.',
+    body: 'Connect Canvas and Google Calendar in Integrations. Scheduling sets when Soma may plan study and how it places tasks (study hours, how early to finish, sitting length), Courses holds your courses and their colours, and Memory shows what Soma remembers about you.',
     find: () => q('[data-tour="settings-nav"]'),
     fallback: () => q('[data-tour="nav-settings"]'),
   },

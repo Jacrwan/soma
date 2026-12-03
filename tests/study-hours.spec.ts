@@ -22,7 +22,7 @@ test('study hours can be turned off and back on, keeping the times', async ({ pa
   const local = () => page.evaluate(() => JSON.parse(localStorage.getItem('soma_settings') ?? '{}').studyWindow);
 
   await page.goto('/settings');
-  await page.getByRole('button', { name: 'Study hours' }).click();
+  await page.getByRole('button', { name: 'Scheduling' }).click();
   const limit = page.getByRole('group', { name: 'Limit to study hours' });
   await expect(limit.getByRole('button', { name: 'On' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByLabel('Earliest start')).toHaveValue('10:00');
@@ -39,7 +39,7 @@ test('study hours can be turned off and back on, keeping the times', async ({ pa
 
   // Still off after a reload; turning it on brings the old times back.
   await page.reload();
-  await page.getByRole('button', { name: 'Study hours' }).click();
+  await page.getByRole('button', { name: 'Scheduling' }).click();
   await expect(limit.getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true');
   await limit.getByRole('button', { name: 'On' }).click();
   await expect(page.getByLabel('Earliest start')).toHaveValue('10:00');
@@ -86,7 +86,7 @@ test('changing study hours asks about blocks now outside them, and moves only th
   await page.route('**/api/google-calendar-events', r => r.fulfill({ json: { events: [], incomplete: false } }));
 
   await page.goto('/settings');
-  await page.getByRole('button', { name: 'Study hours' }).click();
+  await page.getByRole('button', { name: 'Scheduling' }).click();
   await page.getByLabel('Earliest start').fill('10:00');
   await page.getByLabel('Latest end').focus();
   const dialog = page.getByRole('dialog', { name: /outside your new study hours/ });
@@ -118,7 +118,7 @@ test('with nothing outside the new hours there is no question', async ({ page })
   await page.route('**/api/stripe', r => r.fulfill({ json: { status: 'active' } }));
   await page.route('**/api/google-calendar-events', r => r.fulfill({ json: { events: [], incomplete: false } }));
   await page.goto('/settings');
-  await page.getByRole('button', { name: 'Study hours' }).click();
+  await page.getByRole('button', { name: 'Scheduling' }).click();
   await page.getByLabel('Earliest start').fill('10:00');
   await page.getByLabel('Latest end').focus();
   // No blocks outside the hours: no question at all.
@@ -126,4 +126,34 @@ test('with nothing outside the new hours there is no question', async ({ page })
   await expect(page.getByRole('dialog', { name: /outside your new study hours/ })).toHaveCount(0);
   void writes;
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('soma_settings') ?? '{}').studyWindow.start)).toBe('10:00');
+});
+
+// 2026-12-03: Study hours and Scheduling are one page, with one Save.
+test('Scheduling has study hours, placing and sittings together, and one Save keeps all of it', async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 1500 });
+  const account = { id: '11111111-1111-4111-8111-111111111111', email: 'student@example.com', aud: 'authenticated', role: 'authenticated', created_at: '2025-01-01T00:00:00Z', app_metadata: {}, user_metadata: {} };
+  const saved: Record<string, unknown>[] = [];
+  await page.addInitScript(a => localStorage.setItem('sb-soma-regression-auth-token', JSON.stringify({ access_token: 't', refresh_token: 'r', token_type: 'bearer', expires_at: Math.floor(Date.now() / 1000) + 3600, expires_in: 3600, user: a })), account);
+  await page.route('https://soma-regression.supabase.co/**', route => {
+    const req = route.request(), url = new URL(req.url());
+    if (url.pathname.includes('/auth/v1/')) return route.fulfill({ json: account });
+    if (url.pathname.endsWith('/settings')) {
+      if (req.method() !== 'GET') { saved.push((req.postDataJSON() as { data: Record<string, unknown> }).data); return route.fulfill({ json: null }); }
+      return route.fulfill({ json: { data: { onboardingCompleted: true, theme: 'light' } } });
+    }
+    return route.fulfill({ json: req.headers().accept?.includes('vnd.pgrst.object') ? null : [] });
+  });
+  await page.route('**/api/stripe', r => r.fulfill({ json: { status: 'active' } }));
+  await page.route('**/api/google-calendar-events', r => r.fulfill({ json: { events: [], incomplete: false } }));
+  await page.goto('/settings');
+  await expect(page.getByRole('button', { name: 'Study hours' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Scheduling' }).click();
+  for (const h of ['Study hours', 'Hours by day', 'Placing your work', 'Sittings']) await expect(page.getByRole('heading', { name: h, exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCount(1);
+  await page.getByLabel('Smallest piece (min)').fill('25');
+  await page.getByRole('group', { name: 'Finish' }).getByRole('button', { name: '2 days early' }).click();
+  await page.getByLabel('Study on Sunday').uncheck();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(() => saved.at(-1)).toMatchObject({ chunks: { min: 25 }, schedule: { finishEarly: 2, days: { 0: { off: true } } } });
+  expect((saved.at(-1) as { studyWindow?: unknown }).studyWindow).toBeTruthy();
 });

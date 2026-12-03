@@ -28,7 +28,7 @@ import InviteFriends from './InviteFriends';
 import HoursChangePrompt from './HoursChangePrompt';
 import { MONTHLY_PRICE, TRIAL_DAYS } from '../../lib/pricing';
 
-type Section = 'profile' | 'subscription' | 'invite' | 'appearance' | 'hours' | 'scheduling' | 'memory' | 'integrations' | 'courses' | 'legal';
+type Section = 'profile' | 'subscription' | 'appearance' | 'scheduling' | 'memory' | 'integrations' | 'courses' | 'legal';
 
 // Moved here from the app-wide footer (2026-10-29). The landing footer, the
 // sign-up consent line and the Pricing page still link these publicly.
@@ -49,8 +49,8 @@ export default function SettingsTab() {
   const navigate = useNavigate();
   const [settings, setSettings] = useState<SomaSettings>(() => storage.getSomaSettings());
   const aiBudget = useAiBudget();
-  // ?section=invite opens Invite friends directly.
-  const [activeSection, setActiveSection] = useState<Section>(() => new URLSearchParams(window.location.search).get('section') === 'invite' ? 'invite' : 'profile');
+  // ?section=invite opens Subscription, where Invite friends is since 2026-12-03.
+  const [activeSection, setActiveSection] = useState<Section>(() => new URLSearchParams(window.location.search).get('section') === 'invite' ? 'subscription' : 'profile');
   const subscription = useSubscription();
   const [subLoading, setSubLoading] = useState(false);
   const [subError, setSubError] = useState<string | null>(null);
@@ -458,9 +458,7 @@ export default function SettingsTab() {
   const navItems: [Section, string][] = [
     ['profile',       'Profile'],
     ['subscription',  'Subscription'],
-    ['invite',        'Invite friends'],
     ['appearance',    'Appearance'],
-    ['hours',         'Study hours'],
     ['scheduling',    'Scheduling'],
     ['memory',        'Memory'],
     ['integrations',  'Integrations'],
@@ -820,6 +818,8 @@ export default function SettingsTab() {
                 </button>
               )}
             </div>
+            <h3 className={`${styles.subsectionTitle} ${styles.groupTitle}`}>Invite friends</h3>
+            <InviteFriends />
           </section>
         )}
 
@@ -903,9 +903,27 @@ export default function SettingsTab() {
           </section>
         )}
 
-        {activeSection === 'hours' && (
+        {/* Study hours and Scheduling, one page since 2026-12-03. */}
+        {activeSection === 'scheduling' && (() => {
+          const sched = { ...DEFAULT_SCHEDULE, ...(settings.schedule ?? {}) };
+          const setSched = (patch: Partial<SchedulePrefs>) => save({ ...settings, schedule: { ...(settings.schedule ?? {}), ...patch } });
+          const setDay = (d: number, w: { start: string; end: string; off?: boolean } | undefined) => {
+            const days = { ...(sched.days ?? {}) };
+            if (w) days[String(d)] = w; else delete days[String(d)];
+            setSched({ days });
+          };
+          const seg = <T extends string | number | boolean>(label: string, id: string, value: T, options: [T, string][], on: (v: T) => void) => (
+            <div className={styles.prefRow}>
+              <span className={styles.prefLabel} id={id}>{label}</span>
+              <div className={styles.themeToggle} role="group" aria-labelledby={id}>
+                {options.map(([v, text]) => <button key={String(v)} className={`${styles.themeBtn}${value === v ? ` ${styles.themeBtnActive}` : ''}`} aria-pressed={value === v} onClick={() => on(v)}>{text}</button>)}
+              </div>
+            </div>
+          );
+          return (
           <section className={styles.section}>
-            <h2 className={styles.sectionTitle}>Study hours</h2>
+            <h2 className={styles.sectionTitle}>Scheduling</h2>
+            <h3 className={styles.subsectionTitle}>Study hours</h3>
             <p className={styles.subsectionHint}>
               {settings.studyWindow.off
                 ? 'Off: Soma can schedule study at any hour, day or night, around your calendar and existing plan.'
@@ -954,26 +972,8 @@ export default function SettingsTab() {
               </div>
               </>}
             </div>
-            <p className={styles.subsectionHint}>
-              Soma keeps each task in one block when it fits. Only when nothing fits does it offer to split the task across your gaps, and never into pieces shorter than this.
-            </p>
-            <div className={styles.prefGrid}>
-              <div className={styles.prefRow}>
-                <label className={styles.prefLabel} htmlFor="chunk-min">Smallest piece (min)</label>
-                <input
-                  id="chunk-min"
-                  type="number"
-                  min={15}
-                  max={240}
-                  step={5}
-                  className={styles.timeInput}
-                  value={settings.chunks?.min ?? 30}
-                  onChange={e => e.target.value && save({ ...settings, chunks: { min: Number(e.target.value) } })}
-                />
-              </div>
-            </div>
             {!settings.studyWindow.off && (
-              <div className={styles.prefRow}>
+              <div className={`${styles.prefRow} ${styles.looseRow}`}>
                 <span className={styles.prefLabel} id="invade-personal">If the day runs long</span>
                 <div className={styles.themeToggle} role="group" aria-labelledby="invade-personal">
                   <button
@@ -1001,74 +1001,8 @@ export default function SettingsTab() {
             ) : settings.studyWindow.end < settings.studyWindow.start && (
               <p className={styles.subsectionHint}>Runs past midnight: you study until {formatClock(settings.studyWindow.end)} the next morning.</p>
             )}
-            <div className={styles.saveRow}>
-              <button
-                className={styles.saveBtn}
-                disabled={supabaseSaving || (!settings.studyWindow.off && settings.studyWindow.end === settings.studyWindow.start)}
-                onClick={() => void saveToSupabase('hours')}
-              >
-                {savedSection === 'hours' ? 'Saved ✓' : 'Save'}
-              </button>
-            </div>
-            {hoursPrompt && <HoursChangePrompt onDone={() => setHoursPrompt(false)} />}
-          </section>
-        )}
-
-        {activeSection === 'scheduling' && (() => {
-          const sched = { ...DEFAULT_SCHEDULE, ...(settings.schedule ?? {}) };
-          const setSched = (patch: Partial<SchedulePrefs>) => save({ ...settings, schedule: { ...(settings.schedule ?? {}), ...patch } });
-          const setDay = (d: number, w: { start: string; end: string; off?: boolean } | undefined) => {
-            const days = { ...(sched.days ?? {}) };
-            if (w) days[String(d)] = w; else delete days[String(d)];
-            setSched({ days });
-          };
-          const seg = <T extends string | number | boolean>(label: string, id: string, value: T, options: [T, string][], on: (v: T) => void) => (
-            <div className={styles.prefRow}>
-              <span className={styles.prefLabel} id={id}>{label}</span>
-              <div className={styles.themeToggle} role="group" aria-labelledby={id}>
-                {options.map(([v, text]) => <button key={String(v)} className={`${styles.themeBtn}${value === v ? ` ${styles.themeBtnActive}` : ''}`} aria-pressed={value === v} onClick={() => on(v)}>{text}</button>)}
-              </div>
-            </div>
-          );
-          return (
-          <section className={styles.section}>
-            <h2 className={styles.sectionTitle}>Scheduling</h2>
-            <p className={styles.subsectionHint}>
-              How Soma places tasks with a due date (on Tasks, or from Plan it). It never moves calendar events, pinned sittings, or anything you've started.
-            </p>
-            <div className={styles.prefGrid}>
-              {seg('Finish', 'sched-finish', sched.finishEarly, [[0, 'On the due day'], [1, '1 day early'], [2, '2 days early']], v => setSched({ finishEarly: v }))}
-              {seg('Start working', 'sched-spread', sched.spread, [['even', 'A few days before'], ['early', 'As soon as there’s time'], ['late', 'As late as safe']], v => setSched({ spread: v }))}
-              {seg('Schedule imported assignments', 'sched-imported', sched.autoImported, [[true, 'On'], [false, 'Off']], v => setSched({ autoImported: v }))}
-            </div>
-            <p className={styles.subsectionHint}>
-              {sched.spread === 'even' ? 'Work starts about two days per sitting before it’s due (2 to 14 days), so something due in three weeks doesn’t land on today. ' : sched.spread === 'early' ? 'Work starts on the first open time, however far off it’s due. ' : 'One sitting a day, ending on the finish day. '}{sched.autoImported ? 'Canvas and course-site work due in the next three weeks gets sittings without asking. Drag it down on Tasks if it matters less.' : 'Imported work waits on Tasks until you press Schedule.'}
-            </p>
-            <div className={styles.prefGrid}>
-              <div className={styles.prefRow}>
-                <label className={styles.prefLabel} htmlFor="sched-usual">Usual sitting (min)</label>
-                <input id="sched-usual" type="number" min={15} max={240} step={5} className={styles.timeInput} value={sched.usual} onChange={e => e.target.value && setSched({ usual: Number(e.target.value) })} />
-              </div>
-              <div className={styles.prefRow}>
-                <label className={styles.prefLabel} htmlFor="sched-longest">Longest sitting (min)</label>
-                <input id="sched-longest" type="number" min={30} max={240} step={15} className={styles.timeInput} value={sched.longest} onChange={e => e.target.value && setSched({ longest: Number(e.target.value) })} />
-              </div>
-              <div className={styles.prefRow}>
-                <label className={styles.prefLabel} htmlFor="sched-break">Break after a sitting</label>
-                <select id="sched-break" className={styles.timeInput} value={sched.breakMinutes} onChange={e => setSched({ breakMinutes: Number(e.target.value) })}>
-                  {[0, 5, 10, 15, 20, 30].map(m => <option key={m} value={m}>{m ? `${m} min` : 'None'}</option>)}
-                </select>
-              </div>
-              <div className={styles.prefRow}>
-                <label className={styles.prefLabel} htmlFor="sched-max">Most study in a day</label>
-                <select id="sched-max" className={styles.timeInput} value={sched.maxPerDay} onChange={e => setSched({ maxPerDay: Number(e.target.value) })}>
-                  {[0, 120, 180, 240, 300, 360, 480].map(m => <option key={m} value={m}>{m ? `${m / 60} hours` : 'No limit'}</option>)}
-                </select>
-              </div>
-            </div>
-            <p className={styles.subsectionHint}>The shortest piece is your Smallest piece under Study hours ({settings.chunks?.min ?? 30} min).</p>
             {!settings.studyWindow.off && <>
-              <h3 className={styles.subsectionTitle}>Hours by day</h3>
+              <h3 className={`${styles.subsectionTitle} ${styles.groupTitle}`}>Hours by day</h3>
               <p className={styles.subsectionHint}>Days you don't change use your study hours ({formatClock(settings.studyWindow.start)}–{formatClock(settings.studyWindow.end)}).</p>
               <div className={styles.prefGrid}>
                 {[1, 2, 3, 4, 5, 6, 0].map(d => {
@@ -1091,11 +1025,67 @@ export default function SettingsTab() {
                 })}
               </div>
             </>}
+            <h3 className={`${styles.subsectionTitle} ${styles.groupTitle}`}>Placing your work</h3>
+            <p className={styles.subsectionHint}>
+              How Soma places tasks with a due date (on Tasks, or from Plan it). It never moves calendar events, pinned sittings, or anything you've started.
+            </p>
+            <div className={styles.prefGrid}>
+              {seg('Finish', 'sched-finish', sched.finishEarly, [[0, 'On the due day'], [1, '1 day early'], [2, '2 days early']], v => setSched({ finishEarly: v }))}
+              {seg('Start working', 'sched-spread', sched.spread, [['even', 'A few days before'], ['early', 'As soon as there’s time'], ['late', 'As late as safe']], v => setSched({ spread: v }))}
+              {seg('Schedule imported assignments', 'sched-imported', sched.autoImported, [[true, 'On'], [false, 'Off']], v => setSched({ autoImported: v }))}
+            </div>
+            <p className={styles.subsectionHint}>
+              {sched.spread === 'even' ? 'Work starts about two days per sitting before it’s due (2 to 14 days), so something due in three weeks doesn’t land on today. ' : sched.spread === 'early' ? 'Work starts on the first open time, however far off it’s due. ' : 'One sitting a day, ending on the finish day. '}{sched.autoImported ? 'Canvas and course-site work due in the next three weeks gets sittings without asking. Drag it down on Tasks if it matters less.' : 'Imported work waits on Tasks until you press Schedule.'}
+            </p>
+            <h3 className={`${styles.subsectionTitle} ${styles.groupTitle}`}>Sittings</h3>
+            <p className={styles.subsectionHint}>
+              Soma keeps each task in one block when it fits. Only when nothing fits does it offer to split the task across your gaps, and never into pieces shorter than this.
+            </p>
+            <div className={styles.prefGrid}>
+              <div className={styles.prefRow}>
+                <label className={styles.prefLabel} htmlFor="chunk-min">Smallest piece (min)</label>
+                <input
+                  id="chunk-min"
+                  type="number"
+                  min={15}
+                  max={240}
+                  step={5}
+                  className={styles.timeInput}
+                  value={settings.chunks?.min ?? 30}
+                  onChange={e => e.target.value && save({ ...settings, chunks: { min: Number(e.target.value) } })}
+                />
+              </div>
+              <div className={styles.prefRow}>
+                <label className={styles.prefLabel} htmlFor="sched-usual">Usual sitting (min)</label>
+                <input id="sched-usual" type="number" min={15} max={240} step={5} className={styles.timeInput} value={sched.usual} onChange={e => e.target.value && setSched({ usual: Number(e.target.value) })} />
+              </div>
+              <div className={styles.prefRow}>
+                <label className={styles.prefLabel} htmlFor="sched-longest">Longest sitting (min)</label>
+                <input id="sched-longest" type="number" min={30} max={240} step={15} className={styles.timeInput} value={sched.longest} onChange={e => e.target.value && setSched({ longest: Number(e.target.value) })} />
+              </div>
+              <div className={styles.prefRow}>
+                <label className={styles.prefLabel} htmlFor="sched-break">Break after a sitting</label>
+                <select id="sched-break" className={styles.timeInput} value={sched.breakMinutes} onChange={e => setSched({ breakMinutes: Number(e.target.value) })}>
+                  {[0, 5, 10, 15, 20, 30].map(m => <option key={m} value={m}>{m ? `${m} min` : 'None'}</option>)}
+                </select>
+              </div>
+              <div className={styles.prefRow}>
+                <label className={styles.prefLabel} htmlFor="sched-max">Most study in a day</label>
+                <select id="sched-max" className={styles.timeInput} value={sched.maxPerDay} onChange={e => setSched({ maxPerDay: Number(e.target.value) })}>
+                  {[0, 120, 180, 240, 300, 360, 480].map(m => <option key={m} value={m}>{m ? `${m / 60} hours` : 'No limit'}</option>)}
+                </select>
+              </div>
+            </div>
             <div className={styles.saveRow}>
-              <button className={styles.saveBtn} disabled={supabaseSaving} onClick={() => void saveToSupabase('scheduling')}>
+              <button
+                className={styles.saveBtn}
+                disabled={supabaseSaving || (!settings.studyWindow.off && settings.studyWindow.end === settings.studyWindow.start)}
+                onClick={() => void saveToSupabase('scheduling')}
+              >
                 {savedSection === 'scheduling' ? 'Saved ✓' : 'Save'}
               </button>
             </div>
+            {hoursPrompt && <HoursChangePrompt onDone={() => setHoursPrompt(false)} />}
           </section>
           );
         })()}
@@ -1448,13 +1438,6 @@ export default function SettingsTab() {
                 </div>
               )}
             </div>
-          </section>
-        )}
-
-        {activeSection === 'invite' && (
-          <section className={styles.section}>
-            <h2 className={styles.sectionTitle}>Invite friends</h2>
-            <InviteFriends />
           </section>
         )}
 

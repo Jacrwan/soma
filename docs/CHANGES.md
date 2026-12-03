@@ -9,6 +9,21 @@ still needed.
 
 ---
 
+## 2026-12-03 (Settings: Scheduling takes in Study hours; Subscription takes in Invite friends)
+
+- **Why:** the owner asked to merge the two pairs.
+- **What:** Scheduling has Study hours, Hours by day, Placing your work and
+  Sittings (with Smallest piece), one Save. Saving it places open tasks again,
+  as Scheduling's Save did; changing hours still offers to move blocks outside
+  them. Invite friends is under Subscription; `/settings?section=invite` opens
+  it. Soma's chat and the tour name the new place.
+- **Where:** `SettingsTab.{tsx,module.css}`, `Walkthrough.tsx`, `assistant.ts`
+  (one prompt line).
+- **Tests:** study-hours.spec.ts, referrals-support.spec.ts. Full run: 1007
+  passed; failed: `ai-load-limit:31` (broken on master), `ai-plan-changes:263`
+  (flaky).
+- **Setup:** none. Branch `daily-brief-widget`; not on master.
+
 ## 2026-12-03 (The tag says Beta, low beside the logo)
 
 - **Why:** the owner's sketch: no "Open", tucked low against the wordmark.

@@ -1638,3 +1638,7 @@
 .siteWatchList li > span { grid-area: url; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .siteWatchList li > small { grid-area: meta; }
 .siteWatchList li > button { grid-area: stop; }
+
+/* Groups on one settings page (Scheduling; Invite friends under Subscription). */
+.section .groupTitle{margin-top:28px;padding-top:24px;border-top:1px solid var(--border)}
+.section .looseRow{margin-top:16px;margin-bottom:8px}

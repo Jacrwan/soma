@@ -4,7 +4,7 @@ import styles from './InviteLink.module.css';
 
 /**
  * The invite link with a Copy button and the progress dots, for the end of
- * sign-up and the daily invite popup (Settings → Invite friends has the full
+ * sign-up and the daily invite popup (Settings → Subscription has the full
  * card). Renders nothing until the link loads, and nothing if it can't (the
  * migration hasn't run): an invite is never worth an error on these screens.
  */
