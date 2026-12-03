@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { looseEnd } from './looseEnds';
 import { carries, dueWords, progressWords } from '../src/lib/dueOnBlock';
 
 /**
@@ -81,22 +82,22 @@ test('a block carries the deadline, so it shows once; Finish assignment is in it
   await expect(due.getByRole('button', { name: 'Details' })).toBeVisible();
   await due.getByRole('button', { name: 'Finish assignment' }).click();
   await expect.poll(() => state.tables.todos.find(t => t.id === A)!.status).toBe('done');
-  // One line, and its undo behind it.
-  await expect(page.getByText('Essay 2 is done')).toBeVisible();
+  // Under Earlier, with its undo.
+  await expect(page.getByRole('button', { name: 'Earlier today: 1 done' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Daily brief' })).toContainText('Everything due today is done.');
-  await page.getByRole('button', { name: 'Show', exact: true }).click();
   await page.getByRole('button', { name: 'Undo done: Essay 2' }).click();
   await expect.poll(() => state.tables.todos.find(t => t.id === A)!.status).toBe('nothing');
 });
 
-test('with its only block over or checked off, or on another day, the deadline keeps a row', async ({ page }) => {
+test('with its only block over or checked off, or on another day, the deadline is a loose end or keeps a row', async ({ page }) => {
   const B = `5${A.slice(1)}`, S2 = `6${S.slice(1)}`, C = `7${A.slice(1)}`, S3 = `8${S.slice(1)}`;
   await setup(page, {
     todos: [T(A, 'Essay 2', { due_date: dateOf(0), kind: 'homework', auto_schedule: true }), T(B, 'Lab 11', { due_date: dateOf(1), kind: 'lab', auto_schedule: true }), T(C, 'Reading 5')],
     todo_sessions: [{ ...SES(S, A, 0, '07:00', '08:00'), done_at: at(0, '08:00') }, SES(S2, B, 0, '19:00', '20:00'), SES(S3, C, 0, '21:00', '22:00')],
   });
   await page.goto('/dashboard');
-  await expect(row(page, 'Essay 2')).toContainText('Sitting done');
+  await looseEnd(page, page.getByRole('button', { name: 'Details: Essay 2' }));
+  await expect(page.getByRole('group', { name: 'Loose end' })).toContainText('Essay 2 is due at 11:59 PM. Sitting done. No more time is set for it.');
   // A block today for work due tomorrow says so; one with no deadline says nothing.
   await expect(page.getByRole('button', { name: 'Edit: Lab 11' })).toContainText('Due Fri 11:59 PM');
   await expect(page.getByRole('button', { name: 'Edit: Reading 5' })).not.toContainText('Due');
@@ -143,7 +144,7 @@ test('the Daily brief says what was missed, what’s due and what’s coming', a
 });
 
 // 2026-12-02: hovering highlighted only the text. The whole card pops up, like the Mac dock.
-test('hovering a block or a due row lifts the whole card, without highlighting its text or scrolling the plan', async ({ page }) => {
+test('hovering a block lifts the whole row, without highlighting its text or scrolling the plan', async ({ page }) => {
   const B = `5${A.slice(1)}`, S2 = `6${S.slice(1)}`;
   await page.setViewportSize({ width: 1440, height: 1200 });
   await setup(page, {
@@ -154,23 +155,23 @@ test('hovering a block or a due row lifts the whole card, without highlighting i
   const scale = (loc: ReturnType<typeof row>) => loc.evaluate(e => new DOMMatrix(getComputedStyle(e).transform).a);
   const plan = page.locator('[data-widget=plan] [class*=planCard]');
   const clear = /rgba\(0, 0, 0, 0\)|transparent/;
-  for (const card of [page.locator('article[data-kind="study"]').filter({ hasText: 'Reading 5' }), row(page, 'Quiz 8')]) {
+  for (const card of [page.locator('article[data-kind="study"]').filter({ hasText: 'Reading 5' })]) {
     expect(await scale(card)).toBe(1);
     await card.getByRole('button').first().hover();
     await expect.poll(() => scale(card)).toBeCloseTo(1.02, 3);
-    expect(await card.locator('button[class*=blockBody]').evaluate(e => getComputedStyle(e).backgroundColor)).toMatch(clear);
+    expect(await card.locator('button[class*=rowBody]').evaluate(e => getComputedStyle(e).backgroundColor)).toMatch(clear);
     expect(await plan.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
     if (process.env.SHOT) await plan.screenshot({ path: `${process.env.SHOT}${await card.getAttribute('data-kind')}.png` });
   }
   await page.mouse.move(0, 0);
-  await expect.poll(() => scale(row(page, 'Quiz 8'))).toBe(1);
+  await expect.poll(() => scale(page.locator('article[data-kind="study"]').filter({ hasText: 'Reading 5' }))).toBe(1);
   // Reduced motion: no movement.
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await row(page, 'Quiz 8').getByRole('button').first().hover();
-  expect(await scale(row(page, 'Quiz 8'))).toBe(1);
+  await page.locator('article[data-kind="study"]').filter({ hasText: 'Reading 5' }).getByRole('button').first().hover();
+  expect(await scale(page.locator('article[data-kind="study"]').filter({ hasText: 'Reading 5' }))).toBe(1);
   // Nor while the plan is being edited.
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await page.getByRole('button', { name: 'Edit plan' }).click();
+  await page.getByRole('button', { name: 'Plan options' }).click(); await page.getByRole('menuitem', { name: 'Edit plan' }).click();
   await page.getByRole('button', { name: 'Edit: Reading 5' }).hover();
   await page.waitForTimeout(300);
   expect(await scale(page.locator('article[data-kind="study"]').filter({ hasText: 'Reading 5' }))).toBe(1);

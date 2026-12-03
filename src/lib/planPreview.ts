@@ -64,19 +64,10 @@ export function changeSentences(changes: MoveEntry[], now: Date, clock: Clock): 
   return lines;
 }
 
-/** "1 change · 1 block is stuck", the header after the first look. */
-export const summaryLine = (changes: number, stuck: number) => [changes ? `${changes} ${changes === 1 ? 'change' : 'changes'}` : '', stuck ? `${stuck} ${stuck === 1 ? 'block is' : 'blocks are'} stuck` : ''].filter(Boolean).join(' · ') || 'Changed today.';
-
 /** The move that put this block where it is now, for the note on it. */
 export const moveOf = (changes: MoveEntry[], sessionId: string, start: Date) =>
   changes.find(e => e.sessionId === sessionId && e.from && e.to && e.from.start !== e.to.start && +new Date(e.to.start) === +start);
 export const noteOf = (e: MoveEntry, now: Date, clock: Clock) => `Moved from ${whenWords(e.from!.start, now, clock)} · ${lower(reasonParts(e.reason).left)}`;
-
-/** Where moved blocks were today, in minutes: shown only while the list is open. */
-export const oldSpots = (changes: MoveEntry[], now: Date) => changes
-  .filter(e => e.from && sameDay(new Date(e.from.start), now) && e.from.start !== e.to?.start)
-  .map(e => { const d = new Date(e.from!.start); return { id: e.id, title: e.title, start: d.getHours() * 60 + d.getMinutes() }; })
-  .sort((a, b) => a.start - b.start);
 
 /** A move can be put back while its old time is ahead; today's reclaim and overrun, all day. */
 export const canUndo = (e: MoveEntry, now: Date) => e.status === 'moved' && !!e.sessionId && !!e.from && !!e.to && e.from.start !== e.to.start
@@ -92,9 +83,3 @@ export function shortenTo(a: number, z: number, events: [number, number][], min:
 
 /** Why a block is stuck, without the how-to: its buttons are right there. */
 export const stuckReason = (reason: string) => reason.replace(/ (Move it yourself.*|It’s waiting for you.*)$/, '');
-
-const SEEN = 'soma_preview_seen';
-const dayKey = (d: Date) => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
-/** The first look of the day on this browser shows the sentences in full. */
-export const firstLook = (userId: string, now = new Date()) => { try { return localStorage.getItem(`${SEEN}:${userId}`) !== dayKey(now); } catch { return true; } };
-export const markLooked = (userId: string, now = new Date()) => { try { localStorage.setItem(`${SEEN}:${userId}`, dayKey(now)); } catch { /* shows in full again */ } };

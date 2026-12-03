@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { looseEnd } from './looseEnds';
 
 /**
  * Catch-Up and yesterday's leftovers on the live dashboard (2026-10-29): the
@@ -50,9 +51,9 @@ test('Catch-Up opens a ready plan from its button, saves nothing until "Add to m
 
   const card = page.getByRole('region', { name: 'A few things slipped.' });
   // Three slipped, but Problem set 5 isn't worth catching up on: the count is what the plan adds.
-  await expect(page.getByRole('button', { name: 'Catch up on 2 things' })).toBeVisible();
+  await looseEnd(page, page.getByRole('button', { name: 'Catch up on 2 things' }));
   await expect(card).toHaveCount(0);
-  await page.getByRole('button', { name: 'Catch up on 2 things' }).click();
+  await (await looseEnd(page, page.getByRole('button', { name: 'Catch up on 2 things' }))).click();
   await expect(card).toContainText('Soma made a plan to get you caught up today.');
   await expect(page.getByRole('button', { name: 'Catch up on 2 things' })).toHaveCount(0);
   await expect(card.getByText('Planned for Tuesday and didn’t happen.')).toBeVisible();
@@ -76,13 +77,14 @@ test('Catch-Up opens a ready plan from its button, saves nothing until "Add to m
   expect(sessions.find(s => s.id === 'ps5-slot')?.date).toBe(dateOf(-3));
 });
 
-test('Catch-Up never opens by itself: one missed block shows only the button, and "Not now" closes the plan', async ({ page }) => {
+test('Catch-Up never opens by itself: one missed block is only a loose end, and "Not now" closes the plan', async ({ page }) => {
   const one = slipped('ps5', 'Problem set 5', -1);
   await setup(page, { todos: [one.todo], todo_sessions: [one.session] });
   await page.goto('/dashboard');
   await expect(page.getByLabel('Day progress')).toBeVisible();
   const button = page.getByRole('button', { name: 'Catch up on 1 thing' });
-  await expect(button).toBeVisible();
+  await expect(button).toHaveCount(0);
+  await looseEnd(page, button);
   await expect(page.getByRole('region', { name: /Welcome back|A few things slipped/ })).toHaveCount(0);
   await button.click();
   await page.getByRole('button', { name: 'Not now' }).click();
@@ -90,17 +92,17 @@ test('Catch-Up never opens by itself: one missed block shows only the button, an
   await expect(button).toBeVisible();
 });
 
-test('the Catch-Up button sits with the plan’s buttons, with no "Plan my day" (2026-12-03), and opens inside the plan', async ({ page }) => {
+test('Catch up is a loose end, with no "Plan my day" (2026-12-03), and opens inside the plan', async ({ page }) => {
   const missed = slipped('lab', 'Lab 7 report', -1);
   await setup(page, { todos: [missed.todo], todo_sessions: [missed.session] });
   await page.goto('/dashboard');
-  await page.getByRole('button', { name: 'Catch up on 1 thing' }).click();
+  await (await looseEnd(page, page.getByRole('button', { name: 'Catch up on 1 thing' }))).click();
   await expect(page.getByRole('button', { name: 'Plan my day' })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'A few things slipped.' })).toContainText('Lab 7 report');
   await expect(page.getByRole('heading', { name: 'Today’s plan' })).toBeVisible();
 });
 
-test('yesterday’s leftovers are the last row of the plan: "Finished" checks off, "Add" adds the rest', async ({ page }) => {
+test('yesterday’s leftovers are loose ends: "It’s done" checks off, "Add" adds the rest', async ({ page }) => {
   const T = (id: string, text: string, m: number) => ({ id, user_id: account.id, text, subject_id: 'math', status: 'nothing', date: dateOf(-1), estimated_minutes: m });
   const L = (id: string, text: string, min: number, from: string, to: string) => ({ id, user_id: account.id, subject_id: 'math', task_text: text, duration_seconds: min * 60, date: dateOf(-1), start_time: at(-1, from), end_time: at(-1, to) });
   const state = await setup(page, {
@@ -112,13 +114,15 @@ test('yesterday’s leftovers are the last row of the plan: "Finished" checks of
     timer_sessions: [L('log1', 'HW 4', 40, '15:00', '15:40'), L('log2', 'Quiz prep', 25, '17:00', '17:25')],
   });
   await page.goto('/dashboard');
-  const rows = page.getByRole('group', { name: 'From yesterday' });
-  await expect(rows).toContainText('You put in 40 min on HW 4; about 20 min is left.');
-  await expect(rows).toContainText('You put in 25 min on Quiz prep, nearly all of the 30 min planned. It’s still open.');
+  const rows = page.getByRole('group', { name: 'Loose end' });
+  await looseEnd(page, page.getByRole('button', { name: 'Add 20 min for HW 4' }));
+  await expect(rows).toContainText('ou put in 40 min on HW 4; about 20 min is left.');
+  await looseEnd(page, page.getByRole('button', { name: 'It’s done: Quiz prep' }));
+  await expect(rows).toContainText('ou put in 25 min on Quiz prep, nearly all of the 30 min planned. It’s still open.');
   expect(state.tables.todos.every(t => t.status === 'nothing')).toBe(true);
-  await rows.getByRole('button', { name: 'Finished: Quiz prep' }).click();
+  await rows.getByRole('button', { name: 'It’s done: Quiz prep' }).click();
   await expect.poll(() => state.tables.todos.find(t => t.id === 'quiz')?.status).toBe('done');
-  await rows.getByRole('button', { name: 'Add 20 min for HW 4' }).click();
+  await (await looseEnd(page, page.getByRole('button', { name: 'Add 20 min for HW 4' }))).click();
   await expect(page.getByRole('status').filter({ hasText: 'Added 20 min for “HW 4”.' })).toBeVisible();
   expect(state.tables.todos.find(t => t.id === 'hw4')?.status).toBe('nothing');
   const rest = state.tables.todos.find(t => t.text === 'HW 4' && t.id !== 'hw4');
@@ -140,7 +144,7 @@ test('Catch-Up moves lower-priority work aside for what was missed, and saves bo
   });
   const state = await setup(page, { todos: [missed.todo, ...old.map(o => o.todo)], todo_sessions: [missed.session, ...old.map(o => o.session)] });
   await page.goto('/dashboard');
-  await page.getByRole('button', { name: 'Catch up on 1 thing' }).click();
+  await (await looseEnd(page, page.getByRole('button', { name: 'Catch up on 1 thing' }))).click();
   const card = page.getByRole('region', { name: 'A few things slipped.' });
   await expect(card).toContainText('caught up today');
   await expect(card.getByText('Moved to make room')).toBeVisible();
@@ -153,7 +157,7 @@ test('Catch-Up moves lower-priority work aside for what was missed, and saves bo
 });
 
 // 2026-12-02: one homework in three blocks was three rows.
-test('work logged yesterday is one row, isn’t sent as "didn’t happen", and "Finished" checks every block off', async ({ page }) => {
+test('work logged yesterday is one row, isn’t sent as "didn’t happen", and "It’s done" checks every block off', async ({ page }) => {
   const parts = ['a', 'b'].map(id => ({ id, user_id: account.id, text: 'HW 4', subject_id: 'math', status: 'nothing', date: dateOf(-1) }));
   const state = await setup(page, {
     todos: parts,
@@ -164,13 +168,14 @@ test('work logged yesterday is one row, isn’t sent as "didn’t happen", and "
     timer_sessions: [{ id: 'log1', user_id: account.id, subject_id: 'math', task_text: 'HW 4', duration_seconds: 150 * 60, date: dateOf(-1), start_time: at(-1, '13:00'), end_time: at(-1, '15:30') }],
   });
   await page.goto('/dashboard');
-  const rows = page.getByRole('group', { name: 'From yesterday' });
-  await expect(rows).toContainText('You put in 2h 30m on HW 4, of 1h 40m planned. It’s still open.');
-  await expect(rows.getByRole('button', { name: /^Finished/ })).toHaveCount(1);
+  const rows = page.getByRole('group', { name: 'Loose end' });
+  await looseEnd(page, page.getByRole('button', { name: 'It’s done: HW 4' }));
+  await expect(rows).toContainText('ou put in 2h 30m on HW 4, of 1h 40m planned. It’s still open.');
+  await expect(rows.getByRole('button', { name: /^It’s done/ })).toHaveCount(1);
   await expect(rows.getByRole('button', { name: 'Add 30 min for HW 4' })).toBeVisible();
   await page.waitForTimeout(1600);
   await expect(page.getByRole('button', { name: 'Plan my day' })).toHaveCount(0);
-  await rows.getByRole('button', { name: 'Finished: HW 4' }).click();
+  await rows.getByRole('button', { name: 'It’s done: HW 4' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Checked off “HW 4”.' })).toBeVisible();
   expect(state.tables.todos.map(t => t.status)).toEqual(['done', 'done']);
 });

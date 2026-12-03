@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { looseEnd } from './looseEnds';
 
 /**
  * The Tasks page and the scheduler on the dashboard (2026-11-15): tasks with
@@ -164,7 +165,7 @@ test('dashboard: time that opens up today is offered, never filled on its own', 
   // The quiz's sitting moves to tomorrow (pinned, as a move by hand is), opening today's 10–11.
   state.tables.todo_sessions = state.tables.todo_sessions.map(s => s.id === 'q1' ? { ...s, date: dateOf(1), start_time: at(1, '10:00'), end_time: at(1, '11:00'), pinned: true } : s);
   await page.evaluate(() => window.dispatchEvent(new Event('soma_todos_changed')));
-  await expect(page.getByText(/opened up today/)).toBeVisible();
+  await looseEnd(page, page.getByText(/opened up today/));
   // Nothing moved by itself.
   expect(state.tables.todo_sessions.find(s => s.id === 'l1')!.date).toBe(dateOf(1));
   await page.getByRole('button', { name: 'Move it to today' }).click();
@@ -172,7 +173,7 @@ test('dashboard: time that opens up today is offered, never filled on its own', 
   await expect(page.getByText(/opened up today/)).toHaveCount(0);
 });
 
-test('dashboard: "Not today" keeps the open time free for the day', async ({ page }) => {
+test('dashboard: "Leave it" keeps the open time free for the day', async ({ page }) => {
   const state = await setup(page, {
     todos: [task('quiz', 'Quiz 7 prep', dateOf(2)), task('lab', 'Lab 10', dateOf(2))],
     todo_sessions: [
@@ -184,7 +185,8 @@ test('dashboard: "Not today" keeps the open time free for the day', async ({ pag
   await expect(page.locator('article').filter({ hasText: 'Quiz 7 prep' }).first()).toBeVisible();
   state.tables.todo_sessions = state.tables.todo_sessions.map(s => s.id === 'q1' ? { ...s, date: dateOf(1), start_time: at(1, '10:00'), end_time: at(1, '11:00'), pinned: true } : s);
   await page.evaluate(() => window.dispatchEvent(new Event('soma_todos_changed')));
-  await page.getByRole('button', { name: 'Not today' }).click();
+  await looseEnd(page, page.getByText(/opened up today/));
+  await page.getByRole('button', { name: 'Leave it' }).click();
   await expect(page.getByText(/opened up today/)).toHaveCount(0);
   expect(state.tables.todo_sessions.find(s => s.id === 'l1')!.date).toBe(dateOf(1));
 });
@@ -526,7 +528,7 @@ test('with two sittings of one task today, the running timer shows on the one it
   await page.goto('/dashboard');
   const first = page.locator('article[data-kind="study"]').filter({ hasText: '7:00 AM–8:00 AM' });
   const second = page.locator('article[data-kind="study"]').filter({ hasText: '10:00 AM–11:00 AM' });
-  await expect(first.getByText(/^Paused/)).toBeVisible();
+  await expect(first.getByText(/^Timer on/)).toBeVisible();
   await expect(second.getByText(/^Planned/)).toBeVisible();
 });
 

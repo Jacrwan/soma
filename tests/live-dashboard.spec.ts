@@ -57,14 +57,14 @@ test('live progress, completion and undo persist across reload',async({page})=>{
  await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuenow','60');
  expect(state.tables.todos.find(t=>t.id==='review')?.status).toBe('done');
  await page.reload();await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuenow','60');
- await page.getByRole('button',{name:'Edit plan',exact:true}).click();await page.getByRole('button',{name:'Edit: Cell review',exact:true}).click();
+ await page.getByRole('button', { name: 'Plan options' }).click(); await page.getByRole('menuitem', { name: 'Edit plan' }).click();await page.getByRole('button',{name:'Edit: Cell review',exact:true}).click();
  await page.getByLabel('Status',{exact:true}).selectOption('Planned');await page.getByRole('button',{name:'Save block',exact:true}).click();
  await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuenow','0');
  await page.reload();await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuenow','0');
 });
 
 test('manual overlapping block persists with subject and revised allocation',async({page})=>{
- const state=await setup(page);await page.goto('/dashboard');await page.getByRole('button',{name:'Edit plan',exact:true}).click();await page.getByRole('button',{name:'+ Add block',exact:true}).click();
+ const state=await setup(page);await page.goto('/dashboard');await page.getByRole('button', { name: 'Plan options' }).click(); await page.getByRole('menuitem', { name: 'Edit plan' }).click();await page.getByRole('button',{name:'+ Add block',exact:true}).click();
  await page.getByLabel('Title',{exact:true}).fill('Extra revision');await page.getByLabel('Subject',{exact:true}).selectOption('Biology');await page.getByLabel('Start time',{exact:true}).fill('09:15');await setEnd(page.getByLabel('End time',{exact:true}),'09:45');
  await expect(page.getByText('Overlaps Cell review.')).toBeVisible();await page.getByRole('button',{name:'Save block',exact:true}).click();
  await expect(page.getByLabel('Day progress')).toContainText('105 min planned');expect(state.tables.todo_sessions).toHaveLength(3);
@@ -72,7 +72,7 @@ test('manual overlapping block persists with subject and revised allocation',asy
 });
 
 test('failed session save compensates new task and leaves editor retryable',async({page})=>{
- const state=await setup(page);await page.goto('/dashboard');await page.getByRole('button',{name:'Edit plan',exact:true}).click();await page.getByRole('button',{name:'+ Add block',exact:true}).click();
+ const state=await setup(page);await page.goto('/dashboard');await page.getByRole('button', { name: 'Plan options' }).click(); await page.getByRole('menuitem', { name: 'Edit plan' }).click();await page.getByRole('button',{name:'+ Add block',exact:true}).click();
  await page.getByLabel('Title',{exact:true}).fill('Failed block');await page.getByLabel('Subject',{exact:true}).selectOption('Biology');state.failTable='todo_sessions';await page.getByRole('button',{name:'Save block',exact:true}).click();
  await expect(page.getByLabel('Block editor').getByRole('alert')).toContainText('Database unavailable');expect(state.tables.todos).toHaveLength(2);expect(state.tables.todo_sessions).toHaveLength(2);
  state.failTable='';await page.getByRole('button',{name:'Save block',exact:true}).click();await expect(page.getByRole('heading',{name:'Failed block',exact:true})).toBeVisible();
@@ -105,7 +105,7 @@ test('desktop integrated dashboard uses text branding and live plan',async({page
 });
 
 test('reopening an unscheduled task does not create a time slot',async({page})=>{
- const state=await setup(page);state.tables.todos.push({id:'unscheduled',user_id:account.id,text:'Email professor',subject_id:'biology',status:'done',date});await page.goto('/dashboard');await page.getByRole('button',{name:'Edit plan',exact:true}).click();await page.getByRole('button',{name:'Edit: Email professor',exact:true}).click();await expect(page.getByRole('checkbox',{name:'Schedule a time'})).not.toBeChecked();await page.getByLabel('Status',{exact:true}).selectOption('Planned');await page.getByRole('button',{name:'Save block',exact:true}).click();await expect(page.getByLabel('Block editor')).toHaveCount(0);expect(state.tables.todo_sessions).toHaveLength(2);expect(state.tables.todos.find(t=>t.id==='unscheduled')?.status).toBe('nothing');
+ const state=await setup(page);state.tables.todos.push({id:'unscheduled',user_id:account.id,text:'Email professor',subject_id:'biology',status:'done',date});await page.goto('/dashboard');await page.getByRole('button', { name: 'Plan options' }).click(); await page.getByRole('menuitem', { name: 'Edit plan' }).click();await page.getByRole('button',{name:'Edit: Email professor',exact:true}).click();await expect(page.getByRole('checkbox',{name:'Schedule a time'})).not.toBeChecked();await page.getByLabel('Status',{exact:true}).selectOption('Planned');await page.getByRole('button',{name:'Save block',exact:true}).click();await expect(page.getByLabel('Block editor')).toHaveCount(0);expect(state.tables.todo_sessions).toHaveLength(2);expect(state.tables.todos.find(t=>t.id==='unscheduled')?.status).toBe('nothing');
 });
 
 test('recovered timer retries after history saved but active-record deletion failed',async({page})=>{
@@ -146,7 +146,7 @@ test('checking off a block leaves its same-named blocks alone, and unchecking to
  await expect.poll(()=>status('review')).toBe('done');
  expect(['review-next','review-before','review-chem'].map(status)).toEqual(['nothing','done','nothing']);
  // Unchecked in the block editor: only that block.
- await page.getByRole('button',{name:'Edit plan',exact:true}).click();await page.getByRole('button',{name:'Edit: Cell review',exact:true}).first().click();
+ await page.getByRole('button', { name: 'Plan options' }).click(); await page.getByRole('menuitem', { name: 'Edit plan' }).click();await page.getByRole('button',{name:'Edit: Cell review',exact:true}).first().click();
  await page.getByLabel('Status',{exact:true}).selectOption('Planned');await page.getByRole('button',{name:'Save block',exact:true}).click();
  await expect.poll(()=>status('review')).toBe('nothing');
  // Yesterday's copy, checked off on its own, stays checked off.
@@ -163,7 +163,7 @@ test('checking off a block leaves its same-named blocks alone, and unchecking to
 // the Tasks list; only Delete task deletes it.
 test('Edit plan removes a block after asking and keeps its task; cancelling keeps the block',async({page})=>{
  const state=await setup(page);await page.goto('/dashboard');
- await page.getByRole('button',{name:'Edit plan',exact:true}).click();
+ await page.getByRole('button', { name: 'Plan options' }).click(); await page.getByRole('menuitem', { name: 'Edit plan' }).click();
  page.once('dialog',d=>{expect(d.message()).toContain('Take "Cell review" off the clock? It stays on your list');void d.dismiss();});
  await page.getByRole('button',{name:'Remove: Cell review',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Cell review',exact:true})).toBeVisible();
@@ -176,7 +176,7 @@ test('Edit plan removes a block after asking and keeps its task; cancelling keep
 
 test('the block editor takes a block off the plan, or deletes the task for good',async({page})=>{
  const state=await setup(page);await page.goto('/dashboard');
- await page.getByRole('button',{name:'Edit plan',exact:true}).click();
+ await page.getByRole('button', { name: 'Plan options' }).click(); await page.getByRole('menuitem', { name: 'Edit plan' }).click();
  await page.getByRole('button',{name:'Edit: Lab report',exact:true}).click();
  page.once('dialog',d=>void d.accept());
  await page.getByRole('button',{name:'Remove time',exact:true}).click();
@@ -194,7 +194,7 @@ test('removing one block of a task scheduled twice keeps the task and its other 
  const state=await setup(page);
  state.tables.todo_sessions.push({id:'review-later',user_id:account.id,todo_id:'review',date,start_time:iso('19:00'),end_time:iso('19:45')});
  await page.goto('/dashboard');
- await page.getByRole('button',{name:'Edit plan',exact:true}).click();
+ await page.getByRole('button', { name: 'Plan options' }).click(); await page.getByRole('menuitem', { name: 'Edit plan' }).click();
  page.once('dialog',d=>void d.accept());
  await page.getByRole('button',{name:'Remove: Cell review',exact:true}).first().click();
  await expect(page.getByRole('heading',{name:'Cell review',exact:true})).toHaveCount(1);

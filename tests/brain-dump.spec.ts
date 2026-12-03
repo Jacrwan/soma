@@ -276,7 +276,7 @@ test('edit mode: a block dragged by its grip onto another block takes that time,
   const writes: { method: string; body: unknown }[] = [];
   page.on('request', r => { if (r.url().includes('/todo_sessions') && ['POST', 'PATCH'].includes(r.method())) writes.push({ method: r.method(), body: r.postDataJSON() }); });
   await page.goto('/dashboard');
-  await page.getByRole('button', { name: 'Edit plan' }).click();
+  await page.getByRole('button', { name: 'Plan options' }).click(); await page.getByRole('menuitem', { name: 'Edit plan' }).click();
   const grip = page.getByRole('button', { name: 'Drag to move: Lab 7 report' });
   const target = page.locator('article', { hasText: 'Essay draft' });
   const g = (await grip.boundingBox())!, t = (await target.boundingBox())!;

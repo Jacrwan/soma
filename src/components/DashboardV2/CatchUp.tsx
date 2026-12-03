@@ -6,28 +6,30 @@ import { pinnedKeys } from '../../lib/pinnedBlocks';
 import { subjectForCourse } from '../../lib/canvasDeepSync';
 import { formatClock, formatClockRange } from '../../lib/timeFormat';
 import { localDate, readPlan, toneOf, type Snapshot } from './liveData';
+import type { LooseEnd } from './LooseEnds';
 import type { PlanBlock } from './PlanEditor';
 import dash from './DashboardV2.module.css';
 import styles from './CatchUp.module.css';
 
 /**
  * Yesterday's leftovers and Catch-Up (lib/catchUp.ts), as parts the dashboard
- * puts in today's plan: a last row, a button with the plan's buttons, and the
- * plan that button opens. Accepted in one tap, and saved the way Accept all
+ * puts among today's loose ends (LooseEnds.tsx), and the plan Catch up opens. Accepted in one tap, and saved the way Accept all
  * saves Soma's suggestions. What the student skipped is remembered in this
  * browser only.
  */
 
 type Failed = { title: string; reason: string }[];
 export type CatchUpSlots = {
-  /** "Catch up on 3 things", with the plan's buttons; and the plan it opens. */
-  button: ReactNode; panel: ReactNode;
-  /** The last row of today's plan. */
-  yesterday: ReactNode;
+  /** Catch up and yesterday's leftovers, as loose ends. */
+  ends: LooseEnd[];
+  /** What was just settled. */
+  note: ReactNode;
+  /** The plan Catch up opens. */
+  panel: ReactNode;
   /** Yesterday's tasks with time logged; undefined until the plan loads. */
   worked?: Set<string>;
 };
-type Props = { userId: string; origin: Date; onApply: (blocks: PlanBlock[]) => Promise<Failed>; children: (slots: CatchUpSlots) => ReactNode };
+type Props = { onTasks: () => void; userId: string; origin: Date; onApply: (blocks: PlanBlock[]) => Promise<Failed>; children: (slots: CatchUpSlots) => ReactNode };
 
 const read = <T,>(key: string, fallback: T): T => { try { const v = localStorage.getItem(key); return v ? JSON.parse(v) as T : fallback; } catch { return fallback; } };
 const write = (key: string, value: unknown) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* remembered for this visit only */ } };
@@ -46,7 +48,7 @@ function assignments(): CatchUpAssignment[] {
   });
 }
 
-export default function CatchUp({ userId, origin, onApply, children }: Props) {
+export default function CatchUp({ onTasks, userId, origin, onApply, children }: Props) {
   const today = localDate(origin);
   const keys = { seen: `soma_catchup_seen:${userId}`, skips: `soma_catchup_skips:${userId}`, handled: `soma_yesterday_handled:${userId}` };
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
@@ -87,14 +89,16 @@ export default function CatchUp({ userId, origin, onApply, children }: Props) {
 
   const worked = useMemo(() => snapshot ? workedYesterday(snapshot) : failed ? new Set<string>() : undefined, [snapshot, failed]);
 
-  if (!plan) return <>{children({ button: null, panel: null, yesterday: null, worked })}</>;
+  if (!plan) return <>{children({ ends: [], note: null, panel: null, worked })}</>;
 
   // The button shows when something fell behind and the plan has something to say about it (a slot, or no room
   // before it's due), counting what it would add; ?catchup opens the plan whenever there's anything in it.
   const canCatchUp = !caughtUp && (forced ? plan.planned.length + plan.skipped.length > 0 : plan.behind > 0 && plan.planned.length + plan.unplaced.length > 0);
-  const catchUpButton = canCatchUp && !open
-    ? <button type="button" onClick={() => setOpen(true)}>{plan.planned.length ? `Catch up on ${plan.planned.length} ${plan.planned.length === 1 ? 'thing' : 'things'}` : 'Catch up'}</button>
-    : null;
+  const catchUp: LooseEnd[] = canCatchUp && !open ? [{
+    key: 'catch-up',
+    text: plan.planned.length ? `${plan.planned.length} ${plan.planned.length === 1 ? 'thing' : 'things'} fell behind. Soma has a plan for ${plan.planned.length === 1 ? 'it' : 'them'}.` : 'Some work fell behind.',
+    suggest: { words: 'Catch up', label: `Catch up on ${plan.planned.length} ${plan.planned.length === 1 ? 'thing' : 'things'}`, onClick: () => setOpen(true) },
+  }] : [];
 
   function catchUpPlan() {
     if (!plan || !canCatchUp || !open) return null;
@@ -184,8 +188,15 @@ export default function CatchUp({ userId, origin, onApply, children }: Props) {
     );
   }
 
-  // The last row of today's plan (2026-12-02; it was a card above everything).
-  const yesterday = done ? <p className={styles.yesterdayDone} role="status">{done}</p> : rows.length ? <div role="group" aria-label="From yesterday">{rows.map(r => <Yesterday key={r.key} row={r} saving={saving} onFinished={() => void settle(r, 'done')} onAdd={() => void settle(r, 'add')} />)}{error && <p role="alert" className={styles.error}>{error}</p>}</div> : null;
+  const yesterday = rows.map((r): LooseEnd => ({
+    key: `y-${r.key}`,
+    text: `Yesterday you put in ${durOf(r.did)} on ${r.title}${r.rest ? `; about ${durOf(r.rest)} is left.` : `, ${r.did >= r.planned ? `of ${durOf(r.planned)} planned` : `nearly all of the ${durOf(r.planned)} planned`}. It’s still open.`}`,
+    suggest: r.add
+      ? { words: `Add ${durOf(r.add.minutes)} ${r.add.day ? 'tomorrow' : `at ${formatClock(r.add.time.split('–')[0])}`}`, label: `Add ${durOf(r.add.minutes)} for ${r.title}`, title: `${r.add.day ? 'Tomorrow' : 'Today'} ${formatClockRange(r.add.time)}`, disabled: saving, onClick: () => void settle(r, 'add') }
+      : { words: 'Open tasks', onClick: onTasks },
+    done: { label: `It’s done: ${r.title}`, disabled: saving, onClick: () => void settle(r, 'done') },
+  }));
+  const note = done || error ? <>{done && <p className={styles.yesterdayDone} role="status">{done}</p>}{error && !open && <p role="alert" className={styles.error}>{error}</p>}</> : null;
   async function settle(r: YesterdayRow, how: 'done' | 'add') {
     setSaving(true); setError('');
     const base = { title: r.title, subject: r.subject, color: r.color, state: 'Proposal' as const };
@@ -196,20 +207,9 @@ export default function CatchUp({ userId, origin, onApply, children }: Props) {
       const unsaved = await onApply(blocks);
       const next = new Set([...handled, ...r.keys]);
       setHandled(next); write(keys.handled, [...next].slice(-100));
-      if (rows.length === 1 || unsaved.length) setDone(unsaved.length ? `Couldn’t save “${r.title}”. It’s waiting above for you to accept.` : how === 'done' ? `Checked off “${r.title}”.` : `Added ${durOf(r.add!.minutes)} for “${r.title}”${r.add!.day ? ' tomorrow' : ''}.`);
+      setDone(unsaved.length ? `Couldn’t save “${r.title}”. It’s waiting above for you to accept.` : how === 'done' ? `Checked off “${r.title}”.` : `Added ${durOf(r.add!.minutes)} for “${r.title}”${r.add!.day ? ' tomorrow' : ''}.`);
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not save. Please retry.'); }
     finally { setSaving(false); }
   }
-  return <>{children({ button: catchUpButton, panel: caughtUp ? <p className={styles.done} role="status">{caughtUp}</p> : catchUpPlan(), yesterday, worked })}</>;
-}
-
-function Yesterday({ row: r, saving, onFinished, onAdd }: { row: YesterdayRow; saving: boolean; onFinished: () => void; onAdd: () => void }) {
-  return <div className={styles.yesterday}>
-    <span>Yesterday</span>
-    <p>You put in {durOf(r.did)} on {r.title}{r.rest ? `; about ${durOf(r.rest)} is left.` : `, ${r.did >= r.planned ? `of ${durOf(r.planned)} planned` : `nearly all of the ${durOf(r.planned)} planned`}. It’s still open.`}</p>
-    <div>
-      <button type="button" disabled={saving} aria-label={`Finished: ${r.title}`} onClick={onFinished}>Finished</button>
-      {r.add && <button type="button" disabled={saving} aria-label={`Add ${durOf(r.add.minutes)} for ${r.title}`} title={`${r.add.day ? 'Tomorrow' : 'Today'} ${formatClockRange(r.add.time)}`} onClick={onAdd}>Add {durOf(r.add.minutes)} {r.add.day ? 'tomorrow' : `at ${formatClock(r.add.time.split('–')[0])}`}</button>}
-    </div>
-  </div>;
+  return <>{children({ ends: [...yesterday, ...catchUp], note, panel: caughtUp ? <p className={styles.done} role="status">{caughtUp}</p> : catchUpPlan(), worked })}</>;
 }

@@ -49,7 +49,7 @@ async function setup(page:Page){
 
 const openEditor=async(page:Page)=>{
  await page.goto('/dashboard');
- await page.getByRole('button',{name:'Edit plan',exact:true}).click();
+ await page.getByRole('button', { name: 'Plan options' }).click(); await page.getByRole('menuitem', { name: 'Edit plan' }).click();
  await page.getByRole('button',{name:'Edit: Cell review',exact:true}).click();
  await expect(page.getByLabel('Past focus sessions')).toBeVisible();
 };
@@ -143,7 +143,7 @@ test('correcting a session invalidates the Insights cache', async ({ page }) => 
  await expect(page.getByLabel('Insights summary')).toContainText('14h 7m');
  await page.getByRole('button',{name:'Dashboard',exact:true}).click();
 
- await page.getByRole('button',{name:'Edit plan',exact:true}).click();
+ await page.getByRole('button', { name: 'Plan options' }).click(); await page.getByRole('menuitem', { name: 'Edit plan' }).click();
  await page.getByRole('button',{name:'Edit: Cell review',exact:true}).click();
  await expect(logs(page)).toBeVisible();
  await page.getByRole('button',{name:/Edit the 822 minute session/}).click();
@@ -161,7 +161,7 @@ test('deleting a session invalidates the Insights cache', async ({ page }) => {
  await expect(page.getByLabel('Insights summary')).toContainText('14h 7m');
  await page.getByRole('button',{name:'Dashboard',exact:true}).click();
 
- await page.getByRole('button',{name:'Edit plan',exact:true}).click();
+ await page.getByRole('button', { name: 'Plan options' }).click(); await page.getByRole('menuitem', { name: 'Edit plan' }).click();
  await page.getByRole('button',{name:'Edit: Cell review',exact:true}).click();
  await expect(logs(page)).toBeVisible();
  page.on('dialog',d=>d.accept());
@@ -223,7 +223,7 @@ test('adding a session invalidates the Insights cache',async({page})=>{
  await expect(page.getByLabel('Insights summary')).toContainText('14h 7m');
  await page.getByRole('button',{name:'Dashboard',exact:true}).click();
 
- await page.getByRole('button',{name:'Edit plan',exact:true}).click();
+ await page.getByRole('button', { name: 'Plan options' }).click(); await page.getByRole('menuitem', { name: 'Edit plan' }).click();
  await page.getByRole('button',{name:'Edit: Cell review',exact:true}).click();
  await expect(logs(page)).toBeVisible();
  await page.getByRole('button',{name:/Forgot to start the timer/}).click();

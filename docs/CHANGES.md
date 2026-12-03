@@ -9,6 +9,23 @@ still needed.
 
 ---
 
+## 2026-12-03 (Today's plan is read first, branch daily-brief-widget)
+
+Owner: "so much input and so many buttons, and it just makes me not want to use it"; approved the mockup, then asked for gaps, arrows, the same buttons everywhere, and "incomplete". The plan had 34 buttons; at rest it has about 4.
+
+- Live plan, not editing: blocks and events are plain rows (`rowCard` in DashboardV2.tsx). Only the next block shows Focus. Hovering a row shows Focus and the check; clicking opens the block's panel, which now starts with Focus now, Mark done and Put it back. Suggestions and Edit plan keep their cards.
+- Open time between rows: "1h 45m free", taller for longer gaps; from now when nothing is on.
+- What's over today folds into "Earlier today: 2 done, 1 incomplete" (open or closed is remembered, `soma_plan_earlier`).
+- Loose ends (`LooseEnds.tsx`): work due today with no time, today's incomplete blocks, stuck blocks, yesterday's leftovers, Catch up, and open time, one at a time with arrows. Always: what Soma suggests, "It's done" (for one piece of work), "Leave it" (away for the day, `soma_loose_left:<user>:<date>`; on a stuck block or an offer it answers no).
+- See why / Hide, the old-spot marks and the header's count are gone: the header says what moved in words every visit, each moved block says why, and Tasks lists every change with Undo.
+- Edit plan and Compare are under "⋯". `AheadNote`, `BlockAsk` removed.
+- A block with the timer on says "Timer on" (it said "Paused" while running).
+- Tests: `todays-plan.spec.ts`, helper `looseEnds.ts`.
+
+## 2026-12-03 (landing page: the Daily brief, not Plan my day, branch daily-brief-widget)
+
+Owner: "Yes, update that." The landing page's "A brief every morning" describes the Daily brief (new, missed, due today, coming up) in the widget's order, without the "Plan my day" button; the step 2 sample message is a request a student would type.
+
 ## 2026-12-03 (no Plan my day button; the demo shows every new feature, branch daily-brief-widget)
 
 Owner: "also remove the plan my day button. is there a demo website thing where i can like check all these different features".

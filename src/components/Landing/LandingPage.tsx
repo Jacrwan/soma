@@ -1540,7 +1540,7 @@ export default function LandingPage() {
             <div className="ln-step">
               <div className="ln-step-vis">
                 <div className="ln-mini">
-                  <div className="ln-mini-bubble">Plan my day</div>
+                  <div className="ln-mini-bubble">Fit in my chem lab and essay</div>
                   <div className="ln-mini-row"><i style={{ background: '#2563eb' }} />9:00 AM · AP Calculus BC</div>
                   <div className="ln-mini-row"><i style={{ background: '#f59e0b' }} />11:00 AM · AP Chemistry</div>
                   <div className="ln-mini-row"><i style={{ background: '#14b8a6' }} />1:15 PM · English Lit</div>
@@ -1599,39 +1599,34 @@ export default function LandingPage() {
             <div className="ln-feat-text">
               <h3 className="ln-feat-t">A brief every morning</h3>
               <p className="ln-feat-b">
-                Open Soma and the top of the day says what's due today and tomorrow, what changed
-                overnight, and what you didn't get to yesterday. One tap on Plan my day turns it
-                into a schedule.
+                Open Soma and the Daily brief says what's new from your classes, what you missed,
+                what's due today and what's coming up. Grades and announcements are right there too.
               </p>
             </div>
             <div className="ln-feat-vis">
               <div className="ln-vis-hd">
                 <span className="ln-vis-t">Wednesday, October 14</span>
-                <span className="ln-vis-s">Morning brief</span>
+                <span className="ln-vis-s">Daily brief</span>
               </div>
               <div className="ln-assigns">
-                <div className="ln-bf-g">Due today</div>
+                <div className="ln-bf-g">New from your classes</div>
                 <div className="ln-assign" data-d="0">
-                  <i className="ln-adot" style={{ background: '#8b5cf6' }} />
-                  <div className="ln-ainfo"><div className="ln-aname">Problem set 5</div><div className="ln-acourse">Statistics 200</div></div>
-                  <div className="ln-adue hot">11:59 PM</div>
-                </div>
-                <div className="ln-bf-g">What changed</div>
-                <div className="ln-assign" data-d="130">
                   <i className="ln-adot" style={{ background: '#f59e0b' }} />
                   <div className="ln-ainfo"><div className="ln-aname">Lab 3 graded: 46 / 50</div><div className="ln-acourse">Chemistry 210</div></div>
                   <div className="ln-adue">Last night</div>
                 </div>
-                <div className="ln-bf-g">Left from yesterday</div>
-                <div className="ln-assign" data-d="260">
+                <div className="ln-bf-g">Missed</div>
+                <div className="ln-assign" data-d="130">
                   <i className="ln-adot" style={{ background: '#14b8a6' }} />
                   <div className="ln-ainfo"><div className="ln-aname">Essay draft</div><div className="ln-acourse">English 102</div></div>
-                  <div className="ln-adue">1h 15m</div>
+                  <div className="ln-adue">Planned yesterday</div>
                 </div>
-              </div>
-              <div className="ln-vis-foot">
-                <span>3 things need you today</span>
-                <span className="ln-vis-btn">Plan my day</span>
+                <div className="ln-bf-g">Due today</div>
+                <div className="ln-assign" data-d="260">
+                  <i className="ln-adot" style={{ background: '#8b5cf6' }} />
+                  <div className="ln-ainfo"><div className="ln-aname">Problem set 5</div><div className="ln-acourse">Statistics 200</div></div>
+                  <div className="ln-adue hot">11:59 PM</div>
+                </div>
               </div>
             </div>
           </div>

@@ -61,7 +61,7 @@ async function setup(page:Page,{todos=[] as Record<string,unknown>[]}={}){
 
 const openEditor=async(page:Page)=>{
  await page.goto('/dashboard');
- await page.getByRole('button',{name:'Edit plan',exact:true}).click();
+ await page.getByRole('button', { name: 'Plan options' }).click(); await page.getByRole('menuitem', { name: 'Edit plan' }).click();
  await page.getByRole('button',{name:'Edit: Cell review',exact:true}).click();
  await expect(page.getByLabel('Past focus sessions')).toBeVisible();
 };

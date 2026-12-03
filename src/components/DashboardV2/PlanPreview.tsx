@@ -1,13 +1,12 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { listMoves, MOVES_CHANGED, type MoveEntry } from '../../lib/moveLog';
-import { reasonParts } from '../../lib/moveReasons';
 import { stillNeeds } from '../../lib/moveNeeds';
-import { canUndo, changeSentences, changesToday, stuckReason, summaryLine, whenWords } from '../../lib/planPreview';
+import { changeSentences, changesToday } from '../../lib/planPreview';
 import { storage } from '../../lib/storage';
 import { formatClock } from '../../lib/timeFormat';
 import styles from './DashboardV2.module.css';
 
-const SHOW_DAYS = 2, SHOW_MAX = 8;
+const SHOW_DAYS = 2;
 
 /** The move log, followed live: what changed in the last two days, and what's stuck. */
 export function useMoves(userId: string) {
@@ -28,67 +27,24 @@ export function useMoves(userId: string) {
   };
 }
 
-type Props = {
-  full: boolean; moves: MoveEntry[]; needs: MoveEntry[];
+/**
+ * What moved today and why, as sentences at the top of the plan (2026-12-02).
+ * Since 2026-12-03 it's only read: the reason is on each moved block too, and
+ * opening the block puts it back. Every change is listed on Tasks.
+ */
+export default function PlanPreview({ moves, atRisk, onTasks }: {
+  moves: MoveEntry[];
   /** Names of work that doesn't fit before it's due. */
   atRisk: string[];
-  open: boolean; onOpen: (open: boolean) => void;
-  onUndo: (e: MoveEntry) => Promise<void>; onKeep: (e: MoveEntry) => void; onTasks: () => void;
-};
-
-/**
- * What moved, in today's plan's header (2026-12-02; what's due moved to the
- * Daily brief on 2026-12-03): sentences on the day's first look, one line after,
- * nothing when nothing moved. "See why" opens every change in place, with its reasons and
- * Undo. Never a card of its own, and it doesn't collapse while in use.
- */
-export default function PlanPreview({ full, moves, needs, atRisk, open, onOpen, onUndo, onKeep, onTasks }: Props) {
-  const [busy, setBusy] = useState('');
-  const [error, setError] = useState('');
-  const [all, setAll] = useState(false);
+  onTasks: () => void;
+}) {
   const now = new Date();
   const changes = changesToday(moves, now);
-  const list = [...moves].sort((a, b) => b.at.localeCompare(a.at));
-  // Only when something changed today or is stuck (or the list is open): older changes are on Tasks.
-  const why = changes.length > 0 || needs.length > 0 || open
-    ? <button type="button" className={styles.previewWhy} aria-expanded={open} onClick={() => onOpen(!open)}>{open ? 'Hide' : 'See why'}</button> : null;
-  const undo = async (e: MoveEntry) => {
-    setBusy(e.id); setError('');
-    try { await onUndo(e); }
-    catch (err) { setError(`${e.title}: ${err instanceof Error ? err.message : 'Could not undo.'}`); }
-    finally { setBusy(''); }
-  };
-  const when = (iso: string) => whenWords(iso, now, formatClock);
-  const facts = (e: MoveEntry) => { const { left, landed } = reasonParts(e.reason); return `${left}.${landed ? ` ${landed}.` : ''}`; };
-  if (!why && !atRisk.length) return null;
+  if (!changes.length && !atRisk.length) return null;
   return (
     <div className={styles.preview2} role="region" aria-label="What moved today">
-      {full && changes.length > 0
-        ? <p className={styles.previewSoft}>{changeSentences(changes, now, formatClock).join(' ')} {why}</p>
-        : why && <p className={styles.previewSoft}>{summaryLine(changes.filter(e => e.from).length, needs.length)} {why}</p>}
+      {changes.length > 0 && <p className={styles.previewSoft}>{changeSentences(changes, now, formatClock).join(' ')}</p>}
       {atRisk.length > 0 && <p className={styles.previewRisk}>{atRisk.length === 1 ? `${atRisk[0]} doesn’t fit before it’s due.` : `These don’t fit before they’re due: ${atRisk.join(', ')}.`} <button type="button" className={styles.previewWhy} onClick={onTasks}>See tasks</button></p>}
-      {open && why && <div className={styles.previewList} role="region" aria-label="What changed">
-        {error && <p role="alert" className={styles.previewRisk}>{error}</p>}
-        <ul>
-          {needs.map(e => <li key={e.id}>
-            <span><strong>{e.title}</strong>{e.from ? ` · ${when(e.from.start)}` : ''}<small>{stuckReason(e.reason)}</small></span>
-            <button type="button" onClick={() => onKeep(e)}>Keep it</button>
-          </li>)}
-          {(all ? list : list.slice(0, SHOW_MAX)).map(e => <li key={e.id}>
-            <span>{e.title}: {e.from ? when(e.from.start) : 'added'} <span aria-hidden="true">→</span><span className={styles.srOnly}> to</span> {e.to ? when(e.to.start) : 'off the calendar'}<small>{facts(e)}</small></span>
-            {e.status === 'undone' ? <em>Undone</em> : canUndo(e, now) && <button type="button" aria-label={`Undo: ${e.title}`} disabled={!!busy} onClick={() => void undo(e)}>{busy === e.id ? 'Undoing…' : 'Undo'}</button>}
-          </li>)}
-        </ul>
-        {!all && list.length > SHOW_MAX && <button type="button" className={styles.previewWhy} onClick={() => setAll(true)}>Show all {list.length}</button>}
-      </div>}
     </div>
   );
-}
-
-/** The note and the decision under a block. */
-export function BlockAsk({ reason, shorten, onShorten, onChange, onKeep }: { reason: string; shorten?: number; onShorten?: () => void; onChange: () => void; onKeep: () => void }): ReactNode {
-  return <div className={styles.blockAsk}><p>{reason}</p><span>
-    {shorten && onShorten ? <button type="button" onClick={onShorten}>Shorten to {shorten} min</button> : <button type="button" onClick={onChange}>Change time</button>}
-    <button type="button" onClick={onKeep}>Keep</button>
-  </span></div>;
 }

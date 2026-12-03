@@ -127,7 +127,7 @@ test('one sitting of a task planned twice moves alone; the task and its other si
 
 test('a new block can be put on a date other than the one on screen', async ({ page }) => {
   const db = await setup(page);
-  await page.getByRole('button', { name: 'Edit plan', exact: true }).click();
+  await page.getByRole('button', { name: 'Plan options' }).click(); await page.getByRole('menuitem', { name: 'Edit plan' }).click();
   await page.getByRole('button', { name: /^Add block in gap/ }).first().click();
   await expect(page.getByLabel('Starts on')).toHaveValue(day(1));
   await page.getByLabel('Title').fill('Midterm review');
