@@ -1,4 +1,6 @@
 /// <reference types="node" />
+import { htmlToText } from './_html';
+import { isConnectedAppToken } from './_delegated';
 import { createClient } from '@supabase/supabase-js';
 import { extractText as extractPdfText } from 'unpdf';
 import { extractRawText as extractDocxText } from 'mammoth';
@@ -7,6 +9,8 @@ import { isRateLimited } from './_rateLimit';
 export const config = { api: { bodyParser: { sizeLimit: '1kb' } } };
 
 const BUCKET = 'documents';
+/** The same 20 MB the upload allows (src/lib/documents.ts). */
+const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const TEXT_CHAR_LIMIT = 20_000;
 
 const ALLOWED_ORIGINS = [
@@ -33,17 +37,6 @@ function truncate(text: string): { text: string; truncated: boolean } {
 }
 
 // Returns null for a file type we don't know how to extract text from.
-function htmlToText(html: string): string {
-  return html
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<\/(p|div|h[1-6]|li|tr|br)>/gi, '\n')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>').replace(/&#39;/g, "'").replace(/&quot;/g, '"')
-    .replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
-}
-
 async function extract(fileType: string, bytes: Uint8Array): Promise<string | null> {
   if (fileType === 'application/pdf') {
     const { text } = await extractPdfText(bytes, { mergePages: true });
@@ -66,10 +59,11 @@ async function extract(fileType: string, bytes: Uint8Array): Promise<string | nu
  * A document's file is the student's own: under "<their id>/" in the bucket.
  * The path comes from a row the student can write, and the download below
  * uses the service role, so a row pointing at someone else's folder would
- * hand back that person's file (2026-11-15).
+ * hand back that person's file (2026-11-15). One plain file name after the
+ * folder, as the app writes it (2026-12-03).
  */
 export function ownsPath(userId: string, path: unknown): path is string {
-  return typeof path === 'string' && path.startsWith(`${userId}/`) && !path.split('/').includes('..');
+  return typeof path === 'string' && path.startsWith(`${userId}/`) && /^[^/\\%?#\u0000-\u001f\u007f]+$/.test(path.slice(userId.length + 1)) && !/^\.{1,2}$/.test(path.slice(userId.length + 1));
 }
 
 export default async function handler(req: any, res: any) {
@@ -91,6 +85,7 @@ export default async function handler(req: any, res: any) {
   const { data: { user }, error: authErr } = await admin.auth.getUser(sbToken);
   if (authErr || !user) return res.status(401).json({ error: 'Unauthorized' });
 
+  if (isConnectedAppToken(sbToken)) return res.status(403).json({ error: 'not_for_connected_apps' });
   const { documentId } = (req.body ?? {}) as { documentId?: string };
   if (!documentId || typeof documentId !== 'string') {
     return res.status(400).json({ error: 'documentId required' });
@@ -110,6 +105,7 @@ export default async function handler(req: any, res: any) {
   try {
     const { data: fileData, error: dlErr } = await admin.storage.from(BUCKET).download(doc.storage_path);
     if (dlErr || !fileData) throw new Error(dlErr?.message ?? 'download_failed');
+    if (fileData.size > MAX_FILE_BYTES) throw new Error('too_large');
     const bytes = new Uint8Array(await fileData.arrayBuffer());
 
     const raw = await extract(doc.file_type, bytes);

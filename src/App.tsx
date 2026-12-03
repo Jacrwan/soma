@@ -14,6 +14,7 @@ import CalendarTab from './components/Calendar/CalendarTab';
 import InsightsTab from './components/Insights/InsightsTab';
 import SettingsTab from './components/Settings/SettingsTab';
 import { storage } from './lib/storage';
+import { finishConnectFlow, hasLinkToFinish } from './lib/googleCalendarConnections';
 import { localDate } from './components/DashboardV2/liveData';
 import { useSubscription, refreshSubscription, hasAIAccess } from './lib/subscription';
 import { TimerProvider } from './contexts/TimerContext';
@@ -189,24 +190,6 @@ function AppShell({ user, sessionResolved, onLogout }: {
 
   const p = location.pathname;
 
-  // Hooks must run before every conditional return.
-  useEffect(() => {
-    const hash = window.location.hash;
-    if (!hash || !hash.includes('access_token')) return;
-    const params = new URLSearchParams(hash.slice(1));
-    const token = params.get('access_token');
-    if (!token) return;
-    storage.setGoogleToken(token);
-    storage.setGoogleCacheTimestamp(0);
-    if (window.opener) {
-      window.opener.postMessage({ type: 'soma_google_auth', token }, window.location.origin);
-      window.close();
-    } else {
-      window.history.replaceState(null, '', p);
-      window.dispatchEvent(new CustomEvent('soma_google_auth', { detail: { token } }));
-      navigate('/calendar');
-    }
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Document title
   useEffect(() => {
@@ -424,6 +407,7 @@ export default function App() {
   useEffect(() => {
     if (new URLSearchParams(location.search).has('walkthrough')) setShowWalkthrough(true);
   }, [location.search]);
+  const lastUid = useRef('');
   const onboardingChecked = useRef(false);
   const [selectedDate, setSelectedDate] = useState<Date>(() => {
     const d = new Date();
@@ -432,6 +416,11 @@ export default function App() {
   });
   const navigate = useNavigate();
 
+  // Back from Google with a calendar to link: finished here, by whoever is signed in, before anything else.
+  const [linking] = useState(hasLinkToFinish);
+  useEffect(() => {
+    if (linking) void finishConnectFlow().then(to => window.location.replace(to));
+  }, [linking]);
   useEffect(() => {
     applyTheme(storage.getSomaSettings().theme ?? 'light');
     // An invite link (?ref=) is kept for the sign-up that follows (referrals.ts).
@@ -473,6 +462,9 @@ export default function App() {
       const u = session?.user ?? null;
       // Before anything renders for this account: no other account's Canvas or Google cache.
       if (u) storage.claimLocalCache(u.id);
+      // Another account in the same tab: its own calendar and course sites, not the last one's.
+      if (u && lastUid.current && lastUid.current !== u.id) storage.loadTokens().catch(() => {});
+      if (u) lastUid.current = u.id;
       setUser(u);
       // A new account counts for the friend whose invite link brought it here.
       if (u && (event === 'INITIAL_SESSION' || event === 'SIGNED_IN')) setTimeout(() => { void claimPendingRef(session); }, 0);

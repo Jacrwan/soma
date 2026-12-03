@@ -1,5 +1,6 @@
 import { changeMemory, activeEntries, emptyMemory, MemoryError, memoryAdmin, memoryEnabled, memoryStore, parseMemoryAction, type MemoryStore } from './_memory';
 import { isRateLimited } from './_rateLimit';
+import { isConnectedAppToken } from './_delegated';
 import { notesStore, cleanNote, type NotesStore } from './_notes';
 
 export const config = { api: { bodyParser: { sizeLimit: '8kb' } } };
@@ -17,6 +18,7 @@ export function createMemoryHandler(deps: { enabled?: () => boolean; authenticat
         return user.id;
       });
       const userId = await authenticate(token);
+      if (isConnectedAppToken(token)) throw new MemoryError('not_for_connected_apps', 403);
       if (!(deps.enabled ?? memoryEnabled)()) throw new MemoryError('memory_unavailable');
       if ((deps.limited ?? (r => isRateLimited(r, 'memory', {max:60})))(req)) throw new MemoryError('rate_limit', 429);
       const store = deps.store ?? memoryStore(memoryAdmin());

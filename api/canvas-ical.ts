@@ -1,6 +1,7 @@
 /// <reference types="node" />
 import { createClient } from '@supabase/supabase-js';
 import { isRateLimited } from './_rateLimit';
+import { isConnectedAppToken } from './_delegated';
 import { safeFetch, SafeFetchError } from './_safeFetch';
 
 const ALLOWED_ORIGINS = [
@@ -225,6 +226,7 @@ export default async function handler(req: any, res: any) {
   if (authError || !user) return res.status(401).json({ error: 'Unauthorized' });
 
   // Rate limiting
+  if (isConnectedAppToken(sbToken)) return res.status(403).json({ error: 'not_for_connected_apps' });
   if (isRateLimited(req, 'canvas-ical', { max: 30, windowMs: 60_000 })) {
     return res.status(429).json({ error: 'Rate limited' });
   }
@@ -262,6 +264,7 @@ export default async function handler(req: any, res: any) {
   const now = Date.now();
 
   // Filter to upcoming + recent assignments only (not calendar events unrelated to assignments)
+  const seen = new Set<unknown>();
   const assignments = events
     .filter(e => {
       // Only include assignment-type events (UID contains "assignment" or URL points to an assignment)
@@ -275,7 +278,7 @@ export default async function handler(req: any, res: any) {
     })
     .map(e => {
       const { assignmentId, courseId } = extractIds(e);
-      const { courseName, assignmentName } = parseSummary(e.summary);
+      const { courseName, assignmentName } = parseSummary(e.summary.slice(0, 500));
       const resolvedCourseId = courseId || simpleHash(`course:${courseName || 'Canvas'}`);
       const dueDate = new Date(e.due || e.dtstart);
       const month = String(dueDate.getUTCMonth() + 1).padStart(2, '0');
@@ -297,7 +300,7 @@ export default async function handler(req: any, res: any) {
       };
     })
     // Deduplicate by id
-    .filter((a, idx, arr) => arr.findIndex(b => b.id === a.id) === idx);
+    .filter(a => !seen.has(a.id) && seen.add(a.id));
 
   return res.status(200).json({ assignments });
 }

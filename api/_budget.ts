@@ -66,11 +66,13 @@ export type BudgetStatus = {
   resetsAt: string; trial: boolean; topups: number;
 };
 
+type UsageRows = PromiseLike<{ data: Record<string, unknown>[] | null; error: { message: string } | null; count?: number | null }>;
+
 interface AdminLike {
   from(table: string): {
-    select(columns: string): {
+    select(columns: string, options?: { count: 'exact' }): {
       eq(column: string, value: string): {
-        gte(column: string, value: string): PromiseLike<{ data: Record<string, unknown>[] | null; error: { message: string } | null }>;
+        gte(column: string, value: string): UsageRows & { order(column: string): { range(from: number, to: number): UsageRows } };
         maybeSingle(): PromiseLike<{ data: Record<string, unknown> | null; error: { message: string } | null }>;
       };
     };
@@ -90,12 +92,24 @@ export async function budgetStatus(admin: AdminLike, userId: string, now = new D
   const period = budgetPeriod(row as SubscriptionRow, now);
   const since = period.start.toISOString();
   const [usage, topups] = await Promise.all([
-    admin.from('ai_usage').select('cost_usd').eq('user_id', userId).gte('created_at', since),
+    admin.from('ai_usage').select('cost_usd', { count: 'exact' }).eq('user_id', userId).gte('created_at', since),
     admin.from('ai_topups').select('amount_usd').eq('user_id', userId).gte('created_at', since),
   ]);
   if (usage.error) { console.error(JSON.stringify({ event: 'ai_budget_unknown', message: usage.error.message })); return null; }
   const sum = (rows: Record<string, unknown>[] | null, key: string) => (rows ?? []).reduce((n, r) => n + (Number(r[key]) || 0), 0);
-  const used = sum(usage.data, 'cost_usd');
+  // One read returns only so many rows; a busy month has more.
+  let rows = usage.data ?? [];
+  if ((usage.count ?? 0) > rows.length) {
+    const all: Record<string, unknown>[] = [];
+    for (;;) {
+      const page = await admin.from('ai_usage').select('cost_usd').eq('user_id', userId).gte('created_at', since).order('created_at').range(all.length, all.length + 999);
+      if (page.error) { console.error(JSON.stringify({ event: 'ai_budget_unknown', message: page.error.message })); return null; }
+      if (!page.data?.length) break;
+      all.push(...page.data);
+    }
+    rows = all;
+  }
+  const used = sum(rows, 'cost_usd');
   // A missing top-ups table only means none were bought.
   const topup = topups.error ? 0 : sum(topups.data, 'amount_usd');
   const available = period.allowance + topup;

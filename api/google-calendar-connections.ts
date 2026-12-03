@@ -2,6 +2,8 @@
 import { createClient } from '@supabase/supabase-js';
 import { getFreshAccessToken, type CalendarConnectionRow } from './_googleCalendarAuth';
 import { isRateLimited } from './_rateLimit';
+import { isConnectedAppToken } from './_delegated';
+import { isOurCallback, linkGoogleCalendar } from './_googleCalendarLink';
 
 export const config = { api: { bodyParser: { sizeLimit: '20kb' } } };
 
@@ -50,6 +52,8 @@ export default async function handler(req: any, res: any) {
   const { data: { user }, error: authErr } = await admin.auth.getUser(sbToken);
   if (authErr || !user) return res.status(401).json({ error: 'Unauthorized' });
 
+  if (isConnectedAppToken(sbToken)) return res.status(403).json({ error: 'not_for_connected_apps' });
+
   const body = (req.body ?? {}) as Record<string, unknown>;
   const action = typeof body.action === 'string' ? body.action : '';
 
@@ -62,6 +66,15 @@ export default async function handler(req: any, res: any) {
       .single();
     if (error || !data || data.user_id !== user.id) return null;
     return data as CalendarConnectionRow;
+  }
+
+  // Finishing a link this browser started: the code is Google's, the account is whoever is signed in.
+  if (action === 'connect') {
+    const { code, redirectUri } = body;
+    const from = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
+    if (typeof code !== 'string' || !code || code.length > 2000 || !isOurCallback(redirectUri, from)) return res.status(400).json({ error: 'invalid_state' });
+    const out = await linkGoogleCalendar(admin, user.id, code, redirectUri);
+    return res.status('error' in out ? 400 : 200).json(out);
   }
 
   if (action === 'list') {

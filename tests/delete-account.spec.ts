@@ -81,5 +81,7 @@ test('a document is only extracted from the student’s own folder', () => {
   expect(ownsPath('user-1', 'user-2/abc-notes.pdf')).toBe(false);
   expect(ownsPath('user-1', 'user-10/abc-notes.pdf')).toBe(false);
   expect(ownsPath('user-1', 'user-1/../user-2/abc-notes.pdf')).toBe(false);
+  for (const bad of ['%2e%2e/x', '..\\..\\x', 'a/b.pdf', 'a?b', 'a#b', '..', '.', '', 'a\nb']) expect(ownsPath('user-1', `user-1/${bad}`)).toBe(false);
+  expect(ownsPath('user-1', 'user-1/abc-My notes (2).v1..final.pdf')).toBe(true);
   expect(ownsPath('user-1', null)).toBe(false);
 });
