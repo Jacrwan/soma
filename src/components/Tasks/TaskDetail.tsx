@@ -194,7 +194,7 @@ export default function TaskDetail({ userId, target, subjects, sessions, guess, 
             <label className={styles.inline}>until <input type="date" aria-label="Latest day to work on it" value={until} min={from || today} max={dueDay || undefined} onChange={e => setUntil(e.target.value)} /></label>
             {(from || until) && <button type="button" className={styles.link} onClick={() => { setFrom(''); setUntil(''); }}>Clear</button>}
           </div>
-          <p className={styles.hint}>{from || until ? 'Sittings stay between these days.' : 'Empty: it starts a few days before and aims to finish a day early (still by the due date if that doesn’t fit), by your Scheduling settings. No AI.'}</p>
+          <p className={styles.hint}>{from || until ? 'Study blocks stay between these days.' : 'Leave blank and Soma picks the days, finishing a day early if it can.'}</p>
         </fieldset>
 
         <fieldset className={styles.field}>
@@ -209,7 +209,7 @@ export default function TaskDetail({ userId, target, subjects, sessions, guess, 
             </li>)}
           </ol>}
           <button type="button" className={styles.addStep} onClick={addStep}><Plus size={14} /> Add a step</button>
-          <p className={styles.hint}>{steps.length ? `Each step gets its own sitting, in this order. ${hm(stepTotal)} in all.` : 'Optional. Steps replace Soma’s generic sittings with ones named for what you’ll do.'}</p>
+          <p className={styles.hint}>{steps.length ? `Each step gets its own time, in this order. ${hm(stepTotal)} in all.` : 'Optional. Name the parts and each gets its own time.'}</p>
         </fieldset>
 
         {!steps.length && <div className={styles.pair}>
@@ -220,7 +220,7 @@ export default function TaskDetail({ userId, target, subjects, sessions, guess, 
             <input type="number" aria-label="Sittings" min={1} max={20} step={1} inputMode="numeric" placeholder="Automatic" value={count}
               onChange={e => { const n = Math.round(Number(e.target.value)); setCount(e.target.value && n >= 1 ? Math.min(20, n) : ''); }} />
           </label>
-          <p className={`${styles.hint} ${styles.wide}`}>{count ? `${count} ${count === 1 ? 'sitting' : 'sittings'} of ${hm(Math.max(5, Math.round(minutes / count / 5) * 5))}.` : 'Sittings empty: split by your usual sitting length in Scheduling settings. No AI.'} Type a length like 45 min, 1h 30m or 1.5h.</p>
+          <p className={`${styles.hint} ${styles.wide}`}>{count ? `${count} ${count === 1 ? 'sitting' : 'sittings'} of ${hm(Math.max(5, Math.round(minutes / count / 5) * 5))}.` : 'Leave blank and Soma splits it for you.'} Type a length like 45 min, 1h 30m or 1.5h.</p>
         </div>}
 
   </>;

@@ -14,7 +14,7 @@ import styles from './DeadlinesTab.module.css';
  */
 
 const SITES: Record<SnapshotChange['site'], string> = { canvas: 'Canvas', gradescope: 'Gradescope', webassign: 'WebAssign' };
-const SHOWN = 4;
+const SHOWN = 3;
 
 export default function WhatChanged() {
   useTimeFormat();
@@ -37,17 +37,16 @@ export default function WhatChanged() {
       </div>
       <ul className={`${styles.assignmentList} ${styles.changeList}`}>
         {shown.map(c => {
-          // Laid out like the deadlines below it: the kind of change on top,
-          // then the course's dot and name, then what changed.
+          // Laid out like the deadlines below it: its name, then the course and
+          // the kind of change.
           const subject = subjectForChange(storage.getSubjects(), c);
           const course = subject?.name ?? canvasCourseOfChange(c)?.name ?? c.course;
           const body = (
             <>
-              <span className={`${styles.changeType} ${c.type === 'due_moved' ? styles.changeTypeMoved : ''}`}>{CHANGE_LABELS[c.type]}</span>
               <span className={styles.dot} style={{ background: subject?.color ?? 'var(--text-muted)' }} />
               <span className={styles.assignmentInfo}>
-                <span className={styles.assignmentCourse}>{[course, c.site === 'canvas' ? '' : SITES[c.site]].filter(Boolean).join(' · ')}</span>
                 <span className={styles.assignmentName}>{c.name}</span>
+                <span className={styles.assignmentCourse}>{[course, c.site === 'canvas' ? '' : SITES[c.site], CHANGE_LABELS[c.type]].filter(Boolean).join(' · ')}</span>
               </span>
               {changeDetail(c) && <span className={styles.dueTime}>{changeDetail(c)}</span>}
             </>

@@ -177,14 +177,14 @@ test('the sidebar collapses to icons and the choice is remembered', async ({ pag
   await expect(page.getByRole('button', { name: 'Insights', exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'Collapse sidebar' }).click();
-  // Labels leave the accessibility tree; each button keeps its title.
-  await expect(page.getByRole('button', { name: 'Insights', exact: true })).toHaveCount(0);
+  // The words go; each icon keeps its name.
+  await expect(page.getByRole('button', { name: 'Insights', exact: true }).getByText('Insights')).toBeHidden();
   await expect(page.getByRole('button', { name: 'Expand sidebar' })).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('soma_nav_collapsed'))).toBe('1');
 
   await page.reload();
   await expect(page.getByRole('button', { name: 'Expand sidebar' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Insights', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Insights', exact: true }).getByText('Insights')).toBeHidden();
 
   await page.getByRole('button', { name: 'Expand sidebar' }).click();
   await expect(page.getByRole('button', { name: 'Insights', exact: true })).toBeVisible();

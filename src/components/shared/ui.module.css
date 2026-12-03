@@ -1,0 +1,44 @@
+/* The same button, filter, section head and icon button on every page. */
+
+.btn, .primary, .textBtn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex-shrink: 0;
+  height: 34px; padding: 0 14px; border: 1px solid var(--border); border-radius: var(--r-md);
+  background: var(--bg); color: var(--text-primary);
+  font: inherit; font-size: var(--text-base); font-weight: 500; white-space: nowrap;
+  transition: background 120ms, border-color 120ms, color 120ms;
+}
+.btn:hover:not(:disabled) { background: var(--bg-tertiary); }
+.primary { border-color: transparent; background: var(--accent-fill); color: var(--on-accent); }
+.primary:hover:not(:disabled) { background: color-mix(in oklch, var(--accent-fill) 88%, black); }
+.textBtn { height: 28px; padding: 0 8px; border-color: transparent; background: none; color: var(--accent); font-size: var(--text-sm); }
+.textBtn:hover:not(:disabled) { background: var(--bg-tertiary); }
+.btn:disabled, .primary:disabled, .textBtn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.icon {
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  width: 32px; height: 32px; padding: 0; border: none; border-radius: var(--r-md);
+  background: none; color: var(--text-secondary);
+  transition: background 120ms, color 120ms;
+}
+.icon:hover:not(:disabled) { background: var(--bg-tertiary); color: var(--text-primary); }
+.icon:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.filters { display: flex; align-items: center; gap: 8px; margin: 0 0 16px; }
+.select {
+  appearance: none; height: 32px; max-width: 200px; padding: 0 28px 0 10px;
+  border: 1px solid var(--border); border-radius: var(--r-md);
+  background: var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23808080' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 9px center;
+  color: var(--text-primary); font: inherit; font-size: var(--text-base); text-overflow: ellipsis;
+}
+.select:hover { border-color: var(--text-muted); }
+
+.sectionHead { display: flex; align-items: center; gap: 8px; margin: 32px 0 8px; }
+.sectionHead h2 { margin: 0; font-size: var(--text-lg); font-weight: 600; line-height: 1.3; color: var(--text-primary); }
+.count { font-size: var(--text-sm); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+
+@media (max-width: 780px) {
+  .filters { overflow-x: auto; scrollbar-width: none; }
+  .filters > * { flex-shrink: 0; }
+  .btn, .primary { height: 40px; }
+  .icon { width: 40px; height: 40px; }
+}

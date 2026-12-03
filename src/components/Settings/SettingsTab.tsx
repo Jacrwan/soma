@@ -281,7 +281,7 @@ export default function SettingsTab() {
         const calendars = await listCalendarsForConnection(connection.id);
         setAvailableCalendars(prev => ({ ...prev, [connection.id]: calendars }));
       } catch {
-        setGcalActionError('Could not load calendars for that account — reconnect it and try again.');
+        setGcalActionError('Could not load calendars for that account. Reconnect it and try again.');
       } finally {
         setCalendarsLoadingId(null);
       }
@@ -470,14 +470,15 @@ export default function SettingsTab() {
 
   return (
     <>
-    <div className={`${frame.frame} ${frame.fill}`}>
+    <div className={frame.frame}>
     <PageHeader title="Settings" description="Your account, schedule and connections."/>
-    <div className={`${frame.panel} ${styles.settingsLayout}`}>
+    <div className={styles.settingsLayout}>
       <nav className={styles.settingsNav} data-tour="settings-nav">
         {navItems.map(([key, label]) => (
           <button
             key={key}
             className={`${styles.settingsNavItem}${activeSection === key ? ` ${styles.settingsNavItemActive}` : ''}`}
+            aria-current={activeSection === key ? 'page' : undefined}
             onClick={() => setActiveSection(key)}
           >
             {label}
@@ -511,8 +512,7 @@ export default function SettingsTab() {
                       : <span style={{ color: 'var(--text-muted)', fontWeight: 400, fontSize: 13 }}>Not set</span>}
                   </span>
                   <button
-                    className={styles.profilePassBtn}
-                    style={{ padding: '4px 12px', fontSize: 11 }}
+                    className={styles.restoreBtn}
                     onClick={() => {
                       setPendingEducation((educationLevel as EducationId) || '');
                       setEditingEducation(true);
@@ -584,8 +584,7 @@ export default function SettingsTab() {
                           : <span style={{ color: 'var(--text-muted)', fontWeight: 400, fontSize: 13 }}>Not set</span>}
                       </span>
                       <button
-                        className={styles.profilePassBtn}
-                        style={{ padding: '4px 12px', fontSize: 11 }}
+                        className={styles.restoreBtn}
                         onClick={() => {
                           setPendingUniversity(university);
                           setEditingUniversity(true);
@@ -667,7 +666,7 @@ export default function SettingsTab() {
 
             {/* Sign out */}
             <div className={styles.profileBlock}>
-              <span className={styles.profileLabel}>Session</span>
+              <span className={styles.profileLabel}>This browser</span>
               <div>
                 <button className={styles.profileSignOutBtn} onClick={handleSignOut}>
                   Sign out
@@ -679,7 +678,7 @@ export default function SettingsTab() {
 
             {/* Danger zone */}
             <div className={styles.profileBlock}>
-              <span className={styles.profileLabel}>Danger zone</span>
+              <span className={styles.profileLabel}>Your data</span>
               <div className={styles.dangerZoneActions}>
                 <div className={styles.dangerZoneItem}>
                   <div className={styles.dangerZoneText}>
@@ -697,7 +696,7 @@ export default function SettingsTab() {
                 <div className={styles.dangerZoneItem}>
                   <div className={styles.dangerZoneText}>
                     <span className={styles.dangerZoneName}>Delete account</span>
-                    <span className={styles.dangerZoneDesc}>Permanently deletes your account and all server-side data</span>
+                    <span className={styles.dangerZoneDesc}>Deletes your account and everything in it. This can’t be undone.</span>
                   </div>
                   {deleteError && <p className={styles.profileMsgError}>{deleteError}</p>}
                   <button
@@ -802,7 +801,7 @@ export default function SettingsTab() {
 
               {(subscription.status === 'trial_expired' || subscription.status === 'trial_extension_expired') && (
                 <button className={styles.subBtnPrimary} onClick={() => navigate('/pricing')}>
-                  Subscribe — {MONTHLY_PRICE}/mo
+                  Subscribe, {MONTHLY_PRICE}/mo
                 </button>
               )}
 
@@ -1021,7 +1020,7 @@ export default function SettingsTab() {
                         <input type="time" className={styles.timeInput} aria-label={`${name} start`} value={shown.start} onChange={e => e.target.value && setDay(d, { start: e.target.value, end: shown.end })} />
                         <span aria-hidden="true">–</span>
                         <input type="time" className={styles.timeInput} aria-label={`${name} end`} value={shown.end} onChange={e => e.target.value && setDay(d, { start: shown.start, end: e.target.value })} />
-                        {w && <button type="button" className={styles.themeBtn} onClick={() => setDay(d, undefined)}>Reset</button>}
+                        {w && <button type="button" className={styles.subBtn} onClick={() => setDay(d, undefined)}>Reset</button>}
                       </span>}
                     </div>
                   );
@@ -1030,7 +1029,7 @@ export default function SettingsTab() {
             </>}
             <h3 className={`${styles.subsectionTitle} ${styles.groupTitle}`}>Placing your work</h3>
             <p className={styles.subsectionHint}>
-              How Soma places tasks with a due date (on Tasks, or from Plan it). It never moves calendar events, pinned sittings, or anything you've started.
+              How early Soma schedules work that has a due date. It never moves calendar events, pinned blocks, or anything you've started.
             </p>
             <div className={styles.prefGrid}>
               {seg('Finish', 'sched-finish', sched.finishEarly, [[0, 'On the due day'], [1, '1 day early'], [2, '2 days early']], v => setSched({ finishEarly: v }))}
@@ -1038,11 +1037,11 @@ export default function SettingsTab() {
               {seg('Schedule imported assignments', 'sched-imported', sched.autoImported, [[true, 'On'], [false, 'Off']], v => setSched({ autoImported: v }))}
             </div>
             <p className={styles.subsectionHint}>
-              {sched.spread === 'even' ? 'Work starts about two days per sitting before it’s due (2 to 14 days), so something due in three weeks doesn’t land on today. ' : sched.spread === 'early' ? 'Work starts on the first open time, however far off it’s due. ' : 'One sitting a day, ending on the finish day. '}{sched.autoImported ? 'Canvas and course-site work due in the next three weeks gets sittings without asking. Drag it down on Tasks if it matters less.' : 'Imported work waits on Tasks until you press Schedule.'}
+              {sched.spread === 'even' ? 'Work starts about two days per block before it’s due (2 to 14 days), so something due in three weeks doesn’t land on today. ' : sched.spread === 'early' ? 'Work starts on the first open time, however far off it’s due. ' : 'One sitting a day, ending on the finish day. '}{sched.autoImported ? 'Canvas and course-site work due in the next three weeks gets sittings without asking. Drag it down on Tasks if it matters less.' : 'Imported work waits on Tasks until you press Schedule.'}
             </p>
-            <h3 className={`${styles.subsectionTitle} ${styles.groupTitle}`}>Sittings</h3>
+            <h3 className={`${styles.subsectionTitle} ${styles.groupTitle}`}>Study blocks</h3>
             <p className={styles.subsectionHint}>
-              Soma keeps each task in one block when it fits. Only when nothing fits does it offer to split the task across your gaps, and never into pieces shorter than this.
+              Soma keeps each task in one block when it fits. Only when nothing fits does it offer to split the task across your gaps, and never into blocks shorter than this.
             </p>
             <div className={styles.prefGrid}>
               <div className={styles.prefRow}>
@@ -1059,15 +1058,15 @@ export default function SettingsTab() {
                 />
               </div>
               <div className={styles.prefRow}>
-                <label className={styles.prefLabel} htmlFor="sched-usual">Usual sitting (min)</label>
+                <label className={styles.prefLabel} htmlFor="sched-usual">Usual block (min)</label>
                 <input id="sched-usual" type="number" min={15} max={240} step={5} className={styles.timeInput} value={sched.usual} onChange={e => e.target.value && setSched({ usual: Number(e.target.value) })} />
               </div>
               <div className={styles.prefRow}>
-                <label className={styles.prefLabel} htmlFor="sched-longest">Longest sitting (min)</label>
+                <label className={styles.prefLabel} htmlFor="sched-longest">Longest block (min)</label>
                 <input id="sched-longest" type="number" min={30} max={240} step={15} className={styles.timeInput} value={sched.longest} onChange={e => e.target.value && setSched({ longest: Number(e.target.value) })} />
               </div>
               <div className={styles.prefRow}>
-                <label className={styles.prefLabel} htmlFor="sched-break">Break after a sitting</label>
+                <label className={styles.prefLabel} htmlFor="sched-break">Break after a block</label>
                 <select id="sched-break" className={styles.timeInput} value={sched.breakMinutes} onChange={e => setSched({ breakMinutes: Number(e.target.value) })}>
                   {[0, 5, 10, 15, 20, 30].map(m => <option key={m} value={m}>{m ? `${m} min` : 'None'}</option>)}
                 </select>
@@ -1103,9 +1102,9 @@ export default function SettingsTab() {
               <div className={`${styles.integrationRow} ${styles.gcalSection}`}>
                 <div className={styles.gcalSectionHeader}>
                   <div className={styles.integrationInfo}>
-                    <span className={styles.integrationLabel}>Google Calendar <span className={styles.testingBadge}>Early access</span></span>
+                    <span className={styles.integrationLabel}>Google Calendar</span>
                     <span className={styles.integrationDescription}>
-                      See your events alongside your schedule — connect up to {gcalLimit} Google account{gcalLimit === 1 ? '' : 's'}
+                      See your events alongside your schedule. Connect up to {gcalLimit} Google account{gcalLimit === 1 ? '' : 's'}
                       {!hasAIAccess(subscription.status) && ` (${GOOGLE_CALENDAR_LIMIT_PREMIUM} for premium)`}
                     </span>
                   </div>

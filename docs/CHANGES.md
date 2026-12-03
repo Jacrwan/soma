@@ -9,6 +9,16 @@ still needed.
 
 ---
 
+## 2026-12-03: One look on every page
+
+- One scale in `src/index.css`: type (11 to 32px, nothing smaller), corners, filled blue, dark surfaces that lift (page, card, hover), one keyboard ring. No small capitals, no colored side stripes.
+- `shared/ui.module.css`: the same button, filter, section heading and icon button everywhere. Icons are all lucide.
+- Tasks, Deadlines, Documents, Grades: one kind of row. Overdue is one group; the Done view isn't red. Row tools come out on hover (always out on touch). Deleting a document waits 8 seconds for Undo.
+- Settings: flat list, real headings, one button style, usable on a phone. Calendar: neutral filters, study filled and events outlined, whole dates. Insights: one plain summary line, over/under without red and green.
+- Dashboard: course dots match the plan, thin day bar, one filled button, Next and hover lift in dark, filler lines removed. Ask Soma fits a phone.
+- Calendar and Ask Soma sit on the page with no box around them; the message field holds the mic and Send. A reading list row is one line again.
+- Tests: `one-look`, and wording updated in others.
+
 ## 2026-12-03 (one page layout, pin or unpin, message button, branch daily-brief-widget)
 
 Owner: margins and titles "don't match throughout the pages"; the clock pushes the buttons; let the user pin or unpin; Focus covered the pin; "I don't remember asking" for "1 block needs you"; the chat bubble bigger, hidden until you come to the corner, and clearly for the developer.

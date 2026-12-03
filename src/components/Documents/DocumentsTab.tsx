@@ -1,3 +1,4 @@
+import { Info, Plus, Trash2, TriangleAlert } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { storage } from '../../lib/storage';
 import { Subject, SomaDocument, DocumentType } from '../../types';
@@ -7,6 +8,7 @@ import {
 } from '../../lib/documents';
 import { SkeletonBlock, SkeletonPage } from '../UI/Skeleton';
 import PageHeader from '../shared/PageHeader';
+import ui from '../shared/ui.module.css';
 import frame from '../shared/PageHeader.module.css';
 import styles from './DocumentsTab.module.css';
 import ReadingLists from './ReadingLists';
@@ -19,12 +21,6 @@ function extLabel(fileName: string, fileType: string): string {
   const fromName = fileName.split('.').pop();
   if (fromName && fromName.length <= 5) return fromName.toUpperCase();
   return fileType.split('/').pop()?.slice(0, 5).toUpperCase() ?? 'FILE';
-}
-
-function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function formatDate(iso: string): string {
@@ -158,6 +154,28 @@ export default function DocumentsTab() {
     }
   }
 
+  // A file is gone for good, so it waits a few seconds for an Undo first.
+  const [removing, setRemoving] = useState<SomaDocument | null>(null);
+  const pendingRemove = useRef<{ doc: SomaDocument; timer: number } | null>(null);
+  const finishRemove = () => {
+    const p = pendingRemove.current; if (!p) return;
+    window.clearTimeout(p.timer); pendingRemove.current = null; setRemoving(null);
+    void handleDelete(p.doc);
+  };
+  function removeSoon(doc: SomaDocument) {
+    finishRemove();
+    setDocs(prev => prev.filter(d => d.id !== doc.id));
+    setRemoving(doc);
+    pendingRemove.current = { doc, timer: window.setTimeout(finishRemove, 8000) };
+  }
+  function undoRemove() {
+    const p = pendingRemove.current; if (!p) return;
+    window.clearTimeout(p.timer); pendingRemove.current = null; setRemoving(null);
+    setDocs(prev => [p.doc, ...prev].sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
+  }
+  // Leaving the page is not an Undo.
+  useEffect(() => () => { if (pendingRemove.current) { window.clearTimeout(pendingRemove.current.timer); void deleteDocument(pendingRemove.current.doc).catch(() => {}); } }, []);
+
   async function handleDelete(doc: SomaDocument) {
     setDocs(prev => prev.filter(d => d.id !== doc.id));
     try {
@@ -240,16 +258,15 @@ export default function DocumentsTab() {
   }
 
   function subjectBadge(doc: SomaDocument) {
-    const subject = doc.subjectId ? subjectById.get(doc.subjectId) : undefined;
     return (
       <select
         className={styles.tagSelect}
         value={doc.subjectId ?? ''}
         onChange={e => handleRetag(doc, { subjectId: e.target.value || null })}
-        style={subject ? { color: subject.color } : undefined}
+        aria-label={`Course: ${doc.fileName}`}
         onClick={e => e.stopPropagation()}
       >
-        <option value="">Unassigned</option>
+        <option value="">No course</option>
         {subjects.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
       </select>
     );
@@ -260,6 +277,7 @@ export default function DocumentsTab() {
       <select
         className={styles.tagSelect}
         value={doc.docType}
+        aria-label={`Type: ${doc.fileName}`}
         onChange={e => handleRetag(doc, { docType: e.target.value as DocumentType })}
         onClick={e => e.stopPropagation()}
       >
@@ -272,8 +290,8 @@ export default function DocumentsTab() {
     switch (doc.extractionStatus) {
       case 'pending':
       case 'processing': return 'Soma is reading this file…';
-      case 'failed':      return "Soma couldn't read this file";
-      case 'unsupported': return "Soma can't read this file type yet — it's still viewable, just not searchable in chat";
+      case 'failed':      return "Soma couldn’t read this file";
+      case 'unsupported': return "Soma can’t read this file type yet. You can still open it.";
       default:            return null;
     }
   }
@@ -292,21 +310,23 @@ export default function DocumentsTab() {
         >
           {doc.fileName}
         </button>
-        {hint && <span className={styles.fileExtractionHint} title={hint}>{doc.extractionStatus === 'failed' ? '⚠' : '·'}</span>}
-        {subjectBadge(doc)}
+        {hint && <span className={styles.fileExtractionHint} title={hint}>{doc.extractionStatus === 'failed' ? <TriangleAlert size={14}/> : <Info size={14}/>}</span>}
+        <span className={styles.courseCell}><i style={{ background: subjectById.get(doc.subjectId ?? '')?.color ?? 'var(--border)' }} />{subjectBadge(doc)}</span>
         {typeBadge(doc)}
-        <span className={styles.fileMeta}>{formatSize(doc.sizeBytes)} · {formatDate(doc.createdAt)}</span>
+        <span className={styles.fileMeta}>{formatDate(doc.createdAt)}</span>
         {(doc.docType === 'syllabus' || doc.docType === 'guide') && doc.extractionStatus === 'done' && doc.extractedText && (
-          <button type="button" className={styles.fileAction} onClick={() => setReading(doc)} title="Find exams and deadlines in this document">Find dates</button>
+          <button type="button" className={ui.textBtn} onClick={() => setReading(doc)} title="Find exams and deadlines in this document">Find dates</button>
         )}
-        <button type="button" className={styles.fileDelete} onClick={() => handleDelete(doc)} title="Delete">×</button>
+        <button type="button" className={ui.icon} aria-label={`Delete ${doc.fileName}`} title="Delete" onClick={() => removeSoon(doc)}><Trash2 size={15} strokeWidth={1.75}/></button>
       </div>
     );
   }
 
   return (
     <div className={frame.frame}>
-      <PageHeader tour="documents" title="Documents" description="Syllabi, readings and guides. Soma reads these when you ask about a course."/>
+      <PageHeader tour="documents" title="Documents" description="Syllabi, readings and guides. Soma reads these when you ask about a course.">
+        <button type="button" className={ui.primary} onClick={openUploadModal}><Plus size={15}/>Upload</button>
+      </PageHeader>
 
       <ReadingLists subjects={subjects} docs={docs} />
 
@@ -328,32 +348,31 @@ export default function DocumentsTab() {
         />
       )}
 
-      <div className={styles.toolbar}>
+      <div className={ui.filters}>
         <input
           className={styles.searchInput}
           type="search"
-          placeholder="Search documents…"
+          placeholder="Search documents…" aria-label="Search documents"
           value={search}
           onChange={e => setSearch(e.target.value)}
         />
-        <select className={styles.filterSelect} value={typeFilter} onChange={e => setTypeFilter(e.target.value as DocumentType | 'all')}>
+        <select className={ui.select} value={typeFilter} onChange={e => setTypeFilter(e.target.value as DocumentType | 'all')}>
           <option value="all">All types</option>
           {DOCUMENT_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
         </select>
-        <select className={styles.filterSelect} value={subjectFilter} onChange={e => setSubjectFilter(e.target.value)}>
-          <option value="all">All subjects</option>
-          <option value="unassigned">Unassigned</option>
+        <select className={ui.select} value={subjectFilter} onChange={e => setSubjectFilter(e.target.value)}>
+          <option value="all">All courses</option>
+          <option value="unassigned">No course</option>
           {subjects.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
-        <button type="button" className={styles.uploadBtn} onClick={openUploadModal}>+ Upload</button>
       </div>
 
-      {actionError && <div className={styles.uploadError}>{actionError}</div>}
+      {actionError && <div className={styles.uploadError} role="alert">{actionError}</div>}
+      <div aria-live="polite">{removing && <p className={styles.undo}>Deleted “{removing.fileName}”. <button type="button" className={ui.textBtn} onClick={undoRemove}>Undo</button></p>}</div>
 
       {docs.length === 0 ? (
         <div className={styles.empty}>
-          <div className={styles.emptyIllo}>📄</div>
-          <h3 className={styles.emptyHeading}>No documents yet</h3>
+          <h2 className={styles.emptyHeading}>No documents yet</h2>
           <p className={styles.emptyBody}>Upload a syllabus, reading, or guide to get started.</p>
         </div>
       ) : filtered.length === 0 ? (
@@ -366,7 +385,7 @@ export default function DocumentsTab() {
 
       {uploadOpen && (
         <div className={styles.modalOverlay} onClick={() => !uploading && setUploadOpen(false)}>
-          <div className={styles.modal} onClick={e => e.stopPropagation()}>
+          <div className={styles.modal} role="dialog" aria-modal="true" aria-label="Upload document" onKeyDown={e => { if (e.key === 'Escape' && !uploading) setUploadOpen(false); }} onClick={e => e.stopPropagation()}>
             <span className={styles.modalTitle}>Upload document</span>
 
             <div className={styles.modalModeToggle}>
@@ -416,9 +435,9 @@ export default function DocumentsTab() {
             )}
 
             <label className={styles.modalLabel}>
-              Subject
+              Course
               <select className={styles.modalSelect} value={uploadSubjectId} onChange={e => setUploadSubjectId(e.target.value)}>
-                <option value="">Unassigned</option>
+                <option value="">No course</option>
                 {subjects.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select>
             </label>
@@ -432,17 +451,19 @@ export default function DocumentsTab() {
 
             {actionError && <span className={styles.modalError}>{actionError}</span>}
 
+            <div className={styles.modalFoot}>
+            <button type="button" className={ui.btn} onClick={() => setUploadOpen(false)} disabled={uploading}>
+              Cancel
+            </button>
             <button
               type="button"
-              className={styles.modalUploadBtn}
+              className={ui.primary}
               onClick={handleUpload}
               disabled={uploading || (uploadMode === 'file' ? !uploadFile : !pasteTitle.trim() || !pasteContent.trim())}
             >
               {uploading ? 'Uploading…' : 'Upload'}
             </button>
-            <button type="button" className={styles.modalCancelBtn} onClick={() => setUploadOpen(false)} disabled={uploading}>
-              Cancel
-            </button>
+            </div>
           </div>
         </div>
       )}

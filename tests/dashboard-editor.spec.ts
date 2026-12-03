@@ -22,7 +22,7 @@ test('gap editor updates schedule, priorities, progress, and proposal availabili
  await page.getByLabel('New course name',{exact:true}).fill('Chemistry');
  await page.screenshot({path:'test-results/dashboard-editor.png',fullPage:true});
  await page.getByRole('button',{name:'Save block',exact:true}).click();
- await expect(page.getByText('300 min planned across your subjects')).toBeVisible();
+ await expect(page.getByText('5h planned')).toBeVisible();
  await expect(page.getByTestId('progress-Chemistry')).toHaveCSS('flex-grow','120');
  await page.getByRole('button',{name:'Done editing',exact:true}).click();
  await page.getByLabel('What do you need to work on?').fill('Read history');
@@ -45,7 +45,7 @@ test('add overlapping personal commitment, edit it, validate ordering and cancel
  await expect(page.getByText(/Overlaps Calculus lecture/)).toBeVisible();
  await page.getByRole('button',{name:'Save block',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Lunch with Alex',exact:true})).toBeVisible();
- await expect(page.getByText('180 min planned across your subjects')).toBeVisible();
+ await expect(page.getByText('3h planned')).toBeVisible();
  await page.getByRole('button',{name:'Edit: Lunch with Alex',exact:true}).click();
  await page.getByLabel('Title',{exact:true}).fill('Uncommitted title');
  await page.getByRole('button',{name:'Cancel',exact:true}).click();

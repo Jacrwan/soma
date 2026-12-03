@@ -1,3 +1,4 @@
+import { ExternalLink, RefreshCw } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { storage } from '../../lib/storage';
@@ -10,6 +11,7 @@ import WhatChanged from './WhatChanged';
 import ExtensionSetup from '../Onboarding/ExtensionSetup';
 import { SkeletonBlock, SkeletonPage } from '../UI/Skeleton';
 import PageHeader from '../shared/PageHeader';
+import ui from '../shared/ui.module.css';
 import frame from '../shared/PageHeader.module.css';
 import styles from './DeadlinesTab.module.css';
 
@@ -147,7 +149,7 @@ function assignmentDayLabel(dateKey: string): { label: string; overdue: boolean 
   const dateLabel = new Date(`${dateKey}T12:00:00`).toLocaleDateString('en-US', {
     weekday: 'short', month: 'short', day: 'numeric',
   });
-  if (dateKey < dayKey(today)) return { label: `Overdue · ${dateLabel}`, overdue: true };
+  if (dateKey < dayKey(today)) return { label: dateLabel, overdue: true };
   if (dateKey === dayKey(today)) return { label: `Today · ${dateLabel}`, overdue: false };
   if (dateKey === dayKey(tomorrow)) return { label: `Tomorrow · ${dateLabel}`, overdue: false };
   return { label: dateLabel, overdue: false };
@@ -463,7 +465,13 @@ export default function DeadlinesTab() {
     if (!dateGroups.has(item.dueKey)) dateGroups.set(item.dueKey, []);
     dateGroups.get(item.dueKey)!.push(item);
   }
-  const orderedDateKeys = [...dateGroups.keys()].sort();
+  // Finished work reads newest first, by plain date; what is overdue is one group.
+  const showingDone = statusFilter === 'done';
+  const todayKey = dayKey(new Date());
+  const dated = [...dateGroups.keys()].sort();
+  const overdueKeys = showingDone ? [] : dated.filter(k => k < todayKey);
+  const orderedDateKeys = showingDone ? dated.reverse() : dated.filter(k => k >= todayKey);
+  const overdueItems = overdueKeys.flatMap(k => dateGroups.get(k) ?? []);
 
   /** Exam mode: ask Soma for review sessions across the days before this exam. */
   function planReview(item: Deadline) {
@@ -471,7 +479,7 @@ export default function DeadlinesTab() {
     navigate('/ai', { state: { ask: `Plan my review for "${item.title}"${course}, on ${item.whenLabel}.` } });
   }
 
-  function renderRow(item: Deadline) {
+  function renderRow(item: Deadline, late = false) {
     const done = isDone(item);
     const open = () => { if (item.url) window.open(item.url, '_blank', 'noopener,noreferrer'); };
     return (
@@ -481,10 +489,10 @@ export default function DeadlinesTab() {
         onClick={item.url ? open : undefined}
         style={item.url ? undefined : { cursor: 'default' }}
       >
-        <span className={styles.dot} style={{ background: item.color, opacity: done ? 0.3 : 1 }} />
+        <span className={styles.dot} style={{ background: item.color }} />
         <div className={styles.assignmentInfo}>
-          <span className={styles.assignmentCourse}>{item.courseName}{item.platform ? ` · ${PLATFORM_NAMES[item.platform]}` : ''}{item.progress && item.status !== 'done' ? ` · ${item.progress}` : ''}</span>
           <span className={styles.assignmentName}>{item.title}</span>
+          <span className={styles.assignmentCourse}>{item.courseName}{item.platform ? ` · ${PLATFORM_NAMES[item.platform]}` : ''}{item.progress && item.status !== 'done' ? ` · ${item.progress}` : ''}</span>
         </div>
         {item.exam && !done && item.dueKey >= dayKey(new Date()) && (
           <button type="button" className={styles.reviewBtn} onClick={e => { e.stopPropagation(); planReview(item); }} aria-label={`Plan review for ${item.title}`}>Plan review</button>
@@ -492,7 +500,7 @@ export default function DeadlinesTab() {
         {!item.exam && !done && item.plan?.subjectId && item.dueKey >= dayKey(new Date()) && (
           <button type="button" className={styles.reviewBtn} onClick={e => { e.stopPropagation(); navigate('/dashboard', { state: { planIt: item.plan } }); }} aria-label={`Plan it: ${item.title}`}>Plan it</button>
         )}
-        <span className={styles.dueTime}>{item.dueLabel}</span>
+        <span className={styles.dueTime}>{late ? `${assignmentDayLabel(item.dueKey).label}, ` : ''}{item.dueLabel}</span>
         <div className={styles.assignmentControls} onClick={e => e.stopPropagation()}>
           <select
             className={`${styles.statusSelect}${item.status === 'done' ? ` ${styles.statusSelectDone}` : ''}`}
@@ -515,7 +523,7 @@ export default function DeadlinesTab() {
               target="_blank"
               rel="noopener noreferrer"
               title={`Open in ${item.platform ? PLATFORM_NAMES[item.platform] : 'Canvas'}`}
-            >↗</a>
+            ><ExternalLink size={15} strokeWidth={1.75}/></a>
           )}
         </div>
       </div>
@@ -528,18 +536,19 @@ export default function DeadlinesTab() {
         {(synced || syncError || taskError || extensionPresent()) && <div className={styles.syncRow}>
           {synced && (
             <span className={styles.syncLabel}>
-              Canvas · Last synced: {fmtSynced(Date.parse(synced))}
+              Canvas updated {fmtSynced(Date.parse(synced))}
             </span>
           )}
           {syncError && <span className={styles.syncError}>{syncError}</span>}
           {taskError && <span className={styles.syncError} role="alert">{taskError}</span>}
           {extensionPresent() && (
             <button
-              className={styles.refreshBtn}
+              className={ui.icon}
+              aria-label="Refresh"
               onClick={() => void refreshNow()}
               disabled={syncing}
               title="Refresh"
-            >{syncing ? '…' : '↻'}</button>
+            ><RefreshCw size={15} strokeWidth={1.75} className={syncing ? styles.spin : undefined}/></button>
           )}
         </div>}
       </PageHeader>
@@ -558,9 +567,9 @@ export default function DeadlinesTab() {
 
         {!loading && (
           <>
-            <div className={styles.filterBar} data-tour="deadlines">
+            <div className={ui.filters} data-tour="deadlines">
               <select
-                className={styles.filterSelect}
+                className={ui.select}
                 value={statusFilter}
                 aria-label="Filter by status"
                 onChange={e => setStatusFilter(e.target.value as typeof statusFilter)}
@@ -576,7 +585,7 @@ export default function DeadlinesTab() {
               </select>
 
               <select
-                className={styles.filterSelect}
+                className={ui.select}
                 value={selectedCourse ?? ''}
                 aria-label="Filter by course"
                 onChange={e => setSelectedCourse(e.target.value || null)}
@@ -588,7 +597,7 @@ export default function DeadlinesTab() {
               </select>
             </div>
 
-            <WhatChanged />
+            {statusFilter === 'all' && !selectedCourse && <WhatChanged />}
 
             {filtered.length === 0 ? (
               <div className={styles.empty}>
@@ -596,19 +605,26 @@ export default function DeadlinesTab() {
               </div>
             ) : (
               <div className={styles.dateGroups}>
+                {overdueItems.length > 0 && (
+                  <div className={styles.dateGroup}>
+                    <div className={styles.dateGroupHeader}>
+                      <h2 className={`${styles.dateGroupLabel} ${styles.dateGroupLabelOverdue}`}>Overdue</h2>
+                      <span className={styles.dateGroupCount}>{overdueItems.length}</span>
+                    </div>
+                    <div className={styles.assignmentList}>{overdueItems.map(i => renderRow(i, true))}</div>
+                  </div>
+                )}
                 {orderedDateKeys.map(key => {
                   const dayItems = dateGroups.get(key) ?? [];
-                  const { label, overdue } = assignmentDayLabel(key);
+                  const { label } = assignmentDayLabel(key);
                   return (
                     <div key={key} className={styles.dateGroup}>
                       <div className={styles.dateGroupHeader}>
-                        <span className={`${styles.dateGroupLabel}${overdue ? ` ${styles.dateGroupLabelOverdue}` : ''}`}>
-                          {label}
-                        </span>
+                        <h2 className={styles.dateGroupLabel}>{label}</h2>
                         <span className={styles.dateGroupCount}>{dayItems.length}</span>
                       </div>
                       <div className={styles.assignmentList}>
-                        {dayItems.map(renderRow)}
+                        {dayItems.map(i => renderRow(i))}
                       </div>
                     </div>
                   );
@@ -616,11 +632,11 @@ export default function DeadlinesTab() {
                 {undatedShown.length > 0 && (
                   <div className={styles.dateGroup} aria-label="No due date">
                     <div className={styles.dateGroupHeader}>
-                      <span className={styles.dateGroupLabel}>No due date</span>
+                      <h2 className={styles.dateGroupLabel}>No due date</h2>
                       <span className={styles.dateGroupCount}>{undatedShown.length}</span>
                     </div>
                     <div className={styles.assignmentList}>
-                      {undatedShown.map(renderRow)}
+                      {undatedShown.map(i => renderRow(i))}
                     </div>
                   </div>
                 )}
@@ -641,8 +657,8 @@ export default function DeadlinesTab() {
                   >{showUnsorted ? 'Hide' : 'Show'}</button>
                 </div>
                 <p className={styles.unsortedHint}>
-                  These have a due date, but Soma doesn't know whether you hand them in.
-                  Hand in adds one to your deadlines; Prepare takes it off this page.
+                  Soma doesn’t know whether you hand these in. Hand in adds one to your deadlines;
+                  Prepare takes it off this page.
                   Tasks from a course site also sort when you <a href="/settings">re-import the course site</a>.
                 </p>
                 {showUnsorted && (
@@ -651,13 +667,13 @@ export default function DeadlinesTab() {
                       <div key={t.id} className={styles.unsortedRow}>
                         <span className={styles.dot} style={{ background: subject?.color ?? '#888' }} />
                         <div className={styles.assignmentInfo}>
-                          <span className={styles.assignmentCourse}>{subject?.name ?? NO_COURSE}</span>
                           <span className={styles.assignmentName}>{t.text}</span>
+                          <span className={styles.assignmentCourse}>{subject?.name ?? NO_COURSE}</span>
                         </div>
                         <span className={styles.dueTime}>
                           {new Date(`${t.dueDate!.slice(0, 10)}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
                         </span>
-                        <button type="button" className={styles.reviewBtn} aria-label={`Hand in: ${t.text}`} onClick={() => void sortTask(t.id, handInKind(t.text))}>Hand in</button>
+                        <button type="button" className={styles.sortPrepareBtn} aria-label={`Hand in: ${t.text}`} onClick={() => void sortTask(t.id, handInKind(t.text))}>Hand in</button>
                         <button type="button" className={styles.sortPrepareBtn} aria-label={`Prepare: ${t.text}`} onClick={() => void sortTask(t.id, 'other')}>Prepare</button>
                       </div>
                     ))}

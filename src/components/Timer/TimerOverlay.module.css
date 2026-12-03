@@ -26,7 +26,7 @@
 .modal {
   width: 380px;
   background: var(--bg);
-  border-radius: 16px;
+  border-radius: var(--r-lg);
   padding: 28px 28px 24px;
   display: flex;
   flex-direction: column;
@@ -50,7 +50,7 @@
 }
 
 .subjectName {
-  font-size: 15px;
+  font-size: var(--text-md);
   font-weight: 600;
   color: var(--text-primary);
 }
@@ -62,7 +62,7 @@
 }
 
 .preElapsedLabel {
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--text-muted);
 }
 
@@ -70,8 +70,8 @@
   width: 72px;
   padding: 4px 8px;
   border: 1px solid var(--border);
-  border-radius: 6px;
-  font-size: 13px;
+  border-radius: var(--r-sm);
+  font-size: var(--text-base);
   font-variant-numeric: tabular-nums;
   background: var(--bg);
   color: var(--text-primary);
@@ -85,8 +85,8 @@
   width: 100%;
   padding: 10px 12px;
   border: 1px solid var(--border);
-  border-radius: 8px;
-  font-size: 14px;
+  border-radius: var(--r-md);
+  font-size: var(--text-md);
   background: var(--bg);
   color: var(--text-primary);
   outline: none;
@@ -99,22 +99,22 @@
 .startBtn {
   width: 100%;
   padding: 11px 0;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: oklch(99% 0.003 265);
   border: none;
-  border-radius: 8px;
-  font-size: 14px;
+  border-radius: var(--r-md);
+  font-size: var(--text-md);
   font-weight: 600;
   cursor: pointer;
   transition: background 0.15s;
 }
 
-.startBtn:hover { background: var(--accent-hover); }
+.startBtn:hover { background: color-mix(in oklch, var(--accent-fill) 88%, black); }
 
 .cancelLink {
   background: none;
   border: none;
-  font-size: 13px;
+  font-size: var(--text-base);
   color: var(--text-muted);
   cursor: pointer;
   padding: 0;
@@ -140,7 +140,7 @@
   align-items: stretch;
   gap: 2px;
   padding: 6px;
-  border-radius: 14px;
+  border-radius: var(--r-lg);
   background: var(--bg, #fff);
   border: 1px solid var(--border, oklch(89% 0.006 265));
   box-shadow: 0 6px 24px oklch(0% 0 0 / 0.10), 0 1px 3px oklch(0% 0 0 / 0.06);
@@ -169,7 +169,7 @@
   padding: 6px 8px 6px 10px;
   border: none;
   background: none;
-  border-radius: 9px;
+  border-radius: var(--r-md);
   cursor: pointer;
   font: inherit;
   text-align: left;
@@ -200,8 +200,8 @@
 }
 
 .pillTask {
-  font-size: 12.5px;
-  font-weight: 550;
+  font-size: var(--text-sm);
+  font-weight: 500;
   line-height: 1.25;
   white-space: nowrap;
   overflow: hidden;
@@ -209,7 +209,7 @@
 }
 
 .pillSubject {
-  font-size: 10px;
+  font-size: var(--text-xs);
   color: var(--text-secondary, oklch(43% 0.008 265));
   white-space: nowrap;
   overflow: hidden;
@@ -226,14 +226,14 @@
 }
 
 .pillTime {
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
 }
 
 .pillPaused {
-  font-size: 10px;
+  font-size: var(--text-xs);
   color: var(--text-secondary, oklch(43% 0.008 265));
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -255,7 +255,7 @@
   height: 32px;
   border: none;
   background: none;
-  border-radius: 8px;
+  border-radius: var(--r-md);
   color: var(--text-secondary, oklch(43% 0.008 265));
   cursor: pointer;
   transition: background 0.14s, color 0.14s;
@@ -281,11 +281,11 @@
   max-width: min(320px, calc(100vw - 40px));
   margin: 0;
   padding: 8px 10px;
-  border-radius: 9px;
+  border-radius: var(--r-md);
   background: var(--bg, #fff);
   border: 1px solid oklch(63% 0.20 25 / 0.35);
   color: oklch(50% 0.18 25);
-  font-size: 11px;
+  font-size: var(--text-xs);
   line-height: 1.5;
   box-shadow: 0 4px 16px oklch(0% 0 0 / 0.08);
 }

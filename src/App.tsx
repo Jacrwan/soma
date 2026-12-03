@@ -1,3 +1,4 @@
+import { PanelLeft, LayoutDashboard, CalendarClock, ListTodo, GraduationCap, FileText, Calendar, Sparkles, Lock, ChartColumn, Settings as SettingsIcon, LogOut } from 'lucide-react';
 import { useState, useEffect, useRef, Component, type ReactNode, type ErrorInfo } from 'react';
 import { Routes, Route, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import type { User } from '@supabase/supabase-js';
@@ -275,104 +276,65 @@ function AppShell({ user, sessionResolved, onLogout }: {
             aria-expanded={!navCollapsed}
             title={navCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           >
-            <svg width="15" height="15" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
-              <rect x="1" y="2" width="12" height="10" rx="1.5"/>
-              <path d="M5.5 2v10"/>
-            </svg>
+            <PanelLeft size={16} strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
 
         <div className={styles.navItems}>
           <button className={nav('/dashboard')} onClick={() => navigate('/dashboard')} title="Dashboard">
-            <svg width="15" height="15" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
-              <rect x="1.5" y="1.5" width="4.5" height="5.5" rx="1"/>
-              <rect x="8" y="1.5" width="4.5" height="3" rx="1"/>
-              <rect x="1.5" y="9" width="4.5" height="3.5" rx="1"/>
-              <rect x="8" y="6.5" width="4.5" height="6" rx="1"/>
-            </svg>
+            <LayoutDashboard size={16} strokeWidth={1.75} aria-hidden="true" />
             <span className={styles.navLabel}>Dashboard</span>
           </button>
           {/* Day View is retired from the sidebar; the Dashboard is the planning
               surface. The /day-view route below still works if you open it
               directly, so this nav entry can be restored by uncommenting it. */}
 
-          <button className={nav('/deadlines', '/canvas')} onClick={() => navigate('/deadlines')} data-tour="nav-deadlines">
-            <svg width="15" height="15" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round">
-              <rect x="2" y="1" width="10" height="12" rx="1.5"/>
-              <path d="M4.5 5h5M4.5 7.5h5M4.5 10h3"/>
-            </svg>
+          <button className={nav('/deadlines', '/canvas')} onClick={() => navigate('/deadlines')} title="Deadlines" data-tour="nav-deadlines">
+            <CalendarClock size={16} strokeWidth={1.75} aria-hidden="true" />
             <span className={styles.navLabel}>Deadlines</span>
           </button>
 
-          <button className={nav('/tasks')} onClick={() => navigate('/tasks')} data-tour="nav-tasks">
-            <svg width="15" height="15" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M1.5 3.5l1 1 2-2M1.5 8l1 1 2-2"/>
-              <path d="M6.5 3.5h6M6.5 8h6M6.5 12h6"/>
-            </svg>
+          <button className={nav('/tasks')} onClick={() => navigate('/tasks')} title="Tasks" data-tour="nav-tasks">
+            <ListTodo size={16} strokeWidth={1.75} aria-hidden="true" />
             <span className={styles.navLabel}>Tasks</span>
           </button>
 
-          <button className={nav('/grades')} onClick={() => navigate('/grades')} data-tour="nav-grades">
-            <svg width="15" height="15" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M2 12V7M5.5 12V2.5M9 12V5M12.5 12V8.5"/>
-            </svg>
+          <button className={nav('/grades')} onClick={() => navigate('/grades')} title="Grades" data-tour="nav-grades">
+            <GraduationCap size={16} strokeWidth={1.75} aria-hidden="true" />
             <span className={styles.navLabel}>Grades</span>
           </button>
 
-          <button className={nav('/documents')} onClick={() => navigate('/documents')} data-tour="nav-documents">
-            <svg width="15" height="15" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M3.5 1.5h5L11 4v8.5a.5.5 0 0 1-.5.5h-6a.5.5 0 0 1-.5-.5v-10a.5.5 0 0 1 .5-.5Z"/>
-              <path d="M8.5 1.5V4H11"/>
-              <path d="M4.5 6.5h4M4.5 8.5h4M4.5 10.5h2.5"/>
-            </svg>
+          <button className={nav('/documents')} onClick={() => navigate('/documents')} title="Documents" data-tour="nav-documents">
+            <FileText size={16} strokeWidth={1.75} aria-hidden="true" />
             <span className={styles.navLabel}>Documents</span>
           </button>
 
-          <button className={nav('/calendar')} onClick={() => navigate('/calendar')} data-tour="nav-calendar">
-            <svg width="15" height="15" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round">
-              <rect x="1" y="2" width="12" height="11" rx="1.5"/>
-              <path d="M1 5.5h12M5 5.5v7.5M9 5.5v7.5"/>
-              <path d="M4.5 1v2M9.5 1v2"/>
-            </svg>
+          <button className={nav('/calendar')} onClick={() => navigate('/calendar')} title="Calendar" data-tour="nav-calendar">
+            <Calendar size={16} strokeWidth={1.75} aria-hidden="true" />
             <span className={styles.navLabel}>Calendar</span>
           </button>
 
-          <button className={nav('/ai')} onClick={() => navigate('/ai')} data-tour="nav-ai">
-            <svg width="15" height="15" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M7 1L8.1 5.9L13 7L8.1 8.1L7 13L5.9 8.1L1 7L5.9 5.9Z"/>
-            </svg>
+          <button className={nav('/ai')} onClick={() => navigate('/ai')} title="AI" data-tour="nav-ai">
+            <Sparkles size={16} strokeWidth={1.75} aria-hidden="true" />
             <span className={styles.navLabel}>AI</span>
             {aiLocked && (
-              <svg className={styles.navLock} width="11" height="11" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-label="Premium">
-                <rect x="3" y="6.5" width="8" height="6" rx="1"/>
-                <path d="M4.5 6.5V4.5a2.5 2.5 0 0 1 5 0v2"/>
-              </svg>
+              <Lock className={styles.navLock} size={12} strokeWidth={1.75} aria-label="Premium" />
             )}
           </button>
 
-          <button className={nav('/insights')} onClick={() => navigate('/insights')} data-tour="nav-insights">
-            <svg width="15" height="15" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M2 10.5l3-3.5 2.5 2 3-4 1.5 2"/>
-              <path d="M1 13h12"/>
-            </svg>
+          <button className={nav('/insights')} onClick={() => navigate('/insights')} title="Insights" data-tour="nav-insights">
+            <ChartColumn size={16} strokeWidth={1.75} aria-hidden="true" />
             <span className={styles.navLabel}>Insights</span>
           </button>
         </div>
 
         <div className={styles.sidebarBottom}>
-          <button className={nav('/settings')} onClick={() => navigate('/settings')} data-tour="nav-settings">
-            <svg width="15" height="15" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="7" cy="7" r="1.8"/>
-              <path d="M7 1.5v1M7 11.5v1M1.5 7h1M11.5 7h1M3.2 3.2l.7.7M10.1 10.1l.7.7M10.1 3.2l-.7.7M3.2 10.1l.7.7"/>
-            </svg>
+          <button className={nav('/settings')} onClick={() => navigate('/settings')} title="Settings" data-tour="nav-settings">
+            <SettingsIcon size={16} strokeWidth={1.75} aria-hidden="true" />
             <span className={styles.navLabel}>Settings</span>
           </button>
           <button className={styles.navItem} onClick={onLogout} title="Log out">
-            <svg width="15" height="15" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M5 2H2a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h3"/>
-              <path d="M9.5 10l3-3-3-3"/>
-              <path d="M12.5 7H5"/>
-            </svg>
+            <LogOut size={16} strokeWidth={1.75} aria-hidden="true" />
             <span className={styles.navLabel}>Log out</span>
           </button>
         </div>
@@ -389,7 +351,7 @@ function AppShell({ user, sessionResolved, onLogout }: {
           <div className={styles.trialBanner}>
             <span className={styles.trialBannerText}>
               {trialDaysLeft === 0
-                ? 'Your trial ends today — your card will be charged at end of day.'
+                ? 'Your trial ends today. Your card is charged at the end of the day.'
                 : `${trialDaysLeft} day${trialDaysLeft === 1 ? '' : 's'} left in your free trial.`}
             </span>
             <button className={styles.trialBannerClose} onClick={dismissTrialBanner} aria-label="Dismiss">×</button>

@@ -43,7 +43,7 @@ export function Grade({ course, large }: { course: GradeCourse; large?: boolean 
     : `${h.kind !== 'weighted' ? 'Course grade' : course.weighted?.mode === 'points' ? 'Grade by points' : 'Weighted grade'} ${[h.big, h.small].filter(Boolean).join(', ')}`;
   return (
     <span className={`${styles.grade} ${large ? styles.gradeLarge : ''}`} role="img" aria-label={label}>
-      <span className={styles.gradeBig}>{h.big ?? '–'}</span>
+      {h.big ? <span className={styles.gradeBig}>{h.big}</span> : <span className={styles.gradeNone}>No grade yet</span>}
       {h.small && <span className={styles.gradeSmall}>{h.small}</span>}
     </span>
   );

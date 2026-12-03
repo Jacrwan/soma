@@ -9,21 +9,19 @@
 
 .card {
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--r-lg);
   background: var(--bg);
   padding: 10px 12px;
 }
 
 .kind {
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
   color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
 }
 
 .title {
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 600;
   color: var(--text-primary);
   margin-top: 4px;
@@ -31,7 +29,7 @@
 }
 
 .meta {
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--text-secondary);
   margin-top: 2px;
   overflow-wrap: anywhere;
@@ -39,12 +37,12 @@
 
 .body {
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-base);
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   background: var(--bg-secondary);
-  border-radius: 8px;
+  border-radius: var(--r-md);
   padding: 10px;
   margin: 8px 0 0;
   color: var(--text-primary);
@@ -61,9 +59,9 @@
 .primary,
 .button {
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 500;
-  border-radius: 7px;
+  border-radius: var(--r-sm);
   padding: 5px 10px;
   text-decoration: none;
   cursor: pointer;
@@ -73,7 +71,7 @@
 }
 
 .primary {
-  background: var(--accent);
+  background: var(--accent-fill);
   border-color: var(--accent);
   color: #fff;
 }
@@ -82,7 +80,7 @@
 
 .link {
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-sm);
   border: none;
   background: none;
   color: var(--text-muted);

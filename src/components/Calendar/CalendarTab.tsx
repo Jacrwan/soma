@@ -1,3 +1,4 @@
+import { Check, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import { useState, useEffect, useRef, useMemo, useCallback, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { storage } from '../../lib/storage';
@@ -219,7 +220,6 @@ const MONTH_NAMES = [
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
 const GCAL_COLOR = '#9e9e9e';
-const CANVAS_COLOR = '#f4511e';
 const MAX_CHIPS = 3;
 const FILTER_KEY = 'soma_calendar_filters';
 
@@ -613,11 +613,11 @@ export default function CalendarTab({ selectedDate, onSelectDate, onOpenDay }: C
     if (filters.canvas) {
       for (const a of assignments) {
         if (!a.dueAt) continue;
-        add(new Date(a.dueAt), { id: `canvas-${a.id}`, label: a.name, bgColor: CANVAS_COLOR, type: 'canvas', sortKey: new Date(a.dueAt).getTime() });
+        add(new Date(a.dueAt), { id: `canvas-${a.id}`, label: a.name, bgColor: subjectColor({ subjectId: subjectForCourse(storage.getSubjects(), a.courseId, a.courseName)?.id }), type: 'canvas', sortKey: new Date(a.dueAt).getTime() });
       }
       for (const t of dueTasks) {
         const due = new Date(`${t.dueDate}T23:59:00`);
-        add(due, { id: `due-${t.id}`, label: t.text, bgColor: CANVAS_COLOR, type: 'canvas', sortKey: due.getTime() });
+        add(due, { id: `due-${t.id}`, label: t.text, bgColor: subjectColor({ subjectId: t.subjectId }), type: 'canvas', sortKey: due.getTime() });
       }
     }
     if (filters.soma) {
@@ -906,12 +906,12 @@ export default function CalendarTab({ selectedDate, onSelectDate, onOpenDay }: C
   return (
     <div className={`${frame.frame} ${frame.fill}`}>
     <PageHeader title="Calendar" description="Your classes, events and study blocks together."/>
-    <div className={`${frame.panel} ${styles.container}`}>
+    <div className={styles.container}>
       {/* ── Header ── */}
       <div className={styles.header} data-tour="calendar">
         <div className={styles.headerLeft}>
-          <button className={styles.navArrow} onClick={goToPrev} aria-label={viewMode === 'month' ? 'Previous month' : viewMode === 'week' ? 'Previous week' : 'Previous three days'}>‹</button>
-          <button className={styles.navArrow} onClick={goToNext} aria-label={viewMode === 'month' ? 'Next month' : viewMode === 'week' ? 'Next week' : 'Next three days'}>›</button>
+          <button className={styles.navArrow} onClick={goToPrev} aria-label={viewMode === 'month' ? 'Previous month' : viewMode === 'week' ? 'Previous week' : 'Previous three days'}><ChevronLeft size={16} strokeWidth={1.75}/></button>
+          <button className={styles.navArrow} onClick={goToNext} aria-label={viewMode === 'month' ? 'Next month' : viewMode === 'week' ? 'Next week' : 'Next three days'}><ChevronRight size={16} strokeWidth={1.75}/></button>
           <span className={styles.navTitle}>{headerTitle}</span>
         </div>
         <div className={styles.headerRight}>
@@ -941,27 +941,25 @@ export default function CalendarTab({ selectedDate, onSelectDate, onOpenDay }: C
         {isConnected ? (
           <button
             className={`${styles.filterPill}${filters.gcal ? ` ${styles.filterPillActive}` : ''}`}
-            style={filters.gcal ? { background: GCAL_COLOR, borderColor: GCAL_COLOR } : {}}
             onClick={() => toggleFilter('gcal')}
             aria-pressed={filters.gcal}
-          >Google Calendar</button>
+          >{filters.gcal ? <Check size={13} strokeWidth={2}/> : <Plus size={13} strokeWidth={2}/>}Google Calendar</button>
         ) : (
           <button
             className={`${styles.filterPill} ${styles.filterPillConnect}`}
             onClick={connectGcal}
-          >+ Connect Google Calendar</button>
+          ><Plus size={13} strokeWidth={2}/>Connect Google Calendar</button>
         )}
         <button
           className={`${styles.filterPill}${filters.canvas ? ` ${styles.filterPillActive}` : ''}`}
-          style={filters.canvas ? { background: CANVAS_COLOR, borderColor: CANVAS_COLOR } : {}}
           onClick={() => toggleFilter('canvas')}
           aria-pressed={filters.canvas}
-        >Courses</button>
+        >{filters.canvas ? <Check size={13} strokeWidth={2}/> : <Plus size={13} strokeWidth={2}/>}Courses</button>
         <button
           className={`${styles.filterPill}${filters.soma ? ` ${styles.filterPillActive}` : ''}`}
           onClick={() => toggleFilter('soma')}
           aria-pressed={filters.soma}
-        >Soma</button>
+        >{filters.soma ? <Check size={13} strokeWidth={2}/> : <Plus size={13} strokeWidth={2}/>}Soma</button>
         {isConnected && (
           <button className={styles.disconnectBtn} onClick={() => navigate('/settings')}>Manage calendars</button>
         )}
@@ -971,7 +969,7 @@ export default function CalendarTab({ selectedDate, onSelectDate, onOpenDay }: C
             have; this says what is still arriving instead. */}
         {(gcalLoading || !sessionsLoaded) && (
           <span className={styles.gcalLoading} role="status" aria-live="polite">
-            ↻ {gcalLoading ? 'Syncing…' : 'Loading your study time…'}
+            {gcalLoading ? 'Syncing…' : 'Loading your study time…'}
           </span>
         )}
         {gcalError && (
@@ -1029,7 +1027,7 @@ export default function CalendarTab({ selectedDate, onSelectDate, onOpenDay }: C
               return (
                 <div
                   key={i}
-                  className={`${styles.weekViewDayHeader}${isToday ? '' : ` ${styles.weekViewDayHeaderDimmed}`}`}
+                  className={`${styles.weekViewDayHeader}`}
                   onClick={() => handleDayClick(day)}
                   onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleDayClick(day); } }}
                   tabIndex={0}
@@ -1166,9 +1164,9 @@ export default function CalendarTab({ selectedDate, onSelectDate, onOpenDay }: C
                             height: ev.height,
                             left: `calc(${ev.left * 100}% + 2px)`,
                             width: `calc(${ev.width * 100}% - 3px)`,
-                            background: ev.color,
-                            borderColor: ev.borderColor,
-                          }}
+                            '--block': ev.borderColor,
+                            ...(ev.color.includes('gradient') ? { background: ev.color } : {}),
+                          } as CSSProperties}
                           tabIndex={ev.type === 'soma' && (ev.block || ev.span) ? 0 : undefined}
                           role={ev.type === 'soma' && (ev.block || ev.span) ? 'button' : undefined}
                           onClick={e => {
@@ -1214,7 +1212,7 @@ export default function CalendarTab({ selectedDate, onSelectDate, onOpenDay }: C
             aria-labelledby="week-modal-title"
           >
             <div className={styles.weekModalHeader}>
-              <span className={styles.weekModalTitle} id="week-modal-title">Time Block</span>
+              <span className={styles.weekModalTitle} id="week-modal-title">Study block</span>
               {weekBlockModal.subject && (
                 <span className={styles.weekModalSubjectChip}>
                   <span className={styles.weekModalSubjectDot} style={{ background: weekBlockModal.subject.color }} />
@@ -1297,13 +1295,13 @@ export default function CalendarTab({ selectedDate, onSelectDate, onOpenDay }: C
                 ) : null}
                 {deleteError && <p role="alert" className={styles.weekModalNote}>{deleteError}</p>}
                 <div className={styles.weekModalActions}>
+                  <button className={styles.weekModalDeleteBtn} onClick={() => weekBlockModal.span?.sessionIds.length ? void deleteStudy(weekBlockModal.span) : deleteWeekBlock(weekBlockModal.block.id)}>Delete</button>
+                  <button className={styles.weekModalCancel} onClick={() => setWeekBlockModal(null)}>Close</button>
                   {/* Editing the calendar's copy of a session never changed the session, so only plain blocks can be edited here. */}
                   {!weekBlockModal.span?.sessionIds.length && weekBlockModal.span?.blockId && (
                     <button className={styles.weekModalEditBtn} onClick={() => openWeekBlockEdit(weekBlockModal.block)}>Edit</button>
                   )}
-                  <button className={styles.weekModalDeleteBtn} onClick={() => weekBlockModal.span?.sessionIds.length ? void deleteStudy(weekBlockModal.span) : deleteWeekBlock(weekBlockModal.block.id)}>Delete</button>
                 </div>
-                <button className={styles.weekModalCancel} onClick={() => setWeekBlockModal(null)}>Close</button>
               </>
             )}
           </div>

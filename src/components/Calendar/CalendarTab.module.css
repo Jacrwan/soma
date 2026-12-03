@@ -32,152 +32,47 @@
   gap: 8px;
 }
 
-.navArrow {
-  background: none;
-  border: none;
-  color: var(--text-secondary);
-  font-size: 20px;
-  line-height: 1;
-  cursor: pointer;
-  padding: 4px 6px;
-  border-radius: 6px;
-  transition: background 0.1s ease-out, color 0.1s ease-out;
-}
 
-.navArrow:hover {
-  background: var(--bg-secondary);
-  color: var(--text-primary);
-}
 
 .navTitle {
-  font-size: 17px;
+  font-size: var(--text-xl);
   font-weight: 600;
   color: var(--text-primary);
   padding: 0 8px;
   white-space: nowrap;
 }
 
-.todayBtn {
-  font-size: 12px;
-  font-weight: 500;
-  padding: 4px 11px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: none;
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition: background 0.1s ease-out;
-}
 
-.todayBtn:hover {
-  background: var(--bg-secondary);
-  color: var(--text-primary);
-}
 
-.viewToggle {
-  display: flex;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  overflow: hidden;
-}
 
-.viewToggleBtn {
-  padding: 4px 13px;
-  font-size: 12px;
-  font-weight: 500;
-  border: none;
-  background: none;
-  cursor: pointer;
-  color: var(--text-secondary);
-  transition: background 0.1s ease-out, color 0.1s ease-out;
-}
 
-.viewToggleBtn:hover:not(.viewToggleBtnActive) {
-  background: var(--bg-secondary);
-  color: var(--text-primary);
-}
 
-.viewToggleBtnActive {
-  background: var(--accent);
-  color: oklch(99% 0.003 265);
-}
 
 /* ── Filter bar ──────────────────────────────────────────────────────────── */
 
-.filterBar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 7px 16px;
-  border-bottom: 1px solid var(--border);
-  flex-shrink: 0;
-  flex-wrap: wrap;
-}
 
-.filterPill {
-  padding: 3px 11px;
-  border-radius: 20px;
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  border: 1px solid var(--border);
-  background: none;
-  color: var(--text-secondary);
-  transition: background 0.15s ease-out, color 0.15s ease-out, border-color 0.15s ease-out;
-  line-height: 1.5;
-}
 
-.filterPill:hover:not(.filterPillActive) {
-  background: var(--bg-secondary);
-  color: var(--text-primary);
-}
 
-.filterPillActive {
-  color: oklch(99% 0.003 265);
-  border-color: var(--accent);
-  background: var(--accent);
-}
 
-.filterPillConnect {
-  border-style: dashed;
-  color: var(--accent);
-  border-color: var(--accent);
-}
 
-.filterPillConnect:hover {
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
-}
 
-.disconnectBtn {
-  margin-left: auto;
-  background: none;
-  border: none;
-  font-size: 11px;
-  color: var(--text-muted);
-  cursor: pointer;
-  padding: 2px 4px;
-  border-radius: 4px;
-}
 
-.disconnectBtn:hover {
-  color: var(--danger);
-}
 
 .gcalLoading {
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--text-muted);
   animation: pulse 1.4s ease-in-out infinite;
 }
 
 .gcalError {
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--danger);
 }
 
 .gcalRetryBtn {
   background: none;
   border: none;
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--danger);
   cursor: pointer;
   text-decoration: underline;
@@ -203,7 +98,7 @@
 }
 
 .connectTitle {
-  font-size: 13px;
+  font-size: var(--text-base);
   font-weight: 600;
   color: var(--text-primary);
 }
@@ -218,11 +113,10 @@
   flex: 1;
   padding: 6px 10px;
   border: 1px solid var(--border);
-  border-radius: 5px;
-  font-size: 13px;
+  border-radius: var(--r-xs);
+  font-size: var(--text-base);
   background: var(--bg);
   color: var(--text-primary);
-  outline: none;
   min-width: 0;
 }
 
@@ -232,11 +126,11 @@
 
 .connectBtn {
   padding: 6px 14px;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: oklch(99% 0.003 265);
   border: none;
-  border-radius: 5px;
-  font-size: 13px;
+  border-radius: var(--r-xs);
+  font-size: var(--text-base);
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
@@ -250,7 +144,7 @@
 .connectCancel {
   background: none;
   border: none;
-  font-size: 16px;
+  font-size: var(--text-lg);
   color: var(--text-muted);
   cursor: pointer;
   padding: 0 4px;
@@ -262,7 +156,7 @@
 }
 
 .connectHint {
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--text-muted);
   line-height: 1.6;
 }
@@ -271,8 +165,8 @@
   font-family: monospace;
   background: var(--bg-tertiary);
   padding: 1px 4px;
-  border-radius: 3px;
-  font-size: 10px;
+  border-radius: var(--r-xs);
+  font-size: var(--text-xs);
 }
 
 /* ── Day-of-week header row ──────────────────────────────────────────────── */
@@ -287,10 +181,8 @@
 .dayHeaderCell {
   text-align: center;
   padding: 5px 0;
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
   color: var(--text-muted);
 }
 
@@ -308,7 +200,7 @@
 .monthCell {
   border-right: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
-  padding: 4px 5px;
+  padding: 3px 5px;
   cursor: pointer;
   overflow: hidden;
   display: flex;
@@ -348,10 +240,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 500;
   color: var(--text-primary);
   flex-shrink: 0;
@@ -360,9 +252,9 @@
 }
 
 .dateNumToday {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: oklch(99% 0.003 265);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .dateNumSelected {
@@ -373,7 +265,6 @@
 
 .dateNumOtherMonth {
   color: var(--text-muted);
-  opacity: 0.45;
 }
 
 /* ── Chips ───────────────────────────────────────────────────────────────── */
@@ -387,12 +278,12 @@
 }
 
 .chip {
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   height: 18px;
   line-height: 18px;
   padding: 0 6px;
-  border-radius: 6px;
+  border-radius: var(--r-xs);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -408,32 +299,30 @@
      wheel, which sends warm colours through magenta on the way to a cool
      surface. */
   background: color-mix(in srgb, var(--chip, #9e9e9e) 16%, transparent);
-  color: color-mix(in srgb, var(--chip, #9e9e9e) 72%, #12151a);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--chip, #9e9e9e) 30%, transparent);
+  color: color-mix(in srgb, var(--chip, #9e9e9e) 45%, var(--text-primary));
 }
 
 :global([data-theme="dark"]) .chip {
   background: color-mix(in srgb, var(--chip, #9e9e9e) 24%, transparent);
-  color: color-mix(in srgb, var(--chip, #9e9e9e) 55%, #ffffff);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--chip, #9e9e9e) 40%, transparent);
+  color: color-mix(in srgb, var(--chip, #9e9e9e) 35%, var(--text-primary));
 }
 
 :global([data-theme="dark"]) .weekViewAllDayChip {
   background: color-mix(in srgb, var(--chip, oklch(58% 0.21 30)) 24%, transparent);
-  color: color-mix(in srgb, var(--chip, oklch(58% 0.21 30)) 58%, #ffffff);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--chip, oklch(58% 0.21 30)) 42%, transparent);
+  color: color-mix(in srgb, var(--chip, oklch(58% 0.21 30)) 35%, var(--text-primary));
 }
 
 .overflowChip {
-  font-size: 10px;
+  font-size: var(--text-xs);
   color: var(--text-muted);
   padding: 0 2px;
-  line-height: 1.5;
+  line-height: 14px;
+  flex-shrink: 0;
 }
 
 @media (max-width: 768px) {
   .navTitle {
-    font-size: 14px;
+    font-size: var(--text-md);
   }
 
   .monthCell {
@@ -442,7 +331,7 @@
   }
 
   .chip {
-    font-size: 10px;
+    font-size: var(--text-xs);
     height: 16px;
     line-height: 16px;
     padding: 0 4px;
@@ -490,10 +379,8 @@
 }
 
 .weekViewDayAbbr {
-  font-size: 10px;
+  font-size: var(--text-xs);
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
   color: var(--text-muted);
   line-height: 1.2;
 }
@@ -505,7 +392,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 500;
   color: var(--text-primary);
   margin-top: 2px;
@@ -513,18 +400,12 @@
 }
 
 .weekViewDayNumToday {
-  background: #5B6AF0;
+  background: var(--accent-fill);
   color: oklch(99% 0.003 265);
-  font-weight: 700;
+  font-weight: 600;
 }
 
-.weekViewDayHeaderDimmed .weekViewDayAbbr {
-  opacity: 0.45;
-}
 
-.weekViewDayHeaderDimmed .weekViewDayNum {
-  opacity: 0.45;
-}
 
 /* All-day row */
 .weekViewAllDayRow {
@@ -541,7 +422,7 @@
   align-items: flex-start;
   justify-content: flex-end;
   padding: 4px 8px 4px 0;
-  font-size: 10px;
+  font-size: var(--text-xs);
   color: var(--text-muted);
   border-right: 1px solid var(--border);
 }
@@ -574,12 +455,12 @@
 }
 
 .weekViewAllDayChip {
-  font-size: 10px;
+  font-size: var(--text-xs);
   font-weight: 500;
-  height: 16px;
-  line-height: 16px;
-  padding: 0 5px;
-  border-radius: 3px;
+  height: 20px;
+  line-height: 20px;
+  padding: 0 6px;
+  border-radius: var(--r-xs);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -594,8 +475,7 @@
      rather than by all of them looking the same. srgb, so the mix cannot
      wander round the hue wheel. */
   background: color-mix(in srgb, var(--chip, oklch(58% 0.21 30)) 16%, transparent);
-  color: color-mix(in srgb, var(--chip, oklch(58% 0.21 30)) 72%, #12151a);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--chip, oklch(58% 0.21 30)) 32%, transparent);
+  color: color-mix(in srgb, var(--chip, oklch(58% 0.21 30)) 45%, var(--text-primary));
 }
 
 .weekViewAllDayChipPanel {
@@ -603,8 +483,8 @@
   top: calc(100% + 4px);
   left: 0;
   background: var(--bg);
-  border: 1px solid #EBEBEA;
-  border-radius: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
   padding: 10px 12px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
   max-width: 260px;
@@ -624,7 +504,7 @@
 }
 
 .weekViewChipPanelName {
-  font-size: 13px;
+  font-size: var(--text-base);
   font-weight: 600;
   color: var(--text-primary);
   line-height: 1.35;
@@ -632,20 +512,20 @@
 }
 
 .weekViewChipPanelMeta {
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--text-secondary);
   margin-bottom: 2px;
 }
 
 .weekViewChipPanelCourse {
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--text-muted);
   margin-bottom: 8px;
 }
 
 .weekViewChipPanelLink {
-  font-size: 12px;
-  color: #5B6AF0;
+  font-size: var(--text-sm);
+  color: var(--accent);
   text-decoration: none;
   display: inline-block;
 }
@@ -685,7 +565,7 @@
 .weekViewTimeLabel {
   position: absolute;
   right: 8px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--text-muted);
   transform: translateY(-50%);
   white-space: nowrap;
@@ -723,7 +603,7 @@
 }
 
 .weekViewDayColToday {
-  background: rgba(91, 106, 240, 0.04);
+  background: color-mix(in srgb, var(--accent) 4%, transparent);
 }
 
 /* Current time indicator */
@@ -732,7 +612,7 @@
   left: 0;
   right: 0;
   height: 2px;
-  background: #ef4444;
+  background: var(--danger);
   z-index: 5;
   pointer-events: none;
 }
@@ -741,7 +621,7 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #ef4444;
+  background: var(--danger);
   position: absolute;
   left: -4px;
   transform: translateY(calc(-50% + 1px));
@@ -755,13 +635,12 @@
   transform: translateY(-50%);
   background: var(--danger);
   color: oklch(99% 0.003 0);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
   line-height: 20px;
-  border-radius: 10px;
+  border-radius: var(--r-lg);
   padding: 0 7px;
   height: 20px;
-  letter-spacing: 0.2px;
   white-space: nowrap;
   z-index: 10;
   pointer-events: none;
@@ -774,10 +653,12 @@
 /* Event blocks */
 .weekViewBlock {
   position: absolute;
-  border-radius: 3px;
-  padding: 2px 4px;
+  border-radius: var(--r-xs);
+  padding: 3px 6px;
   cursor: pointer;
   z-index: 2;
+  /* Over the hour lines, with air between neighbours. */
+  background-clip: padding-box;
   overflow: hidden;
   box-sizing: border-box;
   transition: filter 0.1s ease-out;
@@ -787,24 +668,10 @@
   filter: brightness(1.08);
 }
 
-.weekViewBlockSoma {
-  border-left: 3px solid;
-  border-top: none;
-  border-right: none;
-  border-bottom: none;
-  border-radius: 4px;
-}
 
-.weekViewBlockGcal {
-  border-left: 3px solid;
-  border-top: none;
-  border-right: none;
-  border-bottom: none;
-  border-radius: 4px;
-}
 
 .weekViewBlockLabel {
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
   display: block;
   white-space: nowrap;
@@ -814,7 +681,7 @@
 }
 
 .weekViewBlockSub {
-  font-size: 10px;
+  font-size: var(--text-xs);
   display: block;
   white-space: nowrap;
   overflow: hidden;
@@ -832,12 +699,11 @@
   align-items: center;
   justify-content: center;
   z-index: 1000;
-  backdrop-filter: blur(2px);
 }
 
 .weekModalBox {
   background: var(--bg);
-  border-radius: 16px;
+  border-radius: var(--r-lg);
   padding: 24px;
   width: 420px;
   max-width: calc(100vw - 32px);
@@ -855,8 +721,8 @@
 }
 
 .weekModalTitle {
-  font-size: 16px;
-  font-weight: 700;
+  font-size: var(--text-lg);
+  font-weight: 600;
   color: var(--text-primary);
 }
 
@@ -864,11 +730,11 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 500;
   color: var(--text-secondary);
   background: var(--bg-secondary);
-  border-radius: 20px;
+  border-radius: var(--r-full);
   padding: 3px 10px;
 }
 
@@ -880,7 +746,7 @@
 }
 
 .weekModalTask {
-  font-size: 15px;
+  font-size: var(--text-md);
   font-weight: 600;
   color: var(--text-primary);
   line-height: 1.4;
@@ -891,7 +757,7 @@
   flex-direction: column;
   gap: 6px;
   background: var(--bg-secondary);
-  border-radius: 10px;
+  border-radius: var(--r-lg);
   padding: 12px 14px;
 }
 
@@ -902,73 +768,23 @@
 }
 
 .weekModalInfoLabel {
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--text-muted);
   font-weight: 500;
 }
 
 .weekModalInfoValue {
-  font-size: 13px;
+  font-size: var(--text-base);
   color: var(--text-primary);
   font-weight: 500;
 }
 
-.weekModalActions {
-  display: flex;
-  gap: 8px;
-}
 
-.weekModalEditBtn {
-  flex: 1;
-  padding: 9px;
-  background: var(--accent);
-  color: oklch(99% 0.003 265);
-  border: none;
-  border-radius: 8px;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.1s ease-out;
-}
 
-.weekModalEditBtn:hover {
-  background: var(--accent-hover);
-}
 
-.weekModalDeleteBtn {
-  flex: 1;
-  padding: 9px;
-  background: none;
-  color: var(--danger);
-  border: 1px solid var(--danger);
-  border-radius: 8px;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.1s ease-out;
-}
 
-.weekModalDeleteBtn:hover {
-  background: color-mix(in srgb, var(--danger) 8%, transparent);
-}
 
-.weekModalCancel {
-  padding: 9px;
-  background: none;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition: background 0.1s ease-out;
-  width: 100%;
-}
 
-.weekModalCancel:hover {
-  background: var(--bg-secondary);
-  color: var(--text-primary);
-}
 
 .weekModalField {
   display: flex;
@@ -977,7 +793,7 @@
 }
 
 .weekModalLabel {
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 500;
   color: var(--text-muted);
 }
@@ -985,11 +801,10 @@
 .weekModalInput {
   padding: 8px 10px;
   border: 1px solid var(--border);
-  border-radius: 8px;
-  font-size: 14px;
+  border-radius: var(--r-md);
+  font-size: var(--text-md);
   background: var(--bg);
   color: var(--text-primary);
-  outline: none;
   font-family: inherit;
 }
 
@@ -1007,12 +822,11 @@
   width: 48px;
   padding: 6px 8px;
   border: 1px solid var(--border);
-  border-radius: 6px;
-  font-size: 13px;
+  border-radius: var(--r-sm);
+  font-size: var(--text-base);
   background: var(--bg);
   color: var(--text-primary);
   text-align: center;
-  outline: none;
   font-family: inherit;
 }
 
@@ -1023,13 +837,13 @@
 .weekModalAmpm {
   display: flex;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   overflow: hidden;
 }
 
 .weekModalAmpmBtn {
   padding: 5px 9px;
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 500;
   border: none;
   background: none;
@@ -1043,69 +857,72 @@
 }
 
 .weekModalAmpmBtnActive {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: oklch(99% 0.003 265);
 }
 
-.weekModalSubmit {
-  padding: 10px;
-  background: var(--accent);
-  color: oklch(99% 0.003 265);
-  border: none;
-  border-radius: 8px;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.1s ease-out;
-  width: 100%;
-}
 
-.weekModalSubmit:hover {
-  background: var(--accent-hover);
-}
-
-/* ── Keyboard focus rings ─────────────────────────────────────────────────── */
-
-.navArrow:focus-visible,
-.todayBtn:focus-visible,
-.viewToggleBtn:focus-visible,
-.filterPill:focus-visible,
-.disconnectBtn:focus-visible,
-.gcalRetryBtn:focus-visible,
-.connectBtn:focus-visible,
-.connectCancel:focus-visible,
-.weekViewDayHeader:focus-visible,
-.weekViewBlock:focus-visible,
-.monthCell:focus-visible,
-.weekModalEditBtn:focus-visible,
-.weekModalDeleteBtn:focus-visible,
-.weekModalCancel:focus-visible,
-.weekModalAmpmBtn:focus-visible,
-.weekModalSubmit:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .gcalLoading { animation: none; }
-  .navArrow,
-  .todayBtn,
-  .viewToggleBtn,
-  .filterPill,
-  .monthCell,
-  .weekViewDayHeader,
-  .weekViewBlock,
-  .weekModalEditBtn,
-  .weekModalDeleteBtn,
-  .weekModalCancel,
-  .weekModalSubmit,
-  .weekModalAmpmBtn { transition: none; }
-}
 
 /* A line of guidance under a study block's details. */
 .weekModalNote {
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--text-muted);
   line-height: 1.5;
   margin: 0;
 }
+
+/* ── Toolbar ── */
+.navTitle { font-size: var(--text-lg); padding: 0 8px 0 4px; }
+.navArrow { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: none; border-radius: var(--r-md); background: none; color: var(--text-secondary); }
+.navArrow:hover { background: var(--bg-tertiary); color: var(--text-primary); }
+.todayBtn, .filterPill, .disconnectBtn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg); color: var(--text-primary); font: inherit; font-size: var(--text-base); font-weight: 500; white-space: nowrap; }
+.todayBtn:hover, .filterPill:hover, .disconnectBtn:hover { background: var(--bg-tertiary); }
+/* What shows: a check, not a colour. */
+.filterPill { height: 28px; padding: 0 10px; border-radius: var(--r-sm); font-size: var(--text-sm); color: var(--text-secondary); }
+.filterPill svg { color: var(--text-muted); }
+.filterPillActive { color: var(--text-primary); }
+.filterPillActive svg { color: var(--text-primary); }
+.disconnectBtn { height: 28px; margin-left: auto; padding: 0 8px; border-color: transparent; background: none; color: var(--text-secondary); font-size: var(--text-sm); }
+.filterBar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex-shrink: 0; padding: 8px 16px; border-bottom: 1px solid var(--border); }
+.viewToggle { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--r-md); background: var(--bg-tertiary); }
+.viewToggleBtn { height: 28px; padding: 0 12px; border: 1px solid transparent; border-radius: var(--r-sm); background: none; color: var(--text-secondary); font: inherit; font-size: var(--text-base); font-weight: 500; white-space: nowrap; }
+.viewToggleBtn:hover { color: var(--text-primary); }
+.viewToggleBtnActive { border-color: var(--border); background: var(--bg); color: var(--text-primary); font-weight: 600; }
+
+/* ── Dialog buttons ── */
+.weekModalActions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.weekModalEditBtn, .weekModalSubmit, .weekModalCancel, .weekModalDeleteBtn { display: inline-flex; align-items: center; justify-content: center; height: 34px; padding: 0 14px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg); color: var(--text-primary); font: inherit; font-size: var(--text-base); font-weight: 500; }
+.weekModalCancel:hover { background: var(--bg-tertiary); }
+.weekModalEditBtn, .weekModalSubmit { border-color: transparent; background: var(--accent-fill); color: var(--on-accent); }
+.weekModalEditBtn:hover, .weekModalSubmit:hover { background: color-mix(in oklch, var(--accent-fill) 88%, black); }
+.weekModalDeleteBtn { margin-right: auto; border-color: transparent; padding: 0 10px; background: none; color: var(--danger); }
+.weekModalDeleteBtn:hover { background: color-mix(in oklch, var(--danger) 8%, transparent); }
+.weekModalInfo { padding: 0; background: none; border-radius: 0; }
+
+/* Colour by what it is, not a stripe: study is filled, an event is outlined. */
+.weekViewBlockSoma { border: 1px solid color-mix(in srgb, var(--block) 20%, var(--bg)); background: color-mix(in srgb, var(--block) 18%, var(--bg)); }
+.weekViewBlockGcal { border: 1px solid color-mix(in srgb, var(--block) 45%, var(--border)); background: var(--bg); }
+
+@media (max-width: 780px) {
+  .header { flex-wrap: wrap; padding: 8px; }
+  .headerRight { width: 100%; }
+  .viewToggle { flex: 1; }
+  .viewToggleBtn { flex: 1; padding: 0 4px; justify-content: center; }
+  .filterBar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 8px; }
+  .filterBar > * { flex-shrink: 0; }
+  .weekViewOuter { --week-time-col-width: 44px; }
+}
+/* Two whole chips to a phone's day, rather than two and a slice. */
+@media (max-width: 600px) { .monthGrid .chip:nth-child(n + 3) { display: none; } }
+
+/* ── On the page, like every other page: no box, only the calendar's own lines ── */
+.container { flex: 1; min-height: 0; height: auto; background: none; }
+.header { padding: 0 0 8px; border-bottom: 0; }
+.navArrow:first-child { margin-left: -8px; }
+.filterBar { padding: 0 0 12px; border-bottom: 0; }
+.disconnectBtn { margin-right: -8px; }
+.dayHeaders { border-top: 0; }
+.monthGrid .monthCell:nth-last-child(-n + 7) { border-bottom: 0; }
+.weekViewHeaderRow, .weekViewAllDayRow { background: none; }
+.monthCellOther { background: color-mix(in srgb, var(--bg-tertiary) 35%, transparent); }
+@media (max-width: 780px) { .header, .filterBar { padding: 0 0 8px; } .navArrow:first-child { margin-left: -6px; } }

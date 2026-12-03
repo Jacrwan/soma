@@ -241,7 +241,7 @@
 .submitBtn {
   width: 100%;
   padding: 11px 0;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
   border: none;
   border-radius: 9px;

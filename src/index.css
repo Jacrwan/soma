@@ -7,6 +7,14 @@
   --page-x: 32px;
   --page-top: 28px;
 
+  /* One scale for the app (2026-12-03). Nothing smaller than 11px. */
+  --text-xs: 11px; --text-sm: 12px; --text-base: 13px; --text-md: 14px;
+  --text-lg: 16px; --text-xl: 18px; --text-2xl: 24px; --text-num: 32px;
+  --r-xs: 4px; --r-sm: 6px; --r-md: 8px; --r-lg: 12px; --r-full: 999px;
+  --accent-fill: oklch(55% 0.22 266);
+  --on-accent: oklch(99% 0.003 265);
+  --shadow-pop: 0 8px 28px oklch(15% 0.01 265 / .16);
+  --shadow-modal: 0 16px 48px oklch(15% 0.01 265 / .22);
   --nav-bg: oklch(96% .004 265);
   --nav-border: oklch(90% 0.006 265);
   --nav-text: oklch(42% 0.012 265);
@@ -20,9 +28,10 @@
   --accent-warm: oklch(72% 0.12 52);
   --text-primary: oklch(22% .008 265);
   --text-secondary: oklch(43% .008 265);
-  --text-muted: oklch(55% 0.006 265);
+  --text-muted: oklch(50% 0.006 265);
   --danger: oklch(52% 0.2 25);
-  --success: oklch(52% 0.18 145);
+  --success: oklch(50% 0.16 145);
+  --warn: oklch(50% 0.13 50);
   --subject-1: oklch(55% 0.2 25);
   --subject-2: oklch(57% 0.18 220);
   --subject-3: oklch(57% 0.18 145);
@@ -52,22 +61,24 @@ html[data-theme="dark"] {
    -- Discord's surfaces run about 23% to 35% -- so the steps are visible
    without anything having to be loud. */
 [data-theme="dark"] {
-  --nav-bg: oklch(23% 0.008 265);
+  --nav-bg: oklch(20% 0.008 265);
   --nav-border: oklch(31% 0.009 265);
   --nav-text: oklch(70% 0.014 265);
-  --nav-active: #F0EEE8;
-  --bg: oklch(26% 0.008 265);
-  --bg-secondary: oklch(30% 0.009 265);
-  --bg-tertiary: oklch(35% 0.010 265);
-  --border: oklch(40% 0.011 265);
-  --accent: oklch(62% 0.20 266);
-  --accent-hover: oklch(68% 0.20 266);
+  --nav-active: oklch(94% .004 265);
+  --bg: oklch(27% 0.008 265);
+  --bg-secondary: oklch(23% 0.008 265);
+  --bg-tertiary: oklch(33% 0.010 265);
+  --border: oklch(38% 0.011 265);
+  --accent: oklch(70% 0.16 266);
+  --accent-fill: oklch(52% 0.2 266);
+  --accent-hover: oklch(75% 0.14 266);
   --accent-warm: oklch(75% 0.13 52);
-  --text-primary: #F0EEE8;
+  --text-primary: oklch(94% .004 265);
   --text-secondary: oklch(76% 0.010 265);
-  --text-muted: oklch(64% 0.010 265);
+  --text-muted: oklch(70% 0.010 265);
   --danger: oklch(68% 0.19 25);
   --success: oklch(70% 0.17 145);
+  --warn: oklch(78% 0.12 60);
 }
 
 body {
@@ -83,8 +94,11 @@ body.focus-mode {
   color: oklch(88% 0.005 265);
 }
 
+/* The keyboard's ring, the same on everything. */
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
 button { cursor: pointer; font-family: inherit; }
-input, textarea { font-family: inherit; }
+input, textarea, select { font-family: inherit; letter-spacing: inherit; }
 
 ::-webkit-scrollbar { width: 4px; }
 ::-webkit-scrollbar-track { background: transparent; }

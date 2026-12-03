@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import TaskDetail from './TaskDetail';
 import { deadlineOf } from '../../lib/taskDetails';
-import { GripVertical, Pin, PinOff, ChevronDown, ChevronRight, Plus } from 'lucide-react';
+import { GripVertical, Pin, PinOff, ChevronDown, ChevronRight, Plus, Minus } from 'lucide-react';
 import { storage } from '../../lib/storage';
 import { dateAt, localDate, readPlan, setTaskStatus, type Snapshot } from '../DashboardV2/liveData';
 import { clearFutureSittings, lastSchedule, setSittingPinned, tasksFrom, TASKS_CHANGED, type RescheduleResult, type TaskInfo } from '../../lib/taskSchedule';
@@ -13,6 +13,7 @@ import type { Todo } from '../../types';
 import { SkeletonBlock, SkeletonPage } from '../UI/Skeleton';
 import { matches, placeTodo, readFilter, saveFilter, statusOf, tagsOf, undatedRows, type ListFilter, type ListRow, type ListTag } from '../../lib/taskList';
 import PageHeader from '../shared/PageHeader';
+import ui from '../shared/ui.module.css';
 import frame from '../shared/PageHeader.module.css';
 import styles from './TasksTab.module.css';
 import WhatChanged from '../DashboardV2/WhatChanged';
@@ -144,26 +145,26 @@ export default function TasksTab({ userId }: { userId: string }) {
 
   return (
     <div className={frame.frame}>
-      <PageHeader title="Tasks" description="Soma fits these into your open study time before they’re due, and moves one when you miss it. The top of the list goes first; drag to change the order.">
-        <button type="button" className={styles.addButton} data-tour="tasks" onClick={() => setAdding(true)}><Plus size={15} /> Add task</button>
+      <PageHeader title="Tasks" description="Soma fits these in before they’re due. Drag to change what goes first.">
+        <button type="button" className={ui.primary} data-tour="tasks" onClick={() => setAdding(true)}><Plus size={15} /> Add task</button>
       </PageHeader>
 
-      <div className={styles.filters} role="group" aria-label="Filter tasks">
-        <label>Course <select value={filter.course} onChange={e => setFilter({ ...filter, course: e.target.value })}>
+      <div className={ui.filters} role="group" aria-label="Filter tasks">
+        <select className={ui.select} aria-label="Course" value={filter.course} onChange={e => setFilter({ ...filter, course: e.target.value })}>
           <option value="all">All courses</option>
           {subjects.filter(sb => sb.name !== 'Personal commitments').map(sb => <option key={sb.id} value={sb.id}>{sb.name}</option>)}
           <option value="personal">Personal</option>
-        </select></label>
-        <label>Status <select value={filter.status} onChange={e => setFilter({ ...filter, status: e.target.value as ListFilter['status'] })}>
-          <option value="all">All</option><option value="scheduled">Scheduled</option><option value="none">No time yet</option><option value="missed">Missed</option>
-        </select></label>
-        <label>Type <select value={filter.type} onChange={e => setFilter({ ...filter, type: e.target.value as ListFilter['type'] })}>
-          <option value="all">All</option><option value="single">Single</option><option value="multi-step">Multi-step</option><option value="multi-session">Multi-session</option>
-        </select></label>
-        <label>Due date <select value={filter.due} onChange={e => setFilter({ ...filter, due: e.target.value as ListFilter['due'] })}>
-          <option value="all">Any</option><option value="dated">Has a due date</option><option value="undated">No due date</option>
-        </select></label>
-        {filtered && <button type="button" className={styles.link} onClick={() => setFilter({ course: 'all', status: 'all', type: 'all', due: 'all' })}>Clear filters</button>}
+        </select>
+        <select className={ui.select} aria-label="Status" value={filter.status} onChange={e => setFilter({ ...filter, status: e.target.value as ListFilter['status'] })}>
+          <option value="all">Any status</option><option value="scheduled">Scheduled</option><option value="none">No time yet</option><option value="missed">Missed</option>
+        </select>
+        <select className={ui.select} aria-label="Type" value={filter.type} onChange={e => setFilter({ ...filter, type: e.target.value as ListFilter['type'] })}>
+          <option value="all">Any type</option><option value="single">Single</option><option value="multi-step">Multi-step</option><option value="multi-session">Multi-session</option>
+        </select>
+        <select className={ui.select} aria-label="Due date" value={filter.due} onChange={e => setFilter({ ...filter, due: e.target.value as ListFilter['due'] })}>
+          <option value="all">Any due date</option><option value="dated">Has a due date</option><option value="undated">No due date</option>
+        </select>
+        {filtered && <button type="button" className={ui.textBtn} onClick={() => setFilter({ course: 'all', status: 'all', type: 'all', due: 'all' })}>Clear filters</button>}
       </div>
 
       <div className={styles.live} aria-live="polite">
@@ -172,8 +173,8 @@ export default function TasksTab({ userId }: { userId: string }) {
         {busy && <p className={styles.status}>Scheduling…</p>}
       </div>
 
-      {filter.due !== 'undated' && <h2 className={styles.section}>With a due date</h2>}
-      {filter.due === 'undated' ? null : !tasks.length ? <p className={styles.empty}>{filtered ? 'No tasks with a due date match these filters.' : 'No tasks with a due date yet. Add one with + Add task.'}</p> : (
+      {filter.due !== 'undated' && <div className={ui.sectionHead}><h2>With a due date</h2>{tasks.length > 0 && <span className={ui.count}>{tasks.length}</span>}</div>}
+      {filter.due === 'undated' ? null : !tasks.length ? <p className={styles.empty}>{filtered ? 'No tasks with a due date match these filters.' : 'No tasks with a due date yet. Add one with Add task.'}</p> : (
         <ol className={styles.list} aria-label="Tasks, most important first" onDragOver={e => e.preventDefault()}>
           {tasks.map((t, i) => {
             const subject = subjectOf(t);
@@ -212,13 +213,13 @@ export default function TasksTab({ userId }: { userId: string }) {
                     <span className={styles.meta}>{tagPills(rowOf(t).tags)}{subject?.name ?? 'Personal'} · {t.todo.myDue ? 'Due for you' : 'Due'} {dueLabel(deadlineOf(t.todo)!, timeFormat)}{t.todo.steps?.length ? ` · ${t.todo.steps.length} ${t.todo.steps.length === 1 ? 'step' : 'steps'}` : ''}</span>
                   </div>
                   <div className={styles.left} role="group" aria-label={`Time for ${t.todo.text}`}>
-                    <button type="button" disabled={busy || t.total <= 15 || !!t.todo.steps?.length} aria-label={`30 minutes less for ${t.todo.text}`} onClick={() => void setTotal(t, t.total - 30)}>−</button>
+                    <button type="button" disabled={busy || t.total <= 15 || !!t.todo.steps?.length} aria-label={`30 minutes less for ${t.todo.text}`} onClick={() => void setTotal(t, t.total - 30)}><Minus size={13}/></button>
                     <span title={t.basis ? `Soma's guess: ${t.basis}` : `${hours(t.total)} in all`}>{t.left ? `${hours(t.left)} left` : 'Covered'}</span>
-                    <button type="button" disabled={busy || !!t.todo.steps?.length} aria-label={`30 minutes more for ${t.todo.text}`} onClick={() => void setTotal(t, t.total + 30)}>+</button>
+                    <button type="button" disabled={busy || !!t.todo.steps?.length} aria-label={`30 minutes more for ${t.todo.text}`} onClick={() => void setTotal(t, t.total + 30)}><Plus size={13}/></button>
                   </div>
                   <div className={styles.next}>
                     {!t.managed ? <button type="button" className={styles.link} disabled={busy} onClick={() => void setManaged(t, true)}>Schedule</button>
-                      : next ? <span>Next: {whenLabel(next.start, timeFormat)}</span>
+                      : next ? <span>{whenLabel(next.start, timeFormat)}</span>
                       : t.left ? <span className={styles.muted}>Waiting for open time</span> : <span className={styles.muted}>Nothing left to place</span>}
                     {short > 0 && <span className={styles.risk}>{hours(short)} doesn’t fit{finishBy ? ` by ${finishBy.toLocaleDateString(undefined, { weekday: 'short' })}` : ''}</span>}
                   </div>
@@ -233,12 +234,12 @@ export default function TasksTab({ userId }: { userId: string }) {
                         <li key={s.id}>
                           <span>{whenLabel(s.start, timeFormat)} – {formatClock(hm(s.end), timeFormat)}{s.stepId && t.todo.steps?.find(x => x.id === s.stepId) ? ` · ${t.todo.steps.find(x => x.id === s.stepId)!.title}` : ''}</span>
                           <span className={styles.muted}>{hours(Math.round((+s.end - +s.start) / 60000))}{s.started ? ' · started' : ''}</span>
-                          <button type="button" className={styles.pin} disabled={busy} aria-pressed={s.pinned} aria-label={s.pinned ? 'Unpin this sitting' : 'Pin this sitting so it never moves'} title={s.pinned ? 'Pinned: Soma won’t move it' : 'Pin so Soma won’t move it'} onClick={() => void pin(s.id, !s.pinned)}>
+                          <button type="button" className={styles.pin} disabled={busy} aria-pressed={s.pinned} aria-label={s.pinned ? 'Unpin this block' : 'Pin this block so it never moves'} title={s.pinned ? 'Pinned: Soma won’t move it' : 'Pin so Soma won’t move it'} onClick={() => void pin(s.id, !s.pinned)}>
                             {s.pinned ? <Pin size={13} /> : <PinOff size={13} />}{s.pinned ? 'Pinned' : 'Pin'}
                           </button>
                         </li>
                       ))}
-                    </ul> : <p className={styles.muted}>No sittings ahead.</p>}
+                    </ul> : <p className={styles.muted}>No study blocks ahead.</p>}
                     <p className={styles.detailFoot}>
                       {hours(t.total)} in all{t.logged ? ` · ${hours(t.logged)} logged` : ''}{t.basis ? ` · Soma's guess (${t.basis})` : ''}
                       {t.managed && <> · <button type="button" className={styles.link} disabled={busy} onClick={() => void setManaged(t, false)}>Stop scheduling</button></>}
@@ -254,7 +255,7 @@ export default function TasksTab({ userId }: { userId: string }) {
         </ol>
       )}
       {filter.due !== 'dated' && <>
-        <h2 className={styles.section}>No due date</h2>
+        <div className={ui.sectionHead}><h2>No due date</h2>{undated.length > 0 && <span className={ui.count}>{undated.length}</span>}</div>
         {!undated.length ? <p className={styles.empty}>{filtered ? 'Nothing here matches these filters.' : 'Work you take off the calendar, and to-dos with no due date, wait here.'}</p> : (
           <ul className={styles.list} aria-label="Tasks with no due date">
             {undated.map(r => {
@@ -262,15 +263,14 @@ export default function TasksTab({ userId }: { userId: string }) {
               return (
                 <li key={r.todo.id} className={styles.row}>
                   <div className={styles.rowMain}>
-                    <span className={styles.handle} aria-hidden="true" />
                     <input type="checkbox" className={styles.check} aria-label={`Done: ${r.todo.text}`} disabled={busy} onChange={() => void act(async () => { await setTaskStatus(userId, snapshot, r.todo, 'done'); }, `Done: “${r.todo.text}”.`)} />
                     <span className={styles.dot} style={{ background: subject?.color ?? 'var(--text-muted)' }} />
                     <div className={styles.info}>
                       <button type="button" className={styles.title} aria-label={`Details: ${r.todo.text}`} onClick={() => setDetails(r.todo)}>{r.todo.text}</button>
-                      <span className={styles.meta}>{tagPills(r.tags)}{subject?.name ?? 'Personal'} · <span className={r.status.kind === 'missed' ? styles.risk : undefined}>{statusText(r)}</span></span>
+                      <span className={styles.meta}>{tagPills(r.tags)}{subject?.name ?? 'Personal'}{r.status.kind !== 'scheduled' && <> · <span className={r.status.kind === 'missed' ? styles.risk : undefined}>{statusText(r)}</span></>}</span>
                     </div>
                     <div className={styles.next}>
-                      {r.status.kind === 'scheduled' ? <span>Next: {whenLabel(r.status.at, timeFormat)}</span>
+                      {r.status.kind === 'scheduled' ? <span>{whenLabel(r.status.at, timeFormat)}</span>
                         : <button type="button" className={styles.link} disabled={busy} aria-label={`Schedule ${r.todo.text}`} onClick={() => void act(async () => {
                           const minutes = r.todo.estimatedMinutes || lengthGuess(r.todo.text, r.todo.subjectId);
                           const at = await placeTodo(userId, r.todo, minutes);

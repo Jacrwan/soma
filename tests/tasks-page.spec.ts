@@ -69,7 +69,7 @@ test('Tasks: adding a task places its sittings right away, before it is due', as
   const row = page.getByRole('listitem').filter({ hasText: 'Essay draft' });
   await expect(row).toBeVisible();
   // Today is already planned: new work starts tomorrow, not in today's open time.
-  await expect(row.getByText(/^Next: Tomorrow/)).toBeVisible();
+  await expect(row.getByText(/^Tomorrow/)).toBeVisible();
   const todo = state.tables.todos.find(t => t.text === 'Essay draft')!;
   expect(todo).toMatchObject({ auto_schedule: true, estimated_minutes: 120, due_date: `${dateOf(4)}T23:59` });
   const sittings = state.tables.todo_sessions.filter(s => s.todo_id === todo.id);
@@ -555,7 +555,7 @@ test('Tasks lists work with no due date, where each stands, with tags and a filt
   const undated = page.getByRole('list', { name: 'Tasks with no due date' });
   await expect(undated.getByRole('listitem').filter({ hasText: 'Reading: Chapter 5' })).toContainText('Missed Sun');
   await expect(undated.getByRole('listitem').filter({ hasText: 'Clean up notes' })).toContainText('No time yet');
-  await expect(undated.getByRole('listitem').filter({ hasText: 'Flashcards' })).toContainText('Scheduled Tomorrow');
+  await expect(undated.getByRole('listitem').filter({ hasText: 'Flashcards' })).toContainText('Tomorrow');
   await expect(undated.getByRole('listitem').filter({ hasText: 'Flashcards' })).toContainText('Multi-session');
   await expect(page.getByRole('listitem').filter({ hasText: 'Essay draft' })).toContainText('Multi-step');
   await expect(page.getByText('Very old to-do')).toHaveCount(0);
@@ -579,5 +579,5 @@ test('Schedule it puts work with no time in the first open slot', async ({ page 
   await page.goto('/tasks');
   await page.getByRole('button', { name: 'Schedule Clean up notes' }).click();
   await expect.poll(() => state.tables.todo_sessions.find(s => s.todo_id === 'notes')?.start_time).toBe(at(0, '09:00'));
-  await expect(page.getByRole('list', { name: 'Tasks with no due date' })).toContainText('Scheduled Today');
+  await expect(page.getByRole('list', { name: 'Tasks with no due date' })).toContainText('Today');
 });

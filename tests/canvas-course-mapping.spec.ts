@@ -148,6 +148,6 @@ test('What changed: an announcement sits under its course, by the student\'s nam
   await expect(region).toContainText('Midterm room change');
   const row = region.getByRole('listitem');
   // The kind of change first, then the course, then the announcement.
-  expect((await row.innerText()).split('\n').map(s => s.trim()).filter(Boolean)).toEqual(['Announcement', 'Translation', 'Midterm room change']);
+  expect((await row.innerText()).split('\n').map(s => s.trim()).filter(Boolean)).toEqual(['Midterm room change', 'Translation · Announcement']);
   await expect(row.locator('span[style*="background"]')).toHaveCSS('background-color', 'rgb(171, 71, 188)');
 });

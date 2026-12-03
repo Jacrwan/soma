@@ -9,12 +9,12 @@
 
 .input {
   width: 100%;
-  font-size: 14px;
+  font-size: var(--text-md);
   font-family: inherit;
   color: var(--text-primary);
   background: var(--bg-secondary);
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: var(--r-md);
   padding: 10px 36px 10px 14px;
   outline: none;
   transition: border-color 0.15s;
@@ -35,10 +35,10 @@
   width: 24px;
   height: 24px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--text-muted);
-  font-size: 18px;
+  font-size: var(--text-xl);
   line-height: 1;
   cursor: pointer;
 }
@@ -58,7 +58,7 @@
   overflow-y: auto;
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--r-lg);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
 }
 
@@ -68,25 +68,25 @@
   justify-content: space-between;
   gap: 12px;
   padding: 9px 10px;
-  border-radius: 7px;
+  border-radius: var(--r-sm);
   cursor: pointer;
 }
 
 .optionActive { background: var(--bg-tertiary); }
 
 .optionName {
-  font-size: 14px;
+  font-size: var(--text-md);
   color: var(--text-primary);
 }
 
 .optionCountry {
   flex-shrink: 0;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--text-muted);
 }
 
 .note {
   padding: 10px;
-  font-size: 13px;
+  font-size: var(--text-base);
   color: var(--text-muted);
 }

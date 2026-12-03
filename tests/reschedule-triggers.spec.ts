@@ -87,7 +87,7 @@ test('two tabs opening Tasks at once place a new task once, not twice', async ({
   }, { slowSessions: 1500 });
   const a: Page = await context.newPage(), b: Page = await context.newPage();
   await Promise.all([a.goto('/tasks'), b.goto('/tasks')]);
-  for (const p of [a, b]) await expect(p.getByRole('listitem').filter({ hasText: 'Essay draft' }).getByText(/^Next:/)).toBeVisible({ timeout: 15_000 });
+  for (const p of [a, b]) await expect(p.getByRole('listitem').filter({ hasText: 'Essay draft' }).getByText(/^(Today|Tomorrow|[A-Z][a-z]{2}, [A-Z][a-z]{2} \d+),? \d+:\d\d/)).toBeVisible({ timeout: 15_000 });
   // Both tabs have run (each schedules on load); give a late write time to land.
   await a.waitForTimeout(1000);
   expect(state.tables.todo_sessions.filter(s => s.todo_id === 'essay')).toHaveLength(1);

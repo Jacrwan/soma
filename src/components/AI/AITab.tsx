@@ -1,3 +1,4 @@
+import { Plus } from 'lucide-react';
 import { deepSyncStatus } from '../../lib/canvasExtension';
 import { useState, useRef, useEffect, useMemo } from 'react';
 import DOMPurify from 'dompurify';
@@ -110,7 +111,8 @@ function formatMessage(content: string): string {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/\*\*(.+?)\*\*/gs, '<strong>$1</strong>');
+    .replace(/\*\*(.+?)\*\*/gs, '<strong>$1</strong>')
+    .replace(/^[-*] /gm, '• ');
   // Split on paragraph breaks (2+ newlines), wrap each in <p>, convert remaining \n to <br>
   const html = escaped
     .split(/\n{2,}/)
@@ -630,7 +632,7 @@ export default function AITab() {
 
   if (subscription.status === 'loading') {
     return (
-      <SkeletonPage label="Loading Soma…"><div className={`${frame.frame} ${frame.fill}`}><PageHeader title="Ask Soma" description="Plan, move, check off or ask about anything. Nothing changes until you accept it."/><div className={`${frame.panel} ${styles.layout}`}>
+      <SkeletonPage label="Loading Soma…"><div className={`${frame.frame} ${frame.fill}`}><PageHeader title="Ask Soma" description="Plan, move, check off or ask about anything. Nothing changes until you accept it."/><div className={styles.layout}>
         <div className={styles.sidebar}>
           <div className={styles.sidebarHeader}>
             <SkeletonBlock width={60} height={13} />
@@ -662,11 +664,11 @@ export default function AITab() {
   return (
     <div className={`${frame.frame} ${frame.fill}`}>
     <PageHeader title="Ask Soma" description="Plan, move, check off or ask about anything. Nothing changes until you accept it."/>
-    <div className={`${frame.panel} ${styles.layout}`}>
+    <div className={styles.layout}>
       {/* ── Sidebar ─────────────────────────────────────────────────────── */}
       <div className={styles.sidebar}>
         <div className={styles.sidebarHeader}>
-          <button className={styles.newChatBtnFull} onClick={newChat}>+ New Chat</button>
+          <button className={styles.newChatBtnFull} onClick={newChat}><Plus size={14} strokeWidth={1.75}/>New chat</button>
         </div>
 
         <div className={styles.sessionList}>

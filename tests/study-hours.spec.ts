@@ -148,7 +148,7 @@ test('Scheduling has study hours, placing and sittings together, and one Save ke
   await page.goto('/settings');
   await expect(page.getByRole('button', { name: 'Study hours' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Scheduling' }).click();
-  for (const h of ['Study hours', 'Hours by day', 'Placing your work', 'Sittings']) await expect(page.getByRole('heading', { name: h, exact: true })).toBeVisible();
+  for (const h of ['Study hours', 'Hours by day', 'Placing your work', 'Study blocks']) await expect(page.getByRole('heading', { name: h, exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCount(1);
   await page.getByLabel('Smallest piece (min)').fill('25');
   await page.getByRole('group', { name: 'Finish' }).getByRole('button', { name: '2 days early' }).click();

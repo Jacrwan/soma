@@ -1,3 +1,4 @@
+import { toneOf } from './liveData';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { buildBrief } from '../../lib/brief';
@@ -58,8 +59,8 @@ export default function DailyBrief({ today, coming, overdue, done, worked }: {
   // A part with nothing in it isn't shown (owner, 2026-12-03).
   const part = (title: string, rows: Row[]) => rows.length > 0 && <div className={styles.briefPart} role="group" aria-label={title}>
     <h3>{title}</h3>
-    <ul>{rows.slice(0, SHOWN).map(r => <li key={r.key}><button type="button" onClick={() => navigate('/deadlines')}>
-      <i aria-hidden="true" style={r.color ? { background: r.color } : undefined}/><span>{r.title}</span><small>{r.meta}</small>
+    <ul>{rows.slice(0, SHOWN).map(r => <li key={r.key} className={r.color ? styles[toneOf(r.color)] : undefined}><button type="button" onClick={() => navigate('/deadlines')}>
+      <i aria-hidden="true"/><span>{r.title}</span><small>{r.meta}</small>
     </button></li>)}</ul>
     {rows.length > SHOWN && <button type="button" className={styles.briefMore} onClick={() => navigate('/deadlines')}>{rows.length - SHOWN} more</button>}
   </div>;
