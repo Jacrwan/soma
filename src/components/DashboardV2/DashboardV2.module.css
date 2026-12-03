@@ -921,3 +921,12 @@
 .headerTools .clock{width:auto;padding:0 10px 0 0}
 .page .editorButtons button[type=submit]{border-color:transparent;background:var(--accent-fill);color:var(--on-accent)}
 .panelAside>*{padding-bottom:64px}
+/* The check comes before Focus, so Focus sits against the length whether or not the check is out. */
+.page .row .rowActs [aria-label^="Complete:"],.row.cell[data-next] .rowCheck{order:-1}
+/* Hovering a half fills it, however tall the other one is. */
+.lanes>div{display:flex;flex-direction:column}
+.lanes>div>.cell:only-child{flex:1;align-content:flex-start}
+.cell .rowLen{min-width:0}
+@container(min-width:300px){.row.cell .rowBody{align-self:center}.row.cell .rowDot{align-self:center;margin:0}}
+@container(min-width:300px){.row.cell:has(.dueWords,.movedNote) .rowDot{align-self:flex-start;margin-top:7px}.row.cell:has(.dueWords,.movedNote) .rowBody{align-self:flex-start}}
+@container(min-width:300px){.row.cell[data-next]{align-items:center}}

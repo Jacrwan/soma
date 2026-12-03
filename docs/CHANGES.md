@@ -12,6 +12,7 @@ still needed.
 ## 2026-12-03 — UI pass from the owner's notes (branch ui-feedback)
 
 - Plan rows: Focus and check, then the length, then the pin, all on the row's middle. Overlapping halves use the same parts in the same places when 300px or wider.
+- The check is left of Focus, so Focus sits against the length at rest. Hovering half of an overlap fills that half.
 - Any block, due item or Plan it opens as the right-side panel (panelAside) from the plan too; nothing in the grid moves. Its bottom buttons: remove left, save right, one gap.
 - Loose ends: due Canvas work offers Schedule it (opens Plan it) in place of Start focus; opening or moving between them scrolls the plan to its end.
 - Next 7 days: the day's grey box reaches the +; blocks tilt on hover and while dragged.
