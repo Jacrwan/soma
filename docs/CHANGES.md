@@ -9,6 +9,10 @@ still needed.
 
 ---
 
+## 2026-12-03 — Only the server writes subscriptions
+
+- subscriptions_lock_migration.sql, run on production 2026-12-03: drops leftover student write rules on `subscriptions` and revokes writes. The app never used them.
+
 ## 2026-12-03 — UI pass from the owner's notes (branch ui-feedback)
 
 - Plan rows: Focus and check, then the length, then the pin, all on the row's middle. Overlapping halves use the same parts in the same places when 300px or wider.
