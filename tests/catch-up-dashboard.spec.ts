@@ -102,7 +102,7 @@ test('Catch up is a loose end, with no "Plan my day" (2026-12-03), and opens ins
   await expect(page.getByRole('heading', { name: 'Today’s plan' })).toBeVisible();
 });
 
-test('yesterday’s leftovers are loose ends: "It’s done" checks off, "Add" adds the rest', async ({ page }) => {
+test('what was started yesterday and not checked off is planned again today, with nothing to answer', async ({ page }) => {
   const T = (id: string, text: string, m: number) => ({ id, user_id: account.id, text, subject_id: 'math', status: 'nothing', date: dateOf(-1), estimated_minutes: m });
   const L = (id: string, text: string, min: number, from: string, to: string) => ({ id, user_id: account.id, subject_id: 'math', task_text: text, duration_seconds: min * 60, date: dateOf(-1), start_time: at(-1, from), end_time: at(-1, to) });
   const state = await setup(page, {
@@ -114,19 +114,12 @@ test('yesterday’s leftovers are loose ends: "It’s done" checks off, "Add" ad
     timer_sessions: [L('log1', 'HW 4', 40, '15:00', '15:40'), L('log2', 'Quiz prep', 25, '17:00', '17:25')],
   });
   await page.goto('/dashboard');
-  const rows = page.getByRole('group', { name: 'Loose end' });
-  await looseEnd(page, page.getByRole('button', { name: 'Add 20 min for HW 4' }));
-  await expect(rows).toContainText('ou put in 40 min on HW 4; about 20 min is left.');
-  await looseEnd(page, page.getByRole('button', { name: 'It’s done: Quiz prep' }));
-  await expect(rows).toContainText('ou put in 25 min on Quiz prep, nearly all of the 30 min planned. It’s still open.');
+  // What's left is planned today, by itself; nothing asks (carryOver.ts).
+  await expect.poll(() => state.tables.todo_sessions.filter(x => x.date === dateOf(0)).map(x => [x.todo_id, +new Date(String(x.end_time)) - +new Date(String(x.start_time))]).sort()).toEqual([['hw4', 20 * 60_000], ['quiz', 15 * 60_000]]);
+  await expect(page.getByText(/The rest of \w{3} 3:00 PM/).first()).toBeVisible();
+  await page.waitForTimeout(800);
+  await expect(page.getByRole('button', { name: /loose end/ })).toHaveCount(0);
   expect(state.tables.todos.every(t => t.status === 'nothing')).toBe(true);
-  await rows.getByRole('button', { name: 'It’s done: Quiz prep' }).click();
-  await expect.poll(() => state.tables.todos.find(t => t.id === 'quiz')?.status).toBe('done');
-  await (await looseEnd(page, page.getByRole('button', { name: 'Add 20 min for HW 4' }))).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Added 20 min for “HW 4”.' })).toBeVisible();
-  expect(state.tables.todos.find(t => t.id === 'hw4')?.status).toBe('nothing');
-  const rest = state.tables.todos.find(t => t.text === 'HW 4' && t.id !== 'hw4');
-  expect(state.tables.todo_sessions.find(s => s.todo_id === rest!.id)).toMatchObject({ date: dateOf(0), start_time: at(0, '09:00'), end_time: at(0, '09:20') });
 });
 
 // 2026-11-20: a missed block went to Sunday because today was full of old
@@ -157,7 +150,7 @@ test('Catch-Up moves lower-priority work aside for what was missed, and saves bo
 });
 
 // 2026-12-02: one homework in three blocks was three rows.
-test('work logged yesterday is one row, isn’t sent as "didn’t happen", and "It’s done" checks every block off', async ({ page }) => {
+test('one homework in two blocks yesterday, unfinished, goes on as one block', async ({ page }) => {
   const parts = ['a', 'b'].map(id => ({ id, user_id: account.id, text: 'HW 4', subject_id: 'math', status: 'nothing', date: dateOf(-1) }));
   const state = await setup(page, {
     todos: parts,
@@ -168,14 +161,9 @@ test('work logged yesterday is one row, isn’t sent as "didn’t happen", and "
     timer_sessions: [{ id: 'log1', user_id: account.id, subject_id: 'math', task_text: 'HW 4', duration_seconds: 150 * 60, date: dateOf(-1), start_time: at(-1, '13:00'), end_time: at(-1, '15:30') }],
   });
   await page.goto('/dashboard');
-  const rows = page.getByRole('group', { name: 'Loose end' });
-  await looseEnd(page, page.getByRole('button', { name: 'It’s done: HW 4' }));
-  await expect(rows).toContainText('ou put in 2h 30m on HW 4, of 1h 40m planned. It’s still open.');
-  await expect(rows.getByRole('button', { name: /^It’s done/ })).toHaveCount(1);
-  await expect(rows.getByRole('button', { name: 'Add 30 min for HW 4' })).toBeVisible();
-  await page.waitForTimeout(1600);
-  await expect(page.getByRole('button', { name: 'Plan my day' })).toHaveCount(0);
-  await rows.getByRole('button', { name: 'It’s done: HW 4' }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Checked off “HW 4”.' })).toBeVisible();
-  expect(state.tables.todos.map(t => t.status)).toEqual(['done', 'done']);
+  // One name in one course is one piece of work: it goes on once, not once per block.
+  await expect.poll(() => state.tables.todo_sessions.filter(x => x.date === dateOf(0)).length).toBe(1);
+  await page.waitForTimeout(800);
+  expect(state.tables.todo_sessions.filter(x => x.date === dateOf(0))).toHaveLength(1);
+  await expect(page.getByRole('button', { name: /loose end/ })).toHaveCount(0);
 });

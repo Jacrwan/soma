@@ -19,6 +19,8 @@ import { askSoma, applyProposal, applyAll, dismissProposal, type ApplyOptions } 
 import { pinBlock, pinKey, pinnedKeys } from '../../lib/pinnedBlocks';
 import { loadDayVersions, loadKept, pushVersion, saveDayVersions, saveKept, type DayVersion } from '../../lib/dayVersions';
 import type { LooseEnd } from './LooseEnds';
+import BeforeThis from './BeforeThis';
+import { carriedFrom, carriedTo, carryId, workedBefore } from '../../lib/carryOver';
 import DailyBrief from './DailyBrief';
 import PlanPreview, { useMoves } from './PlanPreview';
 import { canUndo, changesToday, moveOf, noteOf, shortenTo, stuckReason, whenWords } from '../../lib/planPreview';
@@ -37,7 +39,8 @@ import { clockOf, rangeOf, windowOf } from '../../lib/clockRange';
 const DUMP_DAYS = 14;
 import { dashboardDayFor } from '../../lib/calendarView';
 import { coveredBy, finishThrough, rangeLabel, renameLoggedTime, retitle } from '../../lib/courseItems';
-import { acceptAhead, clearFutureSittings, declineAhead, setSittingDone, setSittingPinned, type AheadOffer, type RescheduleResult } from '../../lib/taskSchedule';
+import { supabase } from '../../lib/supabase';
+import { acceptAhead, clearFutureSittings, declineAhead, firstOpen, setSittingDone, setSittingPinned, type AheadOffer, type RescheduleResult } from '../../lib/taskSchedule';
 import { reschedule, rescheduleState, rescheduleTasks, RESCHEDULED, RESCHEDULED_ELSEWHERE } from '../../lib/reschedule';
 import { checkMoveAt } from '../../lib/placementRules';
 import { dueMoment, isManaged } from '../../lib/taskScheduler';
@@ -420,6 +423,9 @@ export default function LiveDashboard({userId}:{userId:string}) {
   const focusing=(b:Snapshot['blocks'][number])=>!!timer.activeSession && b.subjectId===timer.activeSession.subject.id && b.title===timer.activeSession.task;
   const missed=snapshot.blocks.filter(b=>b.sitting && b.day===0 && !!b.time && b.state==='Planned' && !(b.focusedSeconds??0) && !focusing(b) && rangeOf(b.time)[1]<=minute).map(b=>String(b.id));
   if(missed.some(id=>!missedSeen.current.has(id))){for(const id of missed)missedSeen.current.add(id);runSchedule(0,'missed');}
+  // Started and not checked off, its time just over: what's left is planned again (carryOver.ts).
+  const unfinished=snapshot.blocks.filter(b=>b.sessionId && b.day===0 && !!b.time && b.state!=='Completed' && (b.focusedSeconds??0)>0 && !focusing(b) && rangeOf(b.time)[1]<=minute && !carriedTo(snapshot.sessions.find(s=>s.id===b.sessionId) ?? {id:'',todoId:''},snapshot.sessions)).map(b=>`rest:${b.id}`);
+  if(unfinished.some(id=>!missedSeen.current.has(id))){for(const id of unfinished)missedSeen.current.add(id);runSchedule(0,'unfinished');}
   if(!planToday(held(snapshot.blocks),nowMinutes(),windowEnd,reclaimOpts(),snapshot.items).moved.length)return;
   // The moves themselves run in the reschedule queue, on the plan as read when their turn comes.
   await reschedule({kind:'reclaim',userId,reason:'missed-today',run:async()=>{
@@ -467,6 +473,8 @@ export default function LiveDashboard({userId}:{userId:string}) {
    }});
    if(!ranLong)await setTaskStatus(userId,fresh,todo,state==='Completed' ? 'done' : state==='Partially completed' ? 'in_progress' : 'nothing');
    await storage.fetchAllTodos();await reload();
+   // What carries on from it comes off the plan, or goes back on (carryOver.ts).
+   if(block.sessionId && fresh.sessions.filter(s=>s.todoId===todo.id).length>1)runSchedule(300);
   }
   catch(e){setError(e instanceof Error ? e.message : 'Could not save completion.');throw e;}finally{writing.current=false;setBusy(false);}
  }
@@ -692,11 +700,48 @@ export default function LiveDashboard({userId}:{userId:string}) {
  const guessLength=(text:string,subjectId?:string)=>{const sb=snapshot.subjects.find(x=>x.id===subjectId);return sb ? planEstimate({key:'detail',title:text,subject:sb.name,subjectId:sb.id,color:'',due:''},snapshot.history).minutes : 60;};
  const pulseDays=Array.from({length:7},(_,i)=>snapshot.history.filter(h=>h.date===localDate(dateAt(origin,i-6))).reduce((n,h)=>n+Math.max(0,h.duration_seconds||0),0));
  const todayChanges=changesToday(changed,new Date());
+ // Moved on from something not checked off: asked once, in the Focus card.
+ const askedKey=`soma_focus_asked:${userId}`,asked=(()=>{try{return JSON.parse(localStorage.getItem(askedKey) ?? '[]') as string[];}catch{return [];}})();
+ const answerId=(id:string)=>{try{localStorage.setItem(askedKey,JSON.stringify([...asked,id].slice(-50)));}catch{ /* asked again next time */ }};
+ const before0=workedBefore({sessions:snapshot.sessions,todos:snapshot.todos,logs:snapshot.history,live:timer.activeSession ? {subjectId:timer.activeSession.subject.id,task:timer.activeSession.task} : null,since:+dateAt(origin,-1)});
+ const before=before0 && !asked.includes(before0.session.id) ? before0 : null;
+ async function answerBefore(done:boolean,minutes?:number){
+  if(!before0)return;
+  if(writing.current||reclaimLock.current)throw new Error('Please wait for the current save to finish.');
+  writing.current=true;
+  try{
+   const fresh=await readPlan(userId,origin,rangeRef.current,7);
+   const todo=fresh.todos.find(t=>t.id===before0.todo.id);
+   if(!todo)throw new Error('That task is gone. Refresh your plan.');
+   if(done){
+    if(isManaged(todo,storage.getSomaSettings().schedule?.autoImported ?? true,localDate(origin)))await setSittingDone(userId,fresh,todo,before0.session.id,true);
+    else await setTaskStatus(userId,fresh,todo,'done');
+   }else if(minutes){
+    // How much more, said: the block that carries on takes that length, where it fits.
+    const next=fresh.sessions.find(x=>x.id===carryId(before0.session.id) && x.todoId===todo.id);
+    if(next && !next.doneAt){
+     const at=firstOpen(userId,{...fresh,blocks:fresh.blocks.filter(b=>b.sessionId!==next.id)},origin,minutes);
+     if(!at)throw new Error(`No open time for ${minutes} min in the next week.`);
+     const {error}=await supabase.from('todo_sessions').update({date:localDate(at.start),start_time:at.start.toISOString(),end_time:at.end.toISOString()}).eq('id',next.id).eq('user_id',userId);
+     if(error)throw new Error(error.message);
+    }
+   }
+   answerId(before0.session.id);
+   await storage.fetchAllTodos();await reload();
+  }finally{writing.current=false;}
+  runSchedule(300);
+ }
  const liveMove=(b:PlanBlock)=>b.time ? moveOf(todayChanges,String(b.id),(()=>{const d=dateAt(origin,b.day);d.setHours(0,rangeOf(b.time)[0],0,0);return d;})()) : undefined;
  return <CatchUp key={localDate(origin)} onTasks={()=>navigate('/tasks')} userId={userId} origin={origin} onApply={applyBatch}>{slots=><><div className={styles.liveNotice} aria-live="polite">{error && <p role="alert">{error} <button disabled={busy} onClick={()=>{setError('');void reload().catch(e=>setError(e.message));}}>Refresh plan</button></p>}{snapshot.calendarError && <p role="alert">{snapshot.calendarError}</p>}{busy && <span>Saving your plan…</span>}</div><DashboardV2 key={localDate(origin)} runtime={{onEditingChange,initialConversation:memory.ui,onConversationChange:items=>{memory.ui=items;},blocks:[...blocks,...proposals],activeId:active?.id??null,timerActive:!!timer.activeSession,onSave:b=>save(b,b.state==='Proposal'),onState:change,onDismiss:id=>dismissProposal(userId,id),onStoppedAt:stoppedAt,onDelete:remove,onAcceptAll:acceptAll,planNotice:slots.panel,looseNote:slots.note,
  preview:()=><PlanPreview moves={changed} atRisk={atRisk} onTasks={()=>navigate('/tasks')}/>,
  brief:d=><DailyBrief today={[...d.today,...alsoDue]} coming={d.coming} overdue={[...d.overdue,...taskOverdue]} done={d.done+alsoDone} worked={slots.worked}/>,
- blockNote:b=>{const e=liveMove(b);return e && b.state==='Planned' && !(b.focusedSeconds??0) ? noteOf(e,new Date(),formatClock) : undefined;},
+ blockNote:b=>{
+  // A block that carries on from another, and the one it carries on from.
+  const session=snapshot.sessions.find(x=>x.id===String(b.id)),clockAt=(iso:string)=>{const d=new Date(iso);return whenWords(d.toISOString(),new Date(),formatClock);};
+  const from=session && carriedFrom(session,snapshot.sessions),to=session && carriedTo(session,snapshot.sessions);
+  if(b.state!=='Completed' && from?.startTime)return `The rest of ${clockAt(from.startTime)}`;
+  if(b.state!=='Completed' && to?.startTime && !to.doneAt)return `The rest is at ${clockAt(to.startTime)}`;
+  const e=liveMove(b);return e && b.state==='Planned' && !(b.focusedSeconds??0) ? noteOf(e,new Date(),formatClock) : undefined;},
  blockUndo:b=>{const e=liveMove(b);return e && canUndo(e,new Date()) ? ()=>undoChange(e) : undefined;},
  looseKey:`soma_loose_left:${userId}:${localDate(origin)}`,
  looseEnds:edit=>{
@@ -818,7 +863,7 @@ export default function LiveDashboard({userId}:{userId:string}) {
  }finally{writing.current=false;}
 },logsFor:(b)=>{const live=snapshot.blocks.find(x=>x.id===b.id);if(!live)return [];return snapshot.history.filter(h=>h.subject_id===live.subjectId && h.task_text===live.title && (h.duration_seconds||0)>0).map(h=>({id:h.id,date:h.date,minutes:Math.round((h.duration_seconds||0)/60),start:h.start_time?utcIso(h.start_time):undefined,end:h.end_time?utcIso(h.end_time):undefined}))
  // Newest first by when each session started; the date alone left same-day sessions in any order.
- .sort((a,c)=>new Date(c.start??`${c.date}T12:00:00`).getTime()-new Date(a.start??`${a.date}T12:00:00`).getTime());},focus:<section className={styles.focus} aria-label="Focus timer"><h2>Focus</h2><p className={styles.description}>{timer.activeSession?.subject.name??'One thing at a time.'}</p><h3>{timer.activeSession?.task??'Ready when you are'}</h3><div className={styles.timer}>{String(Math.floor(timer.elapsed/60)).padStart(2,'0')}<span>:</span>{String(timer.elapsed%60).padStart(2,'0')}{timer.pausedSince!==null && <PausedFor since={timer.pausedSince} className={styles.pausedFor}/>}</div>{timer.activeSession ? <div className={styles.focusActions}><button disabled={timer.saving || timer.savePending} onClick={()=>timer.isPaused ? timer.resumeSession() : timer.pauseSession()}>{timer.isPaused ? 'Resume' : 'Pause'}</button><button disabled={timer.saving} onClick={()=>void timer.stopSession()}>{timer.saving ? 'Saving…' : 'Stop & save'}</button></div> : <p className={styles.description}>Choose Focus on a study block or a due assignment to begin.</p>}{timer.error && <p role="alert">{timer.error}</p>}<small>Actual work is tracked separately from your plan. Complete the task when it is finished.</small></section>}}/>{detail && <TaskDetail userId={userId} target={detail} subjects={snapshot.subjects.filter(sb=>!sb.archived)} sessions={snapshot.sessions}
+ .sort((a,c)=>new Date(c.start??`${c.date}T12:00:00`).getTime()-new Date(a.start??`${a.date}T12:00:00`).getTime());},focus:<section className={styles.focus} aria-label="Focus timer"><h2>Focus</h2>{before && <BeforeThis key={before.session.id} before={before} onDone={()=>answerBefore(true)} onMore={minutes=>answerBefore(false,minutes)}/>}<p className={styles.description}>{timer.activeSession?.subject.name??'One thing at a time.'}</p><h3>{timer.activeSession?.task??'Ready when you are'}</h3><div className={styles.timer}>{String(Math.floor(timer.elapsed/60)).padStart(2,'0')}<span>:</span>{String(timer.elapsed%60).padStart(2,'0')}{timer.pausedSince!==null && <PausedFor since={timer.pausedSince} className={styles.pausedFor}/>}</div>{timer.activeSession ? <div className={styles.focusActions}><button disabled={timer.saving || timer.savePending} onClick={()=>timer.isPaused ? timer.resumeSession() : timer.pauseSession()}>{timer.isPaused ? 'Resume' : 'Pause'}</button><button disabled={timer.saving} onClick={()=>void timer.stopSession()}>{timer.saving ? 'Saving…' : 'Stop & save'}</button></div> : <p className={styles.description}>Choose Focus on a study block or a due assignment to begin.</p>}{timer.error && <p role="alert">{timer.error}</p>}<small>Actual work is tracked separately from your plan. Complete the task when it is finished.</small></section>}}/>{detail && <TaskDetail userId={userId} target={detail} subjects={snapshot.subjects.filter(sb=>!sb.archived)} sessions={snapshot.sessions}
   guess={guessLength}
   onClose={saved=>{setDetail(null);detailDone.current?.(saved);detailDone.current=null;if(saved)void reload().catch(()=>{});}}/>}</>}</CatchUp>;
 }

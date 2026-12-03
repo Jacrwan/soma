@@ -405,7 +405,7 @@ test('dashboard: Focus through a sitting, then ticking it, finishes a task with 
   const block = page.locator('article').filter({ hasText: 'Homework 7' }).first();
   await block.getByRole('button', { name: 'Complete: Homework 7' }).click();
   await expect.poll(() => state.tables.todos.find(t => t.id === 'hw')!.status).toBe('done');
-  expect(state.tables.todo_sessions.filter(s => s.todo_id === 'hw')).toHaveLength(1);
+  await expect.poll(() => state.tables.todo_sessions.filter(s => s.todo_id === 'hw').length).toBe(1);
 });
 
 test('dashboard: work handed in on Canvas finishes its task and clears its sittings', async ({ page }) => {

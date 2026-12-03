@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { carryId } from '../src/lib/carryOver';
 import { triaged } from './triage';
 
 // The reported case: memory said "read through 3.7", and Soma still called
@@ -38,6 +39,8 @@ function data() {
       todo_id: ['4.1', '4.2', '4.3', '4.4', '4.5', '4.6'].includes(label) ? 't-read' : null,
     })) as Row[],
     // Half an hour of Focus on the 4.1–4.6 block, which was never checked off.
+    // The student took off what Soma planned for the rest of it (carryOver.ts), so it's still unconfirmed.
+    block_moves: [{ id: 'm', user_id: account.id, title: 'x', session_id: carryId('s-read'), todo_id: 't-read', from_start: null, from_end: null, to_start: at(1, '09:00'), to_end: at(1, '09:30'), trigger: 'scheduler', reason: 'x', status: 'moved', created_at: new Date().toISOString() }] as Row[],
     timer_sessions: [{ id: 'f-read', user_id: account.id, subject_id: 'phys', task_text: 'Physics reading: 4.1–4.6 Momentum', date: TODAY, start_time: at(0, '00:00'), end_time: at(0, '00:30'), duration_seconds: 1800 }] as Row[],
   };
 }

@@ -96,6 +96,8 @@ export type SchedSitting = {
   done?: boolean; pinned?: boolean;
   /** Focus ran during it. */
   started?: boolean;
+  /** What's left of a block that ran out: as soon as possible, so the spread doesn't push it later (carryOver.ts). */
+  soon?: boolean;
 };
 export type SchedTask = {
   id: string;
@@ -308,7 +310,7 @@ export function schedule(input: ScheduleInput): ScheduleResult {
    */
   const joined = new Set<string>();
   const joinPieces = (st: State): SchedSitting[] => {
-    const list = st.task.sittings.map(x => ({ ...x })).sort((a, b) => a.start - b.start);
+    const list = st.task.sittings.map(x => ({ ...x })).sort((a, b) => a.start - b.start || Number(!!b.soon) - Number(!!a.soon));
     if (st.task.steps || st.task.count) return list;
     // A piece whose time has come but that nobody started joins too: it counts whole and moves like a plain one.
     const loose = (x: SchedSitting) => !x.done && !x.pinned && !x.started && x.end > now;
@@ -376,7 +378,7 @@ export function schedule(input: ScheduleInput): ScheduleResult {
       }
       // Fine where it is: open, before the deadline, and not before the task's
       // window. The finish day is a guide for new sittings, not a reason to move one.
-      if (s.end <= st.dueT && s.start >= dayOf(st.startT) * DAY && isFree(s.start, s.end)) {
+      if (s.end <= st.dueT && (s.soon || s.start >= dayOf(st.startT) * DAY) && isFree(s.start, s.end)) {
         reserve(s.start, s.end); use(s.start, len);
         if (dayOf(s.start) === today) todayRoom -= len;
         st.covered += len; st.movable.push(s); st.days.add(dayOf(s.start));

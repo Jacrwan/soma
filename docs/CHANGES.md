@@ -9,6 +9,19 @@ still needed.
 
 ---
 
+## 2026-12-03 (work started and not checked off is planned again, branch daily-brief-widget)
+
+Owner: "if it's not marked complete by the user, it's not complete. don't guess." Treated like a miss instead of a question, so questions can't pile up.
+
+- `src/lib/carryOver.ts` (no imports, unit-tested): a block whose time is over, with time logged, not checked off and no timer on it, gets a second block for what's left (at least 15 min; 30 when it ran over), in the first open time (study hours, breaks, before its due date), and before the task's next steps. Yesterday's count too. A scheduled task with more sittings ahead of the same step is left to the scheduler, which already plans what's left.
+- The second block is another session of the same task and step, its id worked out from the first's (`carryId`): no migration, and two tabs or devices can't make it twice. Taken off by the student (known from the move log), it isn't put back.
+- Checking off either part finishes both. Later parts not worked on come off the plan; worked time stays. Steps that moved to make room stay where they are. Renamed alone, a part is its own task.
+- Runs first in every scheduler run (`taskSchedule.ts`), and when a block's time passes (LiveDashboard). In the scheduler the first block's place is taken by the second (`soon`: the spread can't push it later); a step no longer reads as finished because it was started.
+- Time logged on blocks of one name is split by where it ran (`loggedPerBlock`), and one name in one course goes on once.
+- Focus card (`BeforeThis.tsx`): after moving on to something else, "Before this: X, 40 of 60 min. It's done / More to do". Asked once per block (`soma_focus_asked:<user>`, this device); More to do asks how much only when it ran over. Not a pop-up.
+- Blocks say "The rest of 10:00 AM" and "The rest is at 12:45 PM". Loose ends no longer ask about incomplete blocks; yesterday's are planned, and asked about only when there was no room.
+- Tests: `carry-over.spec.ts`; reading, catch-up, plan-preview and context-size tests updated.
+
 ## 2026-12-03 (Today's plan is read first, branch daily-brief-widget)
 
 Owner: "so much input and so many buttons, and it just makes me not want to use it"; approved the mockup, then asked for gaps, arrows, the same buttons everywhere, and "incomplete". The plan had 34 buttons; at rest it has about 4.

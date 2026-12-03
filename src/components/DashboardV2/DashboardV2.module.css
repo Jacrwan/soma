@@ -645,3 +645,14 @@
 .row:has(> button.rowBody:focus-visible){z-index:2;transform:scale(1.02);box-shadow:0 6px 18px color-mix(in oklch,var(--text-primary),transparent 88%)}
 @media(hover:hover){.row:has(> button.rowBody):hover{z-index:2;transform:scale(1.02);box-shadow:0 6px 18px color-mix(in oklch,var(--text-primary),transparent 88%)}}
 @media(prefers-reduced-motion:reduce){.row:has(> button.rowBody),.row:has(> button.rowBody):hover,.row:has(> button.rowBody:focus-visible){transition:none;transform:none}}
+.beforeThis{margin:6px 0 10px;padding-bottom:10px;border-bottom:1px solid var(--border);font-size:13px}
+.beforeThis p{margin:0 0 8px;line-height:1.45;overflow-wrap:anywhere}
+.beforeThis>div{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+/* The small Focus card keeps its timer and buttons in view under the question. */
+.r1 .focus:has(> .beforeThis) > .description{display:none}
+.r1 .focus:has(> .beforeThis) .timer{font-size:24px;margin:2px 0 4px;letter-spacing:-1px}
+.r1 .beforeThis p{margin-bottom:6px}
+.page .r1 .beforeThis button{min-height:28px;padding:3px 9px}
+.r1 .focus:has(> .beforeThis){display:flex;flex-wrap:wrap;align-items:center;gap:0 10px}
+.r1 .focus:has(> .beforeThis)>:is(h2,h3,.beforeThis,p){flex:0 0 100%}
+.r1 .focus:has(> .beforeThis) .focusActions{margin-left:auto}
