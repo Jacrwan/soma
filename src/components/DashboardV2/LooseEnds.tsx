@@ -35,7 +35,7 @@ export default function LooseEnds({ items: all, note, leftKey }: { items: LooseE
   }
   return (
     <div className={styles.loose}>
-      <button type="button" className={styles.foldLine} aria-expanded={open} onClick={() => { setOpen(!open); setAt(0); }}>{items.length} loose {items.length === 1 ? 'end' : 'ends'}{open ? '' : ', when you have a minute'}</button>
+      <button type="button" className={styles.foldLine} aria-expanded={open} onClick={() => { setOpen(!open); setAt(0); }}><ChevronRight size={14} aria-hidden="true"/>{items.length} loose {items.length === 1 ? 'end' : 'ends'}{open ? '' : ', when you have a minute'}</button>
       {note}
       {open && <div ref={box} className={styles.looseOne} role="group" aria-label="Loose end">
         <p aria-live="polite">{item.text}</p>

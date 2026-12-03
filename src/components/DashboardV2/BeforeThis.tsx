@@ -16,7 +16,7 @@ export default function BeforeThis({ before, onDone, onMore }: { before: Before;
   const over = before.did >= before.planned;
   return (
     <div className={styles.beforeThis} role="group" aria-label={`Before this: ${before.todo.text}`}>
-      <p>Before this: <strong>{before.todo.text}</strong>, {before.did} of {before.planned} min.</p>
+      <p>Did you finish <strong>{before.todo.text}</strong>? <span>{before.did} of {before.planned} min</span></p>
       {asking
         ? <div><span>How much more?</span>{[15, 30, 60].map(m => <button key={m} type="button" disabled={busy} onClick={() => void run(() => onMore(m))}>{m} min</button>)}</div>
         : <div><button type="button" disabled={busy} onClick={() => void run(onDone)}>It’s done</button><button type="button" disabled={busy} onClick={() => over ? setAsking(true) : void run(() => onMore())}>More to do</button></div>}

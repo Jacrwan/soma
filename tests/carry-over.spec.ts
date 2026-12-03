@@ -171,7 +171,7 @@ test('the Focus card asks about the thing before this one, by name; "It’s done
     timer_sessions: [focus('l', 'Reading 5', '10:00', '10:40', 40), focus('m', 'Calc set', '11:00', '11:50', 50)],
   });
   const ask = page.getByRole('group', { name: 'Before this: Reading 5' });
-  await expect(ask).toContainText('Before this: Reading 5, 40 of 60 min.');
+  await expect(ask).toContainText('Did you finish Reading 5? 40 of 60 min');
   await ask.getByRole('button', { name: 'It’s done' }).click();
   await expect.poll(() => db.todos.find(t => t.id === A)!.status).toBe('done');
   await expect(ask).toHaveCount(0);

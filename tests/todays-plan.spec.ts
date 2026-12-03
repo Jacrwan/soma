@@ -40,7 +40,7 @@ async function setup(page: Page) {
 
 test('at rest the plan shows one Focus, what’s over is one line, and gaps say how long', async ({ page }) => {
   await setup(page);
-  const shown = () => page.locator('[data-tour=plan] button').evaluateAll(bs => bs.filter(b => b.offsetParent && !b.matches('[class*=rowBody]') && getComputedStyle(b).opacity !== '0' && getComputedStyle(b.parentElement!).opacity !== '0').map(b => b.getAttribute('aria-label') ?? b.textContent));
+  const shown = () => page.locator('[data-tour=plan] button').evaluateAll(bs => bs.filter(b => b.offsetParent && !b.matches('[class*=rowBody], [class*=rowPin]') && getComputedStyle(b).opacity !== '0' && getComputedStyle(b.parentElement!).opacity !== '0').map(b => b.getAttribute('aria-label') ?? b.textContent));
   await page.mouse.move(0, 0);
   await expect(page.locator('article[data-next]')).toContainText('The rest of');
   expect(await shown()).toEqual(['Plan options', 'Earlier today: 2 done, 1 incomplete', 'Start focus: Reading 5', '1 loose end, when you have a minute']);

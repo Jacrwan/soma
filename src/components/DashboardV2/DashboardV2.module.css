@@ -356,7 +356,6 @@
    preset sizes. Columns × rows come from lib/dashboardLayout.ts; a widget
    never grows with its content, it scrolls inside. */
 .headerTools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
-.headerTools .clock{margin-left:6px}
 .customize{display:inline-flex;align-items:center;gap:6px;font-size:12px}
 .layoutDone{background:var(--accent)!important;border-color:var(--accent)!important;color:#fff!important;font-weight:500}
 .layoutError{margin-top:10px;font-size:12px;color:var(--danger)}
@@ -601,9 +600,9 @@
 .row[data-kind=event] h3,.row[data-done] h3{font-weight:400;color:var(--text-secondary)}
 .rowSub{display:block;font-size:12px;line-height:1.4;color:var(--text-secondary)}
 .row .movedNote{font-size:12px}
-.rowLen{flex:none;font-size:12px;color:var(--text-secondary);font-variant-numeric:tabular-nums}
+.rowLen{flex:none;min-width:48px;text-align:right;font-size:12px;color:var(--text-secondary);font-variant-numeric:tabular-nums}
 .rowLen svg{vertical-align:-3px}
-.rowActs{position:absolute;top:50%;right:6px;display:flex;gap:4px;transform:translateY(-50%);padding-left:10px;background:var(--bg-secondary);opacity:0}
+.rowActs{position:absolute;top:50%;right:98px;display:flex;gap:4px;transform:translateY(-50%);padding-left:10px;background:var(--bg-secondary);opacity:0}
 .page .rowActs button{min-height:28px;padding:3px 8px;font-size:12px;background:var(--bg)}
 .row:hover .rowActs,.row:focus-within .rowActs{opacity:1}
 .row[data-next]{align-items:center;margin:8px 0;padding:12px;background:var(--bg-secondary)}
@@ -613,8 +612,6 @@
 .row:hover .rowCheck,.row:focus-within .rowCheck{opacity:1}
 /* No hover on touch: the row opens the block, which has the same actions. */
 @media(hover:none){.rowActs:not(.rowActsShown),.page .row .rowCheck{display:none}}
-.page .foldLine{justify-content:flex-start;min-height:32px;padding:4px 8px;border:0;background:none;font-size:13px;color:var(--text-secondary)}
-.page .foldLine:hover{background:none;color:var(--text-primary);text-decoration:underline}
 .earlier{margin-bottom:4px}
 .loose{margin-top:10px;padding-top:6px;border-top:1px solid var(--border)}
 .looseOne{padding:4px 8px 8px}
@@ -645,9 +642,6 @@
 .row:has(> button.rowBody:focus-visible){z-index:2;transform:scale(1.02);box-shadow:0 6px 18px color-mix(in oklch,var(--text-primary),transparent 88%)}
 @media(hover:hover){.row:has(> button.rowBody):hover{z-index:2;transform:scale(1.02);box-shadow:0 6px 18px color-mix(in oklch,var(--text-primary),transparent 88%)}}
 @media(prefers-reduced-motion:reduce){.row:has(> button.rowBody),.row:has(> button.rowBody):hover,.row:has(> button.rowBody:focus-visible){transition:none;transform:none}}
-.beforeThis{margin:6px 0 10px;padding-bottom:10px;border-bottom:1px solid var(--border);font-size:13px}
-.beforeThis p{margin:0 0 8px;line-height:1.45;overflow-wrap:anywhere}
-.beforeThis>div{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 /* The small Focus card keeps its timer and buttons in view under the question. */
 .r1 .focus:has(> .beforeThis) > .description{display:none}
 .r1 .focus:has(> .beforeThis) .timer{font-size:24px;margin:2px 0 4px;letter-spacing:-1px}
@@ -656,8 +650,6 @@
 .r1 .focus:has(> .beforeThis){display:flex;flex-wrap:wrap;align-items:center;gap:0 10px}
 .r1 .focus:has(> .beforeThis)>:is(h2,h3,.beforeThis,p){flex:0 0 100%}
 .r1 .focus:has(> .beforeThis) .focusActions{margin-left:auto}
-.rowPin{flex:none;color:var(--text-secondary)}
-.rowPin svg{vertical-align:-1px}
 /* On at once: one box, equal columns, each with its own times; they stack when there's no room. */
 .clashGroup{margin:6px 0;border:1px solid var(--border);border-radius:10px;overflow:hidden}
 .clashLabel{margin:0;padding:6px 12px;font-size:12px;font-weight:500;color:var(--text-secondary);font-variant-numeric:tabular-nums}
@@ -669,10 +661,31 @@
 .cell[data-kind=event] .rowDot{display:none}
 .cell .rowBody{flex:1 1 0}
 .page .cell .rowLen{flex:0 0 100%;order:3}
-.cell .rowPin{order:2}
-.cell .rowActs{top:6px;transform:none}
 .cell .rowActsShown{position:static;order:4;flex:0 0 100%;margin-top:4px}
 .row.cell[data-next]{margin:0;padding:10px 12px;align-items:baseline}
 .row.cell:hover,.row.cell:has(> button.rowBody):hover,.row.cell:has(> button.rowBody:focus-visible){transform:none;box-shadow:none}
 @media(max-width:780px){.row.cell[data-next] .rowLen{display:block}}
 .row.cell[data-next] .rowCheck{order:0}
+
+/* The clock keeps its width, so what's beside it stays put as the time changes. */
+.headerTools .clock{box-sizing:content-box;width:15ch;padding-left:6px;text-align:right}
+.page .rowPin{flex:none;align-self:flex-start;margin-top:-2px;width:24px;min-height:24px;padding:0;border:0;background:none;color:var(--text-secondary);opacity:0}
+.page .rowPin:hover:not(:disabled){background:var(--bg-tertiary);color:var(--text-primary)}
+.page .rowPin[aria-pressed=true]{color:var(--text-primary);opacity:1}
+.row:hover .rowPin,.row:focus-within .rowPin{opacity:1}
+@media(hover:none){.page .rowPin:not([aria-pressed=true]){display:none}}
+.cell .rowActs{top:auto;bottom:6px;right:6px;transform:none}
+.cell .rowPin{order:2}
+.page .cell .rowLen{text-align:left}
+.page .foldLine,.page .foldLine:hover:not(:disabled){justify-content:flex-start;gap:6px;min-height:32px;padding:4px 8px 4px 4px;border:0;background:none;font-size:13px;color:var(--text-secondary)}
+.page .foldLine:hover:not(:disabled){color:var(--text-primary)}
+.foldLine svg{flex:none;transition:transform .15s ease-out}
+.foldLine[aria-expanded=true] svg{transform:rotate(90deg)}
+@media(prefers-reduced-motion:reduce){.foldLine svg{transition:none}}
+/* Asked in the Focus card: a quiet inset, so it's read as its own thing and not as part of the timer. */
+.beforeThis{margin:8px 0 12px;padding:10px 12px;border-radius:8px;background:var(--bg-secondary);font-size:13px}
+.beforeThis p{margin:0 0 8px;line-height:1.4;overflow-wrap:anywhere}
+.beforeThis p span{color:var(--text-secondary);white-space:nowrap}
+.beforeThis>div{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.r1 .beforeThis{margin:6px 0 8px;padding:8px 10px}
+.row[data-next]:not(.cell) .rowPin{align-self:center;margin:0}
