@@ -3,7 +3,7 @@ import { UPDATE } from '../src/lib/updates';
 
 /**
  * The update card (2026-12-03): what changed, once per account, the first time
- * Soma is opened after an update. And the Open beta tag beside the logo.
+ * Soma is opened after an update. And the Beta tag beside the logo.
  */
 
 test.use({ storageState: { cookies: [], origins: [] } });
@@ -84,10 +84,10 @@ test('one popup at a time: the invite waits until the card is closed', async ({ 
   await expect(invite).toBeVisible();
 });
 
-test('Open beta sits beside the logo, and goes with it when the sidebar is collapsed', async ({ page }) => {
+test('Beta sits beside the logo, and goes with it when the sidebar is collapsed', async ({ page }) => {
   await setup(page, { settings: { updateSeen: UPDATE.id } });
   await page.goto('/dashboard');
-  const tag = page.getByText('Open beta', { exact: true });
+  const tag = page.getByText('Beta', { exact: true });
   await expect(tag).toBeVisible();
   const a = (await tag.boundingBox())!, toggle = (await page.getByRole('button', { name: 'Collapse sidebar' }).boundingBox())!;
   expect(a.x + a.width).toBeLessThan(toggle.x);
@@ -96,6 +96,9 @@ test('Open beta sits beside the logo, and goes with it when the sidebar is colla
   expect(a.y + a.height).toBeLessThan(tagline.y);
   expect(tagline.y - (a.y + a.height)).toBeLessThan(30);
   expect(a.x).toBeGreaterThan(90);
+  // Low, beside the wordmark's last letter: its bottom is on the wordmark's baseline.
+  const brand = (await page.locator('[class*=brandRow] [class*=brand]').first().boundingBox())!;
+  expect(a.x - brand.x).toBeLessThan(112);
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}beta.png`, clip: { x: 0, y: 0, width: 260, height: 160 } });
   await page.getByRole('button', { name: 'Collapse sidebar' }).click();
   await expect(tag).not.toBeVisible();
@@ -165,7 +168,7 @@ test('it fits a phone', async ({ page }) => {
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(375);
   expect(box.y + box.height).toBeLessThanOrEqual(667);
-  await expect(page.getByText('Open beta', { exact: true })).not.toBeVisible();
+  await expect(page.getByText('Beta', { exact: true })).not.toBeVisible();
   if (process.env.SHOT) { await page.waitForTimeout(4200); await page.screenshot({ path: `${process.env.SHOT}phone.png` }); }
 });
 

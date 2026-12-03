@@ -9,6 +9,13 @@ still needed.
 
 ---
 
+## 2026-12-03 (The tag says Beta, low beside the logo)
+
+- **Why:** the owner's sketch: no "Open", tucked low against the wordmark.
+- **What:** "Beta", on the wordmark's baseline, closer to it.
+- **Where:** `App.tsx`, `App.module.css`. **Tests:** update-card.spec.ts.
+- **Setup:** none. Branch `daily-brief-widget`; not on master.
+
 ## 2026-12-03 (The owner can reopen the update card)
 
 - **Why:** the owner wants to see it on demand.
