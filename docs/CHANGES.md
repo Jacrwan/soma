@@ -9,6 +9,10 @@ still needed.
 
 ---
 
+## 2026-12-03 (landing page: the Daily brief, not Plan my day, branch daily-brief-widget)
+
+Owner: "Yes, update that." The landing page's "A brief every morning" describes the Daily brief (new, missed, due today, coming up) in the widget's order, without the "Plan my day" button; the step 2 sample message is a request a student would type.
+
 ## 2026-12-03 (no Plan my day button; the demo shows every new feature, branch daily-brief-widget)
 
 Owner: "also remove the plan my day button. is there a demo website thing where i can like check all these different features".
