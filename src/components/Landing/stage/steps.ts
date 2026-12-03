@@ -128,7 +128,7 @@ export const CLIPS: Step[] = [
   clip('plain', {
     scenes: [[0, 'home'], [0.78, 'checked']],
     look: [[0, { zoom: 1 }], [0.18, { at: { x: PLAN, y: 0.62 }, zoom: 1.75 }], [1, { at: { x: PLAN, y: 0.6 }, zoom: 1.75 }]],
-    cursor: [[0, { x: 0.6, y: 0.4 }], [0.2, edit('Lab 13')], [0.34, edit('Orgo mechanisms')], [0.5, edit('Calc III written')], [0.66, '[aria-label^="Complete: Calc III written"]'], [0.779, '[aria-label^="Complete: Calc III written"]'], [0.78, { x: 0.622, y: 0.612 }], [1, { x: 0.5, y: 0.8 }]],
+    cursor: [[0, { x: 0.6, y: 0.4 }], [0.2, edit('Lab 13')], [0.34, edit('Orgo mechanisms')], [0.5, edit('Calc III written')], [0.66, '[aria-label^="Complete: Calc III written"]'], [0.779, '[aria-label^="Complete: Calc III written"]'], [0.78, { x: 0.616, y: 0.613 }], [1, { x: 0.5, y: 0.8 }]],
     press: [0.74], over: [{ on: edit('Lab 13'), from: 0.17, to: 0.27 }, { on: edit('Orgo mechanisms'), from: 0.3, to: 0.42 }, { on: edit('Calc III written'), from: 0.46, to: 0.6 }, { on: '[aria-label^="Complete: Calc III written"]', from: 0.6, to: 0.78 }],
     phone: { scenes: [[0, 'home']], press: [], scroll: [[0, 0], [0.2, row('Calc III written')], [1, row('Alberts')]], cursor: [[0, { x: 0.7, y: 0.6 }], [0.25, edit('Calc III written')], [0.5, edit('Orgo mechanisms')], [0.9, edit('Alberts')]], over: [{ on: edit('Calc III written'), from: 0.2, to: 0.36 }, { on: edit('Orgo mechanisms'), from: 0.44, to: 0.62 }] },
   }),
