@@ -9,6 +9,23 @@ still needed.
 
 ---
 
+## 2026-12-02 (No 5-minute sittings from missed work)
+
+- **Why:** Project 4: Animator was planned 12:50–12:55. Same kind of scrap as
+  Essay 2 on 2026-11-30; that guard left out missed work.
+- **What (`src/lib/taskScheduler.ts`):**
+  - Missed work is cut only when both parts are at least the smallest piece; a
+    missed hour in a 55-minute gap used to leave 5. Less than two smallest
+    pieces goes whole, in the first gap that holds it.
+  - An unpinned sitting under 15 minutes of a longer task (`SCRAP`) isn't kept:
+    it goes when more of the task is planned, else it gets the smallest piece.
+    Steps, a set number of sittings, pinned ones and tasks that small are
+    unchanged.
+- **Tests:** placement-rules.spec.ts (missed work never leaves a 5-minute
+  sitting behind; fails on the old code). Full run: 958 passed;
+  `ai-load-limit:31` failed (already broken on master).
+- **Setup:** none. Branch `no-tiny-blocks`, not on master.
+
 ## 2026-12-02 (Homework in guide order; renames go through; Soma talks like a person)
 
 - **Why:** the owner: "start on the math homework" got "16.7, 16.5"; asking for

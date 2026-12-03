@@ -151,6 +151,8 @@ export type ScheduleResult = {
 
 type Seg = [number, number];
 const DAY = 1440;
+/** Minutes too few to be a sitting of a longer task, whatever Settings say. */
+const SCRAP = 15;
 const ceil5 = (n: number) => Math.ceil(n / 5) * 5;
 const round5 = (n: number) => Math.max(5, Math.round(n / 5) * 5);
 const dayOf = (t: number) => Math.floor(t / DAY);
@@ -355,7 +357,9 @@ export function schedule(input: ScheduleInput): ScheduleResult {
       }
       // Fine where it is: open, before the deadline, and not before the task's
       // window. The finish day is a guide for new sittings, not a reason to move one.
-      if (s.end <= st.dueT && s.start >= dayOf(st.startT) * DAY && isFree(s.start, s.end)) {
+      // Nor a scrap of a longer task: earlier runs left 5-minute ones (2026-12-01).
+      const tiny = len < SCRAP && len < st.task.total && !st.task.steps && !st.task.count;
+      if (!tiny && s.end <= st.dueT && s.start >= dayOf(st.startT) * DAY && isFree(s.start, s.end)) {
         reserve(s.start, s.end); use(s.start, len);
         if (dayOf(s.start) === today) todayRoom -= len;
         st.covered += len; st.movable.push(s); st.days.add(dayOf(s.start));
@@ -559,7 +563,17 @@ export function schedule(input: ScheduleInput): ScheduleResult {
     // still gets its one sitting.
     const scrap = (n: number) => n < prefs.shortest && n < st.task.total;
     const missedAny = st.pool.some(p => p.asap);
-    if (scrap(short) && !missedAny) return;
+    const tiny = st.pool.filter(p => p.len < SCRAP);
+    if (scrap(short) && !missedAny && !tiny.length) return;
+    // What a 5-minute sitting stood for (2026-12-01, Project 4: Animator at
+    // 12:50–12:55): with more of the task planned it just goes; when it was
+    // the only one left, it gets the smallest piece instead.
+    if (tiny.length && short < SCRAP && scrap(short)) {
+      if (st.covered > 0) { for (const p of tiny) p.removable = true; return; }
+      const grown = Math.min(prefs.shortest, st.task.total);
+      if (st.task.sittings.some(x => !x.done && x.end > now && x.end - x.start < SCRAP && dayOf(x.start) === today)) todayRoom += grown - short;
+      short = grown;
+    }
 
     // Missed work: the earliest time there is, taking a lower task's slot if that comes first.
     const missedMin = st.pool.filter(p => p.asap).reduce((n, p) => n + p.len, 0);
@@ -568,21 +582,24 @@ export function schedule(input: ScheduleInput): ScheduleResult {
     let asapLeft = missedMin && short - missedMin < prefs.shortest ? short : Math.min(short, missedMin);
     while (asapLeft > 0) {
       const piece = Math.min(asapLeft, prefs.longest);
-      const want = Math.min(piece, prefs.shortest);
+      // Cut only when both parts are sittings: less than two smallest pieces
+      // goes whole. A missed hour in a 55-minute gap left 5 minutes over.
+      const want = piece < 2 * prefs.shortest ? piece : prefs.shortest;
+      const cut = (room: number) => { const len = Math.min(piece, room), rest = asapLeft - len; return rest > 0 && rest < prefs.shortest ? Math.max(want, asapLeft - prefs.shortest) : len; };
       const from = Math.max(now, st.startT);
       const open = free.map(([a, z]) => [Math.max(a, from), Math.min(z, lastT)] as Seg)
         .find(([a, z]) => z - a >= want && capOk(a, Math.min(piece, z - a)) && safe(st, a, a + Math.min(piece, z - a)));
       const swap = bumpable(st).filter(({ s }) => s.start >= from).find(({ owner, s }) => capOk(s.start, Math.min(piece, s.end - s.start)) && safe(st, s.start, s.start + Math.min(piece, s.end - s.start), { owner, s }));
       if (!open && !swap) break;
       if (open && (!swap || open[0] <= swap.s.start)) {
-        const len = Math.min(piece, open[1] - open[0]);
+        const len = Math.min(cut(open[1] - open[0]), open[1] - open[0]);
         commit(st, open[0], open[0] + len, true);
         asapLeft -= len; short -= len;
       } else if (swap) {
         bump(swap.owner, swap.s);
         const seg = segAt(swap.s.start);
-        const len = Math.min(piece, (seg ? Math.min(seg[1], lastT) : swap.s.end) - swap.s.start);
-        if (len < Math.min(prefs.shortest, asapLeft)) break;
+        const room = (seg ? Math.min(seg[1], lastT) : swap.s.end) - swap.s.start, len = Math.min(cut(room), room);
+        if (len < want) break;
         commit(st, swap.s.start, swap.s.start + len, true);
         asapLeft -= len; short -= len;
       }
