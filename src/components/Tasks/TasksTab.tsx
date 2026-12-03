@@ -12,6 +12,8 @@ import { formatClock, useTimeFormat } from '../../lib/timeFormat';
 import type { Todo } from '../../types';
 import { SkeletonBlock, SkeletonPage } from '../UI/Skeleton';
 import { matches, placeTodo, readFilter, saveFilter, statusOf, tagsOf, undatedRows, type ListFilter, type ListRow, type ListTag } from '../../lib/taskList';
+import PageHeader from '../shared/PageHeader';
+import frame from '../shared/PageHeader.module.css';
 import styles from './TasksTab.module.css';
 import WhatChanged from '../DashboardV2/WhatChanged';
 
@@ -87,8 +89,8 @@ export default function TasksTab({ userId }: { userId: string }) {
   }, [load, after]);
 
   if (!snapshot) return error
-    ? <div className={styles.page}><p role="alert" className={styles.error}>{error}</p></div>
-    : <div className={styles.page}><SkeletonPage label="Loading your tasks…">{[0, 1, 2, 3].map(i => <div key={i} className={styles.skeletonRow}><SkeletonBlock width="60%" height={14} /></div>)}</SkeletonPage></div>;
+    ? <div className={frame.frame}><p role="alert" className={styles.error}>{error}</p></div>
+    : <div className={frame.frame}><SkeletonPage label="Loading your tasks…">{[0, 1, 2, 3].map(i => <div key={i} className={styles.skeletonRow}><SkeletonBlock width="60%" height={14} /></div>)}</SkeletonPage></div>;
 
   const subjects = snapshot.subjects.filter(s => !s.archived);
   // What Soma schedules, and what it could (not overdue yet). Old open to-dos
@@ -141,19 +143,10 @@ export default function TasksTab({ userId }: { userId: string }) {
   const pin = (sessionId: string, pinned: boolean) => act(() => setSittingPinned(userId, sessionId, pinned));
 
   return (
-    <div className={styles.page}>
-      <header className={styles.header}>
-        <div>
-          <h1>Tasks</h1>
-          <p>Soma fits these into your open study time in the days before they're due, aiming to finish a day early, and moves a sitting when you miss it. Top of the list goes first. Drag to change the order.</p>
-        </div>
-      </header>
-
-      <WhatChanged userId={userId} />
-
-      <div className={styles.addBar}>
+    <div className={frame.frame}>
+      <PageHeader title="Tasks" description="Soma fits these into your open study time before they’re due, and moves one when you miss it. The top of the list goes first; drag to change the order.">
         <button type="button" className={styles.addButton} data-tour="tasks" onClick={() => setAdding(true)}><Plus size={15} /> Add task</button>
-      </div>
+      </PageHeader>
 
       <div className={styles.filters} role="group" aria-label="Filter tasks">
         <label>Course <select value={filter.course} onChange={e => setFilter({ ...filter, course: e.target.value })}>
@@ -291,6 +284,7 @@ export default function TasksTab({ userId }: { userId: string }) {
           </ul>
         )}
       </>}
+      <WhatChanged userId={userId} />
       {details && <TaskDetail userId={userId} target={{ todo: details }} subjects={subjects} sessions={snapshot.sessions} guess={lengthGuess}
         onClose={saved => { setDetails(null); if (saved) void after('Saved. Soma placed it again.'); }} />}
       {adding && <TaskDetail userId={userId} target={{ seed: { title: '' } }} subjects={subjects} sessions={snapshot.sessions} guess={lengthGuess}

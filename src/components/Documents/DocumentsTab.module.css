@@ -1,9 +1,4 @@
-.container {
-  width: 100%;
-  max-width: 1000px;
-  margin: 0 auto;
-  padding: 40px 48px 80px;
-}
+
 
 .header {
   margin-bottom: 24px;
@@ -426,4 +421,21 @@
 @media (max-width: 640px) {
   .container { padding: 24px 16px 56px; }
   .grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+}
+
+/* Columns line up from row to row. */
+@media (min-width: 1000px) {
+  .fileRow {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) auto 170px 120px 130px 84px 28px;
+  }
+
+  .fileExt { justify-self: start; }
+  .fileName { grid-column: 2; }
+  .fileExtractionHint { grid-column: 3; }
+  .fileRow > select:first-of-type { grid-column: 4; width: 100%; }
+  .fileRow > select:last-of-type { grid-column: 5; width: 100%; }
+  .fileMeta { grid-column: 6; text-align: right; }
+  .fileAction { grid-column: 7; }
+  .fileDelete { grid-column: 8; justify-self: end; }
 }

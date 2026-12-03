@@ -1,17 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import { formatClock } from '../../lib/timeFormat';
-import { listMoves, MOVES_CHANGED, setMoveStatus, undoMove, whenLabel, type MoveEntry } from '../../lib/moveLog';
+import { listMoves, MOVES_CHANGED, undoMove, whenLabel, type MoveEntry } from '../../lib/moveLog';
 import { reasonParts } from '../../lib/moveReasons';
-import { stillNeeds } from '../../lib/moveNeeds';
-import { storage } from '../../lib/storage';
-import styles from './DashboardV2.module.css';
+import { ChevronRight } from 'lucide-react';
+import styles from './WhatChanged.module.css';
 
 const SHOW_DAYS = 2;
 /**
- * What changed (2026-11-30): every block Soma moved in the last two days,
- * from where to where and why, with Undo; and blocks it couldn't move
- * without breaking a rule, on top, for the student to decide. Closed it's
- * one line, so it never crowds the plan.
+ * Recent changes, at the end of Tasks: what Soma moved in the last two days,
+ * why, and Undo. One line until opened. What needs a decision is a loose end
+ * on the dashboard; it was repeated here as "1 block needs you" until 2026-12-03.
  */
 export default function WhatChanged({ userId }: { userId: string }) {
   const [moves, setMoves] = useState<MoveEntry[]>([]);
@@ -28,11 +26,9 @@ export default function WhatChanged({ userId }: { userId: string }) {
     events.forEach(e => window.addEventListener(e, load));
     return () => events.forEach(e => window.removeEventListener(e, load));
   }, [load]);
-  const todos = storage.getTodos();
-  const needs = stillNeeds(moves, new Date(), todos.length ? new Set(todos.filter(t => t.status !== 'done').map(t => t.id)) : undefined);
   // A dismissed "needs you" never moved, so it isn't a move.
   const rest = moves.filter(e => e.status === 'moved' || (e.status === 'undone' && e.to != null));
-  if (!needs.length && !rest.length) return null;
+  if (!rest.length) return null;
   // Why it left its old time, then why it landed on the new one.
   const why = (reason: string) => { const { left, landed } = reasonParts(reason); return <>{left}.{landed && <> {landed}.</>}</>; };
   const when = (iso?: string) => iso ? whenLabel(iso, formatClock) : '';
@@ -42,37 +38,22 @@ export default function WhatChanged({ userId }: { userId: string }) {
     catch (err) { setError(`${e.title}: ${err instanceof Error ? err.message : 'Could not undo.'}`); }
     finally { setBusy(''); }
   };
-  const summary = [needs.length ? `${needs.length} ${needs.length === 1 ? 'block needs' : 'blocks need'} you` : '', rest.length ? `${rest.length} ${rest.length === 1 ? 'change' : 'changes'} in the last 2 days` : ''].filter(Boolean).join(' · ');
   return (
-    <div className={styles.moveNote} role="region" aria-label="What changed">
-      <div className={styles.moveNoteActions} style={{ marginTop: 0, justifyContent: 'space-between', alignItems: 'center' }}>
-        <p className={styles.moveNoteHeading} style={{ margin: 0 }}>{summary}</p>
-        <button type="button" onClick={() => setOpen(v => !v)} aria-expanded={open}>{open ? 'Hide' : 'See what changed'}</button>
-      </div>
+    <section className={styles.changes} aria-label="Recent changes">
+      <button type="button" className={styles.toggle} onClick={() => setOpen(v => !v)} aria-expanded={open}><ChevronRight size={15} aria-hidden="true" />Recent changes ({rest.length})</button>
       {open && <>
-        {error && <p role="alert" className={styles.moveNoteTimes}>{error}</p>}
-        {needs.length > 0 && <ul style={{ marginTop: 10 }}>
-          {needs.map(e => (
-            <li key={e.id}>
-              <span className={styles.moveNoteTitle}><strong>{e.title}</strong>{e.from ? ` · ${when(e.from.start)}` : ''}<br /><span className={styles.moveNoteTimes}>{e.reason}</span></span>
-              <button type="button" onClick={() => void setMoveStatus(userId, e.id, 'undone')}>Got it</button>
-            </li>
-          ))}
-        </ul>}
-        {rest.length > 0 && <ul style={{ marginTop: 10 }}>
+        {error && <p role="alert" className={styles.error}>{error}</p>}
+        <ul>
           {rest.map(e => (
             <li key={e.id}>
-              <span className={styles.moveNoteTitle}>{e.title}<br /><span className={styles.moveNoteTimes}>{why(e.reason)}</span></span>
-              <span className={styles.moveNoteTimes}>
-                {e.from ? when(e.from.start) : 'Added'} <span aria-hidden="true">→</span><span className={styles.srOnly}> to</span> {e.to ? when(e.to.start) : 'off the clock'}
-                {' '}{e.status === 'undone'
-                  ? <em>· undone</em>
-                  : e.sessionId && e.from && e.to && +new Date(e.from.end) > Date.now() && <button type="button" disabled={!!busy} onClick={() => void undo(e)}>{busy === e.id ? 'Undoing…' : 'Undo'}</button>}
-              </span>
+              <span className={styles.what}>{e.title}<small>{why(e.reason)}</small></span>
+              <span className={styles.when}>{e.from ? when(e.from.start) : 'Added'} <span aria-hidden="true">→</span><span className={styles.srOnly}> to</span> {e.to ? when(e.to.start) : 'off the clock'}</span>
+              <span className={styles.act}>{e.status === 'undone' ? <em>Undone</em>
+                : e.sessionId && e.from && e.to && +new Date(e.from.end) > Date.now() && <button type="button" aria-label={`Undo: ${e.title}`} disabled={!!busy} onClick={() => void undo(e)}>{busy === e.id ? 'Undoing…' : 'Undo'}</button>}</span>
             </li>
           ))}
-        </ul>}
+        </ul>
       </>}
-    </div>
+    </section>
   );
 }

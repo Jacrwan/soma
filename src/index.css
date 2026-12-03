@@ -2,6 +2,11 @@
 
 /* ── Light mode (default) ── */
 :root {
+  /* Every page: one width, one set of margins (shared/PageHeader). */
+  --page-max: 1440px;
+  --page-x: 32px;
+  --page-top: 28px;
+
   --nav-bg: oklch(96% .004 265);
   --nav-border: oklch(90% 0.006 265);
   --nav-text: oklch(42% 0.012 265);
@@ -84,3 +89,7 @@ input, textarea { font-family: inherit; }
 ::-webkit-scrollbar { width: 4px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+@media (max-width: 780px) {
+  :root { --page-x: 16px; --page-top: 18px; }
+}

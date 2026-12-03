@@ -162,6 +162,8 @@
 .main {
   flex: 1;
   overflow-y: auto;
+  /* The same centre whether or not a page scrolls. */
+  scrollbar-gutter: stable;
   min-width: 0;
   background: var(--bg);
 }

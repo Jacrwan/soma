@@ -16,7 +16,7 @@ import { storage } from '../../lib/storage';
 import { formatClock, formatClockRange } from '../../lib/timeFormat';
 import { listDocuments } from '../../lib/documents';
 import { askSoma, applyProposal, applyAll, dismissProposal, type ApplyOptions } from '../../lib/assistant';
-import { pinBlock, pinKey, pinnedKeys } from '../../lib/pinnedBlocks';
+import { pinBlock, pinKey, pinnedKeys, unpinBlock } from '../../lib/pinnedBlocks';
 import { loadDayVersions, loadKept, pushVersion, saveDayVersions, saveKept } from '../../lib/dayVersions';
 import type { LooseEnd } from './LooseEnds';
 import BeforeThis from './BeforeThis';
@@ -738,6 +738,14 @@ export default function LiveDashboard({userId}:{userId:string}) {
   if(b.state!=='Completed' && to?.startTime && !to.doneAt)return `The rest is at ${clockAt(to.startTime)}`;
   const e=liveMove(b);return e && b.state==='Planned' && !(b.focusedSeconds??0) ? noteOf(e,new Date(),formatClock) : undefined;},
  placedByYou:b=>{const session=snapshot.sessions.find(x=>x.id===String(b.id));return !b.external && !!session && (!!session.pinned || pinnedKeys(userId).has(pinKey(session.todoId,session.date,b.time.split('–')[0])));},
+ onPin:async(b,pin)=>{
+  const session=snapshot.sessions.find(x=>x.id===String(b.id));if(!session)return;
+  const key=pinKey(session.todoId,session.date,b.time.split('–')[0]);
+  if(pin)pinBlock(userId,key);else unpinBlock(userId,key);
+  // Until the pinned column exists, this browser's pin (and the account's marks) hold it.
+  await setSittingPinned(userId,session.id,pin).catch(()=>undefined);
+  await reload();
+ },
  dueRank:x=>effectiveRank({text:x.title,dueDate:x.dueAt}),
  blockUndo:b=>{const e=liveMove(b);return e && canUndo(e,new Date()) ? ()=>undoChange(e) : undefined;},
  looseKey:`soma_loose_left:${userId}:${localDate(origin)}`,

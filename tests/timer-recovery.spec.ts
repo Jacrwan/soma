@@ -295,7 +295,7 @@ test('arrow keys nudge the pill and Escape resets it', async ({ page }) => {
     return Math.round(vp.width - (b.x + b.width));
   }).toBe(20);
   const reset = (await pill.boundingBox())!;
-  expect(Math.round(vp.height - (reset.y + reset.height))).toBe(52);
+  expect(Math.round(vp.height - (reset.y + reset.height))).toBe(68);
 });
 
 // The calendar draws a pause faint, so the timer has to remember when each

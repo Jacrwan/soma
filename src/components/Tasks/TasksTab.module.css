@@ -1,11 +1,4 @@
-.page {
-  height: 100%;
-  overflow-y: auto;
-  padding: var(--space-lg) var(--space-md) var(--space-xl);
-  max-width: 920px;
-  margin: 0 auto;
-  width: 100%;
-}
+
 
 .header h1 {
   font-size: 22px;

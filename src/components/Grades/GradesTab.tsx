@@ -5,6 +5,8 @@ import { CANVAS_CHANGED, deepSyncStatus } from '../../lib/canvasExtension';
 import { storage } from '../../lib/storage';
 import { formatDateTime } from '../../lib/timeFormat';
 import CourseGrades, { Bar, Grade } from './CourseGrades';
+import PageHeader from '../shared/PageHeader';
+import frame from '../shared/PageHeader.module.css';
 import styles from './GradesTab.module.css';
 
 /**
@@ -118,12 +120,10 @@ export default function GradesTab() {
   const row = (c: GradeCourse) => <CourseRow key={c.key} course={c} onOpen={() => setOpen(c.key)} onStar={() => star(c)} />;
 
   return (
-    <div className={styles.page}>
-      <header className={styles.head}>
-        <h1 className={styles.title}>Grades</h1>
+    <div className={frame.frame}>
+      <PageHeader title="Grades" description={!starred.length && courses.length > 1 ? 'Your scores in each course. Star the ones you want to see, and only those stay here.' : 'Your scores in each course, and what’s left.'}>
         {synced && <p className={styles.synced}>Canvas updated {formatDateTime(new Date(synced))}</p>}
-      </header>
-      {!starred.length && courses.length > 1 && <p className={styles.hint}>Star the courses you want to see and only those stay here.</p>}
+      </PageHeader>
       {error && <p className={styles.error} role="alert">{error}</p>}
       <ul className={styles.list} data-tour="grades">{shown.map(row)}</ul>
       {others.length > 0 && (

@@ -44,6 +44,11 @@ export function pinBlock(userId: string, key: string) {
   // Saved to the account too (userMarks.ts, 2026-11-30), so another device keeps it.
   if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(MARK_CHANGED, { detail: { userId, kind: 'pin', add: [key], remove: [] } }));
 }
+/** The student took the pin off: here and on the account. */
+export function unpinBlock(userId: string, key: string) {
+  try { localStorage.setItem(KEY, JSON.stringify({ userId, keys: [...read(userId)].filter(k => k !== key) })); } catch { /* the account still hears */ }
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(MARK_CHANGED, { detail: { userId, kind: 'pin', add: [], remove: [key] } }));
+}
 export const MARK_CHANGED = 'soma_mark_changed';
 /** Pins read from the account, added to this browser's (userMarks.pullMarks). */
 export function mergePinned(userId: string, add: string[]) {

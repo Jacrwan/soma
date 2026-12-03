@@ -194,7 +194,7 @@ test('Grades: starred courses are the only ones shown, the rest one click away',
   const saved: Record<string, unknown>[] = [];
   await setup(page, { subjects: [BIO, CS], saved });
   await openGrades(page);
-  await expect(page.getByText('Star the courses you want to see')).toBeVisible();
+  await expect(page.getByText('Star the ones you want to see')).toBeVisible();
 
   await page.getByRole('button', { name: 'Star CS 61A Fall 2026' }).click();
   await expect(page.getByRole('button', { name: 'Unstar CS 61A Fall 2026' })).toHaveAttribute('aria-pressed', 'true');

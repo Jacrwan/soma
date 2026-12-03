@@ -12,6 +12,8 @@ import {
   addDays, getSundayOfWeek, getFirstOfMonth, startOfDay,
   nextAnchors, rangeLength, type CalendarView, type ViewAnchors,
 } from '../../lib/calendarView';
+import PageHeader from '../shared/PageHeader';
+import frame from '../shared/PageHeader.module.css';
 import styles from './CalendarTab.module.css';
 
 type ViewMode = CalendarView;
@@ -902,7 +904,9 @@ export default function CalendarTab({ selectedDate, onSelectDate, onOpenDay }: C
   const todayInWeek = weekDays.some(d => isSameDay(d, today));
 
   return (
-    <div className={styles.container}>
+    <div className={`${frame.frame} ${frame.fill}`}>
+    <PageHeader title="Calendar" description="Your classes, events and study blocks together."/>
+    <div className={`${frame.panel} ${styles.container}`}>
       {/* ── Header ── */}
       <div className={styles.header} data-tour="calendar">
         <div className={styles.headerLeft}>
@@ -1305,6 +1309,7 @@ export default function CalendarTab({ selectedDate, onSelectDate, onOpenDay }: C
           </div>
         </div>
       )}
+    </div>
     </div>
   );
 }

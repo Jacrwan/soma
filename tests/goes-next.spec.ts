@@ -101,8 +101,17 @@ test('a block the student placed moves too, and stays marked as theirs', async (
   await expect.poll(() => start(db, SA)).toBe(at(0, '12:30'));
   await expect.poll(() => start(db, SB)).not.toBe(at(0, '13:00'));
   const row = (t: string) => page.locator('article[data-kind="study"]').filter({ has: page.getByRole('button', { name: `Edit: ${t}` }) });
-  await expect(row('Notes cleanup').getByTitle('You placed this. Soma’s AI won’t move it.')).toBeVisible();
-  await expect(row('Homework 9').getByTitle(/You placed this/)).toHaveCount(0);
+  await expect(row('Notes cleanup').getByRole('button', { name: 'Unpin: Notes cleanup' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(row('Homework 9').getByRole('button', { name: 'Pin: Homework 9' })).toHaveAttribute('aria-pressed', 'false');
+  // Pin it or take the pin off.
+  await row('Homework 9').getByRole('button', { name: 'Pin: Homework 9' }).click();
+  await expect(row('Homework 9').getByRole('button', { name: 'Unpin: Homework 9' })).toBeVisible();
+  await row('Notes cleanup').getByRole('button', { name: 'Unpin: Notes cleanup' }).click();
+  await expect(row('Notes cleanup').getByRole('button', { name: 'Pin: Notes cleanup' })).toHaveAttribute('aria-pressed', 'false');
+  // Hovering shows Focus beside the pin, not over it.
+  await row('Notes cleanup').hover();
+  const [pin, acts] = [await row('Notes cleanup').getByRole('button', { name: 'Pin: Notes cleanup' }).boundingBox(), await row('Notes cleanup').getByRole('button', { name: 'Complete: Notes cleanup' }).boundingBox()];
+  expect(acts!.x + acts!.width).toBeLessThanOrEqual(pin!.x + 1);
 });
 
 test('loose ends come most urgent first, and Compare is gone', async ({ page }) => {

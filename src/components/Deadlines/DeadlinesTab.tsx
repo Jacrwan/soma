@@ -9,6 +9,8 @@ import { CANVAS_CHANGED, EXTENSION_STORE_URL, deepSyncStatus, extensionPresent, 
 import WhatChanged from './WhatChanged';
 import ExtensionSetup from '../Onboarding/ExtensionSetup';
 import { SkeletonBlock, SkeletonPage } from '../UI/Skeleton';
+import PageHeader from '../shared/PageHeader';
+import frame from '../shared/PageHeader.module.css';
 import styles from './DeadlinesTab.module.css';
 
 /**
@@ -521,9 +523,9 @@ export default function DeadlinesTab() {
   }
 
   return (
-    <div className={styles.container}>
-      {(synced || syncError || taskError || extensionPresent()) && <div className={styles.topBar}>
-        <div className={styles.syncRow}>
+    <div className={frame.frame}>
+      <PageHeader title="Deadlines" description="Everything due, from your classes and your own tasks.">
+        {(synced || syncError || taskError || extensionPresent()) && <div className={styles.syncRow}>
           {synced && (
             <span className={styles.syncLabel}>
               Canvas · Last synced: {fmtSynced(Date.parse(synced))}
@@ -539,8 +541,8 @@ export default function DeadlinesTab() {
               title="Refresh"
             >{syncing ? '…' : '↻'}</button>
           )}
-        </div>
-      </div>}
+        </div>}
+      </PageHeader>
 
       <div className={styles.main}>
         {/* Canvas is not connected but there are deadlines to show, so this

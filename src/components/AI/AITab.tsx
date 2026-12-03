@@ -15,6 +15,8 @@ import { useSubscription, hasAIAccess, refreshSubscription } from '../../lib/sub
 import { ChatMessage, ChatSession } from '../../types';
 import { SkeletonBlock, SkeletonPage } from '../UI/Skeleton';
 import TrialSetupModal from '../Trial/TrialSetupModal';
+import PageHeader from '../shared/PageHeader';
+import frame from '../shared/PageHeader.module.css';
 import styles from './AITab.module.css';
 import { MONTHLY_PRICE, SEMESTER_PRICE, TRIAL_DAYS } from '../../lib/pricing';
 import AiBudgetMeter from '../UI/AiBudgetMeter';
@@ -628,7 +630,7 @@ export default function AITab() {
 
   if (subscription.status === 'loading') {
     return (
-      <SkeletonPage label="Loading Soma…"><div className={styles.layout}>
+      <SkeletonPage label="Loading Soma…"><div className={`${frame.frame} ${frame.fill}`}><PageHeader title="Ask Soma" description="Plan, move, check off or ask about anything. Nothing changes until you accept it."/><div className={`${frame.panel} ${styles.layout}`}>
         <div className={styles.sidebar}>
           <div className={styles.sidebarHeader}>
             <SkeletonBlock width={60} height={13} />
@@ -649,7 +651,7 @@ export default function AITab() {
             <SkeletonBlock width={160} height={14} borderRadius={10} />
           </div>
         </div>
-      </div></SkeletonPage>
+      </div></div></SkeletonPage>
     );
   }
 
@@ -658,7 +660,9 @@ export default function AITab() {
   }
 
   return (
-    <div className={styles.layout}>
+    <div className={`${frame.frame} ${frame.fill}`}>
+    <PageHeader title="Ask Soma" description="Plan, move, check off or ask about anything. Nothing changes until you accept it."/>
+    <div className={`${frame.panel} ${styles.layout}`}>
       {/* ── Sidebar ─────────────────────────────────────────────────────── */}
       <div className={styles.sidebar}>
         <div className={styles.sidebarHeader}>
@@ -783,6 +787,7 @@ export default function AITab() {
           <AiBudgetMeter budget={budget} returnPath="/ai" />
         </div>
       </div>
+    </div>
     </div>
   );
 }

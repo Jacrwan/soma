@@ -23,6 +23,8 @@ import {
 import { SUBJECT_COLORS, nextUnusedColor } from '../../lib/subjectColors';
 import { DEFAULT_SCHEDULE, type SchedulePrefs } from '../../lib/taskScheduler';
 import type { GoogleCalendarConnection, GoogleCalendarInfo, Subject, SubjectColor } from '../../types';
+import PageHeader from '../shared/PageHeader';
+import frame from '../shared/PageHeader.module.css';
 import styles from './SettingsTab.module.css';
 import InviteFriends from './InviteFriends';
 import HoursChangePrompt from './HoursChangePrompt';
@@ -468,9 +470,10 @@ export default function SettingsTab() {
 
   return (
     <>
-    <div className={styles.settingsLayout}>
+    <div className={`${frame.frame} ${frame.fill}`}>
+    <PageHeader title="Settings" description="Your account, schedule and connections."/>
+    <div className={`${frame.panel} ${styles.settingsLayout}`}>
       <nav className={styles.settingsNav} data-tour="settings-nav">
-        <span className={styles.settingsNavLabel}>Settings</span>
         {navItems.map(([key, label]) => (
           <button
             key={key}
@@ -1461,6 +1464,7 @@ export default function SettingsTab() {
         )}
 
       </div>
+    </div>
     </div>
 
     {showSemesterModal && (
