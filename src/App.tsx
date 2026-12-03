@@ -422,10 +422,14 @@ export default function App() {
   const [showWalkthrough, setShowWalkthrough] = useState(false);
   // The update card has had its turn (shown and closed, or nothing to show): one popup at a time.
   const [updateDone, setUpdateDone] = useState('');
+  // `?updates` opens it again for the owner (UpdateCard.tsx).
+  const [replayUpdates, setReplayUpdates] = useState(0);
   const userId = user?.id;
   const location = useLocation();
   useEffect(() => {
-    if (new URLSearchParams(location.search).has('walkthrough')) setShowWalkthrough(true);
+    const asked = new URLSearchParams(location.search);
+    if (asked.has('walkthrough')) setShowWalkthrough(true);
+    if (asked.has('updates')) setReplayUpdates(n => n + 1);
   }, [location.search]);
   const onboardingChecked = useRef(false);
   const [selectedDate, setSelectedDate] = useState<Date>(() => {
@@ -644,7 +648,8 @@ export default function App() {
     {/* Daily invite popup for students who aren't paying (InviteNudge.tsx). */}
     {/* What's new, once after an update (UpdateCard.tsx); the invite popup waits for it. */}
     {user && !showOnboarding && !showWalkthrough && ['/dashboard','/day-view','/deadlines','/tasks','/canvas','/grades','/documents','/calendar','/ai','/insights','/settings'].includes(location.pathname) && sessionResolved && (
-      updateDone === user.id ? <InviteNudge user={user} /> : <UpdateCard key={user.id} user={user} onDone={() => setUpdateDone(user.id)} />
+      replayUpdates ? <UpdateCard key={`replay-${replayUpdates}`} user={user} replay onDone={() => { setReplayUpdates(0); setUpdateDone(user.id); navigate(location.pathname, { replace: true }); }} />
+      : updateDone === user.id ? <InviteNudge user={user} /> : <UpdateCard key={user.id} user={user} onDone={() => setUpdateDone(user.id)} />
     )}
     </>
     </ErrorBoundary>

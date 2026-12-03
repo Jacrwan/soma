@@ -9,13 +9,14 @@ import { UPDATE } from '../src/lib/updates';
 test.use({ storageState: { cookies: [], origins: [] } });
 const person = (created: string) => ({ id: '77777777-7777-4777-8777-777777777777', email: 's@example.com', aud: 'authenticated', role: 'authenticated', created_at: created, app_metadata: {}, user_metadata: {} });
 
-async function setup(page: Page, o: { created?: string; settings?: Record<string, unknown>; status?: string; failRead?: boolean } = {}) {
+async function setup(page: Page, o: { created?: string; settings?: Record<string, unknown>; status?: string; failRead?: boolean; owner?: boolean } = {}) {
   const account = person(o.created ?? '2026-01-01T00:00:00Z');
   const state = { settings: { onboardingCompleted: true, walkthroughCompleted: true, theme: 'light', ...o.settings } as Record<string, unknown> };
   await page.addInitScript(a => localStorage.setItem('sb-soma-regression-auth-token', JSON.stringify({ access_token: 't', refresh_token: 'r', token_type: 'bearer', expires_at: Math.floor(Date.now() / 1000) + 3600, expires_in: 3600, user: a })), account);
   await page.route('https://soma-regression.supabase.co/**', route => {
     const req = route.request(), url = new URL(req.url()), table = url.pathname.split('/').pop()!;
     if (url.pathname.includes('/auth/v1/')) return route.fulfill({ json: account });
+    if (table === 'is_soma_owner') return route.fulfill({ json: o.owner === true });
     if (table === 'settings') {
       if (req.method() !== 'GET') { state.settings = (req.postDataJSON() as { data: Record<string, unknown> }).data; return route.fulfill({ json: null }); }
       return o.failRead ? route.fulfill({ status: 500, json: { message: 'down' } }) : route.fulfill({ json: { data: state.settings } });
@@ -166,4 +167,29 @@ test('it fits a phone', async ({ page }) => {
   expect(box.y + box.height).toBeLessThanOrEqual(667);
   await expect(page.getByText('Open beta', { exact: true })).not.toBeVisible();
   if (process.env.SHOT) { await page.waitForTimeout(4200); await page.screenshot({ path: `${process.env.SHOT}phone.png` }); }
+});
+
+test('the owner can open it again from Settings, as often as wanted', async ({ page }) => {
+  const state = await setup(page, { owner: true, settings: { updateSeen: UPDATE.id } });
+  for (let n = 0; n < 2; n++) {
+    await page.goto('/settings');
+  await page.getByRole('button', { name: 'Appearance', exact: true }).click();
+    await page.getByRole('button', { name: 'Open update card' }).click();
+    await expect(slide(page, 1)).toBeInViewport({ ratio: 0.95 });
+    await card(page).getByRole('button', { name: 'Skip' }).click();
+    await expect(card(page)).toHaveCount(0);
+    await expect(page).toHaveURL(/\/dashboard$/);
+  }
+  expect(state.settings.updateSeen).toBe(UPDATE.id);
+});
+
+test('nobody else can: no button, and the link does nothing', async ({ page }) => {
+  await setup(page, { settings: { updateSeen: UPDATE.id } });
+  await page.goto('/settings');
+  await page.getByRole('button', { name: 'Appearance', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Replay tour' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Open update card' })).toHaveCount(0);
+  await page.goto('/dashboard?updates');
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(card(page)).toHaveCount(0);
 });

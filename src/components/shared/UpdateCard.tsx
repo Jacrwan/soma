@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
+import { isOwner } from '../../lib/widgetRequests';
 import { storage } from '../../lib/storage';
 import { markSeenHere, seenHere, shouldShow, UPDATE, updatesOff } from '../../lib/updates';
 import UpdateScene from './UpdateScenes';
@@ -17,8 +18,9 @@ const still = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matc
  * accounts that were here before it. Counted as seen when it opens, on the
  * account too, so a refresh or another device doesn't bring it back. `onDone`
  * once there's nothing to show or it was closed: the invite popup waits for it.
+ * `replay` opens it again for the owner (is_soma_owner), seen or not.
  */
-export default function UpdateCard({ user, onDone }: { user: User; onDone: () => void }) {
+export default function UpdateCard({ user, replay = false, onDone }: { user: User; replay?: boolean; onDone: () => void }) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const done = useRef(onDone);
@@ -26,6 +28,11 @@ export default function UpdateCard({ user, onDone }: { user: User; onDone: () =>
 
   useEffect(() => {
     let gone = false;
+    // ?updates (Settings → Appearance): opens it again, as often as wanted, for the owner's accounts only.
+    if (replay) {
+      void isOwner().then(yes => { if (gone) return; if (yes) setOpen(true); else done.current(); });
+      return () => { gone = true; };
+    }
     if (updatesOff() || seenHere(user.id) || !shouldShow(user, undefined)) { done.current(); return; }
     storage.getSettings().then(s => {
       if (gone) return;

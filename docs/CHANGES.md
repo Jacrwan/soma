@@ -9,6 +9,17 @@ still needed.
 
 ---
 
+## 2026-12-03 (The owner can reopen the update card)
+
+- **Why:** the owner wants to see it on demand.
+- **What:** Settings → Appearance → "Open update card" (`/dashboard?updates`),
+  for `is_soma_owner()` accounts only; anyone else's link does nothing. Reopening
+  doesn't change what counts as seen.
+- **Where:** `shared/UpdateCard.tsx`, `App.tsx`, `SettingsTab.tsx`.
+- **Tests:** update-card.spec.ts (2 new). The full suite was not rerun.
+- **Setup:** none (`is_soma_owner()` is from widget_requests_migration.sql).
+  Branch `daily-brief-widget`; not on master.
+
 ## 2026-12-03 (The update card is a carousel with animations)
 
 - **Why:** the owner wants it like an Instagram post: swipe sideways, dots, and

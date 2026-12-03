@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { isOwner } from '../../lib/widgetRequests';
 import { storage, SomaSettings } from '../../lib/storage';
 import SemesterEndModal from '../shared/SemesterEndModal';
 import UniversityPicker from '../shared/UniversityPicker';
@@ -42,6 +43,9 @@ const LEGAL_LINKS: [string, string, string][] = [
 ];
 
 export default function SettingsTab() {
+  // The owner can open the update card again.
+  const [owner, setOwner] = useState(false);
+  useEffect(() => { let gone = false; void isOwner().then(yes => { if (!gone) setOwner(yes); }); return () => { gone = true; }; }, []);
   const navigate = useNavigate();
   const [settings, setSettings] = useState<SomaSettings>(() => storage.getSomaSettings());
   const aiBudget = useAiBudget();
@@ -886,6 +890,15 @@ export default function SettingsTab() {
                   Replay tour
                 </button>
               </div>
+
+              {owner && (
+                <div className={styles.prefRow}>
+                  <label className={styles.prefLabel}>Update card</label>
+                  <button className={styles.neutralBtn} onClick={() => navigate('/dashboard?updates')}>
+                    Open update card
+                  </button>
+                </div>
+              )}
             </div>
           </section>
         )}
