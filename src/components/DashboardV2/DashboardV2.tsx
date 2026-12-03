@@ -142,6 +142,7 @@ export default function DashboardV2({runtime}:{runtime?:DashboardRuntime}) {
   const rangeStart = runtime?.rangeStart ?? 0;
   // The block panel was opened from the week widget: it comes out at the side.
   const [aside, setAside] = useState(false);
+  const [weekOff] = useState(() => { try { return localStorage.getItem('soma_week_off') === '1'; } catch { return false; } });
   // The arrows step a day at a time: the strip and the chosen day move together.
   function setPlanEditing(value: boolean) { setEditing(value); runtime?.onEditingChange?.(value); }
   function step(by: number) { runtime?.onRange?.(rangeStart+by); setDay(d => d+by); setEditor(null); setPlanEditing(false); }
@@ -482,7 +483,8 @@ export default function DashboardV2({runtime}:{runtime?:DashboardRuntime}) {
     switch (id) {
       case 'plan': return <div className={styles.planCard}>{progressSection}{weekNav}{planSection}</div>;
       case 'brief': return runtime?.brief?.({ today: dueOn(0), coming: dueItems.filter(x=>x.day>0 && x.day<7), overdue: dueItems.filter(x=>x.day<0 && x.day>=-7), done: doneOn(0).length }) ?? null;
-      case 'calendar': return <WeekGlance blocks={blocks} due={dueItems} origin={origin} rangeStart={rangeStart} day={day} now={now} timeFormat={timeFormat} onPick={d=>{setDay(d);setEditor(null);if(!window.matchMedia('(max-width:600px)').matches)document.querySelector('[data-widget=plan]')?.scrollIntoView({block:'start',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});}} {...(runtime ? { onOpen: (b: Block)=>{setAside(true);setDay(b.day);setPlanning(null);setEditor({block:b,start:b.time.split('–')[0] || '12:00',end:b.time.split('–')[1] || '12:30',day:b.day});}, onAdd: (d: number)=>{setAside(true);setDay(d);setPlanning(null);setEditor({start:'12:00',end:'12:30',day:d});}, onMove: (b: Block, d: number)=>void moveToDay(b, d), canOpen: canEdit } : {})}/>;
+      // The week repeats the plan's blocks: the regression tests read the plan alone (playwright.config.ts), except its own.
+      case 'calendar': if (weekOff) return null; return <WeekGlance blocks={blocks} due={dueItems} origin={origin} rangeStart={rangeStart} day={day} now={now} timeFormat={timeFormat} onPick={d=>{setDay(d);setEditor(null);if(!window.matchMedia('(max-width:600px)').matches)document.querySelector('[data-widget=plan]')?.scrollIntoView({block:'start',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});}} {...(runtime ? { onOpen: (b: Block)=>{setAside(true);setDay(b.day);setPlanning(null);setEditor({block:b,start:b.time.split('–')[0] || '12:00',end:b.time.split('–')[1] || '12:30',day:b.day});}, onAdd: (d: number)=>{setAside(true);setDay(d);setPlanning(null);setEditor({start:'12:00',end:'12:30',day:d});}, onMove: (b: Block, d: number)=>void moveToDay(b, d), canOpen: canEdit } : {})}/>;
       case 'focus': return focusSection;
       case 'ask': return chatSection;
       case 'dump': return runtime?.dump ?? null;

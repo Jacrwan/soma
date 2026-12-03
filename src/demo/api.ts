@@ -96,12 +96,12 @@ function readContext(context: string): Context | null {
   const json = context.match(/CONTEXT[^:]*: (\{[^\n]*\})/)?.[1];
   if (!json) return null;
   try {
-    const c = JSON.parse(json) as { now: string; days: { d: string; w: string; sel?: boolean }[]; free: { d: string; slots: string[] }[] };
+    const c = JSON.parse(json) as { now: string; days: { d: string; w: string; sel?: boolean }[]; free: Record<string, string[]> };
     return {
       today: c.now.slice(0, 10),
       selectedDate: (c.days.find(d => d.sel) ?? c.days[0]).d,
       calendar: c.days.map(d => ({ date: d.d, weekday: d.w })),
-      freeTime: c.free.map(f => ({ date: f.d, free: f.slots })),
+      freeTime: Object.entries(c.free).map(([date, free]) => ({ date, free })),
     };
   } catch { return null; }
 }
@@ -169,7 +169,7 @@ function dashboardReply(db: Tables, text: string, ctx: Context): string {
     while (blocks.length < 3 && b - a >= 45) {
       const item = FOCUS[f % FOCUS.length];
       const len = Math.min(item.minutes, b - a);
-      blocks.push({ title: item.title, subject: item.subject, date: target.date, start: hm(a), end: hm(a + len) });
+      blocks.push({ title: item.title, subject: item.subject, date: target.date, start: hm(a), end: hm(a + len), minutes: len, after: hm(a) });
       a += len + 15; f++;
     }
     if (blocks.length >= 3) break;
@@ -240,7 +240,7 @@ function readingReply(context: string, text: string, ctx: Context): string | nul
   const late = run.filter(i => i.due && i.due < ctx.today).length;
   return JSON.stringify({
     reply: `${course.s}: you're done through ${course.done.replace('through ', '')}, so you pick up at ${run[0].l}. ${late ? `${late === run.length ? 'These are' : `${late} of these are`} overdue, so they go first.` : ''} I'll put ${range} in one hour ${slot.date === ctx.today ? 'tonight' : 'on ' + (ctx.calendar.find(d => d.date === slot!.date)?.weekday ?? 'that day')}.`,
-    blocks: [{ title: `Physics reading: ${range} ${run[0].t ?? ''}`.trim(), subject: course.s, date: slot.date, start: hm(start), end: hm(start + 60), covers: [run[0].id, run[run.length - 1].id] }],
+    blocks: [{ title: `Physics reading: ${range} ${run[0].t ?? ''}`.trim(), subject: course.s, date: slot.date, start: hm(start), end: hm(start + 60), minutes: 60, after: hm(start), covers: [run[0].id, run[run.length - 1].id] }],
   });
 }
 

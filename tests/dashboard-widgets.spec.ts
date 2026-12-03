@@ -3,7 +3,7 @@ import { DEFAULT_LAYOUT, hideWidget, placeAt, readLayout, withBrief, type Dashbo
 
 /**
  * The dashboard as widgets (2026-10-30): Today's plan, Next 7 days, Focus, Ask
- * Soma, Brain dump, Up next, Due soon and Study this week, each at a preset
+ * Soma, Brain dump, Up next, Due soon and Last 7 days, each at a preset
  * size. Customize adds, hides, resizes and moves them, to any spot on the
  * grid; Done saves the layout in the student's settings, so it follows them
  * to every device.
@@ -90,7 +90,7 @@ test('Customize: hide, add, resize and move widgets; nothing is saved until Done
 
   // Without Ask Soma, the widgets under it rise into its space.
   await page.getByRole('button', { name: 'Hide Ask Soma' }).click();
-  await page.getByRole('button', { name: 'Add Study this week' }).click();
+  await page.getByRole('button', { name: 'Add Last 7 days' }).click();
   // Brain dump made wide pushes Up next down; moved right, Up next rises into the free spot.
   await page.getByRole('combobox', { name: 'Size of Brain dump' }).selectOption({ label: 'Wide' });
   await page.getByRole('button', { name: 'Move Up next right' }).click();
@@ -109,7 +109,7 @@ test('Customize: hide, add, resize and move widgets; nothing is saved until Done
   await expect(page.getByRole('heading', { name: 'Ask Soma' })).toHaveCount(0);
 
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Study this week' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Last 7 days' })).toBeVisible();
   expect(await widgetIds(page)).toEqual(saved.map(w => w.id));
   const next = (await page.locator('[data-widget=next]').boundingBox())!, stats = (await page.locator('[data-widget=stats]').boundingBox())!;
   expect(Math.abs(next.x - stats.x)).toBeLessThan(2);
@@ -171,9 +171,9 @@ test('a widget can be made taller or shorter with the handle on its bottom edge'
 test('Cancel puts the dashboard back; Reset brings the default layout', async ({ page }) => {
   const state = await setup(page, { layout: [{ id: 'plan', size: 'full' }, { id: 'stats', size: 'wide' }] });
   await page.goto('/dashboard');
-  await expect(page.getByRole('heading', { name: 'Study this week' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Last 7 days' })).toBeVisible();
   await page.getByRole('button', { name: 'Customize' }).click();
-  await page.getByRole('button', { name: 'Hide Study this week' }).click();
+  await page.getByRole('button', { name: 'Hide Last 7 days' }).click();
   await page.getByRole('button', { name: 'Cancel' }).click();
   expect(await widgetIds(page)).toEqual(['plan', 'stats']);
   expect(state.saves).toHaveLength(0);
@@ -193,16 +193,6 @@ test('a layout that couldn’t be saved says so and stays open to try again', as
   await page.getByRole('button', { name: 'Done' }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'Couldn’t save your dashboard' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Done' })).toBeVisible();
-});
-
-test('Next 7 days opens a day in Today’s plan; Study this week totals the last seven days', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await setup(page, { layout: [{ id: 'plan', size: 'xl' }, { id: 'calendar', size: 'large' }, { id: 'stats', size: 'small' }] });
-  await page.goto('/dashboard');
-  const week = page.locator('[data-widget=calendar]');
-  await week.getByRole('button', { name: /^Friday, Oct 30: 1 block/ }).click();
-  await expect(page.locator('[data-widget=plan]').getByText('Reading 4.4')).toBeVisible();
-  await expect(page.locator('[data-widget=stats]')).toContainText('45 min');
 });
 
 test('the block editor opens beside Today’s plan', async ({ page }) => {
@@ -282,6 +272,8 @@ test('hidden in Customize, the Daily brief stays hidden after a reload; the week
 });
 
 // 2026-12-04: the week widget shows what's planned each day, not an hour grid.
+test.describe('the week', () => {
+test.use({ storageState: { cookies: [], origins: [{ origin: 'http://127.0.0.1:5179', localStorage: [{ name: 'soma_updates_off', value: '1' }] }] } });
 test('Next 7 days: a block opens its panel, + adds to that day, and a drag moves it to another day', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await setup(page, { layout: [{ id: 'plan', size: 'xl' }, { id: 'calendar', size: 'full' }] });
@@ -296,4 +288,14 @@ test('Next 7 days: a block opens its panel, + adds to that day, and a drag moves
   const saved = page.waitForRequest(r => /todo_sessions/.test(r.url()) && r.method() !== 'GET');
   await week.getByRole('button', { name: /^Edit: Reading 4.4/ }).dragTo(week.getByRole('button', { name: /^Saturday/ }));
   expect((await saved).postData()).toContain('2026-10-31');
+});
+test('Next 7 days opens a day in Today’s plan; Last 7 days totals the last seven days', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await setup(page, { layout: [{ id: 'plan', size: 'xl' }, { id: 'calendar', size: 'large' }, { id: 'stats', size: 'small' }] });
+  await page.goto('/dashboard');
+  const week = page.locator('[data-widget=calendar]');
+  await week.getByRole('button', { name: /^Friday, Oct 30: 1 block/ }).click();
+  await expect(page.locator('[data-widget=plan]').getByText('Reading 4.4')).toBeVisible();
+  await expect(page.locator('[data-widget=stats]')).toContainText('45 min');
+});
 });
