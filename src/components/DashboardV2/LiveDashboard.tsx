@@ -651,32 +651,14 @@ export default function LiveDashboard({userId}:{userId:string}) {
    if(day<0 || subject?.archived)return [];
    const seconds=snapshot.history.filter(h=>h.subject_id===t.subjectId && h.task_text===t.text).reduce((n,h)=>n+(h.duration_seconds||0),0);
    if(finished)return [{id:t.id,day,subject:subject?.name??'Personal',subjectId:t.subjectId,color:toneOf(subject?.color),title:t.text,dueAt:at.toISOString(),task:true as const,done:true as const}];
-   const card={id:t.id,day,subject:subject?.name??'Personal',subjectId:t.subjectId,color:toneOf(subject?.color),title:t.text,dueAt:at.toISOString(),task:true as const,plan:{total:sittings.length,done:sittings.filter(sn=>sn.doneAt).length,minutes:Math.round(seconds/60)}};
+   const card={id:t.id,day,subject:subject?.name??'Personal',subjectId:t.subjectId,color:toneOf(subject?.color),title:t.text,dueAt:at.toISOString(),task:true as const,todoId:t.id,plan:{total:sittings.length,done:sittings.filter(sn=>sn.doneAt).length,minutes:Math.round(seconds/60)}};
    // Moved to the student's own deadline: a faint card stays where it was posted.
    const posted=dueMoment(t.dueDate),postedDay=dueDay(posted);
    if(!t.myDue || postedDay===day)return [t.myDue ? {...card,posted:posted.toISOString()} : card];
    return [{...card,posted:posted.toISOString()},...(postedDay>=0 ? [{...card,day:postedDay,dueAt:posted.toISOString(),ghost:true as const,mine:at.toISOString()}] : [])];
   });
  })();
- const guessLength=(text:string,subjectId?:string)=>{const sb=snapshot.subjects.find(x=>x.id===subjectId);return sb ? planEstimate({key:'detail',title:text,subject:sb.name,subjectId:sb.id,color:'',due:''},snapshot.history).minutes : 60;};
- const pulseDays=Array.from({length:7},(_,i)=>snapshot.history.filter(h=>h.date===localDate(dateAt(origin,i-6))).reduce((n,h)=>n+Math.max(0,h.duration_seconds||0),0));
- const todayChanges=changesToday(changed,new Date());
- // With three or more, the header carries the reasons and the plan stays clear of notes.
- const noted=todayChanges.filter(e=>e.from && e.to).length<3;
- const liveMove=(b:PlanBlock)=>b.time ? moveOf(todayChanges,String(b.id),(()=>{const d=dateAt(origin,b.day);d.setHours(0,rangeOf(b.time)[0],0,0);return d;})()) : undefined;
- // One decision at a time: the stuck block that comes first today.
- const askNow=needs.filter(e=>e.sessionId && snapshot.blocks.some(b=>b.day===0 && b.sessionId===e.sessionId)).sort((a,b)=>(a.from?.start ?? '').localeCompare(b.from?.start ?? ''))[0];
- const nextUp=snapshot.blocks.filter(b=>b.day===0 && !!b.time && !b.external && b.state==='Planned' && rangeOf(b.time)[0]>nowMinutes()).sort((a,b)=>a.time.localeCompare(b.time))[0];
- return <CatchUp key={localDate(origin)} userId={userId} origin={origin} onApply={applyBatch}>{slots=><><div className={styles.liveNotice} aria-live="polite">{error && <p role="alert">{error} <button disabled={busy} onClick={()=>{setError('');void reload().catch(e=>setError(e.message));}}>Refresh plan</button></p>}{snapshot.calendarError && <p role="alert">{snapshot.calendarError}</p>}{busy && <span>Saving your plan…</span>}</div><DashboardV2 key={localDate(origin)} runtime={{onEditingChange,initialConversation:memory.ui,onConversationChange:items=>{memory.ui=items;},blocks:[...blocks,...proposals],activeId:active?.id??null,timerActive:!!timer.activeSession,onSave:b=>save(b,b.state==='Proposal'),onState:change,onDismiss:id=>dismissProposal(userId,id),onStoppedAt:stoppedAt,onDelete:remove,onAcceptAll:acceptAll,planNotice:<>{slots.panel}{ahead && !askNow && <AheadNote title={ahead.title} opened={ahead.opened} from={ahead.from} start={ahead.start} end={ahead.end} busy={busy} onAccept={()=>{const offer=ahead;setAhead(null);void (async()=>{try{await acceptAhead(userId,offer);await reload();runSchedule(300);}catch(e){setError(e instanceof Error ? e.message : 'Could not move it.');}})();}} onDecline={()=>{declineAhead(userId);setAhead(null);}}/>}</>,
- preview:(today,tomorrow)=><PlanPreview full={fullPreview} due={today} tomorrow={tomorrow} moves={changed} needs={needs} atRisk={atRisk} next={nextUp && {title:nextUp.title,time:nextUp.time.split('–')[0]}} open={whyOpen} onOpen={setWhyOpen} onUndo={undoChange} onKeep={e=>void setMoveStatus(userId,e.id,'undone')} onTasks={()=>navigate('/tasks')}/>,
- planTools:<>{slots.button}<PlanMyDay worked={slots.worked}/></>,yesterday:slots.yesterday,
- oldSpots:whyOpen ? oldSpots(todayChanges,new Date()) : [],
- blockNote:b=>{const e=noted ? liveMove(b) : undefined;return e && b.state==='Planned' && !(b.focusedSeconds??0) ? noteOf(e,new Date(),formatClock) : undefined;},
- blockAsk:(b,edit)=>{const e=needs.find(x=>x.sessionId===String(b.id));if(!e || (b.day===0 && e!==askNow))return null;
-  const [a,z]=b.time ? rangeOf(b.time) : [0,0];
-  const cut=b.time ? shortenTo(a,z,snapshot.blocks.filter(x=>x.external && !x.manual && x.day===b.day && x.time && !skipped.has(eventKey(x.id,localDate(dateAt(origin,x.day))))).map(x=>rangeOf(x.time) as [number,number]),Math.max(15,storage.getSomaSettings().chunks?.min ?? 30)) : null;
-  return <BlockAsk reason={stuckReason(e.reason)} shorten={cut ? cut[1]-cut[0] : undefined} onShorten={cut ? ()=>void (async()=>{try{await save({...b,time:`${clockOf(cut[0])}–${clockOf(cut[1]%1440)}`,minutes:cut[1]-cut[0]},false);await setMoveStatus(userId,e.id,'undone');}catch(err){setError(err instanceof Error ? err.message : 'Could not shorten it.');}})() : undefined} onChange={edit} onKeep={()=>void setMoveStatus(userId,e.id,'undone')}/>;},
- compare:{shown:compareOn,toggle:()=>setCompareOn(v=>!v),panel:<DayCompare current={toVersionBlocks(snapshot.blocks)} versions={versions} selectedId={compareId || versions[0]?.id || ''} onSelect={setCompareId}/>},rangeStart,initialDay:picked?.day,onRange:setRangeStart,onPropose:propose,dump:<BrainDump userId={userId} onPlan={planDump} onMakeTask={(text,courseId)=>new Promise<boolean>(resolve=>{detailDone.current=resolve;setDetail({seed:{title:text,...(courseId ? {subjectId:courseId} : {})}});})}/>,habits:<Habits/>,layout,onLayout:saveLayout,due:[...taskDues,...due.flatMap((raw):DueCard[]=>{
+ const dueCards:DueCard[]=[...taskDues,...due.flatMap((raw):DueCard[]=>{
   // Shown under the course its task is filed in, with that course's colour, like its sittings.
   const filed=snapshot.todos.find(t=>t.assignmentId===raw.id && t.status!=='done');
   const course=filed?.subjectId ? snapshot.subjects.find(sb=>sb.id===filed.subjectId) : undefined;
@@ -687,9 +669,10 @@ export default function LiveDashboard({userId}:{userId:string}) {
   // A scheduled task's sittings are its sessions; older Plan it sittings were tasks named "· 1 of 3".
   const task=snapshot.todos.find(t=>t.assignmentId===x.id && t.status!=='done');
   const sittings=task ? snapshot.sessions.filter(sn=>sn.todoId===task.id && sn.startTime) : [];
+  const own0={...x,...(task ? {todoId:task.id} : {})};
   const card=sittings.length
-   ? {...x,plan:{total:sittings.length,done:sittings.filter(sn=>sn.doneAt).length,minutes:Math.round(seconds/60)}}
-   : {...x,plan:{total:mine.length,done:mine.filter(t=>t.status==='done').length,minutes:Math.round(seconds/60)}};
+   ? {...own0,plan:{total:sittings.length,done:sittings.filter(sn=>sn.doneAt).length,minutes:Math.round(seconds/60)}}
+   : {...own0,plan:{total:mine.length,done:mine.filter(t=>t.status==='done').length,minutes:Math.round(seconds/60)}};
   if(!task?.myDue)return [card];
   // The student's own deadline: the card moves to that day, and a faint one stays on the posted day.
   const own=dueMoment(task.myDue),ownDay=dueDay(own);
@@ -700,7 +683,31 @@ export default function LiveDashboard({userId}:{userId:string}) {
   const course=filed?.subjectId ? snapshot.subjects.find(sb=>sb.id===filed.subjectId) : undefined;
   const own=filed?.myDue ? dueMoment(filed.myDue) : null;
   return {...raw,...(course ? {subject:course.name,subjectId:course.id,color:toneOf(course.color)} : {}),...(own ? {day:dueDay(own),dueAt:own.toISOString()} : {}),done:true as const};
- })],initialPlan:planFromDeadlines ?? undefined,planIt:{
+ })];
+ /** The due work a block is time for: by its task, else by name in its course (older Plan it sittings). */
+ const dueFor=(b:PlanBlock)=>{const live=b as Snapshot['blocks'][number];return live.external ? undefined : dueCards.find(x=>!x.ghost && !x.done && ((!!live.todoId && x.todoId===live.todoId) || (!!live.subjectId && x.subjectId===live.subjectId && isSittingOf(live.title,x.title))));};
+ const alsoDone=snapshot.todos.filter(t=>t.status==='done' && t.assignmentId==null && !!t.dueDate && localDate(dueMoment(deadlineOf(t)!))===localDate(origin) && !dueCards.some(x=>x.id===t.id)).length;
+ // Due today with no time set and no session: an Any time block, which has no due item of its own.
+ const alsoDue=snapshot.blocks.filter(b=>b.day===0 && !b.time && !b.external && b.state!=='Completed' && !dueFor(b)).flatMap(b=>{const t=snapshot.todos.find(x=>x.id===b.todoId),d=t && deadlineOf(t);return d && localDate(dueMoment(d))===localDate(origin) ? [{title:b.title,dueAt:dueMoment(d).toISOString()}] : [];});
+ const guessLength=(text:string,subjectId?:string)=>{const sb=snapshot.subjects.find(x=>x.id===subjectId);return sb ? planEstimate({key:'detail',title:text,subject:sb.name,subjectId:sb.id,color:'',due:''},snapshot.history).minutes : 60;};
+ const pulseDays=Array.from({length:7},(_,i)=>snapshot.history.filter(h=>h.date===localDate(dateAt(origin,i-6))).reduce((n,h)=>n+Math.max(0,h.duration_seconds||0),0));
+ const todayChanges=changesToday(changed,new Date());
+ // With three or more, the header carries the reasons and the plan stays clear of notes.
+ const noted=todayChanges.filter(e=>e.from && e.to).length<3;
+ const liveMove=(b:PlanBlock)=>b.time ? moveOf(todayChanges,String(b.id),(()=>{const d=dateAt(origin,b.day);d.setHours(0,rangeOf(b.time)[0],0,0);return d;})()) : undefined;
+ // One decision at a time: the stuck block that comes first today.
+ const askNow=needs.filter(e=>e.sessionId && snapshot.blocks.some(b=>b.day===0 && b.sessionId===e.sessionId)).sort((a,b)=>(a.from?.start ?? '').localeCompare(b.from?.start ?? ''))[0];
+ const nextUp=snapshot.blocks.filter(b=>b.day===0 && !!b.time && !b.external && b.state==='Planned' && rangeOf(b.time)[0]>nowMinutes()).sort((a,b)=>a.time.localeCompare(b.time))[0];
+ return <CatchUp key={localDate(origin)} userId={userId} origin={origin} onApply={applyBatch}>{slots=><><div className={styles.liveNotice} aria-live="polite">{error && <p role="alert">{error} <button disabled={busy} onClick={()=>{setError('');void reload().catch(e=>setError(e.message));}}>Refresh plan</button></p>}{snapshot.calendarError && <p role="alert">{snapshot.calendarError}</p>}{busy && <span>Saving your plan…</span>}</div><DashboardV2 key={localDate(origin)} runtime={{onEditingChange,initialConversation:memory.ui,onConversationChange:items=>{memory.ui=items;},blocks:[...blocks,...proposals],activeId:active?.id??null,timerActive:!!timer.activeSession,onSave:b=>save(b,b.state==='Proposal'),onState:change,onDismiss:id=>dismissProposal(userId,id),onStoppedAt:stoppedAt,onDelete:remove,onAcceptAll:acceptAll,planNotice:<>{slots.panel}{ahead && !askNow && <AheadNote title={ahead.title} opened={ahead.opened} from={ahead.from} start={ahead.start} end={ahead.end} busy={busy} onAccept={()=>{const offer=ahead;setAhead(null);void (async()=>{try{await acceptAhead(userId,offer);await reload();runSchedule(300);}catch(e){setError(e instanceof Error ? e.message : 'Could not move it.');}})();}} onDecline={()=>{declineAhead(userId);setAhead(null);}}/>}</>,
+ preview:(today,tomorrow,done)=><PlanPreview done={done+alsoDone} full={fullPreview} due={[...today,...alsoDue]} tomorrow={tomorrow} moves={changed} needs={needs} atRisk={atRisk} next={nextUp && {title:nextUp.title,time:nextUp.time.split('–')[0]}} open={whyOpen} onOpen={setWhyOpen} onUndo={undoChange} onKeep={e=>void setMoveStatus(userId,e.id,'undone')} onTasks={()=>navigate('/tasks')}/>,
+ planTools:<>{slots.button}<PlanMyDay worked={slots.worked}/></>,yesterday:slots.yesterday,
+ oldSpots:whyOpen ? oldSpots(todayChanges,new Date()) : [],
+ blockNote:b=>{const e=noted ? liveMove(b) : undefined;return e && b.state==='Planned' && !(b.focusedSeconds??0) ? noteOf(e,new Date(),formatClock) : undefined;},
+ blockAsk:(b,edit)=>{const e=needs.find(x=>x.sessionId===String(b.id));if(!e || (b.day===0 && e!==askNow))return null;
+  const [a,z]=b.time ? rangeOf(b.time) : [0,0];
+  const cut=b.time ? shortenTo(a,z,snapshot.blocks.filter(x=>x.external && !x.manual && x.day===b.day && x.time && !skipped.has(eventKey(x.id,localDate(dateAt(origin,x.day))))).map(x=>rangeOf(x.time) as [number,number]),Math.max(15,storage.getSomaSettings().chunks?.min ?? 30)) : null;
+  return <BlockAsk reason={stuckReason(e.reason)} shorten={cut ? cut[1]-cut[0] : undefined} onShorten={cut ? ()=>void (async()=>{try{await save({...b,time:`${clockOf(cut[0])}–${clockOf(cut[1]%1440)}`,minutes:cut[1]-cut[0]},false);await setMoveStatus(userId,e.id,'undone');}catch(err){setError(err instanceof Error ? err.message : 'Could not shorten it.');}})() : undefined} onChange={edit} onKeep={()=>void setMoveStatus(userId,e.id,'undone')}/>;},
+ compare:{shown:compareOn,toggle:()=>setCompareOn(v=>!v),panel:<DayCompare current={toVersionBlocks(snapshot.blocks)} versions={versions} selectedId={compareId || versions[0]?.id || ''} onSelect={setCompareId}/>},rangeStart,initialDay:picked?.day,onRange:setRangeStart,onPropose:propose,dump:<BrainDump userId={userId} onPlan={planDump} onMakeTask={(text,courseId)=>new Promise<boolean>(resolve=>{detailDone.current=resolve;setDetail({seed:{title:text,...(courseId ? {subjectId:courseId} : {})}});})}/>,habits:<Habits/>,layout,onLayout:saveLayout,due:dueCards,dueFor,initialPlan:planFromDeadlines ?? undefined,planIt:{
   estimate:(target)=>planEstimate(target,snapshot.history),
   place:async(target,choice)=>{
    const subject=snapshot.subjects.find(s=>s.id===target.subjectId);

@@ -28,9 +28,10 @@ export function names(titles: string[]): string {
 /** Mid-sentence: "You hadn't started it" → "you hadn't started it". Names keep theirs. */
 const lower = (s: string) => s.startsWith('You ') || /^(It|Its|That|Less|Made|Back|The|Something) /.test(s) ? s[0].toLowerCase() + s.slice(1) : s;
 
-export function dueSentence(today: PreviewDue[], tomorrow: PreviewDue[], now: Date, clock: Clock): string {
+export function dueSentence(today: PreviewDue[], tomorrow: PreviewDue[], now: Date, clock: Clock, done = 0): string {
   const list = [...today].sort((a, b) => a.dueAt.localeCompare(b.dueAt));
-  if (!list.length) return tomorrow.length ? `Nothing due today. ${names(tomorrow.map(x => x.title))} ${new Set(tomorrow.map(x => x.title)).size > 1 ? 'are' : 'is'} due tomorrow.` : 'Nothing due today.';
+  const none = done ? (done === 1 ? 'What was due today is done.' : 'Everything due today is done.') : 'Nothing due today.';
+  if (!list.length) return tomorrow.length ? `${none} ${names(tomorrow.map(x => x.title))} ${new Set(tomorrow.map(x => x.title)).size > 1 ? 'are' : 'is'} due tomorrow.` : none;
   const late = list.filter(x => new Date(x.dueAt) < now), ahead = list.filter(x => new Date(x.dueAt) >= now);
   const at = (x: PreviewDue) => clock(hm(new Date(x.dueAt)));
   const out: string[] = [];
@@ -81,7 +82,7 @@ export function changeSentences(changes: MoveEntry[], now: Date, clock: Clock): 
 }
 
 /** "2 due · 1 change", the header after the first look. */
-export const summaryLine = (due: number, changes: number) => [due ? `${due} due` : 'Nothing due', changes ? `${changes} ${changes === 1 ? 'change' : 'changes'}` : ''].filter(Boolean).join(' · ');
+export const summaryLine = (due: number, changes: number, done = 0) => [due ? `${due} due` : done ? 'All due work done' : 'Nothing due', changes ? `${changes} ${changes === 1 ? 'change' : 'changes'}` : ''].filter(Boolean).join(' · ');
 
 /** The move that put this block where it is now, for the note on it. */
 export const moveOf = (changes: MoveEntry[], sessionId: string, start: Date) =>

@@ -382,6 +382,7 @@ test('dashboard: a finished assignment stays on its day, checked, and the check 
   await page.getByRole('button', { name: 'Done: Lab 10: SQL' }).click();
   await expect.poll(() => state.tables.todos.find(t => t.id === 'lab')!.status).toBe('done');
   // Still there, checked.
+  await page.getByRole('button', { name: 'Show', exact: true }).click();
   const done = page.locator('article[data-kind="due-done"]').filter({ hasText: 'Lab 10: SQL' });
   await expect(done).toBeVisible();
   await done.getByRole('button', { name: 'Undo done: Lab 10: SQL' }).click();
@@ -472,6 +473,7 @@ test('dashboard: a checked-off due card still opens its details, and due cards h
   await expect(page.getByRole('button', { name: /^Plan it/ })).toHaveCount(0);
   await page.getByRole('button', { name: 'Done: Lab 10: SQL' }).click();
   await expect.poll(() => state.tables.todos.find(t => t.id === 'lab')!.status).toBe('done');
+  await page.getByRole('button', { name: 'Show', exact: true }).click();
   const done = page.locator('article[data-kind="due-done"]').filter({ hasText: 'Lab 10: SQL' });
   await done.getByRole('button', { name: 'Details: Lab 10: SQL' }).click();
   await expect(page.getByRole('region', { name: 'Task details' })).toBeVisible();

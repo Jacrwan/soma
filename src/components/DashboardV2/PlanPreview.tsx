@@ -32,7 +32,7 @@ export function useMoves(userId: string) {
 }
 
 type Props = {
-  full: boolean; due: PreviewDue[]; tomorrow: PreviewDue[]; moves: MoveEntry[]; needs: MoveEntry[];
+  full: boolean; /** Due today and finished. */ done: number; due: PreviewDue[]; tomorrow: PreviewDue[]; moves: MoveEntry[]; needs: MoveEntry[];
   /** Names of work that doesn't fit before it's due. */
   atRisk: string[]; next?: { title: string; time: string };
   open: boolean; onOpen: (open: boolean) => void;
@@ -44,7 +44,7 @@ type Props = {
  * one line after. "See why" opens every change in place, with its reasons and
  * Undo. Never a card of its own, and it doesn't collapse while in use.
  */
-export default function PlanPreview({ full, due, tomorrow, moves, needs, atRisk, next, open, onOpen, onUndo, onKeep, onTasks }: Props) {
+export default function PlanPreview({ full, done, due, tomorrow, moves, needs, atRisk, next, open, onOpen, onUndo, onKeep, onTasks }: Props) {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [all, setAll] = useState(false);
@@ -64,9 +64,9 @@ export default function PlanPreview({ full, due, tomorrow, moves, needs, atRisk,
   return (
     <div className={styles.preview2} role="region" aria-label="Today at a glance">
       {full ? <>
-        <p>{dueSentence(due, tomorrow, now, formatClock)}{!due.length && next ? ` ${next.title} is at ${formatClock(next.time)}.` : ''}</p>
+        <p>{dueSentence(due, tomorrow, now, formatClock, done)}{!due.length && next ? ` ${next.title} is at ${formatClock(next.time)}.` : ''}</p>
         {changes.length > 0 && <p className={styles.previewSoft}>{changeSentences(changes, now, formatClock).join(' ')} {why}</p>}
-      </> : <p className={styles.previewSoft}>{summaryLine(due.length, changes.length)} {why}</p>}
+      </> : <p className={styles.previewSoft}>{summaryLine(due.length, changes.length, done)} {why}</p>}
       {atRisk.length > 0 && <p className={styles.previewRisk}>{atRisk.length === 1 ? `${atRisk[0]} doesn’t fit before it’s due.` : `These don’t fit before they’re due: ${atRisk.join(', ')}.`} <button type="button" className={styles.previewWhy} onClick={onTasks}>See tasks</button></p>}
       {full && changes.length === 0 && why && <p className={styles.previewSoft}>{why}</p>}
       {open && why && <div className={styles.previewList} role="region" aria-label="What changed">

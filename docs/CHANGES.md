@@ -9,6 +9,31 @@ still needed.
 
 ---
 
+## 2026-12-02 (Due on the block; part 3 of the redesign)
+
+- **Why:** the same assignment showed as a Due card and as a block, and finished
+  ones kept a full card each.
+- **What:**
+  - A block working toward an assignment says its deadline (`dueOnBlock.ts`):
+    "Due 11:59 PM" that day, "Due Thu 11:59 PM" within a week, "Due Dec 14"
+    beyond. Linked by task, else by name in its course (older Plan it sittings).
+  - That day's Due card goes while an open block carries it. With none left (over
+    unstarted, checked off, or nothing planned) it's a one-line row. This replaces
+    the 2026-11-16 rule that a scheduled task always keeps its card: that was
+    because the block didn't say the deadline, and now it does.
+  - Edit block has the assignment: deadline, progress, "Finish assignment"
+    (checks off the whole assignment in Soma; hands nothing in) and Details.
+  - Finished work due that day is one line with Show, which opens the old cards
+    and their undo.
+  - Header: "Everything due today is done" instead of "Nothing due today";
+    work due today with no time set counts.
+- **Where:** `src/lib/{dueOnBlock,planPreview}.ts`,
+  `DashboardV2/{DashboardV2,LiveDashboard,PlanEditor,PlanPreview}.tsx`.
+- **Tests:** due-on-blocks.spec.ts (new), plan-preview.spec.ts; tasks-page.spec.ts
+  opens finished cards with Show. Full run: 989 passed; failed: `ai-load-limit:31`
+  (broken on master) and `live-dashboard:122` (known flake).
+- **Setup:** none. Branch `due-on-blocks`, on `plan-header-preview`; not on master.
+
 ## 2026-12-02 (The plan's header is the preview; part 2 of the redesign)
 
 - **Why:** the owner found the dashboard messy and disliked the top block, and

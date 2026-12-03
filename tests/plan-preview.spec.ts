@@ -21,6 +21,8 @@ test('what is due, in one sentence', () => {
   expect(dueSentence([10, 11, 12, 13].map(h => due(`W${h}`, h)), [], N, clock)).toBe('4 things are due today, starting with W10 at 10:00 AM.');
   expect(dueSentence([], [due('Lab 12', 23)], N, clock)).toBe('Nothing due today. Lab 12 is due tomorrow.');
   expect(dueSentence([], [], N, clock)).toBe('Nothing due today.');
+  expect(dueSentence([], [], N, clock, 3)).toBe('Everything due today is done.');
+  expect(summaryLine(0, 0, 3)).toBe('All due work done');
   expect(summaryLine(2, 1)).toBe('2 due · 1 change');
 });
 

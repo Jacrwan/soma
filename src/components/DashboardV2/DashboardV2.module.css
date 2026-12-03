@@ -555,3 +555,18 @@
 .blockAsk{flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;margin-top:4px;padding-top:8px;border-top:1px solid var(--border)}
 .blockAsk p{margin:0;flex:1 1 220px;font-size:12px;line-height:1.45;color:var(--text-primary)}
 .blockAsk span{display:flex;flex-wrap:wrap;gap:6px}
+
+/* Due work with no block left to carry it: one line. The deadline on a block; the assignment in its editor. */
+.page .dueSlim{align-items:center;min-height:0;padding-top:5px;padding-bottom:5px;background:none}
+.page .dueSlim > .blockBody{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:flex-start;gap:0 8px;text-align:left}
+.page .dueSlim .blockTime{align-self:center;display:flex;gap:5px;align-items:baseline;padding-top:0}
+.page .dueSlim .blockTime span{display:inline;margin-top:0}
+.block .state{flex-wrap:wrap}
+.dueWords{white-space:nowrap;font-weight:600;color:var(--text-primary)}
+.editorDue{margin:0 0 12px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg-secondary);font-size:12px;line-height:1.45}
+.editorDue p{margin:0 0 8px}
+.editorDue p strong{font-size:13px}
+.editorDue p span{display:block;color:var(--text-secondary)}
+.editorDue div{display:flex;flex-wrap:wrap;gap:6px}
+.editorDue small{display:block;margin-top:6px;color:var(--text-secondary)}
+.dueDoneLine{display:flex;align-items:center;gap:6px;margin:0;padding:4px 2px;font-size:12px;color:var(--text-secondary)}
