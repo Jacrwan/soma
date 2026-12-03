@@ -9,6 +9,19 @@ still needed.
 
 ---
 
+## 2026-12-02 (Blocks pop up on hover)
+
+- **Why:** hovering a block or a due row highlighted only its text; the owner
+  wants the card to pop up a little, like the Mac dock.
+- **What:** a card that opens scales to 1.02 with a soft shadow on hover (and on
+  keyboard focus); the text highlight is gone. Not on touch screens, with reduced
+  motion, or while editing the plan. Calendar events and suggestions, which don't
+  open, stay still.
+- **Where:** `DashboardV2.module.css`.
+- **Tests:** due-on-blocks.spec.ts (hover). The 150 dashboard tests pass; the full
+  suite was not rerun (styles only).
+- **Setup:** none. Branch `daily-brief-widget`; not on master.
+
 ## 2026-12-02 (Daily brief widget: class news back on the dashboard)
 
 - **Why:** the owner liked seeing announcements and posted grades right away;

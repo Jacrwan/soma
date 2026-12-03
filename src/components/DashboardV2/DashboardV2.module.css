@@ -246,7 +246,15 @@
 
 /* The block body is a button now; it must not inherit the page button chrome. */
 .block > .blockBody{background:none;border:none;padding:0;min-height:0;text-align:left;display:block;cursor:pointer;border-radius:5px}
-.block > button.blockBody:hover{background:color-mix(in oklch,var(--tone),transparent 92%)}
+/* A card that opens pops up a little under the pointer, like the Mac dock
+   (2026-12-02; only its text used to be highlighted). Not while arranging the
+   plan (grips), and it fits in the plan card's padding, so nothing scrolls. */
+.block > button.blockBody,.block > button.blockBody:hover{background:none}
+.block:has(> button.blockBody):not(:has(> .dragGrip)){transition:transform .2s cubic-bezier(.2,.9,.25,1.12),box-shadow .2s ease-out,border-color .2s ease-out}
+.block:has(> button.blockBody:focus-visible):not(:has(> .dragGrip)){position:relative;z-index:2;transform:scale(1.02);box-shadow:0 6px 18px color-mix(in oklch,var(--text-primary),transparent 88%)}
+@media(hover:hover){.block:has(> button.blockBody):not(:has(> .dragGrip)):hover{position:relative;z-index:2;transform:scale(1.02);border-color:color-mix(in oklch,var(--tone,var(--text-secondary)),transparent 55%);box-shadow:0 6px 18px color-mix(in oklch,var(--text-primary),transparent 88%)}
+.page .dueSlim:has(> button.blockBody):hover{background:var(--bg)}}
+@media(prefers-reduced-motion:reduce){.block:has(> button.blockBody):not(:has(> .dragGrip)){transition:none}.block:has(> button.blockBody):not(:has(> .dragGrip)):hover,.block:has(> button.blockBody:focus-visible):not(:has(> .dragGrip)){transform:none}}
 
 /* Replies arrive as plain text with real line breaks; without this they
    collapse into one dense paragraph. */

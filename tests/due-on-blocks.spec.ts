@@ -126,3 +126,37 @@ test('work due tomorrow is in the Daily brief, and the plan’s header keeps to 
   await expect(brief.getByRole('listitem').filter({ hasText: 'Lab 12' })).toContainText('11:59 PM');
   await expect(page.getByRole('region', { name: 'Today at a glance' })).not.toContainText('tomorrow');
 });
+
+// 2026-12-02: hovering highlighted only the text. The whole card pops up, like the Mac dock.
+test('hovering a block or a due row lifts the whole card, without highlighting its text or scrolling the plan', async ({ page }) => {
+  const B = `5${A.slice(1)}`, S2 = `6${S.slice(1)}`;
+  await page.setViewportSize({ width: 1440, height: 1200 });
+  await setup(page, {
+    todos: [T(A, 'Reading 5'), T(B, 'Quiz 8', { due_date: dateOf(0), kind: 'quiz', auto_schedule: true })],
+    todo_sessions: [SES(S, A, 0, '17:00', '18:00'), { ...SES(S2, B, 0, '07:00', '08:00'), done_at: at(0, '08:00') }],
+  });
+  await page.goto('/dashboard');
+  const scale = (loc: ReturnType<typeof row>) => loc.evaluate(e => new DOMMatrix(getComputedStyle(e).transform).a);
+  const plan = page.locator('[data-widget=plan] [class*=planCard]');
+  const clear = /rgba\(0, 0, 0, 0\)|transparent/;
+  for (const card of [page.locator('article[data-kind="study"]').filter({ hasText: 'Reading 5' }), row(page, 'Quiz 8')]) {
+    expect(await scale(card)).toBe(1);
+    await card.getByRole('button').first().hover();
+    await expect.poll(() => scale(card)).toBeCloseTo(1.02, 3);
+    expect(await card.locator('button[class*=blockBody]').evaluate(e => getComputedStyle(e).backgroundColor)).toMatch(clear);
+    expect(await plan.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
+    if (process.env.SHOT) await plan.screenshot({ path: `${process.env.SHOT}${await card.getAttribute('data-kind')}.png` });
+  }
+  await page.mouse.move(0, 0);
+  await expect.poll(() => scale(row(page, 'Quiz 8'))).toBe(1);
+  // Reduced motion: no movement.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await row(page, 'Quiz 8').getByRole('button').first().hover();
+  expect(await scale(row(page, 'Quiz 8'))).toBe(1);
+  // Nor while the plan is being edited.
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.getByRole('button', { name: 'Edit plan' }).click();
+  await page.getByRole('button', { name: 'Edit: Reading 5' }).hover();
+  await page.waitForTimeout(300);
+  expect(await scale(page.locator('article[data-kind="study"]').filter({ hasText: 'Reading 5' }))).toBe(1);
+});
