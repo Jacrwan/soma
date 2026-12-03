@@ -109,7 +109,7 @@ test('archiving moves a course to the archived list and it can be restored', asy
 test('a course created from the dashboard block editor gets an unused colour', async ({ page }) => {
   const state = await setup(page);
   await page.goto('/dashboard');
-  await page.getByRole('button', { name: 'Edit plan', exact: true }).click();
+  await page.getByRole('button', { name: 'Plan options' }).click(); await page.getByRole('menuitem', { name: 'Edit plan' }).click();
   await page.getByRole('button', { name: /^Add block in gap/ }).first().click();
 
   await page.getByLabel('Title', { exact: true }).fill('Reading week 3');
@@ -142,7 +142,7 @@ test('editing a task on an archived course keeps it on that course', async ({ pa
 
   await page.goto('/dashboard');
   await expect(page.getByText('Old lab writeup').first()).toBeVisible();  // Up next names it too, before it starts
-  await page.getByRole('button', { name: 'Edit plan', exact: true }).click();
+  await page.getByRole('button', { name: 'Plan options' }).click(); await page.getByRole('menuitem', { name: 'Edit plan' }).click();
   await page.getByRole('button', { name: 'Edit: Old lab writeup' }).click();
 
   // The archived course is preselected and offered, not replaced by an active one.

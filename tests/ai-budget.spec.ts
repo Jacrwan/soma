@@ -110,7 +110,7 @@ test('used up, asking Soma pauses and says when it resets; the plan still works'
   await expect(page.getByLabel('Soma usage')).toContainText('asking is paused until it resets Oct 24');
   await page.getByLabel('What do you need to work on?').fill('plan my day');
   await expect(page.getByRole('button', { name: 'Send to Soma' })).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Edit plan', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Plan options' })).toBeEnabled();
 });
 
 test('a trial that used its Soma is pointed to subscribing, not a top-up', async ({ page }) => {

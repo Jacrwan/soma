@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
-import { canUndo, changeSentences, changesToday, noteOf, oldSpots, shortenTo, summaryLine } from '../src/lib/planPreview';
+import { canUndo, changeSentences, changesToday, noteOf, shortenTo } from '../src/lib/planPreview';
+import { looseEnd } from './looseEnds';
 import type { MoveEntry } from '../src/lib/moveLog';
 
 /**
@@ -26,12 +27,6 @@ test('only what Soma did by itself today counts, each block once, as it stands n
   const list = [move('a', { at: iso(2, 7) }), { ...move('a2', { at: iso(2, 8) }), sessionId: 's-a' }, move('chat', { trigger: 'chat' }), move('old', { at: iso(1, 20) }), move('undone', { status: 'undone' }), move('stuck', { status: 'needs-you', to: null })];
   expect(changesToday(list, N).map(e => e.id)).toEqual(['a2']);
   expect(noteOf(move('a'), N, clock)).toBe('Moved from 1:00 PM · you hadn’t started it');
-  expect(oldSpots([move('a'), move('b', { from: { start: iso(3, 9), end: iso(3, 10) } })], N)).toEqual([{ id: 'a', title: 'a', start: 780 }]);
-});
-
-test('the one line counts what moved and what is stuck', () => {
-  expect(summaryLine(1, 0)).toBe('1 change');
-  expect(summaryLine(2, 1)).toBe('2 changes · 1 block is stuck');
 });
 
 test('undo is offered while the old time is ahead, and all day for today’s reclaim', () => {
@@ -92,56 +87,55 @@ const SES = (id: string, todo: string, offset: number, a: string, z: string) => 
 const logged = (id: string, o: Record<string, unknown>) => ({ id, user_id: account.id, title: 'Reading 5', session_id: S, todo_id: A, from_start: at(0, '13:00'), from_end: at(0, '14:00'), to_start: at(0, '17:00'), to_end: at(0, '18:00'), trigger: 'reclaim', reason: 'You hadn’t started it\nNext open time today', status: 'moved', created_at: at(0, '08:00'), ...o });
 const preview = (page: Page) => page.getByRole('region', { name: 'What moved today' });
 
-test('the plan’s header is the preview: full on the first look, one line after, no cards above the plan', async ({ page }) => {
+test('the plan’s header says what moved, in words, every visit; no cards above the plan', async ({ page }) => {
   await setup(page, { todos: [T(A, 'Reading 5'), T('hw', 'Homework 6', { due_date: dateOf(0), kind: 'homework' })], todo_sessions: [SES(S, A, 0, '17:00', '18:00')], block_moves: [logged('m1', {})] });
   await page.goto('/dashboard');
   await expect(preview(page)).toContainText('Reading 5 moved to 5:00 PM: you hadn’t started it.');
   await expect(page.getByRole('region', { name: /Here’s your day/ })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'From yesterday' })).toHaveCount(0);
   await expect(page.getByText(/blocks? needs? you/)).toHaveCount(0);
+  await expect(preview(page).getByRole('button')).toHaveCount(0);
   await page.reload();
-  await expect(preview(page)).toContainText(/^\d changes?/);
-  await expect(preview(page)).not.toContainText('moved to');
+  await expect(preview(page)).toContainText('Reading 5 moved to 5:00 PM');
   // What's due is in the Daily brief, not repeated here.
   await expect(preview(page)).not.toContainText('due');
 });
 
-test('See why opens the reasons in place, with the old spot on the timeline; the block carries a note', async ({ page }) => {
+test('a moved block says where it was and why; opening it puts it back', async ({ page }) => {
   const state = await setup(page, { todos: [T(A, 'Reading 5')], todo_sessions: [SES(S, A, 0, '17:00', '18:00')], block_moves: [logged('m1', {})] });
   await page.goto('/dashboard');
-  await expect(page.getByRole('button', { name: 'Edit: Reading 5' })).toContainText('Moved from 1:00 PM · you hadn’t started it');
-  await expect(page.getByText('Reading 5 was here')).toHaveCount(0);
-  await preview(page).getByRole('button', { name: 'See why' }).click();
-  const list = page.getByRole('region', { name: 'What changed' });
-  await expect(list).toContainText('You hadn’t started it. Next open time today.');
-  await expect(page.getByText('Reading 5 was here')).toBeVisible();
-  await list.getByRole('button', { name: 'Undo: Reading 5' }).click();
+  const row = page.getByRole('button', { name: 'Edit: Reading 5' });
+  await expect(row).toContainText('Moved from 1:00 PM · you hadn’t started it');
+  await row.click();
+  await page.getByRole('button', { name: 'Put it back' }).click();
   await expect.poll(() => state.tables.todo_sessions.find(s => s.id === S)!.start_time).toBe(at(0, '13:00'));
-  await expect(list).toContainText('Undone');
+  await expect(row).not.toContainText('Moved from');
 });
 
-test('three or more changes: the notes come off the blocks, the header still names them', async ({ page }) => {
+test('three or more changes: the header names them together and each block keeps its own reason', async ({ page }) => {
   const ids = ['1', '2', '3'].map(n => ({ t: `${n}${A.slice(1)}`, s: `${n}${S.slice(1)}`, h: 14 + Number(n) }));
   await setup(page, { todos: ids.map((x, i) => T(x.t, `Reading ${i + 5}`)), todo_sessions: ids.map(x => SES(x.s, x.t, 0, `${x.h}:00`, `${x.h}:45`)), block_moves: ids.map((x, i) => logged(`m${i}`, { title: `Reading ${i + 5}`, session_id: x.s, todo_id: x.t, from_start: at(0, `${x.h + 4}:00`), from_end: at(0, `${x.h + 4}:45`), to_start: at(0, `${x.h}:00`), to_end: at(0, `${x.h}:45`) })) });
   await page.goto('/dashboard');
   await expect(preview(page)).toContainText('Reading 5, Reading 6 and Reading 7 moved: you hadn’t started it.');
-  await expect(page.getByRole('button', { name: 'Edit: Reading 5' })).not.toContainText('Moved from');
+  await expect(page.getByRole('button', { name: 'Edit: Reading 5' })).toContainText('Moved from');
 });
 
-test('a stuck block asks once, on the block, with a real choice', async ({ page }) => {
+test('stuck blocks are loose ends, one at a time, with a real choice', async ({ page }) => {
   const events = [{ id: 'oh', summary: 'Office hours', start: { dateTime: at(0, '17:45') }, end: { dateTime: at(0, '19:00') }, source: { connectionId: 'c', calendarId: 'k' } }];
   const B = `5${A.slice(1)}`, S2 = `6${S.slice(1)}`;
   const stuck = (id: string, s: string, t: string, title: string) => logged(id, { session_id: s, todo_id: t, title, to_start: null, to_end: null, from_start: at(0, '17:00'), from_end: at(0, '18:00'), status: 'needs-you', trigger: 'calendar', reason: 'A calendar event is on it now, and there’s no open time for all of it before it’s due. Move it yourself, shorten it, or skip the event.' });
   const state = await setup(page, { todos: [T(A, 'Reading 5'), T(B, 'Reading 6')], todo_sessions: [SES(S, A, 0, '17:00', '18:00'), SES(S2, B, 0, '20:00', '21:00')], block_moves: [stuck('n1', S, A, 'Reading 5'), { ...stuck('n2', S2, B, 'Reading 6'), from_start: at(0, '20:00'), from_end: at(0, '21:00') }] }, events);
   await page.goto('/dashboard');
-  await expect(page.getByRole('button', { name: 'Keep', exact: true })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Leave it' })).toHaveCount(0);
+  await looseEnd(page, page.getByRole('button', { name: 'Shorten to 45 min' }));
+  await expect(page.getByRole('button', { name: 'Leave it' })).toHaveCount(1);
   await page.getByRole('button', { name: 'Shorten to 45 min' }).click();
   await expect.poll(() => state.tables.todo_sessions.find(s => s.id === S)!.end_time).toBe(at(0, '17:45'));
   expect(state.tables.block_moves.find(m => m.id === 'n1')!.status).toBe('undone');
   // Then the next one, which nothing overlaps: no length to offer.
   await expect(page.getByRole('button', { name: 'Change time' })).toBeVisible();
-  await page.getByRole('button', { name: 'Keep', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Keep', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Leave it' }).click();
+  await expect(page.getByRole('button', { name: 'Leave it' })).toHaveCount(0);
   expect(state.tables.todo_sessions.find(s => s.id === S2)!.start_time).toBe(at(0, '20:00'));
 });
 
@@ -161,6 +155,7 @@ test('"Add" never offers a time the scheduler just filled', async ({ page }) => 
   });
   await page.goto('/dashboard');
   const add = page.getByRole('button', { name: 'Add 20 min for HW 4' });
+  await looseEnd(page, add);
   await expect(page.getByRole('button', { name: 'Edit: Essay 2' })).toContainText('Essay 2');
   await expect(add).not.toHaveText(/9:00 AM/);
   await expect(add).toHaveText(/at 10:/);

@@ -98,7 +98,7 @@ test('the preference never changes the stored session times', async ({ page }) =
 test('the block editor still uses 24-hour input values under a 12-hour preference', async ({ page }) => {
   await setup(page, '12h');
   await page.goto('/dashboard');
-  await page.getByRole('button', { name: 'Edit plan', exact: true }).click();
+  await page.getByRole('button', { name: 'Plan options' }).click(); await page.getByRole('menuitem', { name: 'Edit plan' }).click();
   await page.getByRole('button', { name: 'Edit: Cell review', exact: true }).click();
   // <input type="time"> always carries a 24-hour value regardless of display.
   await expect(page.getByLabel('Start time', { exact: true })).toHaveValue('13:00');

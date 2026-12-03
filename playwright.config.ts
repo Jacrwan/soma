@@ -9,7 +9,8 @@ export default defineConfig({
   use: {
     baseURL: 'http://127.0.0.1:5179', headless: true,
     // The update card (lib/updates.ts) would sit over every test; update-card.spec.ts turns it back on.
-    storageState: { cookies: [], origins: [{ origin: 'http://127.0.0.1:5179', localStorage: [{ name: 'soma_updates_off', value: '1' }] }] },
+    // Blocks over for today are folded (todays-plan.spec.ts checks that); the rest run at any hour.
+    storageState: { cookies: [], origins: [{ origin: 'http://127.0.0.1:5179', localStorage: [{ name: 'soma_updates_off', value: '1' }, { name: 'soma_plan_earlier', value: '1' }] }] },
   },
   webServer: {
     command: 'npm run dev -- --host 127.0.0.1 --port 5179',

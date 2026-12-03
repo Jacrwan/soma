@@ -127,11 +127,9 @@ test('the scheduler saves the real cause and which block, so it shows in What ch
   const added = state.tables.block_moves.find(m => m.title === 'New homework')!;
   expect(added).toMatchObject({ from_start: null });
   expect(String(added.reason)).toMatch(/^It needed time before it’s due\n/);
-  const box = page.getByRole('region', { name: 'What changed' });
-  await page.getByRole('button', { name: 'See why' }).click();
-  await expect(box).toContainText('You hadn’t started it. First open time, before it’s due');
-  await expect(box).not.toContainText('no longer fit');
-  await expect(box.getByRole('listitem').filter({ hasText: 'New homework' })).toContainText('added');
+  await expect(page.getByRole('region', { name: 'What moved today' })).toContainText('you hadn’t started it');
+  await expect(page.getByRole('region', { name: 'What moved today' })).toContainText('Added time for New homework');
+  await expect(page.getByText('no longer fit')).toHaveCount(0);
 });
 
 test('Undo works on a sitting the scheduler moved', async ({ page }) => {
@@ -145,9 +143,9 @@ test('Undo works on a sitting the scheduler moved', async ({ page }) => {
   await page.route('**/api/google-calendar-events', route => route.fulfill({ json: { events, incomplete: false } }));
   await page.goto('/dashboard');
   await expect.poll(() => state.tables.todo_sessions.find(s => s.id === S)!.start_time).not.toBe(at(0, '15:00'));
-  const box = page.getByRole('region', { name: 'What changed' });
-  await page.getByRole('button', { name: 'See why' }).click();
-  await expect(box).toContainText('“Office hours” is on that time now');
-  await box.getByRole('button', { name: 'Undo' }).click();
+  const moved = page.getByRole('button', { name: 'Edit: Lab 11' });
+  await expect(moved).toContainText('“Office hours” is on that time now');
+  await moved.click();
+  await page.getByRole('button', { name: 'Put it back' }).click();
   await expect.poll(() => state.tables.todo_sessions.find(s => s.id === S)).toMatchObject({ start_time: at(0, '15:00'), pinned: true });
 });

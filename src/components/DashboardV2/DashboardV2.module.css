@@ -549,16 +549,7 @@
 .preview2 p.previewRisk{color:var(--text-primary);font-weight:600}
 .page .previewWhy{min-height:24px;padding:0 2px;border:0;background:none;color:var(--accent);font:inherit;font-weight:500;cursor:pointer}
 .page .previewWhy:hover{text-decoration:underline}
-.previewList{margin-top:10px;padding:4px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg-secondary)}
-.previewList ul{list-style:none;margin:0;padding:0}
-.previewList li{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:9px 0;font-size:13px;line-height:1.45;font-variant-numeric:tabular-nums}
-.previewList li+li{border-top:1px solid var(--border)}
-.previewList li>span{min-width:0;overflow-wrap:anywhere}
-.previewList small{display:block;font-size:12px;color:var(--text-secondary)}
-.previewList li>button{flex:none}
-.previewList em{flex:none;font-style:normal;font-size:12px;color:var(--text-secondary)}
 .movedNote{display:block;margin-top:2px;font-size:11px;line-height:1.4;color:var(--text-secondary)}
-.oldSpot{display:flex;gap:12px;margin:0;padding:6px 12px;border:1px dashed var(--border);border-radius:8px;font-size:12px;color:var(--text-secondary);font-variant-numeric:tabular-nums}
 .oldSpot span{min-width:76px}
 .blockAsk{flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;margin-top:4px;padding-top:8px;border-top:1px solid var(--border)}
 .blockAsk p{margin:0;flex:1 1 220px;font-size:12px;line-height:1.45;color:var(--text-primary)}
@@ -595,3 +586,62 @@
 .page .briefMore{min-height:0;margin:2px 0 0 var(--in);padding:4px 0;border:0;background:none;font-size:12px;font-weight:500;color:var(--accent);cursor:pointer}
 .page .briefMore:hover{text-decoration:underline}
 .briefQuiet{margin:0;font-size:14px;line-height:1.5;color:var(--text-secondary)}
+
+/* Today's plan as rows (2026-12-03): read first; hovering shows the actions. */
+.row{position:relative;display:flex;align-items:baseline;gap:10px;padding:8px;border-radius:8px}
+.row:hover,.row:focus-within{background:var(--bg-secondary)}
+.rowTime{flex:none;width:72px;font-size:12px;color:var(--text-secondary);font-variant-numeric:tabular-nums;white-space:nowrap}
+.rowTime em{display:block;font-style:normal;font-weight:600;color:var(--accent)}
+.rowDot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--tone)}
+.row[data-kind=event] .rowDot{visibility:hidden}
+.page .rowBody{flex:1;min-width:0;display:block;min-height:0;padding:0;border:0;background:none;text-align:left;font:inherit;color:inherit}
+.page button.rowBody:hover{background:none}
+.page button.rowBody:focus-visible{outline-offset:6px}
+.row h3{margin:0;font-size:14px;font-weight:500;line-height:1.4;overflow-wrap:anywhere}
+.row[data-kind=event] h3,.row[data-done] h3{font-weight:400;color:var(--text-secondary)}
+.rowSub{display:block;font-size:12px;line-height:1.4;color:var(--text-secondary)}
+.row .movedNote{font-size:12px}
+.rowLen{flex:none;font-size:12px;color:var(--text-secondary);font-variant-numeric:tabular-nums}
+.rowLen svg{vertical-align:-3px}
+.rowActs{position:absolute;top:50%;right:6px;display:flex;gap:4px;transform:translateY(-50%);padding-left:10px;background:var(--bg-secondary);opacity:0}
+.page .rowActs button{min-height:28px;padding:3px 8px;font-size:12px;background:var(--bg)}
+.row:hover .rowActs,.row:focus-within .rowActs{opacity:1}
+.row[data-next]{align-items:center;margin:8px 0;padding:12px;background:var(--bg-secondary)}
+.row[data-next] h3{font-size:15px;font-weight:600}
+.rowActsShown{position:static;transform:none;padding:0;background:none;opacity:1}
+.page .row .rowCheck{opacity:0}
+.row:hover .rowCheck,.row:focus-within .rowCheck{opacity:1}
+/* No hover on touch: the row opens the block, which has the same actions. */
+@media(hover:none){.rowActs:not(.rowActsShown),.page .row .rowCheck{display:none}}
+.page .foldLine{justify-content:flex-start;min-height:32px;padding:4px 8px;border:0;background:none;font-size:13px;color:var(--text-secondary)}
+.page .foldLine:hover{background:none;color:var(--text-primary);text-decoration:underline}
+.earlier{margin-bottom:4px}
+.loose{margin-top:10px;padding-top:6px;border-top:1px solid var(--border)}
+.looseOne{padding:4px 8px 8px}
+.looseOne p{margin:0 0 10px;max-width:68ch;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+.looseActs{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.page .looseSuggest{background:var(--text-primary);border-color:var(--text-primary);color:var(--bg)}
+.page .looseSuggest:hover:not(:disabled){background:var(--text-primary);opacity:.88}
+.looseNav{display:inline-flex;align-items:center;gap:2px;margin-left:auto}
+.looseNav small{min-width:44px;text-align:center;font-size:12px;color:var(--text-secondary);font-variant-numeric:tabular-nums}
+.page .looseNav button{min-height:32px;padding:4px 8px;border-color:transparent;background:none;color:var(--text-secondary)}
+.page .looseName{display:inline;min-height:0;padding:0;border:0;background:none;font:inherit;font-weight:600;text-align:left}
+.page .looseName:hover{background:none;text-decoration:underline}
+.planMenuWrap{position:relative}
+.page .planMenuButton{border-color:transparent;background:none;color:var(--text-secondary);padding:4px 8px}
+.planMenu{position:absolute;right:0;top:100%;z-index:20;display:grid;min-width:130px;padding:4px;border:1px solid var(--border);border-radius:8px;background:var(--bg);box-shadow:0 6px 18px color-mix(in oklch,var(--text-primary),transparent 88%)}
+.page .planMenu button{justify-content:flex-start;border:0;font-size:13px}
+.editorActs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+@media(max-width:780px){.rowTime{width:62px}.row[data-next]{flex-wrap:wrap}}
+.dueFirst .sep{display:none}
+.page .agenda.rows,.rows .single{gap:0}
+.row[data-next] .rowCheck{order:-1}
+@media(max-width:780px){.row[data-next] .rowLen{display:none}}
+.freeLine{display:flex;align-items:center;gap:12px;margin:0;padding:calc(5px + var(--free)/2) 8px;padding-left:108px;font-size:12px;font-weight:500;color:var(--text-secondary);font-variant-numeric:tabular-nums}
+.freeLine i{flex:1;border-top:1px dashed var(--border)}
+@media(max-width:780px){.freeLine{padding-left:98px}}
+/* The whole row lifts, as the blocks did (2026-12-02). */
+.row:has(> button.rowBody){transition:transform .2s cubic-bezier(.2,.9,.25,1.12),box-shadow .2s ease-out}
+.row:has(> button.rowBody:focus-visible){z-index:2;transform:scale(1.02);box-shadow:0 6px 18px color-mix(in oklch,var(--text-primary),transparent 88%)}
+@media(hover:hover){.row:has(> button.rowBody):hover{z-index:2;transform:scale(1.02);box-shadow:0 6px 18px color-mix(in oklch,var(--text-primary),transparent 88%)}}
+@media(prefers-reduced-motion:reduce){.row:has(> button.rowBody),.row:has(> button.rowBody):hover,.row:has(> button.rowBody:focus-visible){transition:none;transform:none}}

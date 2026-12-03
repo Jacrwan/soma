@@ -18,10 +18,10 @@ import { listDocuments } from '../../lib/documents';
 import { askSoma, applyProposal, applyAll, dismissProposal, type ApplyOptions } from '../../lib/assistant';
 import { pinBlock, pinKey, pinnedKeys } from '../../lib/pinnedBlocks';
 import { loadDayVersions, loadKept, pushVersion, saveDayVersions, saveKept, type DayVersion } from '../../lib/dayVersions';
-import AheadNote from './AheadNote';
+import type { LooseEnd } from './LooseEnds';
 import DailyBrief from './DailyBrief';
-import PlanPreview, { BlockAsk, useMoves } from './PlanPreview';
-import { canUndo, changesToday, firstLook, markLooked, moveOf, noteOf, oldSpots, shortenTo, stuckReason } from '../../lib/planPreview';
+import PlanPreview, { useMoves } from './PlanPreview';
+import { canUndo, changesToday, moveOf, noteOf, shortenTo, stuckReason, whenWords } from '../../lib/planPreview';
 import { logMoves, setMoveStatus, undoMove, type MoveEntry } from '../../lib/moveLog';
 import { GRACE_MIN } from '../../lib/dayReclaim';
 import { overrunReason, reclaimReason } from '../../lib/moveReasons';
@@ -167,9 +167,6 @@ export default function LiveDashboard({userId}:{userId:string}) {
  const [compareId,setCompareId]=useState('');
  // What the reclaim last moved, kept on today's plan until dismissed or undone.
  const {moves:changed,needs}=useMoves(userId);
- const [whyOpen,setWhyOpen]=useState(false);
- const [fullPreview]=useState(()=>firstLook(userId));
- useEffect(()=>{if(snapshot)markLooked(userId);},[userId,snapshot]);
  // What the task scheduler last moved, and how many tasks don't fit before they're due.
  // Work that doesn't fit before it's due, by name.
  const [atRisk,setAtRisk]=useState<string[]>([]);
@@ -695,20 +692,26 @@ export default function LiveDashboard({userId}:{userId:string}) {
  const guessLength=(text:string,subjectId?:string)=>{const sb=snapshot.subjects.find(x=>x.id===subjectId);return sb ? planEstimate({key:'detail',title:text,subject:sb.name,subjectId:sb.id,color:'',due:''},snapshot.history).minutes : 60;};
  const pulseDays=Array.from({length:7},(_,i)=>snapshot.history.filter(h=>h.date===localDate(dateAt(origin,i-6))).reduce((n,h)=>n+Math.max(0,h.duration_seconds||0),0));
  const todayChanges=changesToday(changed,new Date());
- // With three or more, the header carries the reasons and the plan stays clear of notes.
- const noted=todayChanges.filter(e=>e.from && e.to).length<3;
  const liveMove=(b:PlanBlock)=>b.time ? moveOf(todayChanges,String(b.id),(()=>{const d=dateAt(origin,b.day);d.setHours(0,rangeOf(b.time)[0],0,0);return d;})()) : undefined;
- // One decision at a time: the stuck block that comes first today.
- const askNow=needs.filter(e=>e.sessionId && snapshot.blocks.some(b=>b.day===0 && b.sessionId===e.sessionId)).sort((a,b)=>(a.from?.start ?? '').localeCompare(b.from?.start ?? ''))[0];
- return <CatchUp key={localDate(origin)} userId={userId} origin={origin} onApply={applyBatch}>{slots=><><div className={styles.liveNotice} aria-live="polite">{error && <p role="alert">{error} <button disabled={busy} onClick={()=>{setError('');void reload().catch(e=>setError(e.message));}}>Refresh plan</button></p>}{snapshot.calendarError && <p role="alert">{snapshot.calendarError}</p>}{busy && <span>Saving your plan…</span>}</div><DashboardV2 key={localDate(origin)} runtime={{onEditingChange,initialConversation:memory.ui,onConversationChange:items=>{memory.ui=items;},blocks:[...blocks,...proposals],activeId:active?.id??null,timerActive:!!timer.activeSession,onSave:b=>save(b,b.state==='Proposal'),onState:change,onDismiss:id=>dismissProposal(userId,id),onStoppedAt:stoppedAt,onDelete:remove,onAcceptAll:acceptAll,planNotice:<>{slots.panel}{ahead && !askNow && <AheadNote title={ahead.title} opened={ahead.opened} from={ahead.from} start={ahead.start} end={ahead.end} busy={busy} onAccept={()=>{const offer=ahead;setAhead(null);void (async()=>{try{await acceptAhead(userId,offer);await reload();runSchedule(300);}catch(e){setError(e instanceof Error ? e.message : 'Could not move it.');}})();}} onDecline={()=>{declineAhead(userId);setAhead(null);}}/>}</>,
- preview:()=><PlanPreview full={fullPreview} moves={changed} needs={needs} atRisk={atRisk} open={whyOpen} onOpen={setWhyOpen} onUndo={undoChange} onKeep={e=>void setMoveStatus(userId,e.id,'undone')} onTasks={()=>navigate('/tasks')}/>,
- brief:d=><DailyBrief today={[...d.today,...alsoDue]} coming={d.coming} overdue={[...d.overdue,...taskOverdue]} done={d.done+alsoDone} worked={slots.worked}/>,planTools:slots.button,yesterday:slots.yesterday,
- oldSpots:whyOpen ? oldSpots(todayChanges,new Date()) : [],
- blockNote:b=>{const e=noted ? liveMove(b) : undefined;return e && b.state==='Planned' && !(b.focusedSeconds??0) ? noteOf(e,new Date(),formatClock) : undefined;},
- blockAsk:(b,edit)=>{const e=needs.find(x=>x.sessionId===String(b.id));if(!e || (b.day===0 && e!==askNow))return null;
-  const [a,z]=b.time ? rangeOf(b.time) : [0,0];
-  const cut=b.time ? shortenTo(a,z,snapshot.blocks.filter(x=>x.external && !x.manual && x.day===b.day && x.time && !skipped.has(eventKey(x.id,localDate(dateAt(origin,x.day))))).map(x=>rangeOf(x.time) as [number,number]),Math.max(15,storage.getSomaSettings().chunks?.min ?? 30)) : null;
-  return <BlockAsk reason={stuckReason(e.reason)} shorten={cut ? cut[1]-cut[0] : undefined} onShorten={cut ? ()=>void (async()=>{try{await save({...b,time:`${clockOf(cut[0])}–${clockOf(cut[1]%1440)}`,minutes:cut[1]-cut[0]},false);await setMoveStatus(userId,e.id,'undone');}catch(err){setError(err instanceof Error ? err.message : 'Could not shorten it.');}})() : undefined} onChange={edit} onKeep={()=>void setMoveStatus(userId,e.id,'undone')}/>;},
+ return <CatchUp key={localDate(origin)} onTasks={()=>navigate('/tasks')} userId={userId} origin={origin} onApply={applyBatch}>{slots=><><div className={styles.liveNotice} aria-live="polite">{error && <p role="alert">{error} <button disabled={busy} onClick={()=>{setError('');void reload().catch(e=>setError(e.message));}}>Refresh plan</button></p>}{snapshot.calendarError && <p role="alert">{snapshot.calendarError}</p>}{busy && <span>Saving your plan…</span>}</div><DashboardV2 key={localDate(origin)} runtime={{onEditingChange,initialConversation:memory.ui,onConversationChange:items=>{memory.ui=items;},blocks:[...blocks,...proposals],activeId:active?.id??null,timerActive:!!timer.activeSession,onSave:b=>save(b,b.state==='Proposal'),onState:change,onDismiss:id=>dismissProposal(userId,id),onStoppedAt:stoppedAt,onDelete:remove,onAcceptAll:acceptAll,planNotice:slots.panel,looseNote:slots.note,
+ preview:()=><PlanPreview moves={changed} atRisk={atRisk} onTasks={()=>navigate('/tasks')}/>,
+ brief:d=><DailyBrief today={[...d.today,...alsoDue]} coming={d.coming} overdue={[...d.overdue,...taskOverdue]} done={d.done+alsoDone} worked={slots.worked}/>,
+ blockNote:b=>{const e=liveMove(b);return e && b.state==='Planned' && !(b.focusedSeconds??0) ? noteOf(e,new Date(),formatClock) : undefined;},
+ blockUndo:b=>{const e=liveMove(b);return e && canUndo(e,new Date()) ? ()=>undoChange(e) : undefined;},
+ looseKey:`soma_loose_left:${userId}:${localDate(origin)}`,
+ looseEnds:edit=>{
+  const stuck=[...needs].sort((a,b)=>(a.from?.start ?? '').localeCompare(b.from?.start ?? '')).map((e):LooseEnd=>{
+   const b=e.sessionId ? snapshot.blocks.find(x=>x.sessionId===e.sessionId) : undefined;
+   const [a,z]=b?.time ? rangeOf(b.time) : [0,0];
+   const cut=b?.time ? shortenTo(a,z,snapshot.blocks.filter(x=>x.external && !x.manual && x.day===b.day && x.time && !skipped.has(eventKey(x.id,localDate(dateAt(origin,x.day))))).map(x=>rangeOf(x.time) as [number,number]),Math.max(15,storage.getSomaSettings().chunks?.min ?? 30)) : null;
+   return {key:`stuck-${e.id}`,text:<><strong>{e.title}</strong>{e.from ? ` · ${whenWords(e.from.start,new Date(),formatClock)}` : ''}. {stuckReason(e.reason)}</>,suggest:b && cut ? {words:`Shorten to ${cut[1]-cut[0]} min`,onClick:()=>void (async()=>{try{await save({...b,time:`${clockOf(cut[0])}–${clockOf(cut[1]%1440)}`,minutes:cut[1]-cut[0]},false);await setMoveStatus(userId,e.id,'undone');}catch(err){setError(err instanceof Error ? err.message : 'Could not shorten it.');}})()} : b ? {words:'Change time',onClick:()=>edit(b)} : {words:'Open tasks',onClick:()=>navigate('/tasks')},onLeave:()=>void setMoveStatus(userId,e.id,'undone')};
+  });
+  const offer=ahead,clock=(d:Date)=>formatClock(`${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`);
+  const span=offer ? offer.opened>=60 ? `${Math.floor(offer.opened/60)}h${offer.opened%60 ? ` ${offer.opened%60}m` : ''}` : `${offer.opened} min` : '';
+  // Time opened up: Soma never fills it by itself (2026-11-15).
+  const getAhead:LooseEnd[]=offer ? [{key:'ahead',text:<>{span} opened up today. {offer.from ? <>Get ahead on <strong>{offer.title}</strong>? Its {offer.from.toLocaleDateString(undefined,{weekday:'short'})} {clock(offer.from)} sitting would move to {clock(offer.start)} today.</> : <><strong>{offer.title}</strong> doesn’t fit before it’s due. Put {Math.round((+offer.end-+offer.start)/60000)} min on it at {clock(offer.start)} today?</>}</>,suggest:{words:offer.from ? 'Move it to today' : 'Add it today',disabled:busy,onClick:()=>{setAhead(null);void (async()=>{try{await acceptAhead(userId,offer);await reload();runSchedule(300);}catch(e){setError(e instanceof Error ? e.message : 'Could not move it.');}})();}},onLeave:()=>{declineAhead(userId);setAhead(null);}}] : [];
+  return [...stuck,...slots.ends,...getAhead];
+ },
  compare:{shown:compareOn,toggle:()=>setCompareOn(v=>!v),panel:<DayCompare current={toVersionBlocks(snapshot.blocks)} versions={versions} selectedId={compareId || versions[0]?.id || ''} onSelect={setCompareId}/>},rangeStart,initialDay:picked?.day,onRange:setRangeStart,onPropose:propose,dump:<BrainDump userId={userId} onPlan={planDump} onMakeTask={(text,courseId)=>new Promise<boolean>(resolve=>{detailDone.current=resolve;setDetail({seed:{title:text,...(courseId ? {subjectId:courseId} : {})}});})}/>,habits:<Habits/>,layout,onLayout:saveLayout,due:dueCards,dueFor,initialPlan:planFromDeadlines ?? undefined,planIt:{
   estimate:(target)=>planEstimate(target,snapshot.history),
   place:async(target,choice)=>{

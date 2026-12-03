@@ -72,11 +72,9 @@ test('an event that moves onto a block moves it, and a review that comes after i
   await expect.poll(() => state.tables.todo_sessions.find(s => s.id === 's-next')!.start_time).toBe(at(0, '19:10'));
   expect(state.tables.todo_sessions).toHaveLength(2);
   expect(state.tables.todos).toHaveLength(2);
-  // Opened a second time that day: one line, with the reasons a tap away.
-  await expect(page.getByRole('region', { name: 'What moved today' })).toContainText('2 changes');
-  await page.getByRole('button', { name: 'See why' }).click();
-  await expect(page.getByRole('region', { name: 'What changed' })).toContainText('“gym” landed on it');
-  await expect(page.getByRole('region', { name: 'What changed' })).toContainText('rest of its series');
+  // Each moved block says why, on the block.
+  await expect(page.getByRole('region', { name: 'What moved today' })).toContainText('“gym” landed on it');
+  await expect(page.locator('article[data-kind="study"]').filter({ hasText: 'Moved from' })).toHaveCount(2);
 });
 
 test('a block already over an event (a class the student may skip) stays, and so does every clash on the first run', async ({ page }) => {

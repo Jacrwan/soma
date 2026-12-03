@@ -20,16 +20,15 @@ const sessionStart = (db: Record<string, Row[]>) => new Date(String(db.todo_sess
 test('the move is named on today\'s plan, and Undo puts the block back for the rest of the day', async ({ page }) => {
   const db = await setup(page, () => ({ reply: 'ok' }), missedReading);
   await expect(page.getByRole('region', { name: 'What moved today' })).toContainText('Physics reading: 6.2–6.4 moved to 1:00 PM: you hadn’t started it.');
-  await page.getByRole('button', { name: 'See why' }).click();
-  const note = page.getByRole('region', { name: 'What changed' });
-  await expect(note).toContainText(/9:00 AM\s*→\s*to\s*1:00 PM|9:00 AM → 1:00 PM/);
+  const note = page.getByRole('button', { name: 'Edit: Physics reading: 6.2–6.4' });
+  await expect(note).toContainText('Moved from 9:00 AM · you hadn’t started it');
   await expect.poll(() => sessionStart(db).getHours()).toBe(13);
   // Still there well after the old eight seconds.
   await page.clock.runFor(30_000);
-  await expect(note).toBeVisible();
+  await expect(note).toContainText('Moved from');
 
-  await note.getByRole('button', { name: /^Undo/ }).click();
-  await expect(note).toContainText('Undone');
+  await note.click();
+  await page.getByRole('button', { name: 'Put it back' }).click();
   await expect.poll(() => sessionStart(db).getHours()).toBe(9);
   // The reclaim leaves it alone afterwards, even minutes later.
   for (let i = 0; i < 3; i++) await page.clock.runFor(61_000);
@@ -43,7 +42,7 @@ test('the move is named on today\'s plan, and Undo puts the block back for the r
 test('Compare splits today\'s plan: now on the left, the earlier version beside it', async ({ page }) => {
   await setup(page, () => ({ reply: 'ok' }), missedReading);
   await expect(page.getByRole('region', { name: 'What moved today' })).toContainText('you hadn’t started it');
-  await page.getByRole('button', { name: 'Compare', exact: true }).click();
+  await page.getByRole('button', { name: 'Plan options' }).click(); await page.getByRole('menuitem', { name: 'Compare' }).click();
   const earlier = page.getByLabel('Compare today’s plan');
   await expect(earlier.getByLabel('Earlier')).toHaveValue(/^original:/);
   const reading = earlier.getByRole('listitem').filter({ hasText: 'Physics reading: 6.2–6.4' });
