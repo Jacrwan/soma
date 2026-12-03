@@ -127,8 +127,8 @@ export type Before = { todo: CarryTodo; session: CarrySession; did: number; plan
  * The block to ask about: what was worked on just before the running (or
  * latest) Focus session, still not checked off. One at most.
  */
-export function workedBefore({ sessions, todos, logs, live, since }: { sessions: CarrySession[]; todos: CarryTodo[]; logs: CarryLog[]; live?: { subjectId: string; task: string } | null; since: number }): Before | null {
-  const list = logs.filter(h => h.start_time && h.duration_seconds > 0 && ms(h.start_time) >= since).sort((a, b) => ms(b.start_time!) - ms(a.start_time!));
+export function workedBefore({ sessions, todos, logs, live, since, now = Infinity }: { sessions: CarrySession[]; todos: CarryTodo[]; logs: CarryLog[]; live?: { subjectId: string; task: string } | null; since: number; now?: number }): Before | null {
+  const list = logs.filter(h => h.start_time && h.duration_seconds > 0 && ms(h.start_time) >= since && ms(h.start_time) <= now).sort((a, b) => ms(b.start_time!) - ms(a.start_time!));
   const current = live ?? (list[0] ? { subjectId: list[0].subject_id, task: list[0].task_text } : null);
   if (!current) return null;
   const prev = list.find(h => h.subject_id !== current.subjectId || h.task_text !== current.task);

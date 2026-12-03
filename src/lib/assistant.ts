@@ -37,7 +37,7 @@ import { guidesOf } from './weekGuide';
 import { findRoutines, guideWeeks, routineLines } from './routines';
 import { effectiveRank, dueMoment } from './taskScheduler';
 import { deadlineOf } from './taskDetails';
-import { beforeNames, dueAbsOf, minPieceOf } from './placementRules';
+import { beforeNames, dueAbsOf, minPieceOf, mentionsBlock } from './placementRules';
 import { logMoves } from './moveLog';
 import { acceptedReason } from './moveReasons';
 import { placeInSeries, reorderSeries, seriesOf } from './series';
@@ -1419,6 +1419,12 @@ export async function askSoma(opts: {
       }
       const retime = c.action === 'move' || c.start !== undefined || c.end !== undefined || c.date !== undefined || c.after !== undefined || c.before !== undefined || c.minutes !== undefined;
       if (!retime && title === target.title && !Array.isArray(c.covers)) { putBack(target); return; }   // nothing to change; not worth telling the user
+      // A block the student placed (by hand, or by telling Soma when) isn't the AI's to move: not as part of
+      // rearranging the day, only when they ask for that one (2026-12-03). The no-AI rescheduling may.
+      if (retime && target.time && changes.length > 1 && !mentionsBlock(text, target.title, target.time)
+        && (pins.has(pinKey(target.todoId ?? '', dateOf(target.day), target.time.split('–')[0])) || !!fresh.sessions.find(sn => sn.id === target.sessionId)?.pinned)) {
+        rejected.push(`${target.title} stays at ${formatClockRange(target.time)}: you put it there. Tell me to move it by name if you want it somewhere else.`); putBack(target); return;
+      }
       let time = target.time, minutes = target.minutes, newDay = target.day;
       let extra: Spot['extra'];
       let room: Placed | undefined;

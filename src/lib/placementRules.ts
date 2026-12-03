@@ -84,3 +84,13 @@ export function beforeNames(text: string): string[] {
   }
   return out;
 }
+
+const PLAIN = new Set(['the', 'and', 'for', 'with', 'from', 'my', 'due', 'part', 'set', 'work', 'study', 'review', 'reading', 'homework', 'lecture', 'notes']);
+/** Whether a message is about this block: by a word of its name that says something, its number, or its time. */
+export function mentionsBlock(text: string, title: string, time: string): boolean {
+  const t = ` ${text.toLowerCase().replace(/[^a-z0-9:.]+/g, ' ')} `;
+  const words = title.toLowerCase().match(/[a-z0-9.]+/g) ?? [];
+  if (words.some(w => (w.length >= 3 || /\d/.test(w)) && !PLAIN.has(w) && t.includes(` ${w} `))) return true;
+  const [h, m] = time.split('–')[0].split(':').map(Number), h12 = h % 12 || 12;
+  return [`${h12}${m ? `:${String(m).padStart(2, '0')}` : ''}`, `${h12}:${String(m).padStart(2, '0')}`].some(c => new RegExp(` ${c}(?: ?[ap]m)? `).test(t) && /\bmove|push|shift|change|swap|put/.test(t) && (m > 0 || new RegExp(` ${c} ?[ap]m `).test(t)));
+}

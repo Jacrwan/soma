@@ -281,8 +281,9 @@ test('renaming one block of a task with two blocks renames only that block, with
   // Only the sitting during the renamed block goes with it.
   expect(state.db.timer_sessions.find(x => x.id === 'focus-late')!.task_text).toBe('CS 61A: practice quizzes');
   expect(state.db.timer_sessions.find(x => x.id === 'focus-early')!.task_text).toBe('Hog project review');
-  await expect(page.getByText('Hog project review')).toBeVisible();
+  // Once the plan is read again: one of each (it was checked too soon, and failed about half the time).
   await expect(page.getByText('CS 61A: practice quizzes')).toBeVisible();
+  await expect(page.getByText('Hog project review')).toHaveCount(1);
 });
 
 // Reported 2026-10-28: "Review: past midterm 3 missed problems", a study
@@ -510,4 +511,21 @@ test('prose answers propose nothing', async ({ page }) => {
   // An answer read out of prose must never be mistaken for a plan change.
   await expect(page.getByRole('button', { name: 'Accept' })).toHaveCount(0);
   expect(state.db.todos.length).toBe(state.db.todos.length);
+});
+
+// 2026-12-03: rearranging the day isn't permission to move what the student placed; asking for that block by name is.
+test('the AI leaves a block the student placed when rearranging, and moves it when asked by name', async ({ page }) => {
+  const changes = [{ action: 'move', id: 's-cs', date: TOMORROW, start: '15:30', end: '16:30' }, { action: 'move', id: 's-cs3', date: TOMORROW, start: '14:00', end: '15:00' }];
+  const state = await setup(page, { reply: 'Moved things around.', blocks: [], changes }, db => {
+    db.todo_sessions = db.todo_sessions.map(x => x.id === 's-cs' ? { ...x, pinned: true } : x);
+    db.todos.push({ id: 't-cs3', user_id: account.id, text: 'Flashcards', subject_id: 'cs', status: 'nothing', date: TOMORROW });
+    db.todo_sessions.push({ id: 's-cs3', user_id: account.id, todo_id: 't-cs3', date: TOMORROW, start_time: at(1, '20:00'), end_time: at(1, '21:00') });
+  });
+  await ask(page, 'rearrange my evening tomorrow');
+  await expect(page.getByRole('log')).toContainText('Hog project review stays at');
+  await expect(page.getByRole('log')).toContainText('you put it there');
+  await expect(page.getByRole('button', { name: /Accept all \(1\)/ })).toBeVisible();
+  await ask(page, 'move hog and flashcards to earlier tomorrow');
+  await expect(page.getByRole('button', { name: /Accept all \(2\)/ })).toBeVisible();
+  expect(state.db.todo_sessions.find(x => x.id === 's-cs')!.start_time).toBe(at(1, '17:30'));
 });

@@ -4,7 +4,7 @@ import styles from './DashboardV2.module.css';
 
 type Act = { words: string; label?: string; title?: string; onClick: () => void; disabled?: boolean };
 /** A small decision. Always the same three places: what Soma suggests, "It's done" (when it's work), "Leave it". */
-export type LooseEnd = { key: string; text: ReactNode; suggest: Act; done?: Omit<Act, 'words'>; /** More than hiding it for today, when leaving it decides something. */ onLeave?: () => void };
+export type LooseEnd = { key: string; /** Lower is more urgent: asked first. */ rank: number; text: ReactNode; suggest: Act; done?: Omit<Act, 'words'>; /** More than hiding it for today, when leaving it decides something. */ onLeave?: () => void };
 
 const readLeft = (key: string): string[] => { try { const v: unknown = JSON.parse(localStorage.getItem(key) ?? '[]'); return Array.isArray(v) ? v.map(String) : []; } catch { return []; } };
 
@@ -21,7 +21,8 @@ export default function LooseEnds({ items: all, note, leftKey }: { items: LooseE
   const box = useRef<HTMLDivElement>(null);
   // It's the plan's last line: opened, the buttons would be below the fold.
   useEffect(() => { if (open) box.current?.scrollIntoView({ block: 'nearest' }); }, [open]);
-  const items = all.filter(x => !left.includes(x.key));
+  // Most urgent first; a new one that outranks what's open waits its turn behind the arrows.
+  const items = all.filter(x => !left.includes(x.key)).sort((a, b) => a.rank - b.rank);
   if (!items.length) return note ? <div className={styles.loose}>{note}</div> : null;
   const i = Math.min(at, items.length - 1), item = items[i];
   const go = (by: number) => setAt((i + by + items.length) % items.length);

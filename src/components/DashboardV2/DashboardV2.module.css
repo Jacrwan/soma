@@ -656,3 +656,11 @@
 .r1 .focus:has(> .beforeThis){display:flex;flex-wrap:wrap;align-items:center;gap:0 10px}
 .r1 .focus:has(> .beforeThis)>:is(h2,h3,.beforeThis,p){flex:0 0 100%}
 .r1 .focus:has(> .beforeThis) .focusActions{margin-left:auto}
+.rowPin{flex:none;color:var(--text-secondary)}
+.rowPin svg{vertical-align:-1px}
+/* Things on at the same time share a box, so an overlap shows before it's read. */
+.clashGroup{margin:4px 0;padding:2px 0;border:1px solid var(--border);border-radius:10px;background:var(--bg-secondary)}
+.clashNote{display:block;margin-top:2px;font-size:12px;line-height:1.4;font-weight:500;color:var(--text-primary)}
+.clashGroup .row:hover,.clashGroup .row:focus-within,.clashGroup .row[data-next],.clashGroup .rowActs{background:var(--bg-tertiary)}
+.clashGroup .rowActsShown{background:none}
+.clashGroup .row[data-next]{margin:2px}

@@ -17,7 +17,7 @@ import { formatClock, formatClockRange } from '../../lib/timeFormat';
 import { listDocuments } from '../../lib/documents';
 import { askSoma, applyProposal, applyAll, dismissProposal, type ApplyOptions } from '../../lib/assistant';
 import { pinBlock, pinKey, pinnedKeys } from '../../lib/pinnedBlocks';
-import { loadDayVersions, loadKept, pushVersion, saveDayVersions, saveKept, type DayVersion } from '../../lib/dayVersions';
+import { loadDayVersions, loadKept, pushVersion, saveDayVersions, saveKept } from '../../lib/dayVersions';
 import type { LooseEnd } from './LooseEnds';
 import BeforeThis from './BeforeThis';
 import { carriedFrom, carriedTo, carryId, workedBefore } from '../../lib/carryOver';
@@ -25,12 +25,11 @@ import DailyBrief from './DailyBrief';
 import PlanPreview, { useMoves } from './PlanPreview';
 import { canUndo, changesToday, moveOf, noteOf, shortenTo, stuckReason, whenWords } from '../../lib/planPreview';
 import { logMoves, setMoveStatus, undoMove, type MoveEntry } from '../../lib/moveLog';
-import { GRACE_MIN } from '../../lib/dayReclaim';
 import { overrunReason, reclaimReason } from '../../lib/moveReasons';
 import { pullMarks, watchMarks } from '../../lib/userMarks';
+import { GRACE_MIN } from '../../lib/dayReclaim';
 import { focusEndMinutes, nowMinutes, overrunToday, planToday, reclaimWindowEnd, toVersionBlocks } from '../../lib/reclaimToday';
 import { spanMinutes } from '../../lib/clockRange';
-import DayCompare from './DayCompare';
 import { useProposals, updateProposals, getProposals } from '../../lib/proposalStore';
 import { estimate as planEstimate, isSittingOf, kindOf, type PlanTarget } from '../../lib/planIt';
 import { freeTime } from '../../lib/aiPlanning';
@@ -40,10 +39,10 @@ const DUMP_DAYS = 14;
 import { dashboardDayFor } from '../../lib/calendarView';
 import { coveredBy, finishThrough, rangeLabel, renameLoggedTime, retitle } from '../../lib/courseItems';
 import { supabase } from '../../lib/supabase';
-import { acceptAhead, clearFutureSittings, declineAhead, firstOpen, setSittingDone, setSittingPinned, type AheadOffer, type RescheduleResult } from '../../lib/taskSchedule';
+import { acceptAhead, clearFutureSittings, declineAhead, firstOpen, setSittingDone, setSittingPinned, urgencyOf, type AheadOffer, type RescheduleResult } from '../../lib/taskSchedule';
 import { reschedule, rescheduleState, rescheduleTasks, RESCHEDULED, RESCHEDULED_ELSEWHERE } from '../../lib/reschedule';
 import { checkMoveAt } from '../../lib/placementRules';
-import { dueMoment, isManaged } from '../../lib/taskScheduler';
+import { dueMoment, effectiveRank, isManaged } from '../../lib/taskScheduler';
 import { deadlineOf } from '../../lib/taskDetails';
 import { asTodoKind, type Todo } from '../../types';
 import { SkeletonBlock, SkeletonPage } from '../UI/Skeleton';
@@ -165,9 +164,6 @@ export default function LiveDashboard({userId}:{userId:string}) {
  const [busy,setBusy]=useState(false);
  // Shared with the AI page, so a proposal made there shows up here too.
  const proposals=useProposals(userId);
- const [versions,setVersions]=useState<DayVersion[]>([]);
- const [compareOn,setCompareOn]=useState(false);
- const [compareId,setCompareId]=useState('');
  // What the reclaim last moved, kept on today's plan until dismissed or undone.
  const {moves:changed,needs}=useMoves(userId);
  // What the task scheduler last moved, and how many tasks don't fit before they're due.
@@ -270,7 +266,6 @@ export default function LiveDashboard({userId}:{userId:string}) {
  // Warm the documents cache so Ask Soma can answer from uploaded files even if
  // the user never opens the Documents page this session.
  useEffect(()=>{void listDocuments().catch(()=>{});},[]);
- useEffect(()=>{setVersions(loadDayVersions(userId,localDate(origin)));setCompareId('');},[userId,origin]);
  useEffect(()=>{const tick=()=>runRef.current();const id=window.setInterval(tick,60_000);return()=>window.clearInterval(id);},[userId,origin]);
  useEffect(()=>{if(snapshot)runRef.current();},[snapshot]);
  useEffect(()=>{watchMarks();void pullMarks(userId).then(()=>runRef.current());},[userId]);
@@ -357,7 +352,7 @@ export default function LiveDashboard({userId}:{userId:string}) {
   }
   const list=pushVersion(loadDayVersions(userId,date),{at:new Date().toISOString(),reason,blocks:toVersionBlocks(after.blocks)});
   saveDayVersions(userId,date,list);
-  setVersions(list);
+  
   // What changed (moveLog.ts): kept past a reload, on every device.
   const iso=(t:string,end=false)=>{if(!t)return '';const [a,z]=rangeOf(t);const d=new Date(origin);d.setHours(0,end ? z : a,0,0);return d.toISOString();};
   const late=completedId!=null ? fresh.blocks.find(b=>String(b.id)===String(completedId))?.title : undefined;
@@ -392,7 +387,7 @@ export default function LiveDashboard({userId}:{userId:string}) {
    reclaimOpts().stuck.add(e.sessionId!);
    const after=await readPlan(userId,origin,rangeRef.current,7);
    const list=pushVersion(loadDayVersions(userId,date),{at:new Date().toISOString(),reason:'undo',blocks:toVersionBlocks(after.blocks)});
-   saveDayVersions(userId,date,list);setVersions(list);
+   saveDayVersions(userId,date,list);
    await reload();
   }finally{writing.current=false;setBusy(false);}
  }
@@ -406,7 +401,7 @@ export default function LiveDashboard({userId}:{userId:string}) {
   if(snap.length && !loadDayVersions(userId,date).length){
    const list=pushVersion([],{at:new Date().toISOString(),reason:'original',blocks:snap});
    saveDayVersions(userId,date,list);
-   setVersions(list);
+   
   }
   // Checked on the plan already on screen: the plan (five database reads and
   // a calendar fetch) is read again only when something needs to move. It
@@ -421,7 +416,7 @@ export default function LiveDashboard({userId}:{userId:string}) {
   const minute=nowMinutes();
   // Not one being focused on right now: its time isn't saved until the timer stops (2026-11-17).
   const focusing=(b:Snapshot['blocks'][number])=>!!timer.activeSession && b.subjectId===timer.activeSession.subject.id && b.title===timer.activeSession.task;
-  const missed=snapshot.blocks.filter(b=>b.sitting && b.day===0 && !!b.time && b.state==='Planned' && !(b.focusedSeconds??0) && !focusing(b) && rangeOf(b.time)[1]<=minute).map(b=>String(b.id));
+  const missed=snapshot.blocks.filter(b=>!b.external && b.sessionId && b.day===0 && !!b.time && b.state==='Planned' && !(b.focusedSeconds??0) && !focusing(b) && rangeOf(b.time)[1]+(b.sitting ? 0 : GRACE_MIN)<=minute).map(b=>String(b.id));
   if(missed.some(id=>!missedSeen.current.has(id))){for(const id of missed)missedSeen.current.add(id);runSchedule(0,'missed');}
   // Started and not checked off, its time just over: what's left is planned again (carryOver.ts).
   const unfinished=snapshot.blocks.filter(b=>b.sessionId && b.day===0 && !!b.time && b.state!=='Completed' && (b.focusedSeconds??0)>0 && !focusing(b) && rangeOf(b.time)[1]<=minute && !carriedTo(snapshot.sessions.find(s=>s.id===b.sessionId) ?? {id:'',todoId:''},snapshot.sessions)).map(b=>`rest:${b.id}`);
@@ -703,7 +698,7 @@ export default function LiveDashboard({userId}:{userId:string}) {
  // Moved on from something not checked off: asked once, in the Focus card.
  const askedKey=`soma_focus_asked:${userId}`,asked=(()=>{try{return JSON.parse(localStorage.getItem(askedKey) ?? '[]') as string[];}catch{return [];}})();
  const answerId=(id:string)=>{try{localStorage.setItem(askedKey,JSON.stringify([...asked,id].slice(-50)));}catch{ /* asked again next time */ }};
- const before0=workedBefore({sessions:snapshot.sessions,todos:snapshot.todos,logs:snapshot.history,live:timer.activeSession ? {subjectId:timer.activeSession.subject.id,task:timer.activeSession.task} : null,since:+dateAt(origin,-1)});
+ const before0=workedBefore({sessions:snapshot.sessions,todos:snapshot.todos,logs:snapshot.history,live:timer.activeSession ? {subjectId:timer.activeSession.subject.id,task:timer.activeSession.task} : null,since:+dateAt(origin,-1),now:Date.now()});
  const before=before0 && !asked.includes(before0.session.id) ? before0 : null;
  async function answerBefore(done:boolean,minutes?:number){
   if(!before0)return;
@@ -742,6 +737,8 @@ export default function LiveDashboard({userId}:{userId:string}) {
   if(b.state!=='Completed' && from?.startTime)return `The rest of ${clockAt(from.startTime)}`;
   if(b.state!=='Completed' && to?.startTime && !to.doneAt)return `The rest is at ${clockAt(to.startTime)}`;
   const e=liveMove(b);return e && b.state==='Planned' && !(b.focusedSeconds??0) ? noteOf(e,new Date(),formatClock) : undefined;},
+ placedByYou:b=>{const session=snapshot.sessions.find(x=>x.id===String(b.id));return !b.external && !!session && (!!session.pinned || pinnedKeys(userId).has(pinKey(session.todoId,session.date,b.time.split('–')[0])));},
+ dueRank:x=>effectiveRank({text:x.title,dueDate:x.dueAt}),
  blockUndo:b=>{const e=liveMove(b);return e && canUndo(e,new Date()) ? ()=>undoChange(e) : undefined;},
  looseKey:`soma_loose_left:${userId}:${localDate(origin)}`,
  looseEnds:edit=>{
@@ -749,15 +746,15 @@ export default function LiveDashboard({userId}:{userId:string}) {
    const b=e.sessionId ? snapshot.blocks.find(x=>x.sessionId===e.sessionId) : undefined;
    const [a,z]=b?.time ? rangeOf(b.time) : [0,0];
    const cut=b?.time ? shortenTo(a,z,snapshot.blocks.filter(x=>x.external && !x.manual && x.day===b.day && x.time && !skipped.has(eventKey(x.id,localDate(dateAt(origin,x.day))))).map(x=>rangeOf(x.time) as [number,number]),Math.max(15,storage.getSomaSettings().chunks?.min ?? 30)) : null;
-   return {key:`stuck-${e.id}`,text:<><strong>{e.title}</strong>{e.from ? ` · ${whenWords(e.from.start,new Date(),formatClock)}` : ''}. {stuckReason(e.reason)}</>,suggest:b && cut ? {words:`Shorten to ${cut[1]-cut[0]} min`,onClick:()=>void (async()=>{try{await save({...b,time:`${clockOf(cut[0])}–${clockOf(cut[1]%1440)}`,minutes:cut[1]-cut[0]},false);await setMoveStatus(userId,e.id,'undone');}catch(err){setError(err instanceof Error ? err.message : 'Could not shorten it.');}})()} : b ? {words:'Change time',onClick:()=>edit(b)} : {words:'Open tasks',onClick:()=>navigate('/tasks')},onLeave:()=>void setMoveStatus(userId,e.id,'undone')};
+   return {key:`stuck-${e.id}`,rank:urgencyOf(snapshot.todos.find(t=>t.id===e.todoId)),text:<><strong>{e.title}</strong>{e.from ? ` · ${whenWords(e.from.start,new Date(),formatClock)}` : ''}. {stuckReason(e.reason)}</>,suggest:b && cut ? {words:`Shorten to ${cut[1]-cut[0]} min`,onClick:()=>void (async()=>{try{await save({...b,time:`${clockOf(cut[0])}–${clockOf(cut[1]%1440)}`,minutes:cut[1]-cut[0]},false);await setMoveStatus(userId,e.id,'undone');}catch(err){setError(err instanceof Error ? err.message : 'Could not shorten it.');}})()} : b ? {words:'Change time',onClick:()=>edit(b)} : {words:'Open tasks',onClick:()=>navigate('/tasks')},onLeave:()=>void setMoveStatus(userId,e.id,'undone')};
   });
   const offer=ahead,clock=(d:Date)=>formatClock(`${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`);
   const span=offer ? offer.opened>=60 ? `${Math.floor(offer.opened/60)}h${offer.opened%60 ? ` ${offer.opened%60}m` : ''}` : `${offer.opened} min` : '';
   // Time opened up: Soma never fills it by itself (2026-11-15).
-  const getAhead:LooseEnd[]=offer ? [{key:'ahead',text:<>{span} opened up today. {offer.from ? <>Get ahead on <strong>{offer.title}</strong>? Its {offer.from.toLocaleDateString(undefined,{weekday:'short'})} {clock(offer.from)} sitting would move to {clock(offer.start)} today.</> : <><strong>{offer.title}</strong> doesn’t fit before it’s due. Put {Math.round((+offer.end-+offer.start)/60000)} min on it at {clock(offer.start)} today?</>}</>,suggest:{words:offer.from ? 'Move it to today' : 'Add it today',disabled:busy,onClick:()=>{setAhead(null);void (async()=>{try{await acceptAhead(userId,offer);await reload();runSchedule(300);}catch(e){setError(e instanceof Error ? e.message : 'Could not move it.');}})();}},onLeave:()=>{declineAhead(userId);setAhead(null);}}] : [];
+  const getAhead:LooseEnd[]=offer ? [{key:'ahead',rank:Infinity,text:<>{span} opened up today. {offer.from ? <>Get ahead on <strong>{offer.title}</strong>? Its {offer.from.toLocaleDateString(undefined,{weekday:'short'})} {clock(offer.from)} sitting would move to {clock(offer.start)} today.</> : <><strong>{offer.title}</strong> doesn’t fit before it’s due. Put {Math.round((+offer.end-+offer.start)/60000)} min on it at {clock(offer.start)} today?</>}</>,suggest:{words:offer.from ? 'Move it to today' : 'Add it today',disabled:busy,onClick:()=>{setAhead(null);void (async()=>{try{await acceptAhead(userId,offer);await reload();runSchedule(300);}catch(e){setError(e instanceof Error ? e.message : 'Could not move it.');}})();}},onLeave:()=>{declineAhead(userId);setAhead(null);}}] : [];
   return [...stuck,...slots.ends,...getAhead];
  },
- compare:{shown:compareOn,toggle:()=>setCompareOn(v=>!v),panel:<DayCompare current={toVersionBlocks(snapshot.blocks)} versions={versions} selectedId={compareId || versions[0]?.id || ''} onSelect={setCompareId}/>},rangeStart,initialDay:picked?.day,onRange:setRangeStart,onPropose:propose,dump:<BrainDump userId={userId} onPlan={planDump} onMakeTask={(text,courseId)=>new Promise<boolean>(resolve=>{detailDone.current=resolve;setDetail({seed:{title:text,...(courseId ? {subjectId:courseId} : {})}});})}/>,habits:<Habits/>,layout,onLayout:saveLayout,due:dueCards,dueFor,initialPlan:planFromDeadlines ?? undefined,planIt:{
+ rangeStart,initialDay:picked?.day,onRange:setRangeStart,onPropose:propose,dump:<BrainDump userId={userId} onPlan={planDump} onMakeTask={(text,courseId)=>new Promise<boolean>(resolve=>{detailDone.current=resolve;setDetail({seed:{title:text,...(courseId ? {subjectId:courseId} : {})}});})}/>,habits:<Habits/>,layout,onLayout:saveLayout,due:dueCards,dueFor,initialPlan:planFromDeadlines ?? undefined,planIt:{
   estimate:(target)=>planEstimate(target,snapshot.history),
   place:async(target,choice)=>{
    const subject=snapshot.subjects.find(s=>s.id===target.subjectId);

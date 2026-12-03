@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { buildCatchUp, buildYesterday, catchUpDayName, workedYesterday, type CatchUpAssignment, type CatchUpItem, type YesterdayRow } from '../../lib/catchUp';
 import { storage } from '../../lib/storage';
-import { TASKS_CHANGED, type RescheduleResult } from '../../lib/taskSchedule';
-import { pinnedKeys } from '../../lib/pinnedBlocks';
+import { TASKS_CHANGED, urgencyOf, type RescheduleResult } from '../../lib/taskSchedule';
 import { subjectForCourse } from '../../lib/canvasDeepSync';
 import { formatClock, formatClockRange } from '../../lib/timeFormat';
 import { localDate, readPlan, toneOf, type Snapshot } from './liveData';
@@ -81,7 +80,8 @@ export default function CatchUp({ onTasks, userId, origin, onApply, children }: 
   const plan = useMemo(() => snapshot && buildCatchUp({
     snapshot, assignments: assignments(), settings, origin,
     skipped: new Set(skips.skipped), restored: new Set(skips.restored), todayCap: todayCap ?? undefined,
-    pins: pinnedKeys(userId, snapshot.sessions), movePinned,
+    // Blocks the student placed move too: it's no AI, and it's saved only on their yes (2026-12-03).
+    pins: new Set(), movePinned,
   }), [snapshot, skips, todayCap, movePinned]); // eslint-disable-line react-hooks/exhaustive-deps
   const rows = useMemo(() => snapshot ? buildYesterday(snapshot, origin, settings, handled) : [], [snapshot, handled]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -94,8 +94,9 @@ export default function CatchUp({ onTasks, userId, origin, onApply, children }: 
   // The button shows when something fell behind and the plan has something to say about it (a slot, or no room
   // before it's due), counting what it would add; ?catchup opens the plan whenever there's anything in it.
   const canCatchUp = !caughtUp && (forced ? plan.planned.length + plan.skipped.length > 0 : plan.behind > 0 && plan.planned.length + plan.unplaced.length > 0);
+  const urgency = (title: string) => urgencyOf(snapshot?.todos.find(t => t.text === title && t.status !== 'done'));
   const catchUp: LooseEnd[] = canCatchUp && !open ? [{
-    key: 'catch-up',
+    key: 'catch-up', rank: Math.min(Infinity, ...plan.planned.map(p => urgency(p.title))),
     text: plan.planned.length ? `${plan.planned.length} ${plan.planned.length === 1 ? 'thing' : 'things'} fell behind. Soma has a plan for ${plan.planned.length === 1 ? 'it' : 'them'}.` : 'Some work fell behind.',
     suggest: { words: 'Catch up', label: `Catch up on ${plan.planned.length} ${plan.planned.length === 1 ? 'thing' : 'things'}`, onClick: () => setOpen(true) },
   }] : [];
@@ -189,7 +190,7 @@ export default function CatchUp({ onTasks, userId, origin, onApply, children }: 
   }
 
   const yesterday = rows.map((r): LooseEnd => ({
-    key: `y-${r.key}`,
+    key: `y-${r.key}`, rank: urgency(r.title),
     text: `Yesterday you put in ${durOf(r.did)} on ${r.title}${r.rest ? `; about ${durOf(r.rest)} is left.` : `, ${r.did >= r.planned ? `of ${durOf(r.planned)} planned` : `nearly all of the ${durOf(r.planned)} planned`}. It’s still open.`}`,
     suggest: r.add
       ? { words: `Add ${durOf(r.add.minutes)} ${r.add.day ? 'tomorrow' : `at ${formatClock(r.add.time.split('–')[0])}`}`, label: `Add ${durOf(r.add.minutes)} for ${r.title}`, title: `${r.add.day ? 'Tomorrow' : 'Today'} ${formatClockRange(r.add.time)}`, disabled: saving, onClick: () => void settle(r, 'add') }

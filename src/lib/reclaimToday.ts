@@ -1,6 +1,5 @@
 import { rangeOf, spanMinutes, windowOf } from './clockRange';
 import { finishOverrun, reclaimDay, type DayBlock, type ReclaimResult } from './dayReclaim';
-import { pinKey } from './pinnedBlocks';
 import type { VersionBlock } from './dayVersions';
 import type { CourseItem } from './courseItems';
 
@@ -43,8 +42,6 @@ const priorityOf = (note?: string) => {
 
 export function asDayBlocks(blocks: LiveDayBlock[], opts: ReclaimOpts): DayBlock[] {
   return blocks.filter(b => b.day === 0 && b.state !== 'Proposal').map(b => {
-    const start = b.time.split('–')[0];
-    const pinned = !!b.todoId && !!start && opts.pins.has(pinKey(b.todoId, opts.date, start));
     const done = b.state === 'Completed';
     const started = done || b.state === 'Partially completed' || (b.focusedSeconds ?? b.actualSeconds ?? 0) > 0;
     const running = !done && opts.activeId != null && String(b.id) === String(opts.activeId);
@@ -54,7 +51,7 @@ export function asDayBlocks(blocks: LiveDayBlock[], opts: ReclaimOpts): DayBlock
       time: b.time,
       minutes: b.minutes || (b.time ? spanMinutes(...b.time.split('–') as [string, string]) : 0),
       priority: b.priority ?? priorityOf(b.note),
-      fixed: !!b.external || !!b.examPlanId || pinned || !!opts.stuck?.has(String(b.id)),
+      fixed: !!b.external || !!b.examPlanId || !!opts.stuck?.has(String(b.id)),
       started,
       done,
       running,
