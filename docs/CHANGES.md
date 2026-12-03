@@ -9,6 +9,39 @@ still needed.
 
 ---
 
+## 2026-12-02 (Homework in guide order; renames go through; Soma talks like a person)
+
+- **Why:** the owner: "start on the math homework" got "16.7, 16.5"; asking for
+  16.5 and 16.6 was answered with a suggested rename that never appeared;
+  "Needs your call" and "Suggested: rename…" read like software. The homework
+  was also said not to fit "Mon before 2:00 PM", with Wed 3 PM (after the
+  discussion) as the only option.
+- **What:**
+  - Order: the guide's Nov 24 row really reads 16.7, 16.5, and routines
+    pointed at that row alone. `openSections` (`routines.ts`) lists sections
+    assigned up to the target week and the two before it, not checked off, in
+    guide order (16.4, 16.6, 16.7, 16.5); the routine and `guideWeeks.open`
+    use it. The kind must match (reading 16.4 isn't its homework), and nothing
+    checked off from the guide means no list. The prompt takes a run from the
+    front; a quiz's known coverage leaves out what it doesn't cover.
+  - Rename: a card that keeps its block's exact time is no longer dropped for
+    what the block already overlapped (finished HW10 had run into it). A rename
+    that repeats the block's own day or length isn't a retime.
+  - Deadlines: a class on a later day doesn't bound an earlier day
+    (`dropLaterBefore`). With today full, the days up to the class are tried,
+    and no option offered is after it.
+  - Voice: WRITING THE REPLY rewritten (a friend who knows the week; no labels,
+    no "the app"). "Needs your call" is gone; questions read "I couldn't fit X:
+    …". `asProposal` says "I'd rename…" instead of "Suggested: rename…".
+- **Where:** `src/lib/{assistant,routines,proposalWording}.ts`.
+- **Tests:** routines.spec.ts (work still open comes first), ai-intent.spec.ts
+  (rename over finished work; class on a later day; today full),
+  proposal-wording.spec.ts. Wording expectations updated elsewhere; "not
+  Needs your call" checks now look for "I couldn't fit". The
+  new tests fail on the old code. Full run: 956 passed; `ai-load-limit:31`
+  (already broken) and flaky `ai-plan-changes:263` (passes alone) failed.
+- **Setup:** none. The prompt's effect on the real model shows on the live site.
+
 ## 2026-11-30 (Check-off is per block; course change moves logged time; Done leaves Deadlines; undated work listed)
 
 - **Why:** the owner: "marking one block of multiple same named blocks

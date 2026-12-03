@@ -91,7 +91,7 @@ test('"after the 7:45–8:45 session, add the math homework I missed yesterday" 
   const log = page.getByRole('log');
   await expect(log).toContainText('right after the oral presentation session');
   await expect(log).not.toContainText("Couldn't place");
-  await expect(log).not.toContainText('Needs your call');
+  await expect(log).not.toContainText('I couldn\'t fit');
   await expect(log).not.toContainText('study hours');
   await expect(page.getByText(/Moves from 8:00 PM–10:00 PM/)).toBeVisible();
   await page.getByRole('button', { name: 'Accept', exact: true }).click();

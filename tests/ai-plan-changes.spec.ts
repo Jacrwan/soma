@@ -101,7 +101,7 @@ test('overslept: missed blocks are moved, not duplicated, and Accept all applies
   ] });
   await ask(page, 'you have to move them');
   const log = page.getByRole('log');
-  await expect(log).toContainText('Suggested: move English and Physics');
+  await expect(log).toContainText('I\'d move English and Physics');
   await expect(log).not.toContainText("Couldn't place");
   // The originals say where they're going; the proposals say where they came from.
   await expect(page.getByText(/Soma suggests moving this to 7:30 PM/)).toBeVisible();
@@ -247,7 +247,7 @@ test('rename: an existing block is renamed in place, not recreated', async ({ pa
     db.timer_sessions.push({ id: 'focus-1', user_id: account.id, subject_id: 'cs', subject_name: 'CS 61A', task_text: 'Hog project review', date: TOMORROW, start_time: at(1, '17:30'), end_time: at(1, '18:10'), duration_seconds: 2400 });
   });
   await ask(page, 'rename the cs block to hog project final review');
-  await expect(page.getByRole('log')).toContainText('Suggested: rename it.');
+  await expect(page.getByRole('log')).toContainText('I\'d rename it.');
   await expect(page.getByRole('log')).not.toContainText("Couldn't place");
   await expect(page.getByText(/Soma suggests renaming this to "Hog project — final review"/)).toBeVisible();
   await expect(page.getByText(/Renamed from "Hog project review"/)).toBeVisible();
@@ -380,7 +380,7 @@ test('past days: the arrows step back a day at a time and show its blocks, witho
 test('a reply with changes but no "blocks" list is still applied', async ({ page }) => {
   const state = await setup(page, { reply: 'Renamed.', changes: [{ action: 'update', id: 's-cs', title: 'Hog final' }] });
   await ask(page, 'rename hog');
-  await expect(page.getByRole('log')).toContainText('Suggested: rename.');
+  await expect(page.getByRole('log')).toContainText('I\'d rename.');
   await page.getByRole('button', { name: /Accept all \(1\)/ }).click();
   await expect.poll(() => state.db.todos.find(t => t.id === 't-cs')?.text).toBe('Hog final');
 });
@@ -388,7 +388,7 @@ test('a reply with changes but no "blocks" list is still applied', async ({ page
 test('a reply wrapped in prose is still read', async ({ page }) => {
   await setup(page, 'Sure! Here you go:\n{"reply":"Moved it.","blocks":[],"changes":[{"action":"move","id":"s-cs","date":"' + TOMORROW + '","start":"20:00","end":"21:00"}]}');
   await ask(page, 'move hog to 8');
-  await expect(page.getByRole('log')).toContainText('Suggested: move it.');
+  await expect(page.getByRole('log')).toContainText('I\'d move it.');
   await expect(page.getByRole('button', { name: /Accept all \(1\)/ })).toBeVisible();
 });
 

@@ -140,7 +140,7 @@ test('the student\'s day goes in as they said it: nothing refused, nothing asked
   await page.getByRole('button', { name: 'Send to Soma' }).click();
   const log = page.getByRole('log');
   await expect(log).toContainText("Here's the order you described.");
-  await expect(log).not.toContainText('Needs your call');
+  await expect(log).not.toContainText('I couldn\'t fit');
   await expect(log).not.toContainText("Couldn't place");
 
   // One card on its own, the quizzes, where the 10.5 review sits now.

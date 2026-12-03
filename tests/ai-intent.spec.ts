@@ -104,7 +104,7 @@ test('work the student said must be done by a class is placed before work with n
   ] });
   await ask(page, 'essay for 4 hours and the problem set for 4 hours before the discussion tomorrow');
   const log = page.getByRole('log');
-  await expect(log).not.toContainText('Needs your call');
+  await expect(log).not.toContainText('I couldn\'t fit');
   await page.getByRole('button', { name: /^Accept all/ }).click();
   await expect.poll(() => state.db.todos.some(t => t.text === 'Long essay')).toBe(true);
   expect(saved(state.db, 'Physics problem set')).toEqual([at(1, '11:00'), at(1, '15:00')]);
@@ -164,4 +164,41 @@ test('the prompt asks for intent only', async ({ page }) => {
   expect(state.prompt).not.toContain('"start":"time"');
   expect(state.prompt).not.toContain('"before":"time"');
   expect(state.prompt).not.toContain('"later":true');
+});
+
+// 2026-11-30: renaming the 10 PM block came back as "no clean time" because
+// finished work's time ran 14 minutes into it.
+test('a rename goes through though its block already overlaps finished work', async ({ page }) => {
+  const reply = { reply: 'Suggested: rename it to 16.5 and 16.6.', changes: [{ action: 'update', id: 's-hw', title: 'Math: 16.5, 16.6', date: TOMORROW, minutes: 60 }] };
+  const state = await setup(page, reply);
+  state.db.todos.push({ id: 't-done', user_id: account.id, text: 'HW10', subject_id: 'phys', status: 'done', date: TOMORROW });
+  state.db.todo_sessions.push({ id: 's-done', user_id: account.id, todo_id: 't-done', date: TOMORROW, start_time: at(1, '19:00'), end_time: at(1, '20:14') });
+  await ask(page, 'im gonna do 16.5 and 16.6');
+  const log = page.getByRole('log');
+  await expect(log).toContainText("I'd rename it to 16.5 and 16.6.");
+  await expect(log).not.toContainText("I couldn't fit");
+  await page.getByRole('button', { name: 'Accept', exact: true }).click();
+  await expect.poll(() => state.db.todos.find(t => t.id === 't-hw')!.text).toBe('Math: 16.5, 16.6');
+  expect(state.db.todo_sessions.find(s => s.id === 's-hw')!.start_time).toBe(at(1, '20:00'));
+});
+
+// 2026-11-30, 8 PM: "before Wednesday's 2 PM discussion" was read as "Monday
+// before 2 PM", and the only option offered was after the discussion.
+test("a class on a later day doesn't bound today", async ({ page }) => {
+  const now = new Date(); now.setHours(18, 0, 0, 0);
+  const state = await setup(page, { reply: 'Tonight.', blocks: [{ title: 'Problem set', subject: 'Physics 5A', minutes: 120, by: 'disc' }] }, [], now);
+  await ask(page, 'i have to start on the homework today as well');
+  await page.getByRole('button', { name: 'Accept', exact: true }).click();
+  await expect.poll(() => state.db.todo_sessions.length).toBe(2);
+  expect(saved(state.db, 'Problem set')).toEqual([at(0, '18:15'), at(0, '20:15')]);
+});
+
+test('with today full it goes before the class, not after it', async ({ page }) => {
+  const now = new Date(); now.setHours(18, 0, 0, 0);
+  const busy = [{ id: 'busy', summary: 'Concert', start: { dateTime: at(0, '18:00') }, end: { dateTime: at(0, '23:00') }, source: { connectionId: 'c', calendarId: 'k' } }];
+  const state = await setup(page, { reply: 'Before discussion.', blocks: [{ title: 'Problem set', subject: 'Physics 5A', minutes: 120, by: 'disc' }] }, busy, now);
+  await ask(page, 'i have to start on the homework as well');
+  await page.getByRole('button', { name: 'Accept', exact: true }).click();
+  await expect.poll(() => state.db.todo_sessions.length).toBe(2);
+  expect(String(saved(state.db, 'Problem set')[1]) <= at(1, '16:00')).toBe(true);
 });

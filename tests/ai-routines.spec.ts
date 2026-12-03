@@ -45,7 +45,7 @@ test('Soma is told the routine and which sections it points to this week', async
   const routines = ctx!.routines as string[];
   expect(routines).toHaveLength(1);
   expect(routines[0]).toMatch(/^MATH 53 homework: usually Tue around 21:00, Wed around 09:00 \(4 of the last 4 weeks with this work\); always the previous week's set; that's 14\.1, 14\.2 now/);
-  expect(ctx!.guideWeeks).toEqual({ 'MATH 53': { thisWeek: expect.stringMatching(/: 15\.1, 15\.2$/), lastWeek: expect.stringMatching(/: 14\.1, 14\.2$/), file: 'hw-guide.html' } });
+  expect(ctx!.guideWeeks).toEqual({ 'MATH 53': { thisWeek: expect.stringMatching(/: 15\.1, 15\.2$/), lastWeek: expect.stringMatching(/: 14\.1, 14\.2$/), open: '14.1, 14.2, 15.1, 15.2', file: 'hw-guide.html' } });
 });
 
 test('a month-old task naming other sections doesn\'t rename a new block', async ({ page }) => {

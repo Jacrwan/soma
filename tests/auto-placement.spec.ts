@@ -246,7 +246,7 @@ test('"from now until 11" goes exactly there, even over a calendar event', async
   const dojin = [{ id: 'dojin', summary: 'Study with Dojin', start: { dateTime: at(0, '22:00') }, end: { dateTime: at(0, '23:00') }, source: { connectionId: 'c', calendarId: 'k' } }];
   const state = await setup(page, { reply: 'Until 11.', blocks: [{ title: 'Physics HW 4 tonight', subject: 'Physics 5A', date: TODAY, minutes: 63, after: '21:57', before: '23:00' }] }, dojin, late);
   await ask(page, 'just start a block from now until 11 pm today');
-  await expect(page.getByRole('log')).not.toContainText('Needs your call');
+  await expect(page.getByRole('log')).not.toContainText('I couldn\'t fit');
   await expect(page.getByText(/Overlaps Study with Dojin/).first()).toBeVisible();
   await page.getByRole('button', { name: 'Accept', exact: true }).click();
   await expect.poll(() => state.db.todo_sessions.length).toBe(2);
@@ -263,7 +263,7 @@ test('fill uses every gap in the window, and overlapOk lets named events be over
   ];
   const state = await setup(page, { reply: 'Every gap.', changes: [{ action: 'move', id: 's-hw', date: TOMORROW, after: '11:00', before: '15:05', fill: true, overlapOk: ['Japanese Flower Arrangement'] }] }, tue);
   await ask(page, 'every single gap after the lecture and office hour until the quiz, it can overlap the flower thing');
-  await expect(page.getByRole('log')).not.toContainText('Needs your call');
+  await expect(page.getByRole('log')).not.toContainText('I couldn\'t fit');
   await page.getByRole('button', { name: 'Accept', exact: true }).click();
   await expect.poll(() => state.db.todo_sessions.filter(s => s.todo_id === 't-hw').length).toBe(2);
   const sessions = state.db.todo_sessions.filter(s => s.todo_id === 't-hw').map(s => [s.start_time, s.end_time]).sort();
@@ -283,7 +283,7 @@ test('accepting a move retires the other suggestions for that block', async ({ p
   await ask(page, 'delete the homework');
   await expect(page.getByRole('log')).toContainText('Delete it?');
   await ask(page, 'actually move it to noon');
-  await expect(page.getByRole('log')).toContainText('Suggested: move.');
+  await expect(page.getByRole('log')).toContainText('I\'d move.');
   await expect(page.getByRole('button', { name: /^Accept all/ })).toBeVisible();
   await page.getByRole('button', { name: /^Accept all/ }).click();
   await expect(page.getByRole('button', { name: /^Accept/ })).toHaveCount(0);
@@ -311,7 +311,7 @@ test('the times typed in the message win over Soma\'s arithmetic and study hours
   const TODAY = key(offset(0));
   const state = await setup(page, { reply: 'Until 12:30.', blocks: [{ title: 'Physics HW 4 tonight', subject: 'Physics 5A', date: TODAY, minutes: 60, after: '23:23', before: '00:30' }] }, [], late);
   await ask(page, 'schedule physics hw 4: KK -4 from now until 12:30 am');
-  await expect(page.getByRole('log')).not.toContainText('Needs your call');
+  await expect(page.getByRole('log')).not.toContainText('I couldn\'t fit');
   await expect(page.getByText(/Past your usual study hours/).first()).toBeVisible();
   await page.getByRole('button', { name: 'Accept', exact: true }).click();
   await expect.poll(() => state.db.todo_sessions.length).toBe(2);
@@ -368,7 +368,7 @@ test('with study hours off, "from now" work runs through the night back to back'
   ] }, [], night, { studyWindow: { start: '10:00', end: '23:00', off: true } });
   await ask(page, "start the plan now, im not sleeping until im done with everything");
   await expect(page.getByRole('log')).not.toContainText("Couldn't place");
-  await expect(page.getByRole('log')).not.toContainText('Needs your call');
+  await expect(page.getByRole('log')).not.toContainText('I couldn\'t fit');
   await page.getByRole('button', { name: /^Accept all/ }).click();
   await expect.poll(() => state.db.todo_sessions.length).toBe(3);
   expect(state.prompt).toContain('"studyHours":"off"');

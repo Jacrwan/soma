@@ -73,7 +73,7 @@ export async function ask(page: Page, text: string) {
 }
 export async function acceptedTimes(page: Page, db: Record<string, Row[]>) {
   await expect(page.getByRole('log')).not.toContainText("Couldn't place");
-  await expect(page.getByRole('log')).not.toContainText('Needs your call');
+  await expect(page.getByRole('log')).not.toContainText('I couldn\'t fit');
   await page.getByRole('button', { name: 'Accept', exact: true }).click();
   await expect.poll(() => db.todo_sessions.length).toBeGreaterThan(0);
   // One task, one session, no second copy of the homework.

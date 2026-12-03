@@ -119,7 +119,7 @@ test('"push project 4 for later, math right now for 2 hours, then oral presentat
   await ask(page, 'push project 4 for later, im doing math right now for 2 hours, then oral presentations. im not attending large group.');
   const log = page.getByRole('log');
   await expect(log).toContainText('Math now');
-  await expect(log).not.toContainText('Needs your call');
+  await expect(log).not.toContainText('I couldn\'t fit');
   await expect(log).not.toContainText("Couldn't place");
   await page.getByRole('button', { name: /^Accept all/ }).click();
   await expect(page.getByRole('button', { name: /^Accept/ })).toHaveCount(0);

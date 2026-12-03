@@ -76,7 +76,7 @@ test('a routine is learned from checked-off blocks: the days, and which week\'s 
   expect(r).toMatchObject({ subjectId: 'calc', kind: 'homework', slots: ['Tue around 21:30', 'Wed around 09:00'], weeks: 4, held: 4, lag: 1 });
   expect(r.next!.sections).toEqual(['15.6', '15.7', '15.8', '15.9']);
   const [line] = routineLines(routines, () => 'Calc 2');
-  expect(line).toBe('Calc 2 homework: usually Tue around 21:30, Wed around 09:00 (4 of the last 4 weeks with this work); always the previous week\'s set; that\'s 15.6, 15.7, 15.8, 15.9 now (lectures Nov 3, 5, "calc-hw.html")');
+  expect(line).toBe('Calc 2 homework: usually Tue around 21:30, Wed around 09:00 (4 of the last 4 weeks with this work); always the previous week\'s set; that\'s 15.6, 15.7, 15.8, 15.9 now, in this order (up to lectures Nov 3, 5, "calc-hw.html")');
 });
 
 test('two weeks is not a routine, and unfinished work does not count', () => {
@@ -145,4 +145,23 @@ test('a habit split evenly between two gaps is no week pattern', () => {
   expect(r.slots).toEqual(['Thu around 13:00', 'Fri around 13:00']);
   expect(r.lag).toBeUndefined();
   expect(r.next).toBeUndefined();
+});
+
+// 2026-11-30: "start on the math homework" got "16.7, 16.5", last week's row
+// alone, while 16.4 and 16.6 before it were still open.
+test('work still open comes first, in guide order', () => {
+  const text = GUIDE.replace('Nov 24 16.7, pp. 1127-1132 21,22', 'Nov 17, 19 16.4 1,2 16.6 3,4 16.7, pp. 1122-1126 5,7\nNov 24 16.7, pp. 1127-1132 21,22 16.5 1,3\nDec 1, 3 16.8 1,4 16.9 1,2');
+  const now = new Date(2026, 10, 30, 20, 0);
+  const guides = guidesOf([{ ...doc, extractedText: text }], now);
+  const h = history();
+  for (const [i, t, d] of [['a', 'Calc homework: 15.6–15.9', 10], ['b', 'Calc homework: 16.1, 16.2, 16.3', 17]] as const) {
+    h.todos.push({ id: i, text: t, subjectId: 'calc', status: 'done' });
+    h.sessions.push({ todoId: i, startTime: at(11, d, 21, 30) });
+  }
+  const [r] = findRoutines(h, guides, now);
+  expect(r.next!.sections).toEqual(['16.4', '16.6', '16.7', '16.5']);
+  expect(guideWeeks(guides, () => 'Calc 2', now, h)['Calc 2'].open).toBe('16.4, 16.6, 16.7, 16.5, 16.8, 16.9');
+  // Reading a section isn't doing its homework; checking the homework off is.
+  h.todos.push({ id: 'c', text: 'Calc reading: 16.4', subjectId: 'calc', status: 'done' }, { id: 'd', text: 'Calc homework: 16.6', subjectId: 'calc', status: 'done' });
+  expect(findRoutines(h, guides, now)[0].next!.sections).toEqual(['16.4', '16.7', '16.5']);
 });

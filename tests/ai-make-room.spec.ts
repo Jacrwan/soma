@@ -50,7 +50,7 @@ test('a full evening: Soma moves a block it chose to make room, and Accept appli
   });
   await ask(page, 'i need to do essay 1 body tonight after gym');
   await expect(page.getByRole('log')).toContainText('Essay tonight.');
-  await expect(page.getByRole('log')).not.toContainText('Needs your call');
+  await expect(page.getByRole('log')).not.toContainText('I couldn\'t fit');
   await expect(page.getByText(/to make room for "Essay 1 body"/)).toBeVisible();
   // Accepting only the new block brings the move with it.
   await page.getByText('Essay 1 body', { exact: true }).locator('xpath=ancestor::*[.//button[normalize-space()="Accept"]][1]').getByRole('button', { name: 'Accept', exact: true }).click();
@@ -95,7 +95,7 @@ test('a full morning runs on later that day, instead of asking', async ({ page }
   });
   await ask(page, 'put a lecture review on some other day, not today');
   await expect(page.getByRole('log')).toContainText('Early tomorrow.');
-  await expect(page.getByRole('log')).not.toContainText('Needs your call');
+  await expect(page.getByRole('log')).not.toContainText('I couldn\'t fit');
   await expect(page.getByText(/Didn't fit before 9:00 AM/)).toBeVisible();
   await page.getByRole('button', { name: 'Accept', exact: true }).first().click();
   await expect.poll(() => db.todo_sessions.find(s => db.todos.find(t => t.id === s.todo_id)?.text === 'Lecture review')?.start_time).toBe(new Date(`${tomorrow}T09:00:00`).toISOString());

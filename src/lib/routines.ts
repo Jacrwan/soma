@@ -66,6 +66,8 @@ export type RoutineInput = {
   /** Tasks and their planned sessions: a checked-off block counts as done then. */
   todos: { id: string; text: string; subjectId?: string; status: string; date?: string }[];
   sessions: { todoId: string; startTime?: string }[];
+  /** Reading-list sections; the checked ones count as read. */
+  items?: { subjectId: string; label: string; doneAt?: string | null }[];
 };
 
 const asUtc = (s: string) => new Date(/Z$|[+-]\d\d:\d\d$/.test(s) ? s : `${s}Z`);
@@ -86,6 +88,43 @@ export function doneWork(input: RoutineInput): Done[] {
     if (!Number.isNaN(+at)) out.push({ subjectId: t.subjectId, title: t.text, at });
   }
   return out;
+}
+
+/** Sections of a course checked off as this kind of work (homework on 16.4 isn't reading it). */
+export function doneSections(input: RoutineInput, subjectId: string, kind: string): Set<string> {
+  const out = new Set<string>();
+  for (const t of input.todos) if (t.status === 'done' && t.subjectId === subjectId && kindOf(t.text) === kind) sectionsIn(t.text).forEach(s => out.add(s));
+  if (kind === 'reading') for (const i of input.items ?? []) if (i.subjectId === subjectId && i.doneAt) sectionsIn(i.label).forEach(s => out.add(s));
+  return out;
+}
+
+/** The kind of work a guide lists: what most of the work naming its sections was. */
+function kindOfGuide(input: RoutineInput, guide: Guide): string | undefined {
+  const sections = new Set(guide.rows.flatMap(r => r.sections)), n = new Map<string, number>();
+  for (const t of input.todos) {
+    const kind = t.subjectId === guide.subjectId && t.status === 'done' ? kindOf(t.text) : undefined;
+    if (kind && kind !== 'exam' && kind !== 'quiz' && sectionsIn(t.text).some(s => sections.has(s))) n.set(kind, (n.get(kind) ?? 0) + 1);
+  }
+  const top = [...n].sort((a, b) => b[1] - a[1])[0]?.[0];
+  return top ?? (input.items?.some(i => i.subjectId === guide.subjectId && i.doneAt && sectionsIn(i.label).some(s => sections.has(s))) ? 'reading' : undefined);
+}
+
+/** How far back a section left open still counts: the week asked for and the two before it. */
+const CARRY_WEEKS = 2;
+
+/**
+ * Sections assigned up to the week of `monday` and not checked off, in guide
+ * order. On 2026-11-30 the guide's rows were Nov 17: 16.4, 16.6, 16.7 and
+ * Nov 24: 16.7, 16.5; with nothing after 16.3 done, Soma planned "16.7, 16.5",
+ * last week's row alone, skipping what comes before it. Empty when the student
+ * has checked off nothing from the guide: then it says nothing about them.
+ */
+export function openSections(guide: Guide, done: Set<string>, monday: Date): string[] {
+  if (!guide.rows.some(r => r.sections.some(s => done.has(s)))) return [];
+  const from = new Date(monday); from.setDate(from.getDate() - CARRY_WEEKS * 7);
+  const to = new Date(monday); to.setDate(to.getDate() + 7);
+  const rows = guide.rows.filter(r => r.dates[0] >= from && r.dates[0] < to);
+  return [...new Set(rows.flatMap(r => r.sections))].filter(s => !done.has(s));
 }
 
 /** The week gap between a guide row's lectures and when its work was done, if the title names its sections. */
@@ -144,7 +183,11 @@ export function findRoutines(input: RoutineInput, guides: Guide[], now = new Dat
     const [top, second] = ranked;
     const steadyLag = top && top.n >= MIN_WEEKS && top.n * 10 >= voting * 6 && (!second || top.n > second.n) ? top.gap : undefined;
     if (!slots.length && steadyLag === undefined) continue;
-    const next = guide && steadyLag !== undefined ? rowForWeek(guide, new Date(mondayOf(now).getTime() - steadyLag * 7 * DAY_MS)) : undefined;
+    const target = mondayOf(now); target.setDate(target.getDate() - (steadyLag ?? 0) * 7);
+    const row = guide && steadyLag !== undefined ? rowForWeek(guide, target) : undefined;
+    // What's still open before that set comes first, in guide order.
+    const open = guide && row ? openSections(guide, doneSections(input, subjectId, kind), target) : [];
+    const next = row && open.length ? { ...row, sections: open } : row;
     out.push({
       subjectId, kind, slots: slots.map(s => s.slot), weeks, held: Math.max(0, ...slots.map(s => s.n)),
       ...(steadyLag !== undefined ? { lag: steadyLag } : {}),
@@ -163,14 +206,14 @@ export function routineLines(routines: Routine[], subjectName: (id: string) => s
     if (!name) return [];
     const when = r.slots.length ? `usually ${r.slots.join(', ')} (${r.held} of the last ${r.weeks} weeks with this work)` : '';
     const which = r.lag !== undefined ? `always ${LAG[r.lag]}` : '';
-    const next = r.next ? `that's ${r.next.sections.join(', ')} now (lectures ${r.next.label}, "${r.guide}")` : '';
+    const next = r.next ? `that's ${r.next.sections.join(', ')} now, in this order (up to lectures ${r.next.label}, "${r.guide}")` : '';
     return [`${name} ${r.kind}: ${[when, which, next].filter(Boolean).join('; ')}`];
   });
 }
 
 /** This week's and last week's rows of each course's guide: "last week's homework" without a search. */
-export function guideWeeks(guides: Guide[], subjectName: (id: string) => string | undefined, now = new Date()): Record<string, { thisWeek?: string; lastWeek?: string; file: string }> {
-  const out: Record<string, { thisWeek?: string; lastWeek?: string; file: string }> = {};
+export function guideWeeks(guides: Guide[], subjectName: (id: string) => string | undefined, now = new Date(), input?: RoutineInput): Record<string, { thisWeek?: string; lastWeek?: string; open?: string; file: string }> {
+  const out: Record<string, { thisWeek?: string; lastWeek?: string; open?: string; file: string }> = {};
   const monday = mondayOf(now);
   const last = new Date(monday.getTime() - 7 * DAY_MS);
   for (const g of guides) {
@@ -178,7 +221,9 @@ export function guideWeeks(guides: Guide[], subjectName: (id: string) => string 
     if (!name || out[name]) continue;
     const row = (r?: GuideRow) => r ? `${r.label}: ${r.sections.join(', ')}` : undefined;
     const thisWeek = row(rowForWeek(g, monday)), lastWeek = row(rowForWeek(g, last));
-    if (thisWeek || lastWeek) out[name] = { ...(thisWeek ? { thisWeek } : {}), ...(lastWeek ? { lastWeek } : {}), file: g.fileName };
+    const kind = input && kindOfGuide(input, g);
+    const open = kind ? openSections(g, doneSections(input, g.subjectId, kind), monday) : [];
+    if (thisWeek || lastWeek) out[name] = { ...(thisWeek ? { thisWeek } : {}), ...(lastWeek ? { lastWeek } : {}), ...(open.length ? { open: open.join(', ') } : {}), file: g.fileName };
   }
   return out;
 }
