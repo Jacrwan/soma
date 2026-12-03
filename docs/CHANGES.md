@@ -9,6 +9,10 @@ still needed.
 
 ---
 
+## 2026-12-04: The update popup shows the new design
+
+- `src/lib/updates.ts`: new id, six slides (plain list, moves with reasons, loose ends, overlaps and pins, Daily brief, chat). New scenes in `UpdateScenes.tsx`; the old `due` and `less` scenes are gone. **At merge, set `since` to the merge day.**
+
 ## 2026-12-03: One look on every page
 
 - One scale in `src/index.css`: type (11 to 32px, nothing smaller), corners, filled blue, dark surfaces that lift (page, card, hover), one keyboard ring. No small capitals, no colored side stripes.

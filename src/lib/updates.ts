@@ -5,16 +5,17 @@
  * shared/UpdateScenes.tsx).
  */
 export const UPDATE = {
-  id: '2026-12-03',
+  id: '2026-12-04',
   /** Accounts made after this never saw the old version; the tour covers them. */
   since: '2026-12-03T00:00:00Z',
   title: 'What’s new in Soma',
   items: [
+    { scene: 'rows', name: 'A calmer Soma', body: 'Your day is a plain list, and every page now looks and works the same. Point at a block to start it or check it off.' },
     { scene: 'plan', name: 'A plan that explains itself', body: 'When Soma moves something, the plan says where it was and why. Open the block to put it back.' },
-    { scene: 'due', name: 'Deadlines on your blocks', body: 'Each block shows when its work is due. Open one to finish the whole assignment.' },
-    { scene: 'brief', name: 'Daily brief', body: 'What you missed, what’s due and what’s coming, with announcements and grades from your classes.' },
-    { scene: 'less', name: 'Less to click through', body: 'The plan is a plain list now. Small decisions wait behind one line, and you can leave any of them.' },
-    { scene: 'chat', name: 'A more natural Soma', body: 'Soma talks like a person, and plans homework in your class’s order. Something off? Tell us in the chat bubble.' },
+    { scene: 'loose', name: 'Loose ends, one at a time', body: 'Work you didn’t finish gets its own line, most important first. Answer it or leave it, and Soma plans the rest.' },
+    { scene: 'together', name: 'Overlaps and pins', body: 'Things at the same time sit side by side. Pin a block, and Soma’s chat won’t move it unless you ask.' },
+    { scene: 'brief', name: 'Daily brief', body: 'What you missed and what’s due, with announcements and grades from your classes.' },
+    { scene: 'chat', name: 'A more natural Soma', body: 'Soma talks like a person, plans homework in your class’s order, and can change a task’s steps for you.' },
   ],
 } as const;
 
