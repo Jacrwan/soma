@@ -9,6 +9,16 @@ still needed.
 
 ---
 
+## 2026-12-03 (steps of a task by chat, branch daily-brief-widget)
+
+Owner: the AI "should be able to clear multi-step tasks, everything within this app".
+
+- `"taskSteps"` in Soma's reply (INSTRUCTIONS, STEPS): the whole list of a task's steps as it should be. Adds, removes, renames (`was`), reorders, resizes, checks, unchecks and clears steps, splits a task into steps, and makes new work in steps. One card per task ("Steps"), saved on Accept only; the card says what changes in words.
+- `src/lib/taskSteps.ts` (no imports, unit-tested): reads the list (up to 12, unique names, 5–480 min); steps keep their id by name, so their blocks and checks stay. CONTEXT `steps` lists tasks with steps; a plan entry for one says "step X".
+- Accept (`applyProposal`): saved as Task details saves them; the no-AI scheduler places, moves and removes the blocks after. Unchecking a step clears its block's own check. Every step done finishes the task. Refused when the steps changed since the card was made. A task with no due date gets one asked for first, since steps are planned before it.
+- "I finished the outline" sent as "complete" on the task checks off that step, not the whole task.
+- Tests: `ai-steps.spec.ts`.
+
 ## 2026-12-03 (priority goes next, pins, overlaps; Compare removed, branch daily-brief-widget)
 
 Owner: "if I missed something … and what I just missed is higher priority than the thing that's next … that missed thing should come right after"; "everything should auto reschedule", but "the AI cannot move around my thing".
