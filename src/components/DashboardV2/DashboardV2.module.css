@@ -413,14 +413,7 @@
 .widgetTray li.suggestCard button{background:var(--accent-fill);border-color:var(--accent);color:#fff;font-weight:500}
 .widgetTray li.suggestCard button:hover:not(:disabled){background:var(--accent-fill);opacity:.9}
 /* Up next */
-.nextBlock{display:grid;gap:2px;margin-top:10px;padding:8px 10px;border-left:3px solid var(--tone,var(--border));border-radius:var(--r-sm);background:color-mix(in oklch,var(--tint,var(--bg-secondary)),var(--bg) 50%)}
-.nextWhen{font-size:var(--text-xs);font-weight:600;color:var(--tone,var(--text-secondary))}
-.nextBlock strong{font-size:var(--text-md);font-weight:500;overflow-wrap:anywhere}
-.nextBlock small{font-size:var(--text-xs);color:var(--text-secondary)}
 .widgetAction{display:inline-flex;align-items:center;gap:5px;margin-top:10px;font-size:var(--text-sm)}
-.widgetList{list-style:none;padding:0;margin:10px 0 0;display:grid;gap:4px;font-size:var(--text-sm)}
-.widgetList li{display:flex;gap:8px;min-width:0}
-.widgetList li span{flex:none;min-width:58px;color:var(--text-secondary);font-variant-numeric:tabular-nums}
 /* Due soon */
 .dueList{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:2px}
 .dueList li{display:flex;align-items:center;gap:8px;padding:6px 0 6px 8px;border-left:3px solid var(--tone,var(--border))}
@@ -430,40 +423,8 @@
 .dueList small{font-size:var(--text-xs);color:var(--text-secondary)}
 .dueList button{display:inline-grid;place-items:center;width:28px;height:28px;min-height:0;padding:0;flex:none}
 /* Study this week */
-.studyBars{flex:1;min-height:70px;display:grid;grid-template-columns:repeat(7,1fr);gap:6px;align-items:end;margin-top:10px;height:calc(100% - 64px)}
-.studyBars div{height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px}
-.studyBars span{display:block;width:100%;max-width:26px;min-height:2px;border-radius:4px 4px 2px 2px;background:color-mix(in oklch,var(--accent),var(--bg) 55%)}
-.studyToday span{background:var(--accent-fill)}
-.studyBars small{font-size:var(--text-xs);color:var(--text-secondary)}
 .widgetFoot{margin-top:6px;font-size:var(--text-xs);color:var(--text-secondary)}
 .widgetCard:has(.studyBars){display:flex;flex-direction:column}
-/* This week */
-/* This week: a small calendar. Hours down the side, blocks tinted in their course's color. */
-.glance{display:flex;flex-direction:column}
-.glanceHead,.glanceBody{display:grid;grid-template-columns:34px repeat(7,minmax(0,1fr));column-gap:4px}
-.glanceHead{margin-top:10px}
-.page .glanceHead button{display:flex;flex-direction:column;align-items:center;gap:1px;padding:4px 0 3px;min-height:0;background:transparent;border:0;border-radius:var(--r-md)}
-.page .glanceHead button[aria-pressed=true]{background:var(--bg-secondary)}
-.glanceHead button span{font-size:var(--text-xs);color:var(--text-secondary)}
-.glanceHead button strong{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;font-size:var(--text-base);font-weight:600;font-variant-numeric:tabular-nums}
-.glanceHead button strong.glanceToday{background:var(--accent-fill);color:#fff}
-.glanceHead button em{min-height:11px;font-size:var(--text-xs);line-height:11px;font-style:normal;font-weight:600;color:var(--accent)}
-.glanceBody{position:relative;flex:1;min-height:90px;margin-top:6px}
-.glanceHours{position:relative}
-.glanceHours span{position:absolute;right:2px;transform:translateY(-50%);font-size:var(--text-xs);line-height:1;white-space:nowrap;color:var(--text-secondary);font-variant-numeric:tabular-nums}
-.glanceLines{position:absolute;inset:0 0 0 38px;pointer-events:none}
-.glanceLines b{position:absolute;left:0;right:0;border-top:1px solid color-mix(in oklch,var(--border),transparent 30%)}
-.glanceTrack{position:relative;min-width:0;border-radius:var(--r-sm);cursor:pointer}
-.glanceTrack:hover,.glancePicked{background:color-mix(in oklch,var(--bg-secondary),transparent 30%)}
-.glanceBlock{position:absolute;overflow:hidden;padding:1px 4px;border-left:3px solid var(--tone,var(--text-secondary));border-radius:var(--r-xs);background:color-mix(in oklch,var(--tone,var(--text-secondary)),var(--bg) 76%);color:color-mix(in oklch,var(--tone,var(--text-secondary)),var(--text-primary) 45%);font-size:var(--text-xs);line-height:12px}
-.glanceBlock{container-type:inline-size}
-.glanceBlock span{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:500}
-/* Too thin to read a title: color alone. */
-@container (max-width:44px){.glanceBlock span{display:none}}
-.glanceBlock.glanceEvent{--tone:var(--text-secondary);background:color-mix(in oklch,var(--text-secondary),var(--bg) 90%);color:var(--text-secondary)}
-.glanceBlock.glanceProposal{background:transparent;border:1px dashed var(--tone,var(--text-secondary));border-left-width:3px}
-.glanceNow{position:absolute;z-index:1;left:0;right:0;height:2px;margin-top:-1px;background:var(--danger);border-radius:var(--r-xs)}
-.glanceNow::before{content:"";position:absolute;left:-3px;top:-2px;width:6px;height:6px;border-radius:50%;background:var(--danger)}
 @media(min-height:860px){.widgetGrid{--row:196px}}
 @media(max-width:1100px){.widgetGrid{grid-template-columns:repeat(2,minmax(0,1fr))}.c3{grid-column:span 2}}
 @media(max-width:780px){
@@ -500,8 +461,7 @@
 .earlierEmpty{font-size:var(--text-sm);color:var(--text-secondary)}
 .compareTag{justify-self:start;display:inline-block;padding:1px 6px;border-radius:var(--r-full);background:var(--bg-tertiary);color:var(--text-secondary);font-size:var(--text-xs);font-weight:600}
 @media(max-width:700px){.splitPlan{grid-template-columns:1fr;gap:16px}.splitPlan>.agenda{padding-right:0;border-right:0}}
-:global([data-theme=dark]) .live .nextBlock{background:color-mix(in oklch,var(--tone,var(--text-secondary)),var(--bg) 88%)}
-.r1 .focus small{display:none}
+.r1 .focus>small{display:none}
 
 /* A due card's old place after the student moved its deadline: faint and dashed. */
 .dueGhost {
@@ -743,14 +703,10 @@
 :is(.page .looseSuggest,.planTools .acceptAll,.page .planItGo,.layoutDone,.page .chat button[type=submit],.page .row[data-next] .rowActsShown button:first-child):hover:not(:disabled){background:color-mix(in oklch,var(--accent-fill) 88%,black)!important;opacity:1}
 
 /* No stripes: a dot, as in the plan. */
-.nextBlock{padding:12px;border-left:0;border-radius:var(--r-md);background:var(--row-hover)}
-.nextWhen{font-weight:500;color:var(--text-secondary)}
 .dueList li{padding:8px 0;border-left:0}
 .dueList li::before{content:'';flex:none;align-self:flex-start;width:8px;height:8px;margin-top:6px;border-radius:50%;background:var(--tone,var(--text-muted))}
 .dueList strong{font-size:var(--text-md)}
-.dueList small,.nextBlock small,.nextWhen{font-size:var(--text-sm)}
-.glanceBlock{border-left:0}
-.glanceBlock.glanceProposal{border-left-width:1px}
+.dueList small{font-size:var(--text-sm)}
 .briefPart li i{width:8px;height:8px;background:var(--tone,var(--text-muted))}
 .briefPart li span{font-size:var(--text-md)}
 .page .briefPart li button:hover{background:var(--row-hover)}
@@ -777,3 +733,138 @@
 /* The editor's fields. */
 .editor input[type=checkbox]{vertical-align:-2px}
 .page .editor :is(input,select,textarea):focus-visible{outline-offset:0}
+
+/* ── Next 7 days (Widgets.tsx): a column a day, its work in order ── */
+.weekBoard{display:flex;flex-direction:column;container-type:inline-size;padding-bottom:0!important}
+.weekDays{flex:1;min-height:0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));margin:12px -8px 0;overflow-y:auto;scrollbar-width:thin}
+.weekDay{min-width:0;padding:0 8px 16px;border-left:1px solid var(--border)}
+.weekDay:first-child{border-left:0}
+.weekDay[data-drop]{background:color-mix(in oklch,var(--accent) 7%,transparent)}
+.weekHead{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:6px;min-height:44px;padding-bottom:8px;background:var(--bg)}
+.weekDay[data-drop] .weekHead{background:none}
+.page .weekName{flex:1;display:flex;align-items:baseline;justify-content:flex-start;gap:6px;min-width:0;min-height:32px;margin-left:-6px;padding:4px 6px;border:0;border-radius:var(--r-sm);background:none;color:var(--text-secondary);font-size:var(--text-sm)}
+.weekName strong{font-size:var(--text-lg);font-weight:600;color:var(--text-primary);font-variant-numeric:tabular-nums}
+.page .weekName:hover{background:var(--row-hover)}
+.page .weekName[aria-pressed=true]{background:var(--bg-tertiary)}
+.weekDay[data-today] .weekName :is(span,strong){color:var(--accent);font-weight:600}
+.weekHead small{flex:none;font-size:var(--text-sm);color:var(--text-muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.page .weekAdd{position:absolute;right:0;top:4px;display:grid;place-items:center;width:28px;min-height:28px;height:28px;padding:0;border:0;background:var(--bg);color:var(--text-secondary);opacity:0}
+.weekDay:hover .weekAdd,.page .weekAdd:focus-visible{opacity:1}
+.page .weekAdd:hover{background:var(--bg-tertiary);color:var(--text-primary)}
+@media(hover:none){.page .weekAdd{display:none}}
+.weekDay ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
+.weekDay li{min-width:0}
+/* Planned work: the course's tint, its name first. */
+.page .weekStudy{display:grid;justify-content:stretch;grid-template-columns:minmax(0,1fr);align-content:start;gap:2px;width:100%;min-height:0;padding:7px 9px;border:0;border-radius:var(--r-sm);background:color-mix(in srgb,var(--tone,var(--text-secondary)) 14%,var(--bg));color:var(--text-primary);text-align:left;font:inherit}
+.page button.weekStudy{cursor:pointer;transition:background 120ms}
+.page button.weekStudy[draggable=true]{cursor:grab}
+.page button.weekStudy:hover:not(:disabled){background:color-mix(in srgb,var(--tone,var(--text-secondary)) 24%,var(--bg))}
+.page button.weekStudy:focus-visible{outline-offset:1px}
+.weekStudy b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:var(--text-base);font-weight:500;line-height:1.35;overflow-wrap:anywhere}
+.weekStudy b svg{display:inline;margin-right:4px;vertical-align:-1px}
+.weekStudy small{font-size:var(--text-sm);line-height:1.35;color:var(--text-secondary);font-variant-numeric:tabular-nums}
+.page .weekStudy[data-done]{background:none;box-shadow:inset 0 0 0 1px var(--border)}
+.weekStudy[data-done] b{font-weight:400;color:var(--text-muted)}
+.weekStudy[data-proposal]{background:none!important;outline:1px dashed var(--text-muted);outline-offset:-1px}
+.weekStudy[data-dragging]{opacity:.4}
+/* Classes and events: there, and out of the way. */
+.weekEvent{display:flex;gap:6px;padding:3px 9px;font-size:var(--text-sm);line-height:1.4;color:var(--text-secondary)}
+.weekEvent time{flex:none;color:var(--text-muted);font-variant-numeric:tabular-nums}
+.weekEvent span{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.weekEvent[data-over]{color:var(--text-muted)}
+.weekDue{display:flex;gap:6px;padding:5px 9px;font-size:var(--text-sm);line-height:1.35;color:var(--text-primary)}
+.weekDue svg{flex:none;margin-top:2px;color:var(--text-muted)}
+.weekDue[data-soon] :is(svg,small){color:var(--danger)}
+.weekDue span{min-width:0;display:grid}
+.weekDue b{font-weight:500;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
+.weekDue small{color:var(--text-secondary)}
+.weekNone{padding:5px 9px;font-size:var(--text-sm);color:var(--text-muted)}
+/* Columns too thin to read: the same days as a list. */
+@container (max-width:940px){
+  .weekDays{display:block;margin-inline:0}
+  .weekDay{display:grid;grid-template-columns:96px minmax(0,1fr);gap:0 12px;padding:10px 0;border-left:0;border-top:1px solid var(--border)}
+  .weekDay:first-child{border-top:0}
+  .weekHead{position:static;align-items:flex-start;flex-direction:column;gap:0;padding:0}
+  .page .weekName{flex:none;margin-left:0}
+  .weekHead small{padding-left:0}
+  .page .weekAdd{display:none}
+  .weekStudy b{-webkit-line-clamp:1}
+  .page .weekStudy{grid-template-columns:minmax(0,1fr) auto;gap:10px;padding:6px 9px;align-items:baseline}
+  .weekDue span{flex:1;display:flex;justify-content:space-between;gap:10px}
+  .weekDue small{flex:none}
+}
+
+/* Up next: the one thing, then what follows. */
+.nextBlock{display:flex;align-items:center;gap:10px;margin:12px 0 10px}
+.nextBlock i{flex:none;align-self:flex-start;width:8px;height:8px;margin-top:7px;border-radius:50%;background:var(--tone,var(--text-muted))}
+.nextBlock>div{flex:1;min-width:0;display:grid;gap:1px}
+.nextBlock strong{font-size:var(--text-md);font-weight:600;line-height:1.4;overflow-wrap:anywhere}
+.nextBlock small{font-size:var(--text-sm);color:var(--text-secondary);font-variant-numeric:tabular-nums}
+.page .nextGo{flex:none;border-color:transparent;background:var(--accent-fill);color:var(--on-accent);font-weight:500}
+.page .nextGo:hover:not(:disabled){background:color-mix(in oklch,var(--accent-fill) 88%,black)}
+.widgetList{list-style:none;padding:0;margin:0;font-size:var(--text-sm)}
+.widgetList li{display:flex;gap:10px;min-width:0;padding:6px 0;border-top:1px solid var(--border)}
+.widgetList span{flex:none;width:62px;color:var(--text-secondary);font-variant-numeric:tabular-nums}
+.widgetList em{min-width:0;font-style:normal;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+/* Study this week. */
+.studyBars{flex:1;min-height:70px;display:grid;grid-template-columns:repeat(7,1fr);gap:8px;margin-top:12px}
+.studyBars div{min-height:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px}
+.studyBars em{font-style:normal;font-size:var(--text-xs);color:var(--text-muted);font-variant-numeric:tabular-nums}
+.studyBars b{flex:1;min-height:0;width:100%;display:flex;align-items:flex-end;justify-content:center}
+.studyBars span{display:block;width:100%;max-width:32px;min-height:2px;border-radius:var(--r-xs);background:color-mix(in oklch,var(--text-secondary) 30%,var(--bg))}
+.studyToday span{background:var(--accent-fill)}
+.studyBars small{font-size:var(--text-xs);color:var(--text-secondary)}
+.studyToday small{color:var(--text-primary);font-weight:600}
+/* Due soon: its button comes out on the row. */
+.dueList li{min-height:48px}
+.page .dueList button{width:32px;height:32px;border-color:transparent;background:none;color:var(--text-secondary)}
+.page .dueList button:hover{background:var(--bg-tertiary);color:var(--text-primary)}
+.widgetCard .sectionHeading a{text-decoration:none}
+.widgetCard .sectionHeading a:hover{text-decoration:underline;text-underline-offset:2px;color:var(--text-primary)}
+/* Focus at rest: what's next and one button, no empty clock. */
+.focusNext{display:flex;align-items:center;gap:12px;margin:12px 0 4px}
+.focusNext span{flex:1;min-width:0;display:grid;gap:1px}
+.focusNext b{font-size:var(--text-md);font-weight:600;line-height:1.4;overflow-wrap:anywhere}
+.focusNext small{font-size:var(--text-sm);color:var(--text-secondary);margin:0}
+.page .focusNext button{flex:none;border-color:transparent;background:var(--accent-fill);color:var(--on-accent);font-weight:500}
+.page .focusNext button:hover:not(:disabled){background:color-mix(in oklch,var(--accent-fill) 88%,black)}
+.widget .focus>h3{margin-top:4px;font-size:var(--text-base);font-weight:400;color:var(--text-secondary)}
+.widget .focus:has(.focusActions)>h3{font-size:var(--text-md);font-weight:500;color:var(--text-primary)}
+.weekDue[data-soon] small{color:var(--danger)}
+/* More below. */
+.weekDays{mask-image:linear-gradient(#000 calc(100% - 28px),transparent)}
+.weekDue small{font-size:var(--text-sm)}
+.weekDue:not([data-soon]) svg{color:var(--tone,var(--text-muted))}
+.weekDay:is(:hover,:focus-within) .weekHead:has(.weekAdd) small{visibility:hidden}
+@media(hover:none){.weekDay .weekHead small{visibility:visible!important}}
+.page .weekEarlier{display:flex;justify-content:flex-start;gap:4px;width:100%;min-height:28px;padding:2px 9px 2px 6px;border:0;background:none;color:var(--text-secondary);font-size:var(--text-sm)}
+.page .weekEarlier:hover{background:var(--row-hover);color:var(--text-primary)}
+.weekEarlier svg{flex:none;transition:transform .15s}
+.weekEarlier[aria-expanded=true] svg{transform:rotate(90deg)}
+/* Over and not checked off: not ahead any more. */
+.page .weekStudy[data-over]:not([data-done]){background:none;box-shadow:inset 0 0 0 1px var(--border)}
+.weekDays{padding-bottom:28px;scrollbar-gutter:stable}
+/* The block panel, opened from the week: at the side, over the page. */
+.panelAside{position:fixed;z-index:60;top:16px;right:16px;bottom:16px;width:min(400px,calc(100vw - 32px));display:flex}
+.panelAside>*{flex:1;min-height:0;margin:0!important;overflow:auto;box-shadow:var(--shadow-modal);animation:aside .18s cubic-bezier(.16,1,.3,1)}
+@keyframes aside{from{opacity:0;transform:translateX(12px)}}
+@media(prefers-reduced-motion:reduce){.panelAside>*{animation:none}}
+@container (max-width:940px){
+  .weekHead small,.weekDay:is(:hover,:focus-within) .weekHead:has(.weekAdd) small{visibility:visible}
+}
+@media(max-width:600px){
+  .weekDays{mask-image:none;overflow:visible;padding-bottom:8px}
+  .weekDay{grid-template-columns:minmax(0,1fr)}
+  .weekHead{flex-direction:row;align-items:center;min-height:44px}
+  .page .weekName{flex:1;min-height:44px;padding:4px 0}
+  .weekDay:not([data-open]) ul{display:none}
+  .page .weekName[aria-pressed=true]{background:none}
+}
+.widget .focus .focusNext small{margin:0}
+.widget .focus:has(.focusNext)>h3{display:none}
+.focusNext{margin-top:14px}
+/* Due soon scrolls inside, and fades where there is more. */
+.widgetCard:has(.dueList){display:flex;flex-direction:column;overflow:hidden!important;padding-bottom:0}
+.dueList{flex:1;min-height:0;overflow-y:auto;align-content:start;padding-bottom:24px;scrollbar-width:thin;mask-image:linear-gradient(#000 calc(100% - 24px),transparent)}
+@media(max-width:780px){.studyBars{min-height:120px}}
+@media(max-width:600px){.page .weekDay[data-open] .weekAdd{display:grid;position:static;width:44px;height:44px;opacity:1;background:none}}

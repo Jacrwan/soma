@@ -21,6 +21,8 @@ type Props = {
   onChange: (layout: DashboardLayout) => void;
   render: (id: WidgetId, size: WidgetSize) => ReactNode;
   panel?: ReactNode;
+  /** Opened from far from the plan (the week): beside the page, so nothing moves. */
+  panelAside?: boolean;
   /** Opens "Suggest a widget" (WidgetIdeas.tsx), from the last card in Add widgets. */
   onSuggest?: () => void;
 };
@@ -37,7 +39,7 @@ function withPanel(layout: DashboardLayout): Box[] {
   return settle([...boxes, { id: 'panel', x, y, w: 1, h: 3 }], 'panel');
 }
 
-export default function WidgetGrid({ layout, customizing, onChange, render, panel, onSuggest }: Props) {
+export default function WidgetGrid({ layout, customizing, onChange, render, panel, panelAside, onSuggest }: Props) {
   const grid = useRef<HTMLDivElement>(null);
   // While dragging: which widget, the layout it started from, and which cell of the widget was grabbed.
   const drag = useRef<{ id: WidgetId; from: DashboardLayout; grab: { x: number; y: number }; at: string } | null>(null);
@@ -105,7 +107,7 @@ export default function WidgetGrid({ layout, customizing, onChange, render, pane
   }
 
   const hidden = WIDGETS.filter(w => !layout.some(p => p.id === w.id));
-  const boxes = panel && !customizing ? withPanel(layout) : layout.map(boxOf);
+  const boxes = panel && !customizing && !panelAside ? withPanel(layout) : layout.map(boxOf);
   const moves = (id: WidgetId, x: number, y: number) => {
     const next = placeAt(layout, id, x, y);
     return sameLayout(next, layout) ? undefined : () => onChange(next);
@@ -114,6 +116,7 @@ export default function WidgetGrid({ layout, customizing, onChange, render, pane
   return <>
     <div ref={grid} className={`${styles.widgetGrid}${customizing ? ` ${styles.customizing}` : ''}`} onDragOver={e => dragOver(e)} onDrop={e => e.preventDefault()}>
       {layout.length === 0 && !customizing && <p className={styles.widgetEmpty}>Your dashboard is empty. Press Customize to add widgets.</p>}
+      {panel && !customizing && panelAside && <div className={styles.panelAside} data-widget="panel">{panel}</div>}
       {boxes.map(b => {
         if (b.id === 'panel') return <div key="panel" className={`${styles.widget} ${styles.placed} ${sizeClass(1, 3)}`} style={place(b)} data-widget="panel">{panel}</div>;
         const w = layout.find(p => p.id === b.id)!;

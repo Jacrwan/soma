@@ -3,11 +3,11 @@
   border: 1px solid var(--border);
   border-radius: var(--r-lg);
   background: var(--bg);
-  padding: 16px 18px;
+  padding: 16px 20px;
 }
 
 .dump h2 {
-  font-size: var(--text-md);
+  font-size: var(--text-lg);
   font-weight: 600;
 }
 
@@ -30,14 +30,14 @@
   padding: 7px 9px;
   border: 1px solid var(--border);
   border-radius: var(--r-sm);
-  background: var(--bg-secondary);
+  background: var(--bg);
   color: var(--text-primary);
   font: inherit;
   font-size: var(--text-base);
 }
 
 .dump input[type=text]::placeholder {
-  color: var(--text-secondary);
+  color: var(--text-muted);
 }
 
 .dump input[type=text]:focus-visible {
@@ -168,7 +168,7 @@
   padding: 6px 8px;
   border: 1px solid var(--border);
   border-radius: var(--r-sm);
-  background: var(--bg-secondary);
+  background: var(--bg);
   color: var(--text-primary);
   font: inherit;
   font-size: var(--text-base);
@@ -365,7 +365,7 @@
   padding: 4px 8px;
   border: 1px solid var(--border);
   border-radius: var(--r-sm);
-  background: var(--bg-secondary);
+  background: var(--bg);
   color: var(--text-primary);
   font: inherit;
   font-size: var(--text-base);

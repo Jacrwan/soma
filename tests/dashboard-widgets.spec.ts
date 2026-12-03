@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { DEFAULT_LAYOUT, hideWidget, placeAt, readLayout, withBrief, type DashboardLayout } from '../src/lib/dashboardLayout';
 
 /**
- * The dashboard as widgets (2026-10-30): Today's plan, This week, Focus, Ask
+ * The dashboard as widgets (2026-10-30): Today's plan, Next 7 days, Focus, Ask
  * Soma, Brain dump, Up next, Due soon and Study this week, each at a preset
  * size. Customize adds, hides, resizes and moves them, to any spot on the
  * grid; Done saves the layout in the student's settings, so it follows them
@@ -195,7 +195,7 @@ test('a layout that couldn’t be saved says so and stays open to try again', as
   await expect(page.getByRole('button', { name: 'Done' })).toBeVisible();
 });
 
-test('This week opens a day in Today’s plan; Study this week totals the last seven days', async ({ page }) => {
+test('Next 7 days opens a day in Today’s plan; Study this week totals the last seven days', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await setup(page, { layout: [{ id: 'plan', size: 'xl' }, { id: 'calendar', size: 'large' }, { id: 'stats', size: 'small' }] });
   await page.goto('/dashboard');
@@ -279,4 +279,21 @@ test('hidden in Customize, the Daily brief stays hidden after a reload; the week
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Today’s plan' })).toBeVisible();
   await expect(brief).toHaveCount(0);
+});
+
+// 2026-12-04: the week widget shows what's planned each day, not an hour grid.
+test('Next 7 days: a block opens its panel, + adds to that day, and a drag moves it to another day', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await setup(page, { layout: [{ id: 'plan', size: 'xl' }, { id: 'calendar', size: 'full' }] });
+  await page.goto('/dashboard');
+  const week = page.locator('[data-widget=calendar]');
+  await week.getByRole('button', { name: /^Edit: Reading 4.4/ }).click();
+  await expect(page.getByRole('region', { name: 'Block editor' })).toBeVisible();
+  await page.getByRole('button', { name: 'Close block editor' }).click();
+  await week.getByRole('button', { name: /^Add a block on Saturday/ }).click();
+  await expect(page.getByRole('region', { name: 'Block editor' }).getByRole('heading', { name: 'Add a block' })).toBeVisible();
+  await page.getByRole('button', { name: 'Close block editor' }).click();
+  const saved = page.waitForRequest(r => /todo_sessions/.test(r.url()) && r.method() !== 'GET');
+  await week.getByRole('button', { name: /^Edit: Reading 4.4/ }).dragTo(week.getByRole('button', { name: /^Saturday/ }));
+  expect((await saved).postData()).toContain('2026-10-31');
 });

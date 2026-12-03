@@ -140,6 +140,8 @@ export default function DashboardV2({runtime}:{runtime?:DashboardRuntime}) {
   const [day, setDay] = useState(() => runtime?.initialDay ?? 0);
   const [planning, setPlanning] = useState<PlanTarget | null>(() => runtime?.initialPlan ?? null);
   const rangeStart = runtime?.rangeStart ?? 0;
+  // The block panel was opened from the week widget: it comes out at the side.
+  const [aside, setAside] = useState(false);
   // The arrows step a day at a time: the strip and the chosen day move together.
   function setPlanEditing(value: boolean) { setEditing(value); runtime?.onEditingChange?.(value); }
   function step(by: number) { runtime?.onRange?.(rangeStart+by); setDay(d => d+by); setEditor(null); setPlanEditing(false); }
@@ -397,6 +399,13 @@ export default function DashboardV2({runtime}:{runtime?:DashboardRuntime}) {
     try { await runtime.onSave({ ...b, time, minutes }); setMessage(`Moved "${b.title}" to ${formatClockRange(time, timeFormat)}.`); }
     catch (err) { setMessage(err instanceof Error ? err.message : 'Could not move the block.'); }
   }
+  /** Dropped on another day of the week widget: the same time, saved like an edit. */
+  async function moveToDay(b: Block, to: number) {
+    if (!runtime) return;
+    const d = new Date(origin); d.setDate(d.getDate() + to);
+    try { await runtime.onSave({ ...b, day: to }); setMessage(`Moved "${b.title}" to ${d.toLocaleDateString(undefined, { weekday: 'long' })}.`); }
+    catch (err) { setMessage(err instanceof Error ? err.message : 'Could not move the block.'); }
+  }
   useEffect(() => {
     if (!dragging) return;
     const cancel = (e: KeyboardEvent) => { if (e.key === 'Escape') setDragging(null); };
@@ -408,6 +417,7 @@ export default function DashboardV2({runtime}:{runtime?:DashboardRuntime}) {
   }
 
   function openEditor(block?: Block, start='12:00', end='12:30') {
+    setAside(false);
     setEditor({block,start:block?.time.split('–')[0] || start,end:block?.time.split('–')[1] || end,day});
   }
   async function saveBlock(block:Block) {
@@ -472,7 +482,7 @@ export default function DashboardV2({runtime}:{runtime?:DashboardRuntime}) {
     switch (id) {
       case 'plan': return <div className={styles.planCard}>{progressSection}{weekNav}{planSection}</div>;
       case 'brief': return runtime?.brief?.({ today: dueOn(0), coming: dueItems.filter(x=>x.day>0 && x.day<7), overdue: dueItems.filter(x=>x.day<0 && x.day>=-7), done: doneOn(0).length }) ?? null;
-      case 'calendar': return <WeekGlance blocks={blocks} due={dueItems} origin={origin} rangeStart={rangeStart} day={day} now={now} onPick={d=>{setDay(d);setEditor(null);}}/>;
+      case 'calendar': return <WeekGlance blocks={blocks} due={dueItems} origin={origin} rangeStart={rangeStart} day={day} now={now} timeFormat={timeFormat} onPick={d=>{setDay(d);setEditor(null);if(!window.matchMedia('(max-width:600px)').matches)document.querySelector('[data-widget=plan]')?.scrollIntoView({block:'start',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});}} {...(runtime ? { onOpen: (b: Block)=>{setAside(true);setDay(b.day);setPlanning(null);setEditor({block:b,start:b.time.split('–')[0] || '12:00',end:b.time.split('–')[1] || '12:30',day:b.day});}, onAdd: (d: number)=>{setAside(true);setDay(d);setPlanning(null);setEditor({start:'12:00',end:'12:30',day:d});}, onMove: (b: Block, d: number)=>void moveToDay(b, d), canOpen: canEdit } : {})}/>;
       case 'focus': return focusSection;
       case 'ask': return chatSection;
       case 'dump': return runtime?.dump ?? null;
@@ -496,7 +506,7 @@ export default function DashboardV2({runtime}:{runtime?:DashboardRuntime}) {
     <main className={styles.main}>
       {!runtime && <div className={styles.preview}><span>Dashboard preview · Sample data · Resets on refresh</span></div>}
       <header className={styles.header}><div><h1>{now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</h1></div><div className={styles.headerTools}>{runtime?.onLayout && (customizing ? <><button type="button" onClick={()=>setDraftLayout(DEFAULT_LAYOUT)} disabled={savingLayout}>Reset</button><button type="button" onClick={()=>{setCustomizing(false);setLayoutError('');}} disabled={savingLayout}>Cancel</button><button type="button" className={styles.layoutDone} onClick={()=>void finishCustomizing()} disabled={savingLayout}>{savingLayout ? 'Saving…' : 'Done'}</button></> : <><WidgetIdeasButton className={styles.customize}/><button type="button" className={styles.customize} onClick={startCustomizing} data-tour="customize"><LayoutGrid size={14}/> Customize</button></>)}<time className={styles.clock} dateTime={now.toISOString()}>{formatClockWithSeconds(now, timeFormat)}</time></div></header>{layoutError && <p role="alert" className={styles.layoutError}>{layoutError}</p>}{customizing && <p className={styles.layoutHint}>Drag a widget to any spot, or move it a step with its arrows. Pick a size, or hide what you don’t need. Press Done to save.</p>}{suggesting && <SuggestWidget onClose={()=>setSuggesting(false)}/>}
-      {runtime ? <WidgetGrid layout={customizing ? draftLayout : savedLayout} customizing={customizing} onChange={setDraftLayout} render={renderWidget} panel={sidePanel} onSuggest={()=>setSuggesting(true)}/> : <div className={styles.columns}><div className={styles.planColumn}>
+      {runtime ? <WidgetGrid layout={customizing ? draftLayout : savedLayout} customizing={customizing} onChange={setDraftLayout} render={renderWidget} panel={sidePanel} panelAside={aside && !!editor} onSuggest={()=>setSuggesting(true)}/> : <div className={styles.columns}><div className={styles.planColumn}>
       {progressSection}{weekNav}{planSection}
       </div><aside className={styles.right}>{sidePanel ?? chatSection}{focusSection}</aside></div>}
     </main></div>;

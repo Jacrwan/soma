@@ -9,6 +9,11 @@ still needed.
 
 ---
 
+## 2026-12-04: Widgets reviewed; Next 7 days replaces This week
+
+- `Widgets.tsx` WeekGlance is a column a day: due work, classes quiet, planned blocks in course tints. Opens a block (panel at the side, `panelAside`), adds to a day, drags to another day (`moveToDay`, saved like an edit). Today folds what's over. Narrow, it's a list; a phone opens days one at a time. Joins the default layout; a saved "wide" becomes full width.
+- Focus at rest offers the next block and Start focus. Up next, Due soon, Last 7 days (was Study this week), Habits and Brain dump tidied.
+
 ## 2026-12-04: The update popup shows the new design
 
 - `src/lib/updates.ts`: new id, six slides (plain list, moves with reasons, loose ends, overlaps and pins, Daily brief, chat). New scenes in `UpdateScenes.tsx`; the old `due` and `less` scenes are gone. **At merge, set `since` to the merge day.**
