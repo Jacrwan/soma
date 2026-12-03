@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { buildBrief } from '../../lib/brief';
 import { canvasCourseOfChange, recentChanges, subjectForChange, type SnapshotChange } from '../../lib/canvasDeepSync';
@@ -11,7 +11,7 @@ import styles from './DashboardV2.module.css';
 
 /** Rows shown per part; the rest are on Deadlines. */
 const SHOWN = 4;
-type Row = { key: string; small: string; title: string; end?: string };
+type Row = { key: string; title: string; meta: string; color?: string };
 
 /**
  * The Daily brief widget: what was missed, what's due today, what's coming
@@ -36,31 +36,44 @@ export default function DailyBrief({ today, coming, overdue, done, worked }: {
     return () => { events.forEach(e => window.removeEventListener(e, refresh)); clearTimeout(soon); clearInterval(t); };
   }, [worked]);
   const subjects = storage.getSubjects();
-  const course = (c: SnapshotChange) => subjectForChange(subjects, c)?.name ?? canvasCourseOfChange(c)?.name ?? c.course;
   const clock = (d: Date) => formatClock(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`);
   const day = (d: Date) => d.toLocaleDateString('en-US', { weekday: 'short' });
   const byTime = (a: BriefDue, b: BriefDue) => a.dueAt.localeCompare(b.dueAt);
   const now = new Date();
+  // A course's dot is its colour everywhere in Soma; "-LEC-002" says nothing here.
+  const colorOf = (name: string) => subjects.find(s => s.name === name || (!!name && s.name.startsWith(name)))?.color;
+  const courseName = (name: string) => name.replace(/-(LEC|DIS|LAB|SEM)-\d+$/i, '');
+  const row = (key: string, course: string, title: string, when: string): Row => ({ key, title, color: colorOf(course), meta: [courseName(course), when].filter(Boolean).join(' · ') });
 
-  const part = (title: string, rows: Row[], quiet?: ReactNode) => rows.length || quiet ? <div className={styles.briefPart} role="group" aria-label={title}>
+  const missed = missedRows(overdue, slipped).map(m => row(`m-${m.title}-${m.course}`, m.course, m.title, m.dueAt ? `was due ${day(new Date(m.dueAt))}` : 'planned yesterday'));
+  const dueRows = [...today].sort(byTime).map(x => { const at = new Date(x.dueAt); return row(`t-${x.id}`, x.subject, x.title, `${at < now ? 'was due ' : ''}${clock(at)}`); });
+  const comingRows = [...coming].sort(byTime).map(x => { const at = new Date(x.dueAt); return row(`c-${x.id}`, x.subject, x.title, `${day(at)} ${clock(at)}`); });
+  const newsRows = news.map(c => {
+    const course = subjectForChange(subjects, c)?.name ?? canvasCourseOfChange(c)?.name ?? c.course;
+    const more = changeDetail(c);
+    return row(`n-${c.site}-${c.type}-${c.assignmentId ?? c.name}-${c.at}`, course, c.name, `${CHANGE_LABELS[c.type]}${more ? `, ${more}` : ''}`);
+  });
+  const nothing = !missed.length && !dueRows.length && !comingRows.length && !newsRows.length;
+
+  // A part with nothing in it isn't shown (owner, 2026-12-03).
+  const part = (title: string, rows: Row[]) => rows.length > 0 && <div className={styles.briefPart} role="group" aria-label={title}>
     <h3>{title}</h3>
-    {rows.length ? <ul>{rows.slice(0, SHOWN).map(r => <li key={r.key}><button type="button" onClick={() => navigate('/deadlines')}><small>{r.small}</small><span>{r.title}</span>{r.end && <em>{r.end}</em>}</button></li>)}</ul> : <p className={styles.briefQuiet}>{quiet}</p>}
-    {rows.length > SHOWN && <button type="button" className={styles.previewWhy} onClick={() => navigate('/deadlines')}>{rows.length - SHOWN} more</button>}
-  </div> : null;
-
-  // News first when there is any: it's what the student can't see elsewhere on the dashboard.
-  const fromClass = part('New from your classes', news.map(c => ({ key: `n-${c.site}-${c.type}-${c.assignmentId ?? c.name}-${c.at}`, small: `${CHANGE_LABELS[c.type]}${course(c) ? ` · ${course(c)}` : ''}`, title: c.name, end: changeDetail(c) || undefined })),
-        'Nothing new in the last day.');
+    <ul>{rows.slice(0, SHOWN).map(r => <li key={r.key}><button type="button" onClick={() => navigate('/deadlines')}>
+      <i aria-hidden="true" style={r.color ? { background: r.color } : undefined}/><span>{r.title}</span><small>{r.meta}</small>
+    </button></li>)}</ul>
+    {rows.length > SHOWN && <button type="button" className={styles.briefMore} onClick={() => navigate('/deadlines')}>{rows.length - SHOWN} more</button>}
+  </div>;
 
   return (
     <section className={`${styles.widgetCard} ${styles.briefCard}`} aria-labelledby="w-brief">
       <div className={styles.sectionHeading}><h2 id="w-brief">Daily brief</h2></div>
-      {news.length > 0 && fromClass}
-      {part('Missed', missedRows(overdue, slipped).map(m => ({ key: `m-${m.title}-${m.course}`, small: m.course, title: m.title, end: m.dueAt ? `Was due ${day(new Date(m.dueAt))}` : 'Planned yesterday' })))}
-      {part('Due today', [...today].sort(byTime).map(x => ({ key: `t-${x.id}`, small: x.subject, title: x.title, end: new Date(x.dueAt) < now ? `Was due ${clock(new Date(x.dueAt))}` : clock(new Date(x.dueAt)) })),
-        done ? 'Everything due today is done.' : 'Nothing due today.')}
-      {part('Coming up', [...coming].sort(byTime).map(x => ({ key: `c-${x.id}`, small: x.subject, title: x.title, end: `${day(new Date(x.dueAt))} ${clock(new Date(x.dueAt))}` })))}
-      {!news.length && fromClass}
+      {/* News first: it's what the student can't see elsewhere on the dashboard. */}
+      {part('New from your classes', newsRows)}
+      {part('Missed', missed)}
+      {part('Due today', dueRows)}
+      {!dueRows.length && done > 0 && <p className={styles.briefQuiet}>Everything due today is done.</p>}
+      {part('Coming up', comingRows)}
+      {nothing && !done && <p className={styles.briefQuiet}>You’re clear. Nothing missed, due or new this week.</p>}
     </section>
   );
 }

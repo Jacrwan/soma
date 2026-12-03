@@ -127,12 +127,18 @@ test('the Daily brief says what was missed, what’s due and what’s coming', a
   await page.goto('/dashboard');
   const part = (name: string) => page.getByRole('region', { name: 'Daily brief' }).getByRole('group', { name });
   await expect(part('Missed')).toContainText('Problem set 4');
-  await expect(part('Missed')).toContainText('Was due Tue');
-  await expect(part('Missed').getByRole('listitem').filter({ hasText: 'Read chapter 9' })).toContainText('Planned yesterday');
+  await expect(part('Missed')).toContainText('was due Tue');
+  await expect(part('Missed').getByRole('listitem').filter({ hasText: 'Read chapter 9' })).toContainText('planned yesterday');
   await expect(part('Missed')).not.toContainText('Old reading');
   await expect(part('Due today').getByRole('listitem').filter({ hasText: 'Essay 2' })).toContainText('11:59 PM');
   await expect(part('Coming up').getByRole('listitem').filter({ hasText: 'Lab 12' })).toContainText('Fri 11:59 PM');
-  await expect(part('New from your classes')).toContainText('Nothing new in the last day.');
+  // A part with nothing in it isn't shown.
+  await expect(part('New from your classes')).toHaveCount(0);
+  // One left edge: labels and dots; titles all start on one line too.
+  const brief = page.getByRole('region', { name: 'Daily brief' });
+  const lefts = (sel: string) => brief.locator(sel).evaluateAll(els => [...new Set(els.map(e => Math.round(e.getBoundingClientRect().left)))]);
+  expect(await lefts('h3, li i')).toHaveLength(1);
+  expect(await lefts('li span, li small')).toHaveLength(1);
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}brief.png` });
 });
 

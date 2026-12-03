@@ -9,6 +9,19 @@ still needed.
 
 ---
 
+## 2026-12-03 (Daily brief: format and spacing)
+
+- **Why:** the owner disliked the format and the spacing; and "if there's nothing
+  new just don't display it".
+- **What:** rows lead with the work, then one line with the course and when; the
+  course's dot in its colour. No dividers: parts are grouped by space, on one
+  left edge. A part with nothing in it isn't shown (only "Everything due today
+  is done", or one line when all of it is clear). "-LEC-002" is dropped here.
+- **Where:** `DailyBrief.tsx`, `DashboardV2.module.css`.
+- **Tests:** due-on-blocks.spec.ts (one left edge, empty parts hidden), plus the
+  specs that read the brief. The full suite was not rerun.
+- **Setup:** none. Branch `daily-brief-widget`; not on master.
+
 ## 2026-12-03 (Daily brief: missed, due, coming up; the plan's "1 due" line is gone)
 
 - **Why:** the owner: with the brief back, drop the due line, and have the brief
@@ -25,7 +38,8 @@ still needed.
 - **Where:** `DashboardV2/{DailyBrief,PlanPreview,LiveDashboard,DashboardV2}.tsx`,
   `src/lib/{briefRows,planPreview,dashboardLayout,updates}.ts`, `Walkthrough.tsx`.
 - **Tests:** plan-preview, due-on-blocks, dashboard-widgets, canvas-extension,
-  walkthrough and the specs that read the header. RESULT
+  walkthrough and the specs that read the header. Full run: 1007 passed;
+  failed: `ai-load-limit:31` (broken on master), `ai-plan-changes:263` (flaky).
 - **Setup:** none. Branch `daily-brief-widget`; not on master.
 
 ## 2026-12-03 (Settings: Scheduling takes in Study hours; Subscription takes in Invite friends)

@@ -160,7 +160,7 @@ test('nothing due, changed or slipped: no Plan my day', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await page.waitForTimeout(1800);
   await expect(page.getByRole('button', { name: 'Plan my day' })).toHaveCount(0);
-  await expect(page.getByRole('region', { name: 'Daily brief' })).toContainText('Nothing due today.');
+  await expect(page.getByRole('region', { name: 'Daily brief' })).toContainText('You’re clear.');
 });
 
 test('drafts asked for on the dashboard are noted there and kept for the AI page', async ({ page }) => {

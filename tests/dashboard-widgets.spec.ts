@@ -269,7 +269,7 @@ test('hidden in Customize, the Daily brief stays hidden after a reload; the week
   const state = await setup(page, { layout: BEFORE_BRIEF, old: true });
   await page.goto('/dashboard');
   const brief = page.locator('[data-widget=brief]');
-  await expect(brief).toContainText('Nothing due today.');
+  await expect(brief).toContainText('You’re clear.');
   await expect(page.locator('[data-widget=plan]').getByLabel('Next seven days')).toBeVisible();
   await expect(page.locator('[data-widget=plan]').getByLabel('Day progress')).toBeVisible();
   await page.getByRole('button', { name: 'Customize' }).click();
