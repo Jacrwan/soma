@@ -9,6 +9,13 @@ still needed.
 
 ---
 
+## 2026-12-04: New landing page (branch `landing-page`)
+
+- `src/components/Landing/`: one window plays Soma's own screens as the page scrolls, with a cursor that moves, presses, types and drags (`stage/Player.ts`, `steps.ts`). The screens are the demo's markup and styles, captured by `scripts/landing-snap.mjs` into `public/landing/*.json`: **run it again (with `npm run demo` up) after the app's look changes.**
+- App Store reviews of other planners, word for word, with links and no names (`reviews.ts`, read 2026-12-03), beside what Soma does. University wall kept, saying open beta.
+- `Magnet.tsx`: buttons that lean toward the cursor with light that follows it. Old page and its drawn figures removed.
+- The demo chat proposes plans again. Tests: `landing`.
+
 ## 2026-12-04: Widgets reviewed; Next 7 days replaces This week
 
 - `Widgets.tsx` WeekGlance is a column a day: due work, classes quiet, planned blocks in course tints. Opens a block (panel at the side, `panelAside`), adds to a day, drags to another day (`moveToDay`, saved like an edit). Today folds what's over. Narrow, it's a list; a phone opens days one at a time. Joins the default layout; a saved "wide" becomes full width.
