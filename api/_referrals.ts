@@ -126,11 +126,16 @@ export async function applyReward(admin: Admin, stripe: Stripe | null, userId: s
     .update({ status, how, ends_at: endsAt, applied_at: new Date(now).toISOString() }).eq('id', rewardId);
 
   if (plan.kind === 'bank') return;
+  // Taken before it is given: two requests at once give one week, not two.
+  const { data: mine } = await admin.from('referral_rewards').update({ status: 'applied' }).eq('id', rewardId).eq('status', 'pending').select('id');
+  if (!mine?.length) return;
+  const putBack = () => admin.from('referral_rewards').update({ status: 'pending' }).eq('id', rewardId);
   if (plan.kind === 'not_needed') { await done('already_free', null, 'not_needed'); return; }
   if (plan.kind === 'shift') {
     const { error: e } = await admin.from('subscriptions').update({ [plan.field]: plan.value, updated_at: new Date(now).toISOString() }).eq('user_id', userId);
     const length = plan.field === 'trial_start' ? trialLengthMs(plan.value) : EXTENSION_MS;
-    if (!e) await done('trial_longer', new Date(Date.parse(plan.value) + length).toISOString());
+    if (e) await putBack();
+    else await done('trial_longer', new Date(Date.parse(plan.value) + length).toISOString());
     return;
   }
   // Stripe: a trial longer, or the next charge later. No proration: the time
@@ -139,12 +144,13 @@ export async function applyReward(admin: Admin, stripe: Stripe | null, userId: s
   if (plan.paid) {
     // Saved before Stripe's webhook arrives, so Soma never sees a payer as on trial.
     const { error: e } = await admin.from('subscriptions').update({ free_week_until: endIso }).eq('user_id', userId);
-    if (e) return;
+    if (e) { await putBack(); return; }
   }
   try {
-    await stripe!.subscriptions.update(row.stripe_subscription_id, { trial_end: plan.trialEnd, proration_behavior: 'none' });
+    await stripe!.subscriptions.update(row.stripe_subscription_id, { trial_end: plan.trialEnd, proration_behavior: 'none' }, { idempotencyKey: `referral-${rewardId}-${plan.trialEnd}` });
   } catch (err: any) {
     console.error('[referrals] free week not given:', err?.message);
+    await putBack();
     return;
   }
   await done(plan.paid ? 'next_charge_later' : 'trial_longer', endIso);

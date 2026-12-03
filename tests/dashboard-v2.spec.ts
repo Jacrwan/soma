@@ -4,7 +4,7 @@ test('mock dashboard completes work and previews proposals without backend reque
   const backend: string[] = [];
   page.on('request', request => { if (/supabase|\/api\//.test(request.url())) backend.push(request.url()); });
   await page.goto('/dashboard-v2');
-  await expect(page.getByText('180 min planned across your subjects')).toBeVisible();
+  await expect(page.getByText('3h planned')).toBeVisible();
   await page.screenshot({path:'test-results/dashboard-v2-desktop.png',fullPage:true});
   await page.getByRole('button', { name: 'Complete: Problem set 04', exact: true }).click();
   await expect(page.getByTestId('progress-Mathematics')).toHaveAttribute('style',/--fill: 100%/);
@@ -14,7 +14,7 @@ test('mock dashboard completes work and previews proposals without backend reque
   await expect(page.getByRole('log')).toContainText('I’ve made an example');
   await expect(page.getByText('1h 30m open', {exact:true})).toBeVisible();
   await page.getByRole('button', { name: 'Accept', exact: true }).click();
-  await expect(page.getByText('210 min planned across your subjects')).toBeVisible();
+  await expect(page.getByText('3h 30m planned')).toBeVisible();
   await page.getByLabel('Track time').uncheck();
   await expect(page.getByRole('button', { name: 'Start focus: Review chemistry' })).toHaveCount(0);
   expect(backend).toEqual([]);

@@ -10,7 +10,7 @@
 
 .box {
   background: var(--bg-card, #fff);
-  border-radius: 16px;
+  border-radius: var(--r-lg);
   padding: 32px;
   width: 400px;
   max-width: calc(100vw - 48px);
@@ -21,14 +21,14 @@
 }
 
 .title {
-  font-size: 17px;
-  font-weight: 650;
+  font-size: var(--text-xl);
+  font-weight: 600;
   color: var(--text-primary);
   margin: 0;
 }
 
 .body {
-  font-size: 14px;
+  font-size: var(--text-md);
   color: var(--text-secondary);
   line-height: 1.55;
   margin: 0;
@@ -46,8 +46,8 @@
   background: var(--accent, #5b6af0);
   color: #fff;
   border: none;
-  border-radius: 8px;
-  font-size: 14px;
+  border-radius: var(--r-md);
+  font-size: var(--text-md);
   font-weight: 600;
   cursor: pointer;
 }
@@ -61,8 +61,8 @@
   background: transparent;
   color: var(--text-secondary);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  font-size: 14px;
+  border-radius: var(--r-md);
+  font-size: var(--text-md);
   cursor: pointer;
 }
 

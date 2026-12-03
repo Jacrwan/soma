@@ -40,9 +40,8 @@ function formatDelta(estimated: number, actual: number): { label: string; over: 
   const h = Math.floor(abs / 60);
   const m = abs % 60;
   const time = h > 0 ? (m > 0 ? `${h}h ${m}m` : `${h}h`) : `${m}m`;
-  return diff > 0
-    ? { label: `+${time} over`, over: true }
-    : { label: `${time} under`, over: false };
+  if (abs <= Math.max(1, estimated * 0.1)) return { label: 'On time', over: false };
+  return diff > 0 ? { label: `${time} over`, over: true } : { label: `${time} under`, over: false };
 }
 
 function truncate(text: string, max: number): string {
@@ -174,21 +173,9 @@ function InsightsSkeleton() {
   const BAR_HEIGHTS = [55, 80, 40, 100, 70, 30, 90];
   return (
     <SkeletonPage label="Loading your insights…"><div className={styles.page}>
-      <header className={styles.pageHeader}>
-        <div>
-          <SkeletonBlock width={110} height={32} />
-          <div style={{ marginTop: 10 }}>
-            <SkeletonBlock width={260} height={12} />
-          </div>
-        </div>
-        <div className={styles.summaryRail}>
-          {[0, 1, 2].map(i => (
-            <div key={i} className={styles.summaryItem}>
-              <SkeletonBlock width={62} height={10} />
-              <SkeletonBlock width={74} height={20} />
-            </div>
-          ))}
-        </div>
+      <header>
+        <SkeletonBlock width={110} height={28} />
+        <div style={{ marginTop: 8 }}><SkeletonBlock width={260} height={12} /></div>
       </header>
 
       {/* Full-width: bar chart */}
@@ -389,22 +376,12 @@ export default function InsightsTab({ userId }: { userId: string | null }) {
   return (
     <div className={styles.page} aria-busy={loading}>
       {errorNotice}
-      <PageHeader title="Insights" description="Your study rhythm, organized by time, course and follow-through.">
-        <div className={styles.summaryRail} aria-label="Insights summary">
-          <div className={styles.summaryItem}>
-            <span className={styles.summaryLabel}>This week</span>
-            <span className={styles.summaryValue}>{formatHours(totalWeeklyMinutes) || '0m'}</span>
-          </div>
-          <div className={styles.summaryItem}>
-            <span className={styles.summaryLabel}>Best day</span>
-            <span className={styles.summaryValue}>{bestDay.minutes > 0 ? dayLabel(bestDay.day) : 'None'}</span>
-          </div>
-          <div className={styles.summaryItem}>
-            <span className={styles.summaryLabel}>Top subject</span>
-            <span className={styles.summaryValue}>{breakdown[0]?.subjectName ?? 'None'}</span>
-          </div>
-        </div>
-      </PageHeader>
+      <PageHeader title="Insights" description="Your study rhythm, organized by time, course and follow-through."/>
+      <p className={styles.summaryLine} aria-label="Insights summary">
+        <strong>{formatHours(totalWeeklyMinutes) || '0m'}</strong> this week
+        {bestDay.minutes > 0 && <> · best day <strong>{dayLabel(bestDay.day)}</strong></>}
+        {breakdown[0] && <> · most on <strong>{breakdown[0].subjectName}</strong></>}
+      </p>
 
       {/* ── Study time — full width ── */}
       <section className={styles.section}>
@@ -516,7 +493,7 @@ export default function InsightsTab({ userId }: { userId: string | null }) {
 
       {/* ── Subject breakdown ── */}
       <section className={styles.section}>
-        <h2 className={styles.sectionTitle}>Subject breakdown — last 7 days</h2>
+        <h2 className={styles.sectionTitle}>By course, last 7 days</h2>
         {breakdown.length === 0 ? (
           <EmptyState message="No study sessions recorded yet." />
         ) : (
@@ -636,14 +613,14 @@ export default function InsightsTab({ userId }: { userId: string | null }) {
       <section className={styles.section}>
         <h2 className={styles.sectionTitle}>Estimated vs actual</h2>
         {estimated.length === 0 ? (
-          <EmptyState message="Complete todos with time estimates to see this data." />
+          <EmptyState message="Finish tasks that have a time estimate to see this." />
         ) : (
           <div className={styles.evaList}>
             <div className={styles.evaHeader}>
               <span>Task</span>
-              <span>Est.</span>
+              <span>Estimate</span>
               <span>Actual</span>
-              <span>Delta</span>
+              <span>Difference</span>
             </div>
             {estimated.map(({ text, estimated: est, actual }) => {
               const delta = formatDelta(est, actual);
@@ -672,12 +649,12 @@ export default function InsightsTab({ userId }: { userId: string | null }) {
               avgDelta: d.avgDeltaMinutes,
             }));
           return rows.length === 0 ? (
-            <EmptyState message="Complete at least 3 timed todos per subject to see accuracy." />
+            <EmptyState message="Finish at least 3 timed tasks in a course to see this." />
           ) : (
             <div className={styles.evaList}>
               {rows.map(({ name, avgDelta }) => {
                 const abs = Math.abs(avgDelta);
-                const label = avgDelta > 0 ? `+${abs}m over` : `${abs}m under`;
+                const label = !abs ? 'On time' : avgDelta > 0 ? `${abs}m over` : `${abs}m under`;
                 return (
                   <div key={name} className={`${styles.evaRow} ${styles.evaRowCompact}`}>
                     <span className={styles.evaText}>{name}</span>
@@ -691,7 +668,7 @@ export default function InsightsTab({ userId }: { userId: string | null }) {
       </section>
 
       <section className={styles.section}>
-        <h2 className={styles.sectionTitle}>Subject pacing</h2>
+        <h2 className={styles.sectionTitle}>Course pacing</h2>
         {(() => {
           const rows = Object.entries(subjectPacingData)
             .map(([id, avg]) => ({

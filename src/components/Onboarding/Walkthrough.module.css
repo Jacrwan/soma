@@ -22,6 +22,9 @@
   outline: 1.5px solid var(--accent);
   outline-offset: 0;
   pointer-events: none;
+}
+
+.spotlight[data-gliding] {
   transition: top 0.28s cubic-bezier(0.22, 1, 0.36, 1),
               left 0.28s cubic-bezier(0.22, 1, 0.36, 1),
               width 0.28s cubic-bezier(0.22, 1, 0.36, 1),
@@ -31,12 +34,12 @@
 .card {
   position: fixed;
   box-sizing: border-box;
-  padding: 18px 20px 16px;
+  padding: 20px 20px 16px;
   background: var(--bg);
   color: var(--text-primary);
   border: 1px solid var(--border);
   border-radius: 12px;
-  box-shadow: 0 12px 32px oklch(15% 0.01 265 / 0.18);
+  box-shadow: var(--shadow-modal);
   outline: none;
   animation: enter 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -56,13 +59,10 @@
   justify-content: space-between;
   gap: 12px;
   margin: 0 0 8px;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: var(--text-sm);
 }
 
-.section { color: var(--accent); }
+.section { color: var(--text-secondary); }
 
 .count {
   color: var(--text-muted);
@@ -81,21 +81,20 @@
 .progress span {
   display: block;
   height: 100%;
-  background: var(--accent);
+  background: var(--accent-fill);
   transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .title {
   margin: 0 0 6px;
-  font-family: 'Figtree', sans-serif;
-  font-size: 17px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .body {
   margin: 0;
-  font-size: 13.5px;
+  font-size: var(--text-md);
   line-height: 1.55;
   color: var(--text-secondary);
 }
@@ -116,7 +115,7 @@
 .skip,
 .back {
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-base);
   font-weight: 500;
   color: var(--text-muted);
   background: none;
@@ -133,13 +132,13 @@
 
 .next {
   font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  color: #fff;
-  background: var(--accent);
+  font-size: var(--text-base);
+  font-weight: 500;
+  color: var(--on-accent);
+  background: var(--accent-fill);
   border: none;
-  border-radius: 9px;
-  padding: 8px 18px;
+  border-radius: var(--r-md);
+  padding: 8px 16px;
   cursor: pointer;
   transition: opacity 0.12s;
 }

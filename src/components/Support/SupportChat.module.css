@@ -12,11 +12,11 @@
   height: 46px;
   padding: 0 18px 0 15px;
   border: 1px solid var(--text-primary);
-  border-radius: 23px;
+  border-radius: var(--r-full);
   background: var(--text-primary);
   color: var(--bg);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 500;
   box-shadow: 0 6px 20px oklch(0% 0 0 / 0.18);
   cursor: pointer;
@@ -42,11 +42,11 @@
   min-width: 17px;
   height: 17px;
   padding: 0 4px;
-  border-radius: 9px;
+  border-radius: var(--r-md);
   background: var(--danger);
   color: #fff;
-  font-size: 10.5px;
-  font-weight: 700;
+  font-size: var(--text-xs);
+  font-weight: 600;
   line-height: 17px;
   text-align: center;
   animation: badgePop 260ms ease-out both;
@@ -64,7 +64,7 @@
   align-items: flex-start;
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--r-lg);
   box-shadow: 0 8px 28px oklch(15% 0.01 265 / 0.16);
   animation: panelIn 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
@@ -82,9 +82,9 @@
   font: inherit;
   cursor: pointer;
 }
-.previewTitle { font-size: 12.5px; font-weight: 700; color: var(--accent); }
+.previewTitle { font-size: var(--text-sm); font-weight: 600; color: var(--accent); }
 .previewText {
-  font-size: 13px;
+  font-size: var(--text-base);
   line-height: 1.4;
   color: var(--text-primary);
   display: -webkit-box;
@@ -97,7 +97,7 @@
   margin: 7px 7px 0 0;
   padding: 4px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: none;
   color: var(--text-muted);
   cursor: pointer;
@@ -124,7 +124,7 @@
   background: var(--bg);
   color: var(--text-primary);
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--r-lg);
   box-shadow: 0 12px 40px oklch(15% 0.01 265 / 0.18);
   overflow: hidden;
   animation: panelIn 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
@@ -141,27 +141,26 @@
 .title {
   margin: 0;
   font-family: 'Figtree', sans-serif;
-  font-size: 15px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
+  font-size: var(--text-md);
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.sub { margin: 3px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--text-secondary); }
+.sub { margin: 3px 0 0; font-size: var(--text-sm); line-height: 1.45; color: var(--text-secondary); }
 
 .iconBtn {
   display: inline-flex;
   padding: 5px;
   border: none;
-  border-radius: 7px;
+  border-radius: var(--r-sm);
   background: none;
   color: var(--text-muted);
   cursor: pointer;
 }
 .iconBtn:hover { color: var(--text-primary); background: var(--bg-secondary); }
 
-.empty { margin: 0; padding: 18px 16px; font-size: 13px; line-height: 1.5; color: var(--text-muted); }
+.empty { margin: 0; padding: 18px 16px; font-size: var(--text-base); line-height: 1.5; color: var(--text-muted); }
 
 .messages {
   flex: 1;
@@ -177,17 +176,17 @@
 .bubbleText {
   margin: 0;
   padding: 8px 11px;
-  border-radius: 12px;
-  font-size: 13.5px;
+  border-radius: var(--r-lg);
+  font-size: var(--text-base);
   line-height: 1.45;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.mine .bubbleText { background: var(--accent); color: #fff; border-bottom-right-radius: 4px; }
+.mine .bubbleText { background: var(--accent-fill); color: #fff; border-bottom-right-radius: 4px; }
 .theirs .bubbleText { background: var(--bg-tertiary); color: var(--text-primary); border-bottom-left-radius: 4px; }
-.msgTime { font-size: 10.5px; color: var(--text-muted); padding: 0 4px; }
+.msgTime { font-size: var(--text-xs); color: var(--text-muted); padding: 0 4px; }
 
-.error { margin: 0 14px 6px; font-size: 12.5px; color: var(--danger); }
+.error { margin: 0 14px 6px; font-size: var(--text-sm); color: var(--danger); }
 
 .composer {
   display: flex;
@@ -202,14 +201,14 @@
   max-height: 120px;
   padding: 8px 10px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--r-lg);
   background: var(--bg-secondary);
   color: var(--text-primary);
   font: inherit;
-  font-size: 13.5px;
+  font-size: var(--text-base);
   line-height: 1.4;
 }
-.input:focus { outline: none; border-color: var(--accent); }
+.input:focus { border-color: var(--accent); }
 .send {
   display: inline-flex;
   align-items: center;
@@ -217,8 +216,8 @@
   width: 34px;
   height: 34px;
   border: none;
-  border-radius: 9px;
-  background: var(--accent);
+  border-radius: var(--r-md);
+  background: var(--accent-fill);
   color: #fff;
   cursor: pointer;
 }
@@ -242,9 +241,9 @@
 }
 .threadRow:hover { background: var(--bg-secondary); }
 .threadTop { display: flex; justify-content: space-between; gap: 8px; }
-.threadEmail { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.threadTime { flex-shrink: 0; font-size: 11px; color: var(--text-muted); }
-.threadSnippet { font-size: 12.5px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.threadEmail { font-size: var(--text-base); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.threadTime { flex-shrink: 0; font-size: var(--text-xs); color: var(--text-muted); }
+.threadSnippet { font-size: var(--text-sm); color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .threadUnread {
   position: absolute;
   right: 14px;
@@ -253,11 +252,11 @@
   min-width: 18px;
   height: 18px;
   padding: 0 5px;
-  border-radius: 9px;
-  background: var(--accent);
+  border-radius: var(--r-md);
+  background: var(--accent-fill);
   color: #fff;
-  font-size: 11px;
-  font-weight: 700;
+  font-size: var(--text-xs);
+  font-weight: 600;
   line-height: 18px;
   text-align: center;
 }

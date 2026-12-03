@@ -42,10 +42,10 @@
 .dots { display: flex; margin-left: -8px; }
 .dots button { display: grid; place-items: center; width: 24px; height: 28px; padding: 0; border: 0; background: none; cursor: pointer; }
 .dots i { width: 7px; height: 7px; border-radius: 4px; background: color-mix(in oklch, var(--text-secondary), transparent 60%); transition: width 200ms ease-out, background 200ms ease-out; }
-.dots button[aria-current] i { width: 18px; background: var(--accent); }
+.dots button[aria-current] i { width: 18px; background: var(--accent-fill); }
 .dots button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 6px; }
 
-.primary { flex: none; min-width: 84px; min-height: 36px; padding: 0 16px; border: 0; border-radius: 8px; background: var(--accent); color: #fff; font-size: 14px; font-weight: 500; cursor: pointer; }
+.primary { flex: none; min-width: 84px; min-height: 36px; padding: 0 16px; border: 0; border-radius: 8px; background: var(--accent-fill); color: #fff; font-size: 14px; font-weight: 500; cursor: pointer; }
 .primary:hover { filter: brightness(0.94); }
 .primary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 

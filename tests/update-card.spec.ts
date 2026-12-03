@@ -154,7 +154,7 @@ test('with reduced motion nothing plays or moves by itself, and each scene shows
   await page.clock.install();
   await setup(page);
   await page.goto('/dashboard');
-  await expect(slide(page, 1)).toContainText('You hadn’t started it');
+  await expect(slide(page, 2)).toContainText('You hadn’t started it');
   expect(await slide(page, 1).locator('[data-scene]').evaluate(e => e.getAnimations({ subtree: true }).length)).toBe(0);
   await page.clock.runFor(20_000);
   await expect(dot(page, 1)).toHaveAttribute('aria-current', 'true');

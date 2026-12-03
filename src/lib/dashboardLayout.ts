@@ -36,27 +36,28 @@ export type WidgetInfo = { id: WidgetId; name: string; description: string; size
 export const WIDGETS: WidgetInfo[] = [
   { id: 'brief', name: 'Daily brief', description: 'What you missed, what’s due, what’s coming this week, and what’s new from your classes.', sizes: ['small', 'wide', 'tall', 'large'], size: 'tall', rows: [1, 4] },
   { id: 'plan', name: 'Today’s plan', description: 'Your schedule for the day, with the week strip and subject progress.', sizes: ['large', 'xl', 'full'], size: 'xl', rows: [2, 6] },
-  { id: 'calendar', name: 'This week', description: 'A small calendar of the seven days on screen. Pick a day to open it.', sizes: ['wide', 'large', 'full'], size: 'large', rows: [1, 4] },
+  { id: 'calendar', name: 'Next 7 days', description: 'What’s planned and due each day, side by side. Open a block, or drag it to another day.', sizes: ['large', 'xl', 'full'], size: 'full', rows: [2, 5] },
   { id: 'focus', name: 'Focus timer', description: 'Start, pause and stop focus on a block.', sizes: ['small', 'tall'], size: 'small', rows: [1, 3] },
   { id: 'ask', name: 'Ask Soma', description: 'Tell Soma what you need to do; it suggests a plan for you to accept.', sizes: ['tall', 'large'], size: 'tall', rows: [2, 6] },
   { id: 'dump', name: 'Brain dump', description: 'Jot everything down, then press + to put it on your plan.', sizes: ['small', 'tall', 'wide'], size: 'small', rows: [1, 5] },
   { id: 'next', name: 'Up next', description: 'Your next block today, with a button to start focus.', sizes: ['small', 'wide'], size: 'small', rows: [1, 2] },
   { id: 'due', name: 'Due soon', description: 'Canvas work due in the days on screen, with Plan it.', sizes: ['small', 'tall', 'wide'], size: 'small', rows: [1, 5] },
-  { id: 'stats', name: 'Study this week', description: 'Minutes of focus each day for the last seven days.', sizes: ['small', 'wide'], size: 'small', rows: [1, 2] },
+  { id: 'stats', name: 'Last 7 days', description: 'Minutes of focus each day for the last seven days.', sizes: ['small', 'wide'], size: 'small', rows: [1, 2] },
   { id: 'habits', name: 'Habits', description: 'Habits you want to keep, like the gym or eating well: check off today and see your week.', sizes: ['small', 'tall', 'wide'], size: 'small', rows: [1, 4] },
 ];
 
 export const widgetInfo = (id: WidgetId) => WIDGETS.find(w => w.id === id)!;
 
-/** What a new student sees: the plan beside the Daily brief, Ask Soma and Focus, then the small ones. */
+/** What a new student sees: the plan beside the Daily brief, Ask Soma and Focus, then the week and the small ones. */
 export const DEFAULT_LAYOUT: DashboardLayout = [
   { id: 'plan', size: 'xl', x: 0, y: 0, rows: 5 },
   { id: 'brief', size: 'tall', x: 2, y: 0 },
   { id: 'ask', size: 'tall', x: 2, y: 2 },
   { id: 'focus', size: 'small', x: 2, y: 4 },
-  { id: 'dump', size: 'small', x: 0, y: 5 },
-  { id: 'next', size: 'small', x: 1, y: 5 },
-  { id: 'due', size: 'small', x: 2, y: 5 },
+  { id: 'calendar', size: 'full', x: 0, y: 5, rows: 3 },
+  { id: 'dump', size: 'small', x: 0, y: 8 },
+  { id: 'next', size: 'small', x: 1, y: 8 },
+  { id: 'due', size: 'small', x: 2, y: 8 },
 ];
 
 /** Anything on the grid, widgets and the editor panel alike. */

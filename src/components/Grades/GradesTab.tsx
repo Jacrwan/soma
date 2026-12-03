@@ -1,3 +1,4 @@
+import { ChevronRight, Star as StarIcon } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { buildGrades, headline, type GradeCourse } from '../../lib/grades';
 import { cachedGradeBooks, emptyBook, GRADE_BOOKS_CHANGED, loadGradeBooks, saveGradeBook, type GradeBook } from '../../lib/gradeBooks';
@@ -26,9 +27,7 @@ function splitName(name: string): { code: string; title: string } {
 function Star({ on, name, onToggle }: { on: boolean; name: string; onToggle: () => void }) {
   return (
     <button type="button" className={`${styles.star} ${on ? styles.starOn : ''}`} onClick={onToggle} aria-pressed={on} aria-label={on ? `Unstar ${name}` : `Star ${name}`} title={on ? 'Starred' : 'Star to keep on this page'}>
-      <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
-        <path d="M10 2.2l2.35 4.9 5.35.72-3.9 3.73.97 5.33L10 14.3l-4.77 2.58.97-5.33-3.9-3.73 5.35-.72z" fill={on ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
-      </svg>
+      <StarIcon size={15} strokeWidth={1.75} fill={on ? 'currentColor' : 'none'} aria-hidden="true"/>
     </button>
   );
 }
@@ -46,14 +45,14 @@ function CourseRow({ course, onOpen, onStar }: { course: GradeCourse; onOpen: ()
           <span className={styles.rowTitle}>{title}</span>
         </span>
         <span className={styles.rowBar}>
-          <Bar percent={course.weighted?.percent ?? course.percent ?? course.points?.percent ?? null} color={course.color} />
+          {h.big && <Bar percent={course.weighted?.percent ?? course.percent ?? course.points?.percent ?? null} color={course.color} />}
           <span className={styles.rowCount}>
             {count ? `${count} graded` : 'No scores yet'}
             {h.kind === 'weighted' && (course.weighted?.mode === 'points' ? ' · by points' : ' · weighted')}
           </span>
         </span>
         <Grade course={course} />
-        <span aria-hidden="true" className={styles.chevron}>›</span>
+        <ChevronRight size={15} strokeWidth={1.75} aria-hidden="true" className={styles.chevron}/>
       </button>
       <Star on={!!course.book?.starred} name={course.name} onToggle={onStar} />
     </li>
@@ -102,8 +101,9 @@ export default function GradesTab() {
 
   if (!courses.length) {
     return (
-      <div className={styles.empty} data-tour="grades">
-        <span>No grades yet. Add your courses, or install the Soma for Canvas extension and turn on “Include grades and scores” to bring in Canvas grades.</span>
+      <div className={frame.frame} data-tour="grades">
+        <PageHeader title="Grades" description="Your scores in each course, and what’s left."/>
+        <p className={styles.none}>No grades yet. Add your courses, or install the Soma for Canvas extension and turn on “Include grades and scores” to bring in Canvas grades.</p>
       </div>
     );
   }

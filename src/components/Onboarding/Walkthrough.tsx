@@ -45,14 +45,14 @@ export const STOPS: Stop[] = [
     section: 'Dashboard',
     route: '/dashboard',
     title: 'Today’s plan',
-    body: 'Your day as study blocks, with your Google Calendar events around them (those stay read-only). The gaps show open time. Work that’s due shows at the top of its day; click it to set your own deadline, how many sittings, or steps. Tap a day in the strip above to see it, and press Edit plan to add, change or remove a block.',
+    body: 'Your day as study blocks, with your Google Calendar events around them (those stay read-only). The gaps show open time. Click a block to change it, pin it, or put a move back. Anything small that needs you waits under loose ends, the plan’s last line. Tap a day in the strip above to see it.',
     find: () => q('[data-tour="plan"]'),
   },
   {
     section: 'Dashboard',
     route: '/dashboard',
     title: 'Press Focus to study',
-    body: 'Focus on a block starts the timer. When you stop, the time is logged to that course, and that logged time is what your progress and Insights count. Press the check on a block once the work is done.',
+    body: 'Focus on a block starts the timer. When you stop, the time is logged to that course, and that logged time is what your progress and Insights count. Point at a block for Focus and its check; press the check once the work is done.',
     find: () => q('[data-tour="plan"] button[aria-label^="Start focus"]') ?? q('[data-tour="plan"]'),
   },
   {
@@ -91,7 +91,7 @@ export const STOPS: Stop[] = [
     section: 'Dashboard',
     route: '/dashboard',
     title: 'Due soon',
-    body: 'Canvas work due in the days on screen. The calendar button beside each one is Plan it: say how long it takes, and Soma places its sittings before it’s due.',
+    body: 'Canvas work due in the days on screen. The calendar button beside each one is Plan it: say how long it takes, and Soma finds the times before it’s due.',
     find: () => q('[data-widget="due"]'),
     optional: true,
   },
@@ -115,7 +115,7 @@ export const STOPS: Stop[] = [
     section: 'Tasks',
     route: '/tasks',
     title: 'Tasks schedule themselves',
-    body: 'Add a task with a due date and Soma places its sittings in your open study time, finishing a day early. No AI needed. A missed sitting moves on its own, and today stays as you planned it. The top of the list goes first: drag to change the order, and click a task’s name to set your own deadline, sittings or steps.',
+    body: 'Add a task with a due date and Soma gives it times in your open study hours, finishing a day early. No AI needed. Missed time moves on its own. The top of the list goes first: drag to change the order, change a length or a time right in its row, or click its name for your own deadline and steps.',
     find: () => q('[data-tour="tasks"]'),
     fallback: () => q('[data-tour="nav-tasks"]'),
   },
@@ -163,7 +163,7 @@ export const STOPS: Stop[] = [
     section: 'Settings',
     route: '/settings',
     title: 'Settings',
-    body: 'Connect Canvas and Google Calendar in Integrations. Scheduling sets when Soma may plan study and how it places tasks (study hours, how early to finish, sitting length), Courses holds your courses and their colours, and Memory shows what Soma remembers about you.',
+    body: 'Connect Canvas and Google Calendar in Integrations. Scheduling sets when Soma may plan study and how it places tasks (study hours, how early to finish), Courses holds your courses and their colours, and Memory shows what Soma remembers about you.',
     find: () => q('[data-tour="settings-nav"]'),
     fallback: () => q('[data-tour="nav-settings"]'),
   },
@@ -249,6 +249,7 @@ export default function Walkthrough({ onDone }: { onDone: () => void }) {
   const { pathname } = useLocation();
   const [index, setIndex] = useState(0);
   const [target, setTarget] = useState<Rect | null>(null);
+  const [gliding, setGliding] = useState(true);
   const [cardEl, setCardEl] = useState<HTMLDivElement | null>(null);
   const [cardH, setCardH] = useState(180);
   // Still looking for this stop's element: the card waits rather than
@@ -299,7 +300,7 @@ export default function Walkthrough({ onDone }: { onDone: () => void }) {
       const clippedSideways = visibleRect(el).width < width - 1;
       if (top < 0 || top > window.innerHeight * 0.7 || clippedSideways) {
         const tall = height > window.innerHeight * 0.7;
-        (Array.isArray(el) ? el[0] : el).scrollIntoView({ block: tall ? 'start' : 'center', inline: 'nearest', behavior: 'smooth' });
+        (Array.isArray(el) ? el[0] : el).scrollIntoView({ block: tall ? 'start' : 'center', inline: 'nearest', behavior: 'instant' });
       }
       measure();
     }
@@ -329,12 +330,17 @@ export default function Walkthrough({ onDone }: { onDone: () => void }) {
     setTarget(null);
     setSeeking(!!stop.find);
     seek();
-    window.addEventListener('resize', measure);
-    window.addEventListener('scroll', measure, true);
+    // Scrolling, the box is where its part is at once; it only glides between stops.
+    const follow = () => { setGliding(false); measure(); };
+    const settled = window.setTimeout(() => setGliding(false), 320);
+    setGliding(true);
+    window.addEventListener('resize', follow);
+    window.addEventListener('scroll', follow, true);
     return () => {
       cancelAnimationFrame(frame);
-      window.removeEventListener('resize', measure);
-      window.removeEventListener('scroll', measure, true);
+      window.clearTimeout(settled);
+      window.removeEventListener('resize', follow);
+      window.removeEventListener('scroll', follow, true);
     };
   }, [index, stop]);
 
@@ -362,7 +368,7 @@ export default function Walkthrough({ onDone }: { onDone: () => void }) {
     <div className={styles.root}>
       {/* Clicks outside the card are swallowed so the tour can't be half-left. */}
       <div className={`${styles.scrim}${target ? '' : ` ${styles.scrimFull}`}`} />
-      {target && <div className={styles.spotlight} style={target} aria-hidden="true" />}
+      {target && <div className={styles.spotlight} data-gliding={gliding || undefined} style={target} aria-hidden="true" />}
 
       <div
         key={index}

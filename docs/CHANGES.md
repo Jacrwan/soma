@@ -9,6 +9,69 @@ still needed.
 
 ---
 
+## 2026-12-03 — Live: dashboard pass, landing page, UI pass
+
+- daily-brief-widget, landing-page and ui-feedback merged to master with the owner's word. The update card's `since` is the merge.
+
+## 2026-12-03 — Only the server writes subscriptions
+
+- subscriptions_lock_migration.sql, run on production 2026-12-03: drops leftover student write rules on `subscriptions` and revokes writes. The app never used them.
+
+## 2026-12-03 — UI pass from the owner's notes (branch ui-feedback)
+
+- Plan rows: Focus and check, then the length, then the pin, all on the row's middle. Overlapping halves use the same parts in the same places when 300px or wider.
+- The check is left of Focus, so Focus sits against the length at rest. Hovering half of an overlap fills that half.
+- Any block, due item or Plan it opens as the right-side panel (panelAside) from the plan too; nothing in the grid moves. Its bottom buttons: remove left, save right, one gap.
+- Loose ends: due Canvas work offers Schedule it (opens Plan it) in place of Start focus; opening or moving between them scrolls the plan to its end.
+- Next 7 days: the day's grey box reaches the +; blocks tilt on hover and while dragged.
+- Widgets' scroll bars are hidden until scrolling (`data-scrolling`).
+- Tasks: both lists share columns (name, length, when). Every task shows its length and time; both can be changed in the row, and a time you set is pinned.
+- Settings: Study blocks section removed (saved values still apply); plain time fields; hours by day lighter until changed; Archive/Forget are red only on hover.
+- Calendar's back arrow isn't clipped. The message bubble says "Report a problem or idea" (owner: "Feedback inbox").
+- Widget ideas is everyone's: posted ideas with up/down votes, red count of new ones; the owner reviews and posts. Needs widget_votes_migration.sql.
+- Tour: the box follows scrolling at once; one look; words match the app.
+- Guard: tests/ui-feedback.spec.ts, widget-ideas.spec.ts.
+
+## 2026-12-03 — Landing: reviews in a new order, plans as blocks, a fuller top
+
+- Reviews: Notion, Todoist, Sunsama, Motion, Motion. Notion Calendar's is gone. New clips: connect Google and import a course site, then Schedule; loose ends and Catch up; the pin; three things placed around events and pins. A clip has its own length (`ms`).
+- The pin's words say only what is true: Soma's chat won't move a pinned block unless asked (no-AI movers may).
+- Three plan blocks (Free, monthly, semester) replace the two lines and "All the details". Prices from pricing.ts. The headline fills the top.
+- Demo: `/api/import-schedule` answers, "clear my evening" respects pins, `soma_demo_no_google`. Captures rerun (scripts/landing-snap.mjs).
+- Fixed: work marked done in loose ends was still planned by Catch up (it didn't reread on `soma_todos_changed` / `CANVAS_CHANGED`).
+- Guard: tests/landing.spec.ts.
+
+## 2026-12-04: Landing page, after the owner's first look
+
+- The top bar is drawn twice and cut at the coloured field's edge (`Nav.tsx`), so going into and out of the story has no jump. The story's window is whole at every size, and each step starts on the whole screen before going in close.
+- The video at the top is gone. Reviews are one at a time with a playing clip (`CLIPS` in `stage/steps.ts`, `Reviews` in `Stage.tsx`), picked from a row of complaints; pause button.
+
+## 2026-12-04: New landing page (branch `landing-page`)
+
+- `src/components/Landing/`: one window plays Soma's own screens as the page scrolls, with a cursor that moves, presses, types and drags (`stage/Player.ts`, `steps.ts`). The screens are the demo's markup and styles, captured by `scripts/landing-snap.mjs` into `public/landing/*.json`: **run it again (with `npm run demo` up) after the app's look changes.**
+- App Store reviews of other planners, word for word, with links and no names (`reviews.ts`, read 2026-12-03), beside what Soma does. University wall kept, saying open beta.
+- `Magnet.tsx`: buttons that lean toward the cursor with light that follows it. Old page and its drawn figures removed.
+- The demo chat proposes plans again. Tests: `landing`.
+
+## 2026-12-04: Widgets reviewed; Next 7 days replaces This week
+
+- `Widgets.tsx` WeekGlance is a column a day: due work, classes quiet, planned blocks in course tints. Opens a block (panel at the side, `panelAside`), adds to a day, drags to another day (`moveToDay`, saved like an edit). Today folds what's over. Narrow, it's a list; a phone opens days one at a time. Joins the default layout; a saved "wide" becomes full width.
+- Focus at rest offers the next block and Start focus. Up next, Due soon, Last 7 days (was Study this week), Habits and Brain dump tidied.
+
+## 2026-12-04: The update popup shows the new design
+
+- `src/lib/updates.ts`: new id, six slides (plain list, moves with reasons, loose ends, overlaps and pins, Daily brief, chat). New scenes in `UpdateScenes.tsx`; the old `due` and `less` scenes are gone. **At merge, set `since` to the merge day.**
+
+## 2026-12-03: One look on every page
+
+- One scale in `src/index.css`: type (11 to 32px, nothing smaller), corners, filled blue, dark surfaces that lift (page, card, hover), one keyboard ring. No small capitals, no colored side stripes.
+- `shared/ui.module.css`: the same button, filter, section heading and icon button everywhere. Icons are all lucide.
+- Tasks, Deadlines, Documents, Grades: one kind of row. Overdue is one group; the Done view isn't red. Row tools come out on hover (always out on touch). Deleting a document waits 8 seconds for Undo.
+- Settings: flat list, real headings, one button style, usable on a phone. Calendar: neutral filters, study filled and events outlined, whole dates. Insights: one plain summary line, over/under without red and green.
+- Dashboard: course dots match the plan, thin day bar, one filled button, Next and hover lift in dark, filler lines removed. Ask Soma fits a phone.
+- Calendar and Ask Soma sit on the page with no box around them; the message field holds the mic and Send. A reading list row is one line again.
+- Tests: `one-look`, and wording updated in others.
+
 ## 2026-12-03 (one page layout, pin or unpin, message button, branch daily-brief-widget)
 
 Owner: margins and titles "don't match throughout the pages"; the clock pushes the buttons; let the user pin or unpin; Focus covered the pin; "I don't remember asking" for "1 block needs you"; the chat bubble bigger, hidden until you come to the corner, and clearly for the developer.
@@ -360,6 +423,14 @@ Owner: "also remove the plan my day button. is there a demo website thing where 
   in "didn't happen". Full run: 963 passed; `ai-load-limit:31` failed (already
   broken on master).
 - **Setup:** none. Branch `calmer-dashboard-fixes`, not on master.
+## 2026-12-03: Accounts, files and limits tightened
+
+- Linking a Google Calendar is finished by the signed-in browser that started it (`api/_googleCalendarLink.ts`, `src/lib/googleCalendarConnections.ts`).
+- A connected app's sign-in is for the connector only (`api/_delegated.ts`, `delegated_tokens_migration.sql`: **owner runs in Supabase**; deploy the code first).
+- Stored files are one plain name in the student's folder; pages and feeds are read in one pass (`api/_html.ts`) with a size limit.
+- AI use: every row is counted, an unknown model is priced, four replies under way at once. An earned week is given once. One trial per account.
+- Another account in the same browser starts clean, and a sign-in link doesn't replace a signed-in account.
+- Packages updated. Tests: `calendar-link`, `limits`, and additions to `delete-account`, `ai-backend`, `referrals`.
 
 ## 2026-12-02 (Homework in guide order; renames go through; Soma talks like a person)
 

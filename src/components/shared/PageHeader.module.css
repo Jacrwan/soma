@@ -19,13 +19,13 @@
   min-height: 0;
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--r-lg);
   background: var(--bg);
 }
 
 .header {
   display: flex;
-  align-items: flex-end;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 12px 28px;
   margin-bottom: 20px;
@@ -37,10 +37,10 @@
 
 .header h1 {
   margin: 0;
-  font-size: 24px;
+  font-size: var(--text-2xl);
   font-weight: 600;
   line-height: 1.2;
-  letter-spacing: -0.5px;
+  letter-spacing: -0.02em;
   color: var(--text-primary);
   text-wrap: balance;
 }
@@ -48,7 +48,7 @@
 .header p {
   margin: 4px 0 0;
   max-width: 68ch;
-  font-size: 13px;
+  font-size: var(--text-base);
   line-height: 1.5;
   color: var(--text-secondary);
   text-wrap: pretty;

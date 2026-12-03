@@ -17,7 +17,11 @@ export type WidgetRequest = {
   status: WidgetRequestStatus;
   ownerNote: string | null;
   createdAt: string;
+  /** When the owner posted it for everyone to vote on. */
+  postedAt: string | null;
 };
+/** A posted idea, as any student sees it: no name, how it's doing, and their own vote. */
+export type BoardIdea = { id: string; title: string; details: string; status: WidgetRequestStatus; ownerNote: string | null; postedAt: string; up: number; down: number; mine: -1 | 0 | 1 };
 
 const TABLE = 'widget_requests';
 const db = async () => (await import('./supabase')).supabase;
@@ -41,6 +45,7 @@ const toRequest = (r: Record<string, unknown>): WidgetRequest => ({
   status: (['new', 'planned', 'built', 'declined'].includes(String(r.status)) ? r.status : 'new') as WidgetRequestStatus,
   ownerNote: r.owner_note ? String(r.owner_note) : null,
   createdAt: String(r.created_at ?? ''),
+  postedAt: r.posted_at ? String(r.posted_at) : null,
 });
 
 async function userId(): Promise<string> {
@@ -68,7 +73,8 @@ export async function listMine(): Promise<WidgetRequest[]> {
 
 /** Every idea, for the owner, newest first. */
 export async function listAll(): Promise<WidgetRequest[]> {
-  const { data, error } = await (await db()).from(TABLE).select('id,title,details,status,owner_note,created_at').order('created_at', { ascending: false }).limit(200);
+  // `*`: posted_at comes with widget_votes_migration.sql, and reading it by name before that would fail.
+  const { data, error } = await (await db()).from(TABLE).select('*').order('created_at', { ascending: false }).limit(200);
   if (error) { if (isMissing(error)) throw new NotSetUpError(); throw new Error('Couldn’t load widget ideas. Please retry.'); }
   return ((data ?? []) as Record<string, unknown>[]).map(toRequest);
 }
@@ -94,4 +100,38 @@ export async function decideRequest(id: string, status: WidgetRequestStatus, not
     decided_at: status === 'new' ? null : new Date().toISOString(),
   }).eq('id', id);
   if (error) throw new Error('Couldn’t save that decision. Please retry.');
+}
+
+/** Posted ideas, newest first. Before widget_votes_migration.sql, there are none. */
+export async function listBoard(): Promise<BoardIdea[]> {
+  const { data, error } = await (await db()).rpc('widget_board');
+  if (error) { if (isMissing(error)) return []; throw new Error('Couldn’t load widget ideas. Please retry.'); }
+  return (Array.isArray(data) ? data as Record<string, unknown>[] : []).map(r => ({
+    id: String(r.id), title: String(r.title ?? ''), details: String(r.details ?? ''), status: toRequest(r).status, ownerNote: r.owner_note ? String(r.owner_note) : null,
+    postedAt: String(r.posted_at ?? ''), up: Number(r.up) || 0, down: Number(r.down) || 0, mine: (Number(r.mine) || 0) as -1 | 0 | 1,
+  }));
+}
+
+export async function voteIdea(id: string, choice: -1 | 0 | 1): Promise<void> {
+  const { error } = await (await db()).rpc('vote_widget', { idea: id, choice });
+  if (error) throw new Error('Couldn’t save your vote. Please retry.');
+}
+
+/** The owner puts an idea up for everyone, or takes it down (its votes stay). */
+export async function postRequest(id: string, posted: boolean): Promise<string | null> {
+  const at = posted ? new Date().toISOString() : null;
+  const { error } = await (await db()).from(TABLE).update({ posted_at: at }).eq('id', id);
+  if (error) throw new Error(/posted_at/.test(error.message) ? 'Run widget_votes_migration.sql in Supabase to post ideas.' : 'Couldn’t post that idea. Please retry.');
+  return at;
+}
+
+const SEEN = 'soma_widget_ideas_seen';
+/** Postings this student hasn't seen on this device. */
+export async function unseenIdeas(ideas: BoardIdea[]): Promise<number> {
+  const seen = localStorage.getItem(`${SEEN}:${await userId()}`) ?? '';
+  return ideas.filter(i => i.postedAt > seen).length;
+}
+export async function markIdeasSeen(ideas: BoardIdea[]): Promise<void> {
+  const last = ideas.reduce((m, i) => i.postedAt > m ? i.postedAt : m, '');
+  if (last) try { localStorage.setItem(`${SEEN}:${await userId()}`, last); } catch { /* shown again next time */ }
 }

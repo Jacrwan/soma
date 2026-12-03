@@ -356,7 +356,7 @@ test('long lists scroll inside their card instead of stretching the page', async
   await expect(section.getByText('Problem set 20')).toBeAttached();
 
   // The list is the element that holds the column headings row.
-  const list = section.getByText('Delta', { exact: true }).locator('xpath=../..');
+  const list = section.getByText('Difference', { exact: true }).locator('xpath=../..');
   const box = await list.evaluate(el => ({ client: el.clientHeight, scroll: el.scrollHeight }));
   expect(box.client).toBeLessThanOrEqual(320);
   expect(box.scroll).toBeGreaterThan(box.client);
@@ -364,7 +364,7 @@ test('long lists scroll inside their card instead of stretching the page', async
   // The column headings stay in view while the rows scroll under them.
   await list.scrollIntoViewIfNeeded();
   await list.evaluate(el => { el.scrollTop = el.scrollHeight; });
-  const header = section.getByText('Delta', { exact: true }).locator('xpath=..');
+  const header = section.getByText('Difference', { exact: true }).locator('xpath=..');
   const [listTop, headerTop] = await Promise.all([list.boundingBox(), header.boundingBox()]);
   expect(Math.abs(headerTop!.y - listTop!.y)).toBeLessThan(2);
 });

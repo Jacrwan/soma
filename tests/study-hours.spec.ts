@@ -148,12 +148,13 @@ test('Scheduling has study hours, placing and sittings together, and one Save ke
   await page.goto('/settings');
   await expect(page.getByRole('button', { name: 'Study hours' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Scheduling' }).click();
-  for (const h of ['Study hours', 'Hours by day', 'Placing your work', 'Sittings']) await expect(page.getByRole('heading', { name: h, exact: true })).toBeVisible();
+  for (const h of ['Study hours', 'Hours by day', 'Placing your work']) await expect(page.getByRole('heading', { name: h, exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCount(1);
-  await page.getByLabel('Smallest piece (min)').fill('25');
+  // Block lengths are Soma's to pick (2026-12-03); the saved ones stay as they were.
+  await expect(page.getByRole('heading', { name: 'Study blocks', exact: true })).toHaveCount(0);
   await page.getByRole('group', { name: 'Finish' }).getByRole('button', { name: '2 days early' }).click();
   await page.getByLabel('Study on Sunday').uncheck();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect.poll(() => saved.at(-1)).toMatchObject({ chunks: { min: 25 }, schedule: { finishEarly: 2, days: { 0: { off: true } } } });
+  await expect.poll(() => saved.at(-1)).toMatchObject({ schedule: { finishEarly: 2, days: { 0: { off: true } } } });
   expect((saved.at(-1) as { studyWindow?: unknown }).studyWindow).toBeTruthy();
 });

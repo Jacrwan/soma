@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { buildCatchUp, buildYesterday, catchUpDayName, workedYesterday, type CatchUpAssignment, type CatchUpItem, type YesterdayRow } from '../../lib/catchUp';
+import { CANVAS_CHANGED } from '../../lib/canvasExtension';
 import { storage } from '../../lib/storage';
 import { TASKS_CHANGED, urgencyOf, type RescheduleResult } from '../../lib/taskSchedule';
 import { subjectForCourse } from '../../lib/canvasDeepSync';
@@ -73,7 +74,11 @@ export default function CatchUp({ onTasks, userId, origin, onApply, children }: 
     // A scheduler run that changed the plan changes which times are open.
     const again = (e: Event) => { const d = (e as CustomEvent<RescheduleResult | null>).detail; if (!d || d.moved.length || d.created || d.removed) void load(); };
     window.addEventListener(TASKS_CHANGED, again);
-    return () => window.removeEventListener(TASKS_CHANGED, again);
+    // Work just checked off is no longer behind.
+    const listed = () => void load();
+    const events = ['soma_todos_changed', CANVAS_CHANGED];
+    events.forEach(e => window.addEventListener(e, listed));
+    return () => { window.removeEventListener(TASKS_CHANGED, again); events.forEach(e => window.removeEventListener(e, listed)); };
   }, [load]);
 
   const settings = storage.getSomaSettings();

@@ -8,6 +8,8 @@ import { createClient } from '@supabase/supabase-js';
 /** US dollars per million tokens. Cache writes are the 5-minute kind (1.25x input). */
 const PRICES: Record<string, { input: number; output: number; cacheRead: number; cacheWrite: number }> = {
   'claude-sonnet-5-5': { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
+  // What a declined request falls back to.
+  'claude-sonnet-5': { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
   'claude-haiku-4-5': { input: 1, output: 5, cacheRead: 0.1, cacheWrite: 1.25 },
 };
 
@@ -20,10 +22,12 @@ export type Usage = {
 
 const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.round(n) : 0);
 
-/** Dollars for one call, or null for a model not in the table. */
-export function usageCost(model: string, usage: Usage): number | null {
-  const price = PRICES[model.replace(/-\d{8}$/, '')];
-  if (!price) return null;
+/** A model not in the table: the top of the range, so a new one is never free. */
+const UNKNOWN = { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 };
+
+/** Dollars for one call. */
+export function usageCost(model: string, usage: Usage): number {
+  const price = PRICES[model.replace(/-\d{8}$/, '')] ?? UNKNOWN;
   const dollars = (count(usage.input_tokens) * price.input + count(usage.output_tokens) * price.output
     + count(usage.cache_read_input_tokens) * price.cacheRead + count(usage.cache_creation_input_tokens) * price.cacheWrite) / 1_000_000;
   return Math.round(dollars * 1_000_000) / 1_000_000;

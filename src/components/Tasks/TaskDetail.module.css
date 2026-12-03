@@ -5,7 +5,7 @@
   margin: auto;
   padding: 20px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--r-lg);
   background: var(--bg);
   color: var(--text-primary);
   box-shadow: 0 12px 40px oklch(0% 0 0 / .18);
@@ -23,13 +23,13 @@
 }
 
 .head h3 {
-  font-size: 16px;
+  font-size: var(--text-lg);
   font-weight: 600;
 }
 
 .name {
   margin-top: 6px;
-  font-size: 15px;
+  font-size: var(--text-md);
   font-weight: 500;
   overflow-wrap: anywhere;
 }
@@ -37,7 +37,7 @@
 .name span {
   display: block;
   margin-top: 2px;
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 400;
   color: var(--text-secondary);
 }
@@ -54,7 +54,7 @@
 .field > span,
 .field legend {
   padding: 0;
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 
@@ -76,11 +76,11 @@
   min-width: 0;
   padding: 6px 8px;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--r-sm);
   background: var(--bg-secondary);
   color: var(--text-primary);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-base);
 }
 
 .dialog input:focus-visible,
@@ -103,7 +103,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--text-secondary);
 }
 
@@ -114,7 +114,7 @@
 }
 
 .hint {
-  font-size: 11px;
+  font-size: var(--text-xs);
   line-height: 1.5;
   color: var(--text-secondary);
 }
@@ -125,7 +125,7 @@
   padding: 0;
   color: var(--accent);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-sm);
   cursor: pointer;
 }
 
@@ -160,7 +160,7 @@
   width: 28px;
   height: 28px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
@@ -179,11 +179,11 @@
   min-height: 30px;
   padding: 4px 10px;
   border: 1px dashed var(--border);
-  border-radius: 7px;
+  border-radius: var(--r-sm);
   background: var(--bg);
   color: var(--text-secondary);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-sm);
   cursor: pointer;
 }
 
@@ -194,7 +194,7 @@
 
 .error {
   margin-top: 12px;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--danger);
 }
 
@@ -209,17 +209,17 @@
   min-height: 34px;
   padding: 6px 14px;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--r-sm);
   background: var(--bg);
   color: var(--text-primary);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-base);
   cursor: pointer;
 }
 
 .actions .confirm {
   border-color: var(--accent);
-  background: var(--accent);
+  background: var(--accent-fill);
   color: #fff;
   font-weight: 500;
 }
@@ -261,7 +261,7 @@
   flex-direction: row;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
 .panel .row input[type=date],
@@ -318,7 +318,7 @@
 .when {
   grid-column: 2 / -1;
   margin-top: -2px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--text-secondary);
 }
 

@@ -9,26 +9,26 @@
 }
 
 .title {
-  font-size: 26px;
+  font-size: var(--text-2xl);
   font-weight: 600;
-  letter-spacing: -0.6px;
+  letter-spacing: -0.02em;
 }
 
 .synced {
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--text-muted);
   margin: 0;
 }
 
 .hint {
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--text-muted);
   margin: 0 0 14px;
   line-height: 1.5;
 }
 
 .error {
-  font-size: 13px;
+  font-size: var(--text-base);
   color: var(--danger);
   margin: 8px 0;
 }
@@ -58,15 +58,15 @@
   grid-template-columns: 10px minmax(0, 1fr) minmax(140px, 260px) 92px 28px 12px;
   align-items: center;
   column-gap: 16px;
-  min-height: 76px;
-  padding: 14px 8px;
+  min-height: 60px;
+  padding: 10px 0;
   margin: 0;
   text-align: left;
   font: inherit;
   color: inherit;
   background: none;
   border: none;
-  border-radius: 8px;
+  border-radius: var(--r-md);
   cursor: pointer;
   transition: background 0.15s;
 }
@@ -97,10 +97,8 @@
 
 .code {
   display: block;
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--text-muted);
 }
 
@@ -112,7 +110,7 @@
 }
 
 .rowTitle {
-  font-size: 15px;
+  font-size: var(--text-md);
   font-weight: 500;
   line-height: 1.3;
   overflow-wrap: anywhere;
@@ -126,14 +124,14 @@
 }
 
 .rowCount {
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--text-muted);
 }
 
 .track {
   display: block;
   height: 6px;
-  border-radius: 3px;
+  border-radius: var(--r-xs);
   background: var(--bg-tertiary);
   overflow: hidden;
 }
@@ -141,12 +139,12 @@
 .fill {
   display: block;
   height: 100%;
-  border-radius: 3px;
+  border-radius: var(--r-xs);
 }
 
 .chevron {
   grid-column: 6;
-  font-size: 20px;
+  font-size: var(--text-xl);
   line-height: 1;
   color: var(--text-muted);
   transition: transform 0.15s;
@@ -169,7 +167,7 @@
   place-items: center;
   padding: 0;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: none;
   color: var(--text-muted);
   opacity: 0.55;
@@ -197,7 +195,7 @@
   margin: 14px 0 0;
   padding: 6px 0;
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-base);
   color: var(--text-secondary);
   background: none;
   border: none;
@@ -224,31 +222,32 @@
   font-variant-numeric: tabular-nums;
 }
 
+.gradeNone { font-size: var(--text-sm); font-weight: 400; color: var(--text-muted); white-space: nowrap; }
+
 .gradeBig {
-  font-size: 32px;
+  font-size: var(--text-xl);
   font-weight: 600;
-  letter-spacing: -1px;
 }
 
 .gradeSmall {
-  font-size: 13px;
+  font-size: var(--text-base);
   color: var(--text-secondary);
 }
 
 .gradeLarge .gradeBig {
-  font-size: 72px;
-  letter-spacing: -3px;
+  font-size: var(--text-num);
+  letter-spacing: -0.02em;
 }
 
 .gradeLarge .gradeSmall {
-  font-size: 16px;
+  font-size: var(--text-lg);
 }
 
 /* ── One course ──────────────────────────────────────────────────────── */
 
 .back {
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-base);
   color: var(--text-secondary);
   background: none;
   border: none;
@@ -286,16 +285,16 @@
 }
 
 .detailTitle {
-  font-size: 24px;
+  font-size: var(--text-2xl);
   font-weight: 600;
-  letter-spacing: -0.5px;
+  letter-spacing: -0.02em;
   line-height: 1.2;
   overflow-wrap: anywhere;
   outline: none;
 }
 
 .summary {
-  font-size: 13px;
+  font-size: var(--text-base);
   color: var(--text-secondary);
   margin: 0;
 }
@@ -315,11 +314,9 @@
 }
 
 .sectionTitle {
-  font-size: 13px;
+  font-size: var(--text-lg);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--text-secondary);
+  color: var(--text-primary);
 }
 
 .section > .hint {
@@ -331,22 +328,23 @@
 .primary,
 .secondary {
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-base);
   font-weight: 500;
-  padding: 7px 14px;
-  border-radius: 7px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: var(--r-md);
   cursor: pointer;
   white-space: nowrap;
 }
 
 .primary {
-  color: #fff;
-  background: var(--accent);
-  border: 1px solid var(--accent);
+  color: var(--on-accent);
+  background: var(--accent-fill);
+  border: 1px solid transparent;
 }
 
 .primary:hover:not(:disabled) {
-  background: var(--accent-hover);
+  background: color-mix(in oklch, var(--accent-fill) 88%, black);
 }
 
 .secondary {
@@ -369,7 +367,7 @@
 .linkButton,
 .inlineButton {
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-base);
   color: var(--accent);
   background: none;
   border: none;
@@ -378,7 +376,7 @@
 }
 
 .inlineButton {
-  font-size: 12px;
+  font-size: var(--text-sm);
   padding: 0;
 }
 
@@ -391,11 +389,11 @@
 .select,
 .textarea {
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-base);
   color: var(--text-primary);
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--r-sm);
   padding: 7px 9px;
   min-width: 0;
 }
@@ -430,7 +428,7 @@
 }
 
 .setupLead {
-  font-size: 14px;
+  font-size: var(--text-md);
   color: var(--text-secondary);
   margin: 0 0 14px;
   line-height: 1.5;
@@ -472,10 +470,8 @@
 }
 
 .editHead {
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--text-muted);
 }
 
@@ -483,19 +479,19 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 13px;
+  font-size: var(--text-base);
   color: var(--text-muted);
 }
 
 .remove {
   width: 28px;
   height: 28px;
-  font-size: 18px;
+  font-size: var(--text-xl);
   line-height: 1;
   color: var(--text-muted);
   background: none;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   cursor: pointer;
 }
 
@@ -509,17 +505,17 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  font-size: 13px;
+  font-size: var(--text-base);
 }
 
 .totalOk {
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--text-base);
 }
 
 .totalOff {
-  color: oklch(50% 0.15 45);
-  font-size: 13px;
+  color: var(--warn);
+  font-size: var(--text-base);
   font-weight: 500;
 }
 
@@ -527,7 +523,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 500;
   color: var(--text-secondary);
   margin: 8px 0 4px;
@@ -543,7 +539,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 13px;
+  font-size: var(--text-base);
   margin-bottom: 4px;
 }
 
@@ -551,16 +547,16 @@
   display: inline-flex;
   padding: 2px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--r-md);
   background: var(--bg);
 }
 
 .segmented button {
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-base);
   padding: 5px 12px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: none;
   color: var(--text-secondary);
   cursor: pointer;
@@ -607,7 +603,7 @@
 
 .foldChevron {
   display: inline-block;
-  font-size: 16px;
+  font-size: var(--text-lg);
   line-height: 1;
   transition: transform 0.15s;
 }
@@ -618,7 +614,7 @@
 
 .foldSummary {
   flex: 1;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--text-muted);
 }
 
@@ -631,7 +627,7 @@
   margin: 6px 0 12px;
   background: var(--bg-secondary);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--r-lg);
 }
 
 .importBox .setupLead {
@@ -667,10 +663,8 @@ label.secondary:focus-within {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--text-muted);
 }
 
@@ -685,13 +679,13 @@ label.secondary:focus-within {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
+  font-size: var(--text-base);
   color: var(--text-secondary);
   padding-bottom: 7px;
 }
 
 .importSummary {
-  font-size: 13px;
+  font-size: var(--text-base);
   color: var(--text-secondary);
   margin: 0;
 }
@@ -700,14 +694,14 @@ label.secondary:focus-within {
   max-height: 320px;
   overflow: auto;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--r-md);
   background: var(--bg);
 }
 
 .preview {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: var(--text-base);
 }
 
 .preview th {
@@ -715,10 +709,8 @@ label.secondary:focus-within {
   top: 0;
   background: var(--bg);
   text-align: left;
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--text-muted);
   padding: 8px 10px;
   border-bottom: 1px solid var(--border);
@@ -740,13 +732,13 @@ label.secondary:focus-within {
 }
 
 .statusCell {
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--text-muted);
   white-space: nowrap;
 }
 
 .notice {
-  font-size: 13px;
+  font-size: var(--text-base);
   color: var(--success);
   margin: 4px 0 8px;
 }
@@ -773,14 +765,14 @@ label.secondary:focus-within {
   flex-direction: column;
   gap: 3px;
   min-width: 0;
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 500;
   overflow-wrap: anywhere;
 }
 
 .weight {
   text-align: right;
-  font-size: 15px;
+  font-size: var(--text-md);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -790,7 +782,7 @@ label.secondary:focus-within {
   flex-direction: column;
   align-items: flex-end;
   gap: 3px;
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -800,7 +792,7 @@ label.secondary:focus-within {
   flex-direction: column;
   gap: 4px;
   padding-top: 10px;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--text-secondary);
 }
 
@@ -819,7 +811,7 @@ label.secondary:focus-within {
   margin: 6px 0 10px;
   background: var(--bg-secondary);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--r-lg);
 }
 
 .entryForm .error {
@@ -853,10 +845,8 @@ label.secondary:focus-within {
 .columns {
   padding: 8px 0;
   border-bottom: 1px solid var(--border);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--text-muted);
 }
 
@@ -896,7 +886,7 @@ label.secondary:focus-within {
 .sortArrow {
   display: inline-block;
   min-width: 8px;
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 
 .items {
@@ -911,7 +901,7 @@ label.secondary:focus-within {
 }
 
 .item > .muted {
-  font-size: 12px;
+  font-size: var(--text-sm);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -922,7 +912,7 @@ label.secondary:focus-within {
   flex-direction: column;
   gap: 3px;
   min-width: 0;
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 500;
   overflow-wrap: anywhere;
 }
@@ -937,7 +927,7 @@ label.secondary:focus-within {
 }
 
 .itemMeta {
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 400;
   color: var(--text-muted);
 }
@@ -945,11 +935,11 @@ label.secondary:focus-within {
 /* A category pick reads as text until it's pointed at. */
 .pick {
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--text-secondary);
   background: transparent;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   padding: 4px 4px;
   min-width: 0;
   width: 100%;
@@ -964,26 +954,26 @@ label.secondary:focus-within {
 }
 
 .pickEmpty {
-  color: oklch(50% 0.15 45);
+  color: var(--warn);
   font-weight: 500;
 }
 
 .itemScore {
   text-align: right;
-  font-size: 15px;
+  font-size: var(--text-md);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
 .outOf {
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 400;
   color: var(--text-muted);
 }
 
 .itemPercent {
   text-align: right;
-  font-size: 13px;
+  font-size: var(--text-base);
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
 }
@@ -994,7 +984,7 @@ label.secondary:focus-within {
 }
 
 .none {
-  font-size: 13px;
+  font-size: var(--text-base);
   color: var(--text-muted);
   margin: 16px 0 0;
 }
@@ -1007,7 +997,7 @@ label.secondary:focus-within {
   padding: var(--space-lg);
   text-align: center;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--text-base);
 }
 
 @media (max-width: 760px) {
@@ -1033,7 +1023,7 @@ label.secondary:focus-within {
   .star { top: 26px; right: 8px; transform: none; }
   .rowBar { grid-area: bar; flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; }
   .rowBar .track { flex: 1; }
-  .gradeLarge .gradeBig { font-size: 56px; }
+  .gradeLarge .gradeBig { font-size: var(--text-num); }
   .detailHead .grade { align-items: flex-start; }
   .category { grid-template-columns: minmax(0, 1fr) 64px 92px; }
   .category > .track { display: none; }

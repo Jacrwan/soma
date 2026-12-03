@@ -1,5 +1,6 @@
 /// <reference types="node" />
 import Stripe from 'stripe';
+import { isConnectedAppToken } from './_delegated';
 import { createClient } from '@supabase/supabase-js';
 import { isRateLimited } from './_rateLimit';
 import { deleteUserData } from './_deleteUserData';
@@ -63,6 +64,7 @@ export default async function handler(req: any, res: any) {
   const { data: { user }, error: authErr } = await admin.auth.getUser(token);
   if (authErr || !user) return res.status(401).json({ error: 'Invalid token' });
 
+  if (isConnectedAppToken(token)) return res.status(403).json({ error: 'not_for_connected_apps' });
   const uid = user.id;
 
   // Cancel the Stripe subscription before deleting (prevent ghost billing).

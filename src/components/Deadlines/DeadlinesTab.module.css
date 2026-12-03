@@ -20,7 +20,7 @@
 .setupCard {
   width: 360px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--r-md);
   padding: var(--space-lg);
   display: flex;
   flex-direction: column;
@@ -28,7 +28,7 @@
 }
 
 .setupTitle {
-  font-size: 16px;
+  font-size: var(--text-lg);
   font-weight: 600;
 }
 
@@ -37,17 +37,17 @@
   grid-template-columns: 1fr 1fr;
   gap: 2px;
   padding: 2px;
-  border-radius: 8px;
+  border-radius: var(--r-md);
   background: var(--bg-secondary);
 }
 
 .setupTab {
   min-height: 34px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--text-base);
   font-weight: 600;
   cursor: pointer;
 }
@@ -61,7 +61,7 @@
 .setupBadge {
   display: block;
   margin-top: 1px;
-  font-size: 10px;
+  font-size: var(--text-xs);
   font-weight: 600;
   color: var(--accent);
 }
@@ -73,7 +73,7 @@
 }
 
 .setupLabel {
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--text-secondary);
   font-weight: 500;
 }
@@ -81,11 +81,10 @@
 .setupInput {
   padding: 7px 10px;
   border: 1px solid var(--border);
-  border-radius: 4px;
-  font-size: 14px;
+  border-radius: var(--r-xs);
+  font-size: var(--text-md);
   background: var(--bg);
   color: var(--text-primary);
-  outline: none;
   width: 100%;
 }
 
@@ -95,11 +94,11 @@
 
 .setupBtn {
   padding: 8px 16px;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: #fff;
   border: none;
-  border-radius: 6px;
-  font-size: 14px;
+  border-radius: var(--r-sm);
+  font-size: var(--text-md);
   font-weight: 600;
   cursor: pointer;
   align-self: flex-end;
@@ -107,7 +106,7 @@
 }
 
 .setupBtn:hover:not(:disabled) {
-  background: var(--accent-hover);
+  background: color-mix(in oklch, var(--accent-fill) 88%, black);
 }
 
 .setupBtn:disabled {
@@ -116,12 +115,12 @@
 }
 
 .setupError {
-  font-size: 13px;
+  font-size: var(--text-base);
   color: var(--danger);
 }
 
 .setupHint {
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--text-muted);
   line-height: 1.6;
   border-top: 1px solid var(--border);
@@ -129,7 +128,7 @@
 }
 
 .setupHintNoBorder {
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--text-muted);
   line-height: 1.6;
 }
@@ -160,19 +159,19 @@
 }
 
 .syncLabel {
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--text-muted);
 }
 
 .syncError {
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--danger);
 }
 
 .refreshBtn {
   background: none;
   border: none;
-  font-size: 14px;
+  font-size: var(--text-md);
   color: var(--text-muted);
   cursor: pointer;
   padding: 0 2px;
@@ -197,7 +196,7 @@
 .disconnectLink {
   background: none;
   border: none;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--text-muted);
   cursor: pointer;
   padding: 0;
@@ -229,10 +228,10 @@
 
 .pill {
   padding: 6px 12px;
-  border-radius: 20px;
+  border-radius: var(--r-full);
   border: none;
   background: var(--bg-secondary);
-  font-size: 13px;
+  font-size: var(--text-base);
   text-align: left;
   cursor: pointer;
   white-space: nowrap;
@@ -246,12 +245,12 @@
 }
 
 .pillActive {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: #fff;
 }
 
 .pillActive:hover {
-  background: var(--accent-hover);
+  background: color-mix(in oklch, var(--accent-fill) 88%, black);
 }
 
 /* ── Main content ──────────────────────────────────────────────────────── */
@@ -263,7 +262,7 @@
 .loading {
   text-align: center;
   color: var(--text-muted);
-  font-size: 14px;
+  font-size: var(--text-md);
   padding: var(--space-xl) 0;
 }
 
@@ -274,15 +273,15 @@
   gap: var(--space-md);
   padding: var(--space-xl) 0;
   color: var(--danger);
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 
 .retryBtn {
   padding: 6px 16px;
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: var(--r-xs);
   background: var(--bg);
-  font-size: 13px;
+  font-size: var(--text-base);
   cursor: pointer;
   color: var(--text-primary);
 }
@@ -293,32 +292,13 @@
 
 .empty {
   color: var(--text-muted);
-  font-size: 14px;
+  font-size: var(--text-md);
   padding: var(--space-lg) 0;
 }
 
 /* ── Filter bar ────────────────────────────────────────────────────────── */
 
-.filterBar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding-bottom: var(--space-sm);
-  border-bottom: 1px solid var(--border);
-  margin-bottom: var(--space-sm);
-  flex-wrap: wrap;
-}
 
-.filterSelect {
-  padding: 5px 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg);
-  color: var(--text-primary);
-  font-size: 12px;
-  font-family: inherit;
-  cursor: pointer;
-}
 
 .filterPills {
   display: flex;
@@ -327,10 +307,10 @@
 
 .filterPill {
   padding: 4px 10px;
-  border-radius: 12px;
+  border-radius: var(--r-lg);
   border: 1px solid var(--border);
   background: var(--bg);
-  font-size: 12px;
+  font-size: var(--text-sm);
   cursor: pointer;
   color: var(--text-secondary);
   transition: background 0.12s, color 0.12s;
@@ -341,7 +321,7 @@
 }
 
 .filterPillActive {
-  background: var(--accent);
+  background: var(--accent-fill);
   border-color: var(--accent);
   color: #fff;
 }
@@ -349,9 +329,9 @@
 .sortBtn {
   background: none;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   padding: 4px 9px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--text-muted);
   cursor: pointer;
   white-space: nowrap;
@@ -371,29 +351,10 @@
 
 /* ── Assignment list ───────────────────────────────────────────────────── */
 
-.assignmentList {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
 
 /* Compact, boxed row — one line, rounded outline instead of a bottom-border
    list, so a dense day of assignments still reads as separable pieces. */
-.assignmentCard {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  cursor: pointer;
-  transition: border-color 0.12s, background 0.12s;
-}
 
-.assignmentCard:hover {
-  border-color: var(--accent);
-  background: var(--bg-secondary);
-}
 
 .dot {
   width: 8px;
@@ -403,30 +364,8 @@
   transition: opacity 0.2s;
 }
 
-.assignmentInfo {
-  flex: 1;
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  min-width: 0;
-}
 
-.assignmentName {
-  font-size: 13px;
-  font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  transition: color 0.2s;
-}
 
-.assignmentCourse {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-muted);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
 
 .assignmentRight {
   display: flex;
@@ -435,98 +374,18 @@
   flex-shrink: 0;
 }
 
-.assignmentControls {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
 
-.dueTime {
-  min-width: 60px;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-  font-size: 11px;
-  color: var(--text-muted);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
 
-.dateGroups {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
 
-.dateGroup {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
 
-.dateGroupHeader {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 0 2px;
-}
 
-.dateGroupLabel {
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--text-primary);
-}
 
-.dateGroupLabelOverdue {
-  color: oklch(58% 0.2 25);
-}
 
-.dateGroupCount {
-  font-size: 12px;
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-}
 
-.statusSelect {
-  padding: 3px 6px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  font-size: 12px;
-  background: var(--bg);
-  color: var(--text-primary);
-  cursor: pointer;
-  outline: none;
-}
 
-.statusSelect:focus {
-  border-color: var(--accent);
-}
 
-.statusSelectDone {
-  border-color: #66bb6a;
-  color: #66bb6a;
-}
 
-.externalLink {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border: none;
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 14px;
-  cursor: pointer;
-  border-radius: 4px;
-  flex-shrink: 0;
-  padding: 0;
-  text-decoration: none;
-}
 
-.externalLink:hover {
-  color: var(--text-primary);
-  background: var(--bg-secondary);
-}
 
 /* Done state */
 .done .assignmentName {
@@ -537,9 +396,6 @@
   color: var(--bg-tertiary);
 }
 
-.cleared {
-  opacity: 0.62;
-}
 
 /* ── Announcements ─────────────────────────────────────────────────────── */
 
@@ -562,7 +418,7 @@
 }
 
 .sectionTitle {
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 600;
   color: var(--text-primary);
   white-space: nowrap;
@@ -575,7 +431,7 @@
 }
 
 .caret {
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--text-muted);
   flex-shrink: 0;
 }
@@ -606,7 +462,7 @@
 }
 
 .announcementCourse {
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -614,19 +470,19 @@
 }
 
 .announcementDate {
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--text-muted);
   flex-shrink: 0;
 }
 
 .announcementTitle {
-  font-size: 13px;
+  font-size: var(--text-base);
   font-weight: 600;
   color: var(--text-primary);
 }
 
 .announcementBody {
-  font-size: 13px;
+  font-size: var(--text-base);
   color: var(--text-secondary);
   line-height: 1.5;
   display: -webkit-box;
@@ -636,14 +492,14 @@
 }
 
 .announcementBodyExpanded {
-  font-size: 13px;
+  font-size: var(--text-base);
   color: var(--text-secondary);
   line-height: 1.5;
 }
 
 .announcementsEmpty {
   color: var(--text-muted);
-  font-size: 14px;
+  font-size: var(--text-md);
   padding: var(--space-md) 0;
 }
 
@@ -662,21 +518,21 @@
   justify-content: space-between;
   padding: var(--space-md) var(--space-lg);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--r-md);
   margin-bottom: var(--space-lg);
   background: var(--bg-secondary);
 }
 
 .gradesSummaryLabel {
-  font-size: 13px;
+  font-size: var(--text-base);
   color: var(--text-secondary);
   font-weight: 500;
 }
 
 .gradesSummaryScore {
-  font-size: 24px;
-  font-weight: 700;
-  letter-spacing: -0.5px;
+  font-size: var(--text-2xl);
+  font-weight: 600;
+  letter-spacing: -0.02em;
 }
 
 .gradesList {
@@ -711,7 +567,7 @@
 }
 
 .gradesName {
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
@@ -719,7 +575,7 @@
 }
 
 .gradesCode {
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--text-muted);
 }
 
@@ -731,21 +587,21 @@
 }
 
 .gradesLetter {
-  font-size: 18px;
-  font-weight: 700;
+  font-size: var(--text-xl);
+  font-weight: 600;
   min-width: 28px;
   text-align: right;
 }
 
 .gradesScore {
-  font-size: 13px;
+  font-size: var(--text-base);
   font-weight: 500;
   min-width: 48px;
   text-align: right;
 }
 
 .gradesNoGrade {
-  font-size: 13px;
+  font-size: var(--text-base);
   color: var(--text-muted);
 }
 
@@ -756,7 +612,7 @@
 }
 
 .scoresHeader {
-  font-size: 13px;
+  font-size: var(--text-base);
   font-weight: 600;
   color: var(--text-primary);
   margin-bottom: var(--space-sm);
@@ -788,7 +644,7 @@
 }
 
 .scoreName {
-  font-size: 13px;
+  font-size: var(--text-base);
   font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
@@ -796,12 +652,12 @@
 }
 
 .scoreCourse {
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--text-muted);
 }
 
 .scoreValue {
-  font-size: 13px;
+  font-size: var(--text-base);
   font-weight: 600;
   flex-shrink: 0;
 }
@@ -836,9 +692,6 @@
 
 /* What changed (WhatChanged.tsx): the same boxed rows as deadlines, led by
    what kind of change it was. */
-.changes {
-  margin-bottom: 20px;
-}
 
 .changeList {
   list-style: none;
@@ -867,106 +720,28 @@
   outline-offset: 2px;
 }
 
-.changeType {
-  flex-basis: 100%;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--accent);
-  white-space: nowrap;
-}
 
-.changeTypeMoved {
-  color: oklch(58% 0.2 25);
-}
 
-.changeMore {
-  align-self: flex-start;
-  border: none;
-  background: none;
-  padding: 2px;
-  font: inherit;
-  font-size: 12px;
-  color: var(--text-muted);
-  cursor: pointer;
-}
 
-.changeMore:hover { color: var(--text-primary); }
-.changeMore:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 
 /* Exam mode: "Plan review" on an upcoming exam. */
-.reviewBtn {
-  font: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--accent);
-  background: none;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 3px 8px;
-  cursor: pointer;
-  white-space: nowrap;
-}
 
-.reviewBtn:hover { border-color: var(--accent); }
-.reviewBtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* ── Not sorted: dated tasks with no kind ── */
 
-.unsorted {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 22px;
-  padding-top: 16px;
-  border-top: 1px solid var(--border);
-}
 
-.unsorted h2 { margin: 0; }
 
-.unsortedToggle {
-  font: inherit;
-  font-size: 12px;
-  color: var(--accent);
-  background: none;
-  border: none;
-  padding: 0 2px;
-  cursor: pointer;
-}
 
-.unsortedToggle:hover { text-decoration: underline; }
-.unsortedToggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 
 .unsortedHint {
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--text-muted);
   line-height: 1.6;
   margin: 0 2px 4px;
 }
 
-.unsortedRow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
 
-.sortPrepareBtn {
-  font: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  background: none;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 3px 8px;
-  cursor: pointer;
-  white-space: nowrap;
-}
 
-.sortPrepareBtn:hover { border-color: var(--text-muted); }
-.sortPrepareBtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* On a phone the name gets its own line; the date and buttons go under it. */
 @media (max-width: 600px) {
@@ -974,4 +749,54 @@
   .unsortedRow .assignmentInfo { flex-basis: calc(100% - 20px); }
   .unsortedRow .assignmentName { white-space: normal; }
   .unsortedRow .dueTime { margin-left: 14px; margin-right: auto; }
+}
+
+/* ── Days, and the rows under them ── */
+.changes { margin-bottom: 32px; }
+.dateGroups { display: flex; flex-direction: column; gap: 28px; }
+.dateGroupHeader { display: flex; align-items: baseline; gap: 8px; padding-bottom: 8px; }
+.dateGroupLabel { margin: 0; font-size: var(--text-md); font-weight: 600; color: var(--text-primary); }
+.dateGroupLabelOverdue { color: var(--danger); }
+.dateGroupCount { font-size: var(--text-sm); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+
+.assignmentList { display: flex; flex-direction: column; border-top: 1px solid var(--border); }
+.assignmentCard, .unsortedRow { position: relative; isolation: isolate; display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 0; border-bottom: 1px solid var(--border); cursor: pointer; }
+.unsortedRow { cursor: default; }
+.assignmentCard:hover::after { content: ''; position: absolute; inset: 0 -8px; z-index: -1; border-radius: var(--r-md); background: color-mix(in oklch, var(--bg-tertiary) 50%, transparent); }
+.assignmentInfo { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.assignmentName { font-size: var(--text-md); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.assignmentCourse { font-size: var(--text-sm); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cleared .assignmentName { color: var(--text-muted); }
+.dueTime { min-width: 76px; flex-shrink: 0; font-size: var(--text-sm); color: var(--text-secondary); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.assignmentControls { display: grid; grid-template-columns: 124px 32px; align-items: center; gap: 4px; }
+
+/* Its status reads as a word until the pointer is there. */
+.statusSelect { appearance: none; width: 100%; height: 28px; padding: 0 26px 0 10px; border: 1px solid transparent; border-radius: var(--r-sm); background: none no-repeat right 8px center; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23808080' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); color: var(--text-secondary); font: inherit; font-size: var(--text-sm); cursor: pointer; }
+.assignmentCard:hover .statusSelect, .statusSelect:focus-visible { border-color: var(--border); background-color: var(--bg); }
+.statusSelectDone { color: var(--success); }
+.externalLink { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: var(--r-md); color: var(--text-muted); }
+.externalLink:hover { background: var(--bg-tertiary); color: var(--text-primary); }
+
+.reviewBtn, .unsortedToggle, .changeMore { height: 28px; padding: 0 8px; border: none; border-radius: var(--r-sm); background: none; color: var(--accent); font: inherit; font-size: var(--text-sm); font-weight: 500; white-space: nowrap; cursor: pointer; }
+.reviewBtn:hover, .unsortedToggle:hover { background: var(--bg-tertiary); }
+.changeMore { margin: 4px 0 0 -8px; color: var(--text-secondary); align-self: flex-start; }
+.changeMore:hover { background: var(--bg-tertiary); color: var(--text-primary); }
+/* Offered when the row is being looked at, so a long list is names and dates. */
+@media (hover: hover) {
+  .assignmentCard .reviewBtn { opacity: 0; transition: opacity 120ms; }
+  .assignmentCard:hover .reviewBtn, .assignmentCard:focus-within .reviewBtn { opacity: 1; }
+}
+.sortPrepareBtn { height: 28px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg); color: var(--text-primary); font: inherit; font-size: var(--text-sm); font-weight: 500; white-space: nowrap; cursor: pointer; }
+.sortPrepareBtn:hover { background: var(--bg-tertiary); }
+.unsorted { margin-top: 32px; }
+.spin { animation: spin 900ms linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+
+@media (max-width: 600px) {
+  .assignmentCard, .unsortedRow { flex-wrap: wrap; gap: 4px 10px; }
+  .assignmentInfo { flex-basis: calc(100% - 30px); }
+  .assignmentName { white-space: normal; }
+  .dueTime { margin-left: 18px; margin-right: auto; text-align: left; }
+  .assignmentControls { grid-template-columns: auto 32px; }
 }

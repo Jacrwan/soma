@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import TaskDetail from './TaskDetail';
 import { deadlineOf } from '../../lib/taskDetails';
-import { GripVertical, Pin, PinOff, ChevronDown, ChevronRight, Plus } from 'lucide-react';
+import { GripVertical, Pin, PinOff, ChevronDown, ChevronRight, Plus, Minus } from 'lucide-react';
 import { storage } from '../../lib/storage';
 import { dateAt, localDate, readPlan, setTaskStatus, type Snapshot } from '../DashboardV2/liveData';
 import { clearFutureSittings, lastSchedule, setSittingPinned, tasksFrom, TASKS_CHANGED, type RescheduleResult, type TaskInfo } from '../../lib/taskSchedule';
@@ -13,6 +13,7 @@ import type { Todo } from '../../types';
 import { SkeletonBlock, SkeletonPage } from '../UI/Skeleton';
 import { matches, placeTodo, readFilter, saveFilter, statusOf, tagsOf, undatedRows, type ListFilter, type ListRow, type ListTag } from '../../lib/taskList';
 import PageHeader from '../shared/PageHeader';
+import ui from '../shared/ui.module.css';
 import frame from '../shared/PageHeader.module.css';
 import styles from './TasksTab.module.css';
 import WhatChanged from '../DashboardV2/WhatChanged';
@@ -42,6 +43,22 @@ function whenLabel(d: Date, timeFormat: '12h' | '24h') {
   const day = Math.round((+dateAt(d, 0) - +dateAt(new Date(), 0)) / 86_400_000);
   const name = day === 0 ? 'Today' : day === 1 ? 'Tomorrow' : d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
   return `${name} ${formatClock(hm(d), timeFormat)}`;
+}
+
+/** When it's set for. Soma sets it; pressing it changes the day, the start or the length, and pins it there. */
+function SetTime({ name, start, end, format, busy, onSave }: { name: string; start: Date; end: Date; format: '12h' | '24h'; busy: boolean; onSave: (start: Date, minutes: number) => void }) {
+  const [editing, setEditing] = useState(false);
+  const length = Math.max(5, Math.round((+end - +start) / 60000));
+  const [day, setDay] = useState(''), [at, setAt] = useState(''), [minutes, setMinutes] = useState(length);
+  if (!editing) return <button type="button" className={styles.when} disabled={busy} aria-label={`Change when: ${name}, ${whenLabel(start, format)}`} title="Change when" onClick={() => { setDay(localDate(start)); setAt(hm(start)); setMinutes(length); setEditing(true); }}>{whenLabel(start, format)}</button>;
+  const to = new Date(`${day}T${at}:00`), ok = !Number.isNaN(+to) && +to > Date.now() && minutes >= 5 && minutes <= 600;
+  return <form className={styles.setTime} aria-label={`When to do ${name}`} onSubmit={e => { e.preventDefault(); if (!ok) return; setEditing(false); onSave(to, minutes); }} onKeyDown={e => { if (e.key === 'Escape') setEditing(false); }}>
+    <input type="date" aria-label="Day" autoFocus min={localDate(new Date())} value={day} onChange={e => setDay(e.target.value)} />
+    <input type="time" aria-label="Start" value={at} onChange={e => setAt(e.target.value)} />
+    <label><input type="number" aria-label="Minutes" min={5} max={600} step={5} value={minutes} onChange={e => setMinutes(Number(e.target.value))} /> min</label>
+    <button type="submit" disabled={!ok}>Save</button>
+    <button type="button" onClick={() => setEditing(false)}>Cancel</button>
+  </form>;
 }
 
 export default function TasksTab({ userId }: { userId: string }) {
@@ -142,28 +159,34 @@ export default function TasksTab({ userId }: { userId: string }) {
   const setManaged = (t: TaskInfo, on: boolean) => act(() => storage.saveTodo({ ...t.todo, autoSchedule: on }), on ? `Soma is scheduling “${t.todo.text}”.` : `Soma stopped scheduling “${t.todo.text}”. Its sittings stay on your plan.`);
   const pin = (sessionId: string, pinned: boolean) => act(() => setSittingPinned(userId, sessionId, pinned));
 
+  /** The student's own time for it: saved, pinned, and everything else is placed around it. */
+  const setWhen = (sessionId: string, name: string, start: Date, minutes: number) => act(async () => {
+    await storage.updateTodoSession(sessionId, { startTime: start.toISOString(), endTime: new Date(+start + minutes * 60000).toISOString() });
+    await setSittingPinned(userId, sessionId, true).catch(() => undefined);
+  }, `“${name}” is at ${whenLabel(start, timeFormat)}, and pinned there.`);
+
   return (
     <div className={frame.frame}>
-      <PageHeader title="Tasks" description="Soma fits these into your open study time before they’re due, and moves one when you miss it. The top of the list goes first; drag to change the order.">
-        <button type="button" className={styles.addButton} data-tour="tasks" onClick={() => setAdding(true)}><Plus size={15} /> Add task</button>
+      <PageHeader title="Tasks" description="Soma fits these in before they’re due. Drag to change what goes first.">
+        <button type="button" className={ui.primary} data-tour="tasks" onClick={() => setAdding(true)}><Plus size={15} /> Add task</button>
       </PageHeader>
 
-      <div className={styles.filters} role="group" aria-label="Filter tasks">
-        <label>Course <select value={filter.course} onChange={e => setFilter({ ...filter, course: e.target.value })}>
+      <div className={ui.filters} role="group" aria-label="Filter tasks">
+        <select className={ui.select} aria-label="Course" value={filter.course} onChange={e => setFilter({ ...filter, course: e.target.value })}>
           <option value="all">All courses</option>
           {subjects.filter(sb => sb.name !== 'Personal commitments').map(sb => <option key={sb.id} value={sb.id}>{sb.name}</option>)}
           <option value="personal">Personal</option>
-        </select></label>
-        <label>Status <select value={filter.status} onChange={e => setFilter({ ...filter, status: e.target.value as ListFilter['status'] })}>
-          <option value="all">All</option><option value="scheduled">Scheduled</option><option value="none">No time yet</option><option value="missed">Missed</option>
-        </select></label>
-        <label>Type <select value={filter.type} onChange={e => setFilter({ ...filter, type: e.target.value as ListFilter['type'] })}>
-          <option value="all">All</option><option value="single">Single</option><option value="multi-step">Multi-step</option><option value="multi-session">Multi-session</option>
-        </select></label>
-        <label>Due date <select value={filter.due} onChange={e => setFilter({ ...filter, due: e.target.value as ListFilter['due'] })}>
-          <option value="all">Any</option><option value="dated">Has a due date</option><option value="undated">No due date</option>
-        </select></label>
-        {filtered && <button type="button" className={styles.link} onClick={() => setFilter({ course: 'all', status: 'all', type: 'all', due: 'all' })}>Clear filters</button>}
+        </select>
+        <select className={ui.select} aria-label="Status" value={filter.status} onChange={e => setFilter({ ...filter, status: e.target.value as ListFilter['status'] })}>
+          <option value="all">Any status</option><option value="scheduled">Scheduled</option><option value="none">No time yet</option><option value="missed">Missed</option>
+        </select>
+        <select className={ui.select} aria-label="Type" value={filter.type} onChange={e => setFilter({ ...filter, type: e.target.value as ListFilter['type'] })}>
+          <option value="all">Any type</option><option value="single">Single</option><option value="multi-step">Multi-step</option><option value="multi-session">Multi-session</option>
+        </select>
+        <select className={ui.select} aria-label="Due date" value={filter.due} onChange={e => setFilter({ ...filter, due: e.target.value as ListFilter['due'] })}>
+          <option value="all">Any due date</option><option value="dated">Has a due date</option><option value="undated">No due date</option>
+        </select>
+        {filtered && <button type="button" className={ui.textBtn} onClick={() => setFilter({ course: 'all', status: 'all', type: 'all', due: 'all' })}>Clear filters</button>}
       </div>
 
       <div className={styles.live} aria-live="polite">
@@ -172,8 +195,8 @@ export default function TasksTab({ userId }: { userId: string }) {
         {busy && <p className={styles.status}>Scheduling…</p>}
       </div>
 
-      {filter.due !== 'undated' && <h2 className={styles.section}>With a due date</h2>}
-      {filter.due === 'undated' ? null : !tasks.length ? <p className={styles.empty}>{filtered ? 'No tasks with a due date match these filters.' : 'No tasks with a due date yet. Add one with + Add task.'}</p> : (
+      {filter.due !== 'undated' && <div className={ui.sectionHead}><h2>With a due date</h2>{tasks.length > 0 && <span className={ui.count}>{tasks.length}</span>}</div>}
+      {filter.due === 'undated' ? null : !tasks.length ? <p className={styles.empty}>{filtered ? 'No tasks with a due date match these filters.' : 'No tasks with a due date yet. Add one with Add task.'}</p> : (
         <ol className={styles.list} aria-label="Tasks, most important first" onDragOver={e => e.preventDefault()}>
           {tasks.map((t, i) => {
             const subject = subjectOf(t);
@@ -212,13 +235,13 @@ export default function TasksTab({ userId }: { userId: string }) {
                     <span className={styles.meta}>{tagPills(rowOf(t).tags)}{subject?.name ?? 'Personal'} · {t.todo.myDue ? 'Due for you' : 'Due'} {dueLabel(deadlineOf(t.todo)!, timeFormat)}{t.todo.steps?.length ? ` · ${t.todo.steps.length} ${t.todo.steps.length === 1 ? 'step' : 'steps'}` : ''}</span>
                   </div>
                   <div className={styles.left} role="group" aria-label={`Time for ${t.todo.text}`}>
-                    <button type="button" disabled={busy || t.total <= 15 || !!t.todo.steps?.length} aria-label={`30 minutes less for ${t.todo.text}`} onClick={() => void setTotal(t, t.total - 30)}>−</button>
+                    <button type="button" disabled={busy || t.total <= 15 || !!t.todo.steps?.length} aria-label={`30 minutes less for ${t.todo.text}`} onClick={() => void setTotal(t, t.total - 30)}><Minus size={13}/></button>
                     <span title={t.basis ? `Soma's guess: ${t.basis}` : `${hours(t.total)} in all`}>{t.left ? `${hours(t.left)} left` : 'Covered'}</span>
-                    <button type="button" disabled={busy || !!t.todo.steps?.length} aria-label={`30 minutes more for ${t.todo.text}`} onClick={() => void setTotal(t, t.total + 30)}>+</button>
+                    <button type="button" disabled={busy || !!t.todo.steps?.length} aria-label={`30 minutes more for ${t.todo.text}`} onClick={() => void setTotal(t, t.total + 30)}><Plus size={13}/></button>
                   </div>
                   <div className={styles.next}>
                     {!t.managed ? <button type="button" className={styles.link} disabled={busy} onClick={() => void setManaged(t, true)}>Schedule</button>
-                      : next ? <span>Next: {whenLabel(next.start, timeFormat)}</span>
+                      : next ? <SetTime name={t.todo.text} start={next.start} end={next.end} format={timeFormat} busy={busy} onSave={(a, m) => void setWhen(next.id, t.todo.text, a, m)} />
                       : t.left ? <span className={styles.muted}>Waiting for open time</span> : <span className={styles.muted}>Nothing left to place</span>}
                     {short > 0 && <span className={styles.risk}>{hours(short)} doesn’t fit{finishBy ? ` by ${finishBy.toLocaleDateString(undefined, { weekday: 'short' })}` : ''}</span>}
                   </div>
@@ -233,12 +256,12 @@ export default function TasksTab({ userId }: { userId: string }) {
                         <li key={s.id}>
                           <span>{whenLabel(s.start, timeFormat)} – {formatClock(hm(s.end), timeFormat)}{s.stepId && t.todo.steps?.find(x => x.id === s.stepId) ? ` · ${t.todo.steps.find(x => x.id === s.stepId)!.title}` : ''}</span>
                           <span className={styles.muted}>{hours(Math.round((+s.end - +s.start) / 60000))}{s.started ? ' · started' : ''}</span>
-                          <button type="button" className={styles.pin} disabled={busy} aria-pressed={s.pinned} aria-label={s.pinned ? 'Unpin this sitting' : 'Pin this sitting so it never moves'} title={s.pinned ? 'Pinned: Soma won’t move it' : 'Pin so Soma won’t move it'} onClick={() => void pin(s.id, !s.pinned)}>
+                          <button type="button" className={styles.pin} disabled={busy} aria-pressed={s.pinned} aria-label={s.pinned ? 'Unpin this block' : 'Pin this block so it never moves'} title={s.pinned ? 'Pinned: Soma won’t move it' : 'Pin so Soma won’t move it'} onClick={() => void pin(s.id, !s.pinned)}>
                             {s.pinned ? <Pin size={13} /> : <PinOff size={13} />}{s.pinned ? 'Pinned' : 'Pin'}
                           </button>
                         </li>
                       ))}
-                    </ul> : <p className={styles.muted}>No sittings ahead.</p>}
+                    </ul> : <p className={styles.muted}>No study blocks ahead.</p>}
                     <p className={styles.detailFoot}>
                       {hours(t.total)} in all{t.logged ? ` · ${hours(t.logged)} logged` : ''}{t.basis ? ` · Soma's guess (${t.basis})` : ''}
                       {t.managed && <> · <button type="button" className={styles.link} disabled={busy} onClick={() => void setManaged(t, false)}>Stop scheduling</button></>}
@@ -254,7 +277,7 @@ export default function TasksTab({ userId }: { userId: string }) {
         </ol>
       )}
       {filter.due !== 'dated' && <>
-        <h2 className={styles.section}>No due date</h2>
+        <div className={ui.sectionHead}><h2>No due date</h2>{undated.length > 0 && <span className={ui.count}>{undated.length}</span>}</div>
         {!undated.length ? <p className={styles.empty}>{filtered ? 'Nothing here matches these filters.' : 'Work you take off the calendar, and to-dos with no due date, wait here.'}</p> : (
           <ul className={styles.list} aria-label="Tasks with no due date">
             {undated.map(r => {
@@ -262,21 +285,36 @@ export default function TasksTab({ userId }: { userId: string }) {
               return (
                 <li key={r.todo.id} className={styles.row}>
                   <div className={styles.rowMain}>
-                    <span className={styles.handle} aria-hidden="true" />
                     <input type="checkbox" className={styles.check} aria-label={`Done: ${r.todo.text}`} disabled={busy} onChange={() => void act(async () => { await setTaskStatus(userId, snapshot, r.todo, 'done'); }, `Done: “${r.todo.text}”.`)} />
                     <span className={styles.dot} style={{ background: subject?.color ?? 'var(--text-muted)' }} />
                     <div className={styles.info}>
                       <button type="button" className={styles.title} aria-label={`Details: ${r.todo.text}`} onClick={() => setDetails(r.todo)}>{r.todo.text}</button>
-                      <span className={styles.meta}>{tagPills(r.tags)}{subject?.name ?? 'Personal'} · <span className={r.status.kind === 'missed' ? styles.risk : undefined}>{statusText(r)}</span></span>
+                      <span className={styles.meta}>{tagPills(r.tags)}{subject?.name ?? 'Personal'}{r.status.kind !== 'scheduled' && <> · <span className={r.status.kind === 'missed' ? styles.risk : undefined}>{statusText(r)}</span></>}</span>
                     </div>
+                    {(() => {
+                      // Its length: the student's, else the time it's set for, else Soma's guess.
+                      const sn = r.status.kind === 'scheduled' ? snapshot.sessions.find(x => x.todoId === r.todo.id && x.startTime && x.endTime && +new Date(x.startTime) === +(r.status as { at: Date }).at) : undefined;
+                      const set = (sn ? Math.round((+new Date(sn.endTime!) - +new Date(sn.startTime!)) / 60000) : 0) || r.todo.estimatedMinutes || lengthGuess(r.todo.text, r.todo.subjectId);
+                      const change = (by: number) => void act(async () => {
+                        const minutes = Math.max(15, Math.min(600, set + by));
+                        if (sn) await storage.updateTodoSession(sn.id, { endTime: new Date(+new Date(sn.startTime!) + minutes * 60000).toISOString() });
+                        await storage.saveTodo({ ...r.todo, estimatedMinutes: minutes });
+                      });
+                      return <div className={styles.left} role="group" aria-label={`Time for ${r.todo.text}`}>
+                        <button type="button" disabled={busy || set <= 15} aria-label={`15 minutes less for ${r.todo.text}`} onClick={() => change(-15)}><Minus size={13}/></button>
+                        <span title={r.todo.estimatedMinutes ? undefined : 'Set by Soma'}>{hours(set)}</span>
+                        <button type="button" disabled={busy} aria-label={`15 minutes more for ${r.todo.text}`} onClick={() => change(15)}><Plus size={13}/></button>
+                      </div>;
+                    })()}
                     <div className={styles.next}>
-                      {r.status.kind === 'scheduled' ? <span>Next: {whenLabel(r.status.at, timeFormat)}</span>
+                      {r.status.kind === 'scheduled' ? (() => { const at = r.status.at, sn = snapshot.sessions.find(x => x.todoId === r.todo.id && x.startTime && x.endTime && +new Date(x.startTime) === +at); return sn ? <SetTime name={r.todo.text} start={at} end={new Date(sn.endTime!)} format={timeFormat} busy={busy} onSave={(a, m) => void setWhen(sn.id, r.todo.text, a, m)} /> : <span>{whenLabel(at, timeFormat)}</span>; })()
                         : <button type="button" className={styles.link} disabled={busy} aria-label={`Schedule ${r.todo.text}`} onClick={() => void act(async () => {
                           const minutes = r.todo.estimatedMinutes || lengthGuess(r.todo.text, r.todo.subjectId);
                           const at = await placeTodo(userId, r.todo, minutes);
                           if (!at) throw new Error(`No open ${hours(minutes)} in the next week for “${r.todo.text}”.`);
                         }, `Scheduled “${r.todo.text}”.`)}>Schedule it</button>}
                     </div>
+                    <span className={styles.expandSpot} aria-hidden="true" />
                   </div>
                 </li>
               );

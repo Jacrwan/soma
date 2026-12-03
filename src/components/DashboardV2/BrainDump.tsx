@@ -235,10 +235,10 @@ export default function BrainDump({ userId, onPlan, onMakeTask }: Props) {
   return (
     <section className={styles.dump} aria-labelledby="brain-dump-title">
       <h2 id="brain-dump-title">Brain dump</h2>
-      <p className={styles.lead}>Get everything out of your head. Press + to put it on your plan.</p>
+      <p className={styles.lead}>Write it down now, plan it with + later.</p>
       <form onSubmit={e => { e.preventDefault(); take([draft]); setDraft(''); }}>
         <input
-          type="text" aria-label="Add to your brain dump" placeholder="Email TA about the lab grade" maxLength={MAX_LENGTH} value={draft}
+          type="text" aria-label="Add to your brain dump" placeholder="Email TA about the lab grade…" maxLength={MAX_LENGTH} value={draft}
           onChange={e => setDraft(e.target.value)}
           onPaste={e => { const text = e.clipboardData.getData('text'); if (!/\n/.test(text)) return; e.preventDefault(); take([draft + text.split(/\r?\n/)[0], ...text.split(/\r?\n/).slice(1)]); setDraft(''); }}
         />

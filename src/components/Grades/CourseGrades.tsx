@@ -43,7 +43,7 @@ export function Grade({ course, large }: { course: GradeCourse; large?: boolean 
     : `${h.kind !== 'weighted' ? 'Course grade' : course.weighted?.mode === 'points' ? 'Grade by points' : 'Weighted grade'} ${[h.big, h.small].filter(Boolean).join(', ')}`;
   return (
     <span className={`${styles.grade} ${large ? styles.gradeLarge : ''}`} role="img" aria-label={label}>
-      <span className={styles.gradeBig}>{h.big ?? '–'}</span>
+      {h.big ? <span className={styles.gradeBig}>{h.big}</span> : <span className={styles.gradeNone}>No grade yet</span>}
       {h.small && <span className={styles.gradeSmall}>{h.small}</span>}
     </span>
   );
@@ -520,7 +520,7 @@ function Scores({ course, onChange }: Pick<Props, 'course' | 'onChange'>) {
           </span>
         )}
       </div>
-      <p className={styles.hint}>Scores from Gradescope and other sites Soma can’t read: add them here, or import a spreadsheet, and they count with the rest.</p>
+      <p className={styles.hint}>Scores from sites Soma can’t read: add them here, or import a spreadsheet, and they count with the rest.</p>
       {importing && <ScoreImport course={course} onImport={onChange} onCancel={() => setImporting(false)} onDone={m => { setImporting(false); setNotice(m); }} />}
       {notice && <p className={styles.notice} role="status">{notice}</p>}
       {form && !form.id && <EntryEditor initial={form} categories={categories} onSave={saveEntry} onCancel={() => setForm(null)} />}

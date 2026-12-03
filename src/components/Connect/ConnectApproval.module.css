@@ -27,7 +27,7 @@
   max-width: 100%;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-radius: var(--r-lg);
   padding: 36px 32px 32px;
   display: flex;
   flex-direction: column;
@@ -35,9 +35,9 @@
 }
 
 .wordmark {
-  font-weight: 700;
-  font-size: 19px;
-  letter-spacing: -0.03em;
+  font-weight: 600;
+  font-size: var(--text-xl);
+  letter-spacing: -0.02em;
   color: var(--text);
   text-decoration: none;
   align-self: center;
@@ -45,9 +45,8 @@
 
 .heading {
   margin: 4px 0 0;
-  font-size: 19px;
+  font-size: var(--text-xl);
   font-weight: 600;
-  letter-spacing: -0.01em;
   line-height: 1.3;
   text-align: center;
   overflow-wrap: anywhere;
@@ -56,14 +55,14 @@
 .account,
 .message {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-base);
   line-height: 1.5;
   color: var(--text-dim);
   text-align: center;
   overflow-wrap: anywhere;
 }
 
-.message { font-size: 14px; }
+.message { font-size: var(--text-md); }
 
 .can {
   border-top: 1px solid var(--border);
@@ -75,7 +74,7 @@
 
 .canLabel {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-base);
   font-weight: 600;
 }
 
@@ -85,13 +84,13 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 1.45;
 }
 
 .cannot {
   margin: 4px 0 0;
-  font-size: 13px;
+  font-size: var(--text-base);
   line-height: 1.5;
   color: var(--text-dim);
 }
@@ -100,16 +99,16 @@
   margin: 0;
   padding: 10px 12px;
   border: 1px solid oklch(80% 0.1 60);
-  border-radius: 9px;
+  border-radius: var(--r-md);
   background: oklch(97% 0.03 80);
-  font-size: 13px;
+  font-size: var(--text-base);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
 
 .error {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-base);
   line-height: 1.4;
   color: oklch(52% 0.2 25);
 }
@@ -125,8 +124,8 @@
 .cancel {
   width: 100%;
   padding: 11px 0;
-  border-radius: 9px;
-  font-size: 14px;
+  border-radius: var(--r-md);
+  font-size: var(--text-md);
   font-weight: 600;
   font-family: inherit;
   cursor: pointer;
@@ -134,7 +133,7 @@
 }
 
 .allow {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
   border: none;
 }
@@ -170,7 +169,7 @@
   background: oklch(42.4% 0.199 265.638);
   color: oklch(98.4% 0.003 247.858);
   font-family: 'DM Sans', system-ui, sans-serif;
-  font-size: 13px;
+  font-size: var(--text-base);
   font-weight: 500;
   text-align: center;
 }

@@ -51,7 +51,7 @@ async function setup(page:Page){
 
 test('live progress, completion and undo persist across reload',async({page})=>{
  const state=await setup(page);await page.goto('/dashboard');
- await expect(page.getByLabel('Day progress')).toContainText('75 min planned');
+ await expect(page.getByLabel('Day progress')).toContainText('1h 15m planned');
  await expect(page.getByText('Sample data')).toHaveCount(0);
  await page.getByRole('button',{name:'Complete: Cell review',exact:true}).click();
  await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuenow','60');
@@ -67,7 +67,7 @@ test('manual overlapping block persists with subject and revised allocation',asy
  const state=await setup(page);await page.goto('/dashboard');await page.getByRole('button', { name: 'Plan options' }).click(); await page.getByRole('menuitem', { name: 'Edit plan' }).click();await page.getByRole('button',{name:'+ Add block',exact:true}).click();
  await page.getByLabel('Title',{exact:true}).fill('Extra revision');await page.getByLabel('Subject',{exact:true}).selectOption('Biology');await page.getByLabel('Start time',{exact:true}).fill('09:15');await setEnd(page.getByLabel('End time',{exact:true}),'09:45');
  await expect(page.getByText('Overlaps Cell review.')).toBeVisible();await page.getByRole('button',{name:'Save block',exact:true}).click();
- await expect(page.getByLabel('Day progress')).toContainText('105 min planned');expect(state.tables.todo_sessions).toHaveLength(3);
+ await expect(page.getByLabel('Day progress')).toContainText('1h 45m planned');expect(state.tables.todo_sessions).toHaveLength(3);
  await page.reload();await expect(page.getByRole('heading',{name:'Extra revision',exact:true})).toBeVisible();
 });
 

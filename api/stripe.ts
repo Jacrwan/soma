@@ -1,5 +1,6 @@
 /// <reference types="node" />
 import Stripe from 'stripe';
+import { isConnectedAppToken } from './_delegated';
 import { createClient } from '@supabase/supabase-js';
 import { isRateLimited } from './_rateLimit';
 import { TRIAL_DAYS, EXTENSION_MS, trialLengthMs, computeStatus } from './_trial';
@@ -118,7 +119,7 @@ async function createSubscription(user: any, admin: any, stripe: Stripe, body: R
 
   const { data: sub } = await admin
     .from('subscriptions')
-    .select('stripe_customer_id, stripe_subscription_id')
+    .select('stripe_customer_id, stripe_subscription_id, trial_start')
     .eq('user_id', user.id)
     .single();
 
@@ -135,26 +136,26 @@ async function createSubscription(user: any, admin: any, stripe: Stripe, body: R
     invoice_settings: { default_payment_method: paymentMethodId },
   });
 
-  const trialEnd = Math.floor(Date.now() / 1000) + TRIAL_DAYS * 86_400;
+  // One free trial per account, as at checkout: someone who had one pays from day one.
+  const trialEnd = sub.trial_start ? null : Math.floor(Date.now() / 1000) + TRIAL_DAYS * 86_400;
   const subscription = await stripe.subscriptions.create({
     customer: customerId,
     items: [{ price: plan === 'semester' ? semesterPriceId : monthlyPriceId }],
-    trial_end: trialEnd,
+    ...(trialEnd ? { trial_end: trialEnd } : {}),
     default_payment_method: paymentMethodId,
     metadata: { supabase_user_id: user.id, plan },
   });
 
   const now = new Date().toISOString();
-  const trialEndsAt = new Date(trialEnd * 1000).toISOString();
+  const trialEndsAt = trialEnd ? new Date(trialEnd * 1000).toISOString() : null;
   await admin.from('subscriptions').upsert(
     {
       user_id: user.id,
       stripe_customer_id: customerId,
       stripe_subscription_id: subscription.id,
-      status: 'trialing',
+      status: subscription.status,
       plan,
-      trial_start: now,
-      current_period_end: trialEndsAt,
+      ...(trialEnd ? { trial_start: now, current_period_end: trialEndsAt } : {}),
       cancel_at_period_end: false,
       updated_at: now,
     },
@@ -345,6 +346,7 @@ export default async function handler(req: any, res: any) {
   const { data: { user }, error: authErr } = await admin.auth.getUser(token);
   if (authErr || !user) return res.status(401).json({ error: 'Invalid token' });
 
+  if (isConnectedAppToken(token)) return res.status(403).json({ error: 'not_for_connected_apps' });
   if (action === 'get-subscription') return getSubscription(user, admin, res);
   if (action === 'get-ai-budget') return getAiBudget(user, admin, res);
 

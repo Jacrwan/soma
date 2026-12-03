@@ -13,7 +13,7 @@
   border: 0;
   background: none;
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-base);
   color: var(--text-secondary);
   cursor: pointer;
 }
@@ -34,7 +34,7 @@
 .act button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
 }
 
 .changes ul {
@@ -49,7 +49,7 @@
   gap: 4px 20px;
   align-items: baseline;
   padding: 10px 0;
-  font-size: 13px;
+  font-size: var(--text-base);
 }
 
 .changes li + li {
@@ -64,7 +64,7 @@
 .what small {
   display: block;
   margin-top: 2px;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--text-secondary);
 }
 
@@ -87,10 +87,10 @@
   min-height: 30px;
   padding: 0 12px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: var(--bg);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--text-primary);
   cursor: pointer;
 }
@@ -100,7 +100,7 @@
 }
 
 .error {
-  font-size: 13px;
+  font-size: var(--text-base);
   color: var(--danger);
 }
 

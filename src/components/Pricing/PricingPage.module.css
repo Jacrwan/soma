@@ -245,7 +245,7 @@
 .ctaBtn {
   width: 100%;
   padding: 14px;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: #fff;
   border: none;
   border-radius: 10px;

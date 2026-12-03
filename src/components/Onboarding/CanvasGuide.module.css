@@ -199,7 +199,7 @@
   overflow: hidden;
   font-weight: 600;
   color: #fff;
-  background: var(--accent);
+  background: var(--accent-fill);
 }
 
 .btnIdle,
@@ -277,7 +277,7 @@
 }
 
 .dialogCancel { color: var(--accent); border: 1px solid var(--border); }
-.dialogOk { color: #fff; background: var(--accent); }
+.dialogOk { color: #fff; background: var(--accent-fill); }
 
 .cursorInstall { animation: cursorInstall 3.8s cubic-bezier(0.45, 0, 0.2, 1) both; }
 
@@ -437,7 +437,7 @@
   background: var(--border);
 }
 
-.somaNavOn { background: var(--accent); }
+.somaNavOn { background: var(--accent-fill); }
 
 .somaMain {
   padding: 5% 6%;
@@ -573,7 +573,7 @@
   padding: 0.35em 0.9em;
   border-radius: 0.4em;
   color: #fff;
-  background: var(--accent);
+  background: var(--accent-fill);
   font-weight: 600;
   font-size: 0.9em;
   animation: press 0.3s ease-out 3.4s both;
@@ -689,7 +689,7 @@
 .fill {
   display: block;
   height: 100%;
-  background: var(--accent);
+  background: var(--accent-fill);
 }
 
 .chapterLabel {

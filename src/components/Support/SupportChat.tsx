@@ -275,7 +275,7 @@ export default function SupportChat({ userId }: { userId: string }) {
         aria-expanded={open}
       >
         {open ? <X size={20} aria-hidden="true" /> : <MessageCircle size={20} aria-hidden="true" />}
-        <span className={styles.launcherWords} aria-hidden="true">{open ? 'Close' : owner ? 'Student messages' : 'Message the developer'}</span>
+        <span className={styles.launcherWords} aria-hidden="true">{open ? 'Close' : owner ? 'Feedback inbox' : 'Report a problem or idea'}</span>
         {!open && unread > 0 && <span className={styles.badge}>{unread > 9 ? '9+' : unread}</span>}
       </button>
     </>

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { referralProgress, planReward, claimReferral, grantIfDue, FRIENDS_NEEDED } from '../api/_referrals';
+import { referralProgress, planReward, claimReferral, grantIfDue, applyReward, FRIENDS_NEEDED } from '../api/_referrals';
 import { discordPayload, sendSupportMessage } from '../api/_support';
 import { computeStatus } from '../api/_trial';
 
@@ -35,7 +35,7 @@ function memoryAdmin(tables: Record<string, Row[]>) {
         tables[name].push(row);
         return { data: [row], error: null };
       }
-      if (op === 'update') { rows().forEach(r => Object.assign(r, payload)); return { data: null, error: null }; }
+      if (op === 'update') { const hit = rows(); hit.forEach(r => Object.assign(r, payload)); return { data: hit, error: null }; }
       if (op === 'delete') { const gone = new Set(rows()); tables[name] = tables[name].filter(r => !gone.has(r)); return { data: null, error: null }; }
       return { data: rows(), error: null };
     };
@@ -132,6 +132,17 @@ test('the fifth friend grants one week; the sixth through tenth don’t', async 
   expect(tables.subscriptions[0].trial_start).toBe(new Date(NOW + 5 * DAY).toISOString());
   // Opening the invite card later doesn't add another.
   expect(await grantIfDue(admin, null, 'alice', NOW + 10 * DAY)).toBe(false);
+});
+
+test('two requests at once give one earned week once', async () => {
+  const tables: Record<string, Row[]> = {
+    referral_rewards: [{ id: 'r', user_id: 'alice', status: 'pending', granted_at: new Date(NOW).toISOString() }],
+    subscriptions: [{ user_id: 'alice', status: 'trialing', trial_start: new Date(NOW - DAY).toISOString(), extension_start: null, stripe_subscription_id: null }],
+  };
+  const admin = memoryAdmin(tables);
+  await Promise.all([applyReward(admin, null, 'alice', 'r', NOW), applyReward(admin, null, 'alice', 'r', NOW)]);
+  expect(tables.subscriptions[0].trial_start).toBe(new Date(NOW + 6 * DAY).toISOString());
+  expect(tables.referral_rewards[0]).toMatchObject({ status: 'applied', how: 'trial_longer' });
 });
 
 test('a message to the developer is saved first, and a Discord failure doesn’t lose it', async () => {
