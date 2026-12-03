@@ -104,7 +104,7 @@ const scenes = mobile => [
   }],
   ['ai', async (p, snap) => {
     await go(p, '/ai'); await p.getByRole('button', { name: 'New chat' }).click(); await snap();
-    await p.getByPlaceholder('Message Soma…').fill('plan my Sunday, orgo first'); await snap('aiTyped');
+    await p.getByPlaceholder('Message Soma…').fill('plan my Sunday, orgo first');
     await p.getByRole('button', { name: 'Send', exact: true }).click(); await p.getByRole('button', { name: /^Accept/ }).first().waitFor({ timeout: 15000 }); await snap('aiAsked');
     await p.getByRole('button', { name: /^Accept all/ }).first().click(); await p.waitForTimeout(7000); await snap('aiDone');
   }],
@@ -112,8 +112,27 @@ const scenes = mobile => [
     await go(p, '/deadlines'); await p.getByRole('button', { name: 'Plan it: WebAssign 10.2' }).click({ force: true }); await p.waitForTimeout(2500); await snap();
     await p.getByRole('button', { name: 'Schedule it' }).click(); await p.waitForTimeout(3500); await snap('planned');
   }],
+  // For the reviews' clips.
+  ['undo', async (p, snap) => {
+    await go(p, '/dashboard'); await p.getByRole('button', { name: 'Edit: Psych Quizlet: Ch. 9 terms', exact: true }).click(); await p.getByRole('button', { name: 'Put it back' }).waitFor(); await p.waitForTimeout(700); await snap('undo');
+    await p.getByRole('button', { name: 'Put it back' }).click(); await p.waitForTimeout(3000); await p.locator('main').first().evaluate(e => { e.scrollTop = 0; }); await snap('undone');
+  }],
+  ['earlier', async (p, snap) => { await go(p, '/dashboard'); await p.getByRole('button', { name: /^Earlier today/ }).click(); await snap(); }],
+  ['fold', async (p, snap) => {
+    await go(p, '/dashboard'); const f = p.getByRole('button', { name: /loose end/i }).first(); await f.evaluate(e => e.scrollIntoView({ block: 'center' })); await snap();
+    await f.click(); await p.getByRole('button', { name: /Next loose end/i }).click(); await p.getByRole('button', { name: 'Leave it' }).click(); await p.waitForTimeout(500); await p.locator('[class*=looseOne]').first().evaluate(e => e.scrollIntoView({ block: 'center' })); await snap('left');
+  }],
+  ['checked', async (p, snap) => {
+    await go(p, '/dashboard'); if (mobile) return;
+    await p.getByRole('button', { name: 'Edit: Calc III written problem set 7', exact: true }).hover(); await p.getByRole('button', { name: 'Complete: Calc III written problem set 7' }).click(); await p.waitForTimeout(2500); await p.locator('main').first().evaluate(e => { e.scrollTop = 0; }); await snap();
+  }],
+  ['documents', async (p, snap) => {
+    await go(p, '/documents'); await snap();
+    await p.getByRole('button', { name: 'Build from a document' }).click(); await p.waitForTimeout(700);
+    const pickOne = p.getByRole('dialog').locator('select'); await pickOne.selectOption(await pickOne.locator('option', { hasText: 'PHYS 2213 Reading guide' }).getAttribute('value')); await p.waitForTimeout(300); await snap('build');
+    await p.getByRole('button', { name: 'Find sections' }).click(); await p.getByRole('button', { name: 'Save reading list' }).waitFor({ timeout: 15000 }); await p.waitForTimeout(600); await snap('sections');
+  }],
   ['insights', async (p, snap) => { await go(p, '/insights'); await snap(); }],
-  ['calendar', async (p, snap) => { await go(p, '/calendar'); await snap(); }],
 ];
 const browser = await chromium.launch();
 await shoot(browser, 'desktop', { width: 1440, height: 900 }, scenes(false));

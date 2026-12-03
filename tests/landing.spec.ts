@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { REVIEWS } from '../src/components/Landing/reviews';
-import { STEPS } from '../src/components/Landing/stage/steps';
+import { CLIPS, STEPS } from '../src/components/Landing/stage/steps';
 import { between, current, place } from '../src/components/Landing/stage/timeline';
 import { readFileSync } from 'node:fs';
 
@@ -33,7 +33,7 @@ test('every place the cursor goes is on its screen', () => {
   const marks = (s: string) => [...s.matchAll(/\[(aria-label|class|data-widget)([*^]?)="([^"]+)"\]/g)];
   for (const kind of ['desktop', 'mobile'] as const) {
     const snaps = JSON.parse(readFileSync(`public/landing/${kind}.json`, 'utf8')) as { scenes: Record<string, string> };
-    for (const s0 of STEPS) {
+    for (const s0 of [...STEPS, ...CLIPS]) {
       const s = kind === 'mobile' && s0.phone ? { ...s0, ...s0.phone } : s0;
       for (const [t, target] of [...s.cursor, ...(s.scroll ?? [])]) {
         if (typeof target !== 'string') continue;
@@ -59,10 +59,13 @@ test('the timeline: which step, between which moments', () => {
 test('reviews are quoted with where they came from, without anyone’s name; schools and price are there', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('.ln-story')).toBeAttached();
+  const reviews = page.locator('.ln-rv');
   for (const r of REVIEWS) {
-    const item = page.locator('.ln-reviews > li').filter({ hasText: r.quote });
-    await expect(item.getByRole('link')).toHaveAttribute('href', /^https:\/\/apps\.apple\.com\/us\/app\/id\d+/);
-    await expect(item).toContainText(r.date);
+    await reviews.getByRole('button', { name: r.complaint }).click();
+    await expect(reviews.locator('blockquote')).toHaveText(`“${r.quote}”`);
+    await expect(reviews.getByRole('link')).toHaveAttribute('href', /^https:\/\/apps\.apple\.com\/us\/app\/id\d+/);
+    await expect(reviews).toContainText(r.date);
+    await expect(reviews).toContainText(r.title);
   }
   await expect(page.getByText('in open beta')).toBeVisible();
   expect(await page.locator('.ln-wall img[alt$="logo"]').count()).toBeGreaterThan(5);
@@ -93,7 +96,42 @@ test('a phone gets the phone’s screens and no sideways scroll', async ({ page 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test('every review’s picture is in its screen', () => {
-  const snaps = JSON.parse(readFileSync('public/landing/desktop.json', 'utf8')) as { scenes: Record<string, string> };
-  for (const r of REVIEWS) for (const [, attr, value] of r.on.matchAll(/\[([\w-]+)[*^]?="([^"]+)"/g)) expect(snaps.scenes[r.scene], r.title).toContain(attr === 'class' ? value : `${attr}="${value}`);
+test('each review has its own clip; they go on by themselves until one is picked, and can be paused', async ({ page }) => {
+  expect(REVIEWS.map(r => r.clip)).toEqual(CLIPS.map(c => c.id));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  const reviews = page.locator('.ln-rv');
+  await reviews.scrollIntoViewIfNeeded();
+  await expect(reviews.locator('.ln-cursor')).toBeAttached();
+  await expect(reviews.getByRole('button', { name: REVIEWS[1].complaint })).toHaveAttribute('aria-pressed', 'true', { timeout: 12_000 });
+  await reviews.getByRole('button', { name: REVIEWS[3].complaint }).click();
+  await reviews.getByRole('button', { name: 'Pause the clips' }).click();
+  const bar = () => reviews.locator('[aria-pressed=true] b').evaluate(e => e.style.transform);
+  await page.waitForTimeout(150);
+  const was = await bar(); await page.waitForTimeout(500);
+  expect(await bar()).toBe(was);
+});
+
+test('the top bar changes colour at the field’s edge, going in and coming out', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  const edge = (end: boolean) => page.evaluate(e => { const st = document.querySelector<HTMLElement>('.ln-story')!, top = st.getBoundingClientRect().top + scrollY; window.scrollTo(0, (e ? top + st.offsetHeight : top) - 30); }, end);
+  const clip = (sel: string) => page.locator(sel).evaluate(e => (e as HTMLElement).style.clipPath);
+  await expect(page.locator('.ln-story .ln-cursor')).toHaveCount(1, { timeout: 15_000 }).catch(() => {});
+  await edge(false);
+  await expect.poll(() => clip('.ln-nav-field')).toMatch(/^inset\((29|30)(\.\d+)?px 0(px)? 0px(?: 0(px)?)?\)$/);
+  await expect.poll(() => clip('header.ln-nav')).toMatch(/inset\(0px 0px 3[5-7]/);
+  await edge(true);
+  await expect.poll(() => clip('header.ln-nav')).toMatch(/inset\((29|30)(\.\d+)?px 0px 0px/);
+});
+
+test('the whole window is on the screen during the story, on a short one too', async ({ page }) => {
+  for (const size of [{ width: 1440, height: 900 }, { width: 1280, height: 640 }, { width: 390, height: 780 }]) {
+    await page.setViewportSize(size);
+    await page.goto('/');
+    await expect(page.locator('.ln-story')).toBeAttached();
+    await at(page, 1, 0.3);
+    const w = page.locator('.ln-story .ln-window');
+    await expect.poll(async () => { const b = (await w.boundingBox())!; return b.x >= 0 && b.y >= 60 && b.x + b.width <= size.width && b.y + b.height <= size.height; }, { message: JSON.stringify(size) }).toBe(true);
+  }
 });

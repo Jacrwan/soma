@@ -9,6 +9,11 @@ still needed.
 
 ---
 
+## 2026-12-04: Landing page, after the owner's first look
+
+- The top bar is drawn twice and cut at the coloured field's edge (`Nav.tsx`), so going into and out of the story has no jump. The story's window is whole at every size, and each step starts on the whole screen before going in close.
+- The video at the top is gone. Reviews are one at a time with a playing clip (`CLIPS` in `stage/steps.ts`, `Reviews` in `Stage.tsx`), picked from a row of complaints; pause button.
+
 ## 2026-12-04: New landing page (branch `landing-page`)
 
 - `src/components/Landing/`: one window plays Soma's own screens as the page scrolls, with a cursor that moves, presses, types and drags (`stage/Player.ts`, `steps.ts`). The screens are the demo's markup and styles, captured by `scripts/landing-snap.mjs` into `public/landing/*.json`: **run it again (with `npm run demo` up) after the app's look changes.**

@@ -4,7 +4,7 @@ import { useRef, type ReactNode } from 'react';
  * A button that leans toward the cursor, with light that follows it. Mouse
  * only, and not for people who asked for less motion.
  */
-export default function Magnet({ href, className = '', pull = 0.28, children }: { href: string; className?: string; pull?: number; children: ReactNode }) {
+export default function Magnet({ href, className = '', pull = 0.28, skip = false, children }: { href: string; className?: string; pull?: number; /** A copy: not for the keyboard. */ skip?: boolean; children: ReactNode }) {
   const el = useRef<HTMLAnchorElement>(null);
   const move = (e: React.PointerEvent) => {
     const a = el.current; if (!a || e.pointerType !== 'mouse') return;
@@ -16,5 +16,5 @@ export default function Magnet({ href, className = '', pull = 0.28, children }: 
   };
   const leave = () => { el.current?.style.setProperty('--dx', '0px'); el.current?.style.setProperty('--dy', '0px'); };
   // The ring around it feels the cursor before it arrives.
-  return <span className="ln-magnet" onPointerMove={move} onPointerLeave={leave}><a ref={el} href={href} className={`ln-btn ${className}`}><span>{children}</span></a></span>;
+  return <span className="ln-magnet" onPointerMove={move} onPointerLeave={leave}><a ref={el} href={href} tabIndex={skip ? -1 : undefined} className={`ln-btn ${className}`}><span>{children}</span></a></span>;
 }

@@ -1,11 +1,11 @@
 import { useEffect } from 'react';
-import { Star } from 'lucide-react';
 import { MONTHLY_PRICE, SEMESTER_PER_MONTH, SEMESTER_PRICE, TRIAL_DAYS } from '../../lib/pricing';
 import { UNIVERSITY_LOGOS } from './universityWall';
 import { FAQ } from './faq';
-import { READ_ON, REVIEWS } from './reviews';
+import { READ_ON } from './reviews';
 import Magnet from './Magnet';
-import { Crop, HeroWindow, Story } from './stage/Stage';
+import { Reviews, Story } from './stage/Stage';
+import Nav from './Nav';
 import './Landing.css';
 
 /**
@@ -29,11 +29,7 @@ export default function LandingPage() {
   return (
     <div className="ln">
       <a href="#main" className="ln-skip">Skip to the page</a>
-      <header className="ln-nav">
-        <a href="/" className="ln-word">soma</a>
-        <nav aria-label="Page"><a href="#how">How it works</a><a href="#others">Other planners</a><a href="/pricing">Pricing</a><a href="#faq">Questions</a></nav>
-        <div><a href="/login" className="ln-login">Log in</a><Magnet href="/signup" className="ln-small" pull={0.18}>Get started</Magnet></div>
-      </header>
+      <Nav />
 
       <main id="main">
         <section className="ln-hero">
@@ -45,7 +41,6 @@ export default function LandingPage() {
               <p className="ln-fine">Open beta. Free to use, no card to sign up.</p>
             </div>
           </div>
-          <HeroWindow />
         </section>
 
         <section className="ln-wall" aria-label="Universities whose students use Soma">
@@ -64,22 +59,7 @@ export default function LandingPage() {
             <h2>We read the bad reviews</h2>
             <p>Of other planners, so this one wouldn’t earn them. Here is some of what people wrote, word for word, and what Soma does instead.</p>
           </div>
-          <ol className="ln-reviews">
-            {REVIEWS.map(r => <li key={r.quote}>
-              <figure className="ln-quote">
-                <blockquote>“{r.quote}”</blockquote>
-                <figcaption>
-                  <span className="ln-stars" role="img" aria-label={`${r.stars} of 5 stars`}>{[1, 2, 3, 4, 5].map(n => <Star key={n} size={14} fill={n <= r.stars ? 'currentColor' : 'none'} aria-hidden="true" />)}</span>
-                  <span><a href={r.where} target="_blank" rel="noopener noreferrer">{r.app} on the App Store</a>, {r.date}</span>
-                </figcaption>
-              </figure>
-              <div className="ln-answer">
-                <Crop scene={r.scene} on={r.on} over={r.over} height={r.height} />
-                <h3>{r.title}</h3>
-                <p>{r.answer}</p>
-              </div>
-            </li>)}
-          </ol>
+          <Reviews />
           <p className="ln-fine ln-others-note">Quoted word for word from public App Store reviews read on {READ_ON}; some are parts of a longer sentence. Each is one person’s experience, apps change, and plenty of people like these ones. Names belong to their owners, who have nothing to do with Soma.</p>
         </section>
 
@@ -97,7 +77,7 @@ export default function LandingPage() {
           <div>{FAQ.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}</div>
         </section>
 
-        <section className="ln-end">
+        <section className="ln-end" data-field="">
           <h2>Sit down and start.</h2>
           <p>Connect Canvas once. The plan is there every day after.</p>
           <Magnet href="/signup" className="ln-on-color" pull={0.34}>Get started for free</Magnet>
