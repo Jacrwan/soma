@@ -60,7 +60,7 @@ test('the tour walks through every page and spotlights each one', async ({ page 
 
   // Each page's stop is lit, on that page's own part or its sidebar item.
   const byTitle = Object.fromEntries(seen.map(s => [s.title, s]));
-  for (const title of ['Today’s plan', 'Ask Soma', 'Brain dump', 'Due soon', 'Make it yours', 'Everything that’s due', 'Tasks schedule themselves', 'Grades', 'Documents', 'Calendar', 'The full Soma chat', 'Insights', 'Settings']) {
+  for (const title of ['Today’s plan', 'Ask Soma', 'Your day at a glance', 'Brain dump', 'Due soon', 'Make it yours', 'Everything that’s due', 'Tasks schedule themselves', 'Grades', 'Documents', 'Calendar', 'The full Soma chat', 'Insights', 'Settings']) {
     expect(byTitle[title], title).toBeTruthy();
     expect(byTitle[title].lit, `${title} is spotlit`).toBe(true);
   }

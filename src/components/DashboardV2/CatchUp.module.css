@@ -1,4 +1,4 @@
-/* The yesterday card and Catch-Up’s plan (CatchUp.tsx), around the morning brief. */
+/* Yesterday’s row and Catch-Up’s plan (CatchUp.tsx), in today’s plan. */
 .card {
   margin: 22px 0 6px;
   padding: 18px 20px;
@@ -110,13 +110,6 @@
   color: var(--text-secondary);
 }
 
-.alts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
-}
-
 .actions {
   display: flex;
   flex-wrap: wrap;
@@ -168,3 +161,9 @@
   background: color-mix(in oklch, var(--success), var(--bg) 88%);
   font-size: 13px;
 }
+
+.yesterday{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:10px;padding:10px 12px 0;border-top:1px solid var(--border);font-size:13px;color:var(--text-secondary)}
+.yesterday>span{min-width:76px;font-size:12px}
+.yesterday>p{flex:1 1 240px;margin:0;line-height:1.45;overflow-wrap:anywhere}
+.yesterday>div{display:flex;flex-wrap:wrap;gap:6px}
+.yesterdayDone{margin:10px 0 0;padding:10px 12px 0;border-top:1px solid var(--border);font-size:13px;color:var(--text-secondary)}

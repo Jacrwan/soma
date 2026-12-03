@@ -9,6 +9,45 @@ still needed.
 
 ---
 
+## 2026-12-02 (The plan's header is the preview; part 2 of the redesign)
+
+- **Why:** the owner found the dashboard messy and disliked the top block, and
+  wants to see what changed and why. Approved mockup, "looks good as is".
+- **What:**
+  - The morning brief and the From yesterday card are gone from above the plan,
+    and so are the two move notices on it ("Moved 2 blocks", "blocks need you").
+  - Header of today's plan (`PlanPreview.tsx`, `src/lib/planPreview.ts`; no AI):
+    what's due and what Soma moved, in sentences grouped by cause and naming the
+    blocks, on the first look of the day in a browser; one line after ("2 due ·
+    1 change"). Work that doesn't fit before it's due is said every visit.
+  - "See why" opens the last two days' changes in place: from, to, both reasons,
+    Undo. Old spots show on the timeline only while it's open. With one or two
+    moves the block has a note too; with three or more only the header does.
+    Moves the student accepted are in the list but not the sentences.
+  - Undo: per move. Ahead of the old time it goes back, pinned; today's reclaim
+    and overrun moves go back all day (as the old notice did), one at a time.
+  - A stuck block asks on the block: "Shorten to N min" (the part no event
+    covers, if it's at least the smallest piece) or "Change time", and "Keep".
+    One at a time today; the rest wait in the list with "Keep it".
+  - Yesterday is the last row of today's plan: "Finished" or "Add N min", saved
+    in one tap. With the planned time put in, Add is one smallest piece. It
+    follows scheduler runs, so it doesn't offer a time just filled.
+  - Catch up and Plan my day are with the plan's buttons; Catch-Up's plan opens
+    under the header. Canvas announcements are on Deadlines only.
+  - Bug fixed: dismissing a stuck entry refreshed the list before the account's
+    copy was updated, so it looked like nothing happened (`setMoveStatus`).
+- **Unchanged:** the offer when time opens up (waits while a block is asking),
+  Tasks' What changed, chat's Accept, due cards (part 3).
+- **Where:** `DashboardV2/{PlanPreview,AheadNote,CatchUp,DashboardV2,LiveDashboard}.tsx`,
+  `src/lib/{planPreview,catchUp,brief,moveLog}.ts`, `Onboarding/Walkthrough.tsx`.
+  Removed: `AgentBrief`, `MoveNote`.
+- **Tests:** plan-preview.spec.ts (new). Rewritten for the new places:
+  catch-up-dashboard, soma-agent, reclaim-ui, move-reasons, calendar-clash,
+  tasks-page, walkthrough. Removed: hiding and showing the brief (brain-dump,
+  soma-agent). Full run: 985 passed, none failed (the tour's wording came after;
+  walkthrough.spec.ts rerun).
+- **Setup:** none. Branch `plan-header-preview`, on `real-move-reasons`; not on master.
+
 ## 2026-12-02 (Real reasons for moves; part 1 of the plan-header redesign)
 
 - **Why:** the owner: "it's still important to show what has actually changed

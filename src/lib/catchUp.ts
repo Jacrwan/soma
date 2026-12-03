@@ -348,6 +348,8 @@ export type YesterdayRow = {
   /** Minutes left of what was planned; 0 when the planned time was put in. */
   rest: number;
   today?: string; tomorrow?: string; time: string; day: number;
+  /** What "Add time" adds, and where: what's left, or one smallest piece when the planned time was put in. */
+  add?: { minutes: number; day: number; time: string };
 };
 
 /**
@@ -372,9 +374,12 @@ export function buildYesterday(snapshot: Snapshot, origin: Date, settings: SomaS
     const planned = list.reduce((n, x) => n + x.minutes, 0) || snapshot.todos.find(t => t.id === b.todoId)?.estimatedMinutes || 60;
     // Never a made-up "last 20 min": with the planned time put in, nothing is scheduled.
     const rest = planned - did >= 15 ? Math.round((planned - did) / 5) * 5 : 0;
-    const today = rest ? take(slots[0], rest) ?? undefined : undefined, tomorrow = rest ? take(slots[1], rest) ?? undefined : undefined;
+    const today = rest ? take(slots[0], rest) ?? undefined : undefined, tomorrow = rest && !today ? take(slots[1], rest) ?? undefined : undefined;
+    const more = Math.max(15, settings.chunks?.min ?? 30);
+    const extra: [number, string | null] = rest ? [today ? 0 : 1, today ?? tomorrow ?? null] : (t => t ? [0, t] : [1, take(slots[1], more)])(take(slots[0], more));
+    const add = extra[1] ? { minutes: rest || more, day: extra[0], time: extra[1] } : undefined;
     const tasks = list.filter((x, i) => list.findIndex(y => y.todoId === x.todoId) === i);
-    return { key: `y:${b.id}`, keys: list.map(x => `y:${x.id}`), blocks: tasks.map(x => ({ id: x.id, base: { day: x.day, time: x.time } })), title: b.title, subject: b.subject, color: b.color, did, planned, rest, today, tomorrow, time: today ?? tomorrow ?? '', day: today ? 0 : 1 };
+    return { key: `y:${b.id}`, keys: list.map(x => `y:${x.id}`), blocks: tasks.map(x => ({ id: x.id, base: { day: x.day, time: x.time } })), title: b.title, subject: b.subject, color: b.color, did, planned, rest, today, tomorrow, time: today ?? tomorrow ?? '', day: today ? 0 : 1, ...(add ? { add } : {}) };
   });
 }
 

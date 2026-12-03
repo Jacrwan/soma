@@ -532,3 +532,26 @@
 .block[data-dragging]{opacity:.45}
 [data-drop-over]{outline:2px dashed var(--accent);outline-offset:2px}
 .dragLabel{position:fixed;z-index:50;pointer-events:none;padding:5px 9px;border-radius:6px;background:var(--text-primary);color:var(--bg);font-size:12px;white-space:nowrap;box-shadow:0 4px 14px oklch(0% 0 0 / .18)}
+
+/* The preview in today's plan (PlanPreview.tsx), old spots, notes and the one decision on a block. */
+.preview2{margin:6px 0 14px;max-width:72ch}
+.preview2 p{margin:0;font-size:14px;line-height:1.55;color:var(--text-primary);overflow-wrap:anywhere}
+.preview2 p+p{margin-top:2px}
+.preview2 p.previewSoft{color:var(--text-secondary)}
+.preview2 p.previewRisk{color:var(--text-primary);font-weight:600}
+.page .previewWhy{min-height:24px;padding:0 2px;border:0;background:none;color:var(--accent);font:inherit;font-weight:500;cursor:pointer}
+.page .previewWhy:hover{text-decoration:underline}
+.previewList{margin-top:10px;padding:4px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg-secondary)}
+.previewList ul{list-style:none;margin:0;padding:0}
+.previewList li{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:9px 0;font-size:13px;line-height:1.45;font-variant-numeric:tabular-nums}
+.previewList li+li{border-top:1px solid var(--border)}
+.previewList li>span{min-width:0;overflow-wrap:anywhere}
+.previewList small{display:block;font-size:12px;color:var(--text-secondary)}
+.previewList li>button{flex:none}
+.previewList em{flex:none;font-style:normal;font-size:12px;color:var(--text-secondary)}
+.movedNote{display:block;margin-top:2px;font-size:11px;line-height:1.4;color:var(--text-secondary)}
+.oldSpot{display:flex;gap:12px;margin:0;padding:6px 12px;border:1px dashed var(--border);border-radius:8px;font-size:12px;color:var(--text-secondary);font-variant-numeric:tabular-nums}
+.oldSpot span{min-width:76px}
+.blockAsk{flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;margin-top:4px;padding-top:8px;border-top:1px solid var(--border)}
+.blockAsk p{margin:0;flex:1 1 220px;font-size:12px;line-height:1.45;color:var(--text-primary)}
+.blockAsk span{display:flex;flex-wrap:wrap;gap:6px}

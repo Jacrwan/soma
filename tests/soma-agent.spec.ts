@@ -127,7 +127,8 @@ test('a reply with actions shows cards that open the student\'s own mail and cal
   expect((await download).suggestedFilename()).toBe('CS 170 Midterm 1.ics');
 });
 
-test('the brief shows what is due, changed and slipped, with no AI call until Plan my day', async ({ page }) => {
+// The morning brief is in the plan's header now (2026-12-02, plan-preview.spec.ts); Plan my day sits with the plan's buttons.
+test('Plan my day takes what is due and what slipped to the AI, with no AI call until pressed', async ({ page }) => {
   await setup(page, { todos: [
     { id: 'hw', user_id: account.id, text: 'Homework 6', subject_id: 'cs', status: 'nothing', date: today, due_date: today, kind: 'homework' },
     { id: 'lab', user_id: account.id, text: 'Lab 7', subject_id: 'cs', status: 'nothing', date: plus(1), due_date: plus(1), kind: 'lab' },
@@ -138,46 +139,28 @@ test('the brief shows what is due, changed and slipped, with no AI call until Pl
   let chatCalls = 0;
   page.on('request', r => { if (r.url().includes('/api/chat')) chatCalls++; });
   await page.goto('/dashboard');
-
-  const brief = page.getByRole('region', { name: /Here’s your day/ });
-  await expect(brief).toContainText('Due today');
-  await expect(brief).toContainText('Homework 6 (CS 170)');
-  await expect(brief).toContainText('Due tomorrow');
-  await expect(brief).toContainText('Lab 7 (CS 170)');
-  await expect(brief).toContainText('Didn’t happen yesterday');
-  await expect(brief).toContainText('Read chapter 9');
-  await expect(brief).not.toContainText('Finished thing');
-  // Free: the brief is worked out in the browser.
-  await page.waitForTimeout(500);
+  await expect(page.getByRole('region', { name: 'Today at a glance' })).toContainText('Homework 6');
+  const button = page.getByRole('button', { name: 'Plan my day' });
+  await expect(button).toBeVisible();
+  await page.waitForTimeout(2000);
   expect(chatCalls).toBe(0);
-
-  await brief.getByRole('button', { name: 'Plan my day' }).click();
+  await button.click();
   await expect(page).toHaveURL(/\/ai$/);
   await expect(page.getByText('Here is your day.')).toBeVisible();
   const asked = (sent[0].messages as { content: string }[]).at(-1)!.content;
   expect(asked).toContain('Plan my day.');
   expect(asked).toContain('Due today: Homework 6 (CS 170).');
   expect(asked).toContain("Didn't happen yesterday: Read chapter 9 (CS 170).");
+  expect(asked).not.toContain('Finished thing');
 });
 
-test('the brief can be hidden for the day, and shows nothing when there is nothing to say', async ({ page }) => {
-  await setup(page, { todos: [{ id: 'hw', user_id: account.id, text: 'Homework 6', subject_id: 'cs', status: 'nothing', date: today, due_date: today, kind: 'homework' }] });
-  await page.goto('/dashboard');
-  const brief = page.getByRole('region', { name: /Here’s your day/ });
-  await expect(brief).toBeVisible();
-  await brief.getByRole('button', { name: 'Hide today’s brief' }).click();
-  await expect(brief).toHaveCount(0);
-  await page.reload();
-  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-  await expect(page.getByRole('region', { name: /Here’s your day/ })).toHaveCount(0);
-});
-
-test('nothing due, changed or slipped: no brief', async ({ page }) => {
+test('nothing due, changed or slipped: no Plan my day', async ({ page }) => {
   await setup(page);
   await page.goto('/dashboard');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await page.waitForTimeout(1800);
-  await expect(page.getByRole('region', { name: /Here’s your day/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Plan my day' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Today at a glance' })).toContainText('Nothing due today.');
 });
 
 test('drafts asked for on the dashboard are noted there and kept for the AI page', async ({ page }) => {

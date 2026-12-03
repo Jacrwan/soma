@@ -7,7 +7,7 @@ import { test, expect, type Page } from '@playwright/test';
  * has to be picked when the words don't name one). "When" is the day's
  * calendar, with a marker for the line that can be tapped into open time. The list is saved to the account (brain_dump_items), so every device
  * shows the same one; before that table exists it stays in the browser. Also:
- * a hidden morning brief can be brought back.
+ * (a hidden morning brief: gone with the brief, 2026-12-02).
  */
 
 const account = { id: '11111111-1111-4111-8111-111111111111', email: 'student@example.com', aud: 'authenticated', role: 'authenticated', created_at: '2025-01-01T00:00:00Z', app_metadata: {}, user_metadata: {} };
@@ -147,22 +147,6 @@ test('brain dump: Add to your plan can be cancelled, and can add with no set tim
   expect(todo.date).toBe(dateOf(0));
   expect(state.tables.todo_sessions.filter(x => x.todo_id === todo.id)).toHaveLength(0);
   await expect(dump.getByRole('listitem')).toHaveCount(0);
-});
-
-test('a hidden morning brief can be brought back with "Show today’s brief"', async ({ page }) => {
-  const missed = { id: 'lab', user_id: account.id, text: 'Lab 7 report', subject_id: 'math', status: 'nothing', date: dateOf(-1), estimated_minutes: 60 };
-  await setup(page, { todos: [missed], todo_sessions: [{ id: 'lab-slot', user_id: account.id, todo_id: 'lab', date: dateOf(-1), start_time: at(-1, '15:00'), end_time: at(-1, '16:00') }] });
-  await page.goto('/dashboard');
-  const brief = page.getByRole('region', { name: 'Good morning. Here’s your day.' });
-  await brief.getByRole('button', { name: 'Hide today’s brief' }).click();
-  await expect(brief).toHaveCount(0);
-  await page.reload();
-  await expect(page.getByRole('button', { name: 'Show today’s brief' })).toBeVisible();
-  await expect(brief).toHaveCount(0);
-  await page.getByRole('button', { name: 'Show today’s brief' }).click();
-  await expect(brief.getByRole('button', { name: 'Plan my day' })).toBeVisible();
-  await page.reload();
-  await expect(brief).toBeVisible();
 });
 
 test('brain dump: the list is the account’s, so another device shows the same lines and removals', async ({ browser }) => {

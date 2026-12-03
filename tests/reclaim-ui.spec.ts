@@ -4,8 +4,7 @@ import { setup, at, type Row } from './event-day';
 // UI review 2026-11-10: the reclaim said "Moved 2 blocks that hadn't been
 // started." above the page for eight seconds, with no names and no way back;
 // Compare showed two full lists with the moved rows a shade darker. Now the
-// note sits on today's plan, names each move, has Undo, and stays until
-// dismissed; Compare lists only what changed.
+// plan's header names each move and why, with Undo in its list; Compare lists only what changed.
 
 const user = '11111111-1111-4111-8111-111111111111';
 const today = at('09:00').slice(0, 10);
@@ -20,17 +19,17 @@ const sessionStart = (db: Record<string, Row[]>) => new Date(String(db.todo_sess
 
 test('the move is named on today\'s plan, and Undo puts the block back for the rest of the day', async ({ page }) => {
   const db = await setup(page, () => ({ reply: 'ok' }), missedReading);
-  const note = page.getByRole('status').filter({ hasText: 'you hadn’t started' });
-  await expect(note).toContainText('Moved a block you hadn’t started');
-  await expect(note).toContainText('Physics reading: 6.2–6.4');
+  await expect(page.getByRole('region', { name: 'Today at a glance' })).toContainText('Physics reading: 6.2–6.4 moved to 1:00 PM: you hadn’t started it.');
+  await page.getByRole('button', { name: 'See why' }).click();
+  const note = page.getByRole('region', { name: 'What changed' });
   await expect(note).toContainText(/9:00 AM\s*→\s*to\s*1:00 PM|9:00 AM → 1:00 PM/);
   await expect.poll(() => sessionStart(db).getHours()).toBe(13);
   // Still there well after the old eight seconds.
   await page.clock.runFor(30_000);
   await expect(note).toBeVisible();
 
-  await note.getByRole('button', { name: 'Undo' }).click();
-  await expect(note).toHaveCount(0);
+  await note.getByRole('button', { name: /^Undo/ }).click();
+  await expect(note).toContainText('Undone');
   await expect.poll(() => sessionStart(db).getHours()).toBe(9);
   // The reclaim leaves it alone afterwards, even minutes later.
   for (let i = 0; i < 3; i++) await page.clock.runFor(61_000);
@@ -43,7 +42,7 @@ test('the move is named on today\'s plan, and Undo puts the block back for the r
 // adding a section.
 test('Compare splits today\'s plan: now on the left, the earlier version beside it', async ({ page }) => {
   await setup(page, () => ({ reply: 'ok' }), missedReading);
-  await expect(page.getByRole('status').filter({ hasText: 'you hadn’t started' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Today at a glance' })).toContainText('you hadn’t started it');
   await page.getByRole('button', { name: 'Compare', exact: true }).click();
   const earlier = page.getByLabel('Compare today’s plan');
   await expect(earlier.getByLabel('Earlier')).toHaveValue(/^original:/);

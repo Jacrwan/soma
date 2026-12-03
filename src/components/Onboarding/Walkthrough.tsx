@@ -13,7 +13,7 @@ import styles from './Walkthrough.module.css';
  * looking for a few seconds. If the element hasn't shown by then it spotlights
  * the stop's fallback (usually that page's sidebar item) and keeps looking, so
  * a page that finishes loading late still gets its own spotlight. An optional
- * stop is about a part the student can hide (a dashboard widget, the brief):
+ * stop is about a part the student can hide (a dashboard widget, the preview):
  * when it isn't there the tour moves on past it. Anything else with nothing
  * to point at shows its card in the centre.
  */
@@ -74,9 +74,9 @@ export const STOPS: Stop[] = [
   {
     section: 'Dashboard',
     route: '/dashboard',
-    title: 'Today’s brief',
-    body: 'Each morning: what’s due, what changed overnight and anything that slipped yesterday. Plan my day hands it to Soma to plan. When something slipped, Catch up offers a plan to fit it back in, ready to accept in one tap.',
-    find: () => q('section[aria-labelledby="agent-brief"]'),
+    title: 'Your day at a glance',
+    body: 'At the top of today’s plan: what’s due, and what Soma moved. See why opens every change with its reason and Undo. Plan my day hands the day to Soma, and when something slipped, Catch up offers a plan to fit it back in.',
+    find: () => q('[aria-label="Today at a glance"]'),
     optional: true,
   },
   {

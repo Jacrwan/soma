@@ -86,8 +86,9 @@ export async function listMoves(userId: string): Promise<MoveEntry[]> {
 
 export async function setMoveStatus(userId: string, id: string, status: MoveEntry['status']) {
   writeLocal(userId, readLocal(userId).map(e => e.id === id ? { ...e, status } : e));
-  window.dispatchEvent(new Event(MOVES_CHANGED));
   try { await supabase.from('block_moves').update({ status }).eq('id', id).eq('user_id', userId); } catch { /* this browser has it */ }
+  // After the account's copy has it: lists read that first, and showed the old status.
+  window.dispatchEvent(new Event(MOVES_CHANGED));
 }
 
 /** "Mon 4:00 PM" for a moment. */

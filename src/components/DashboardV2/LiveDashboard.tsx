@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import AgentBrief from './AgentBrief';
 import CatchUp from './CatchUp';
 import BrainDump, { type DumpPlanner } from './BrainDump';
 import TaskDetail, { type TaskDetailTarget } from '../Tasks/TaskDetail';
@@ -19,11 +18,12 @@ import { listDocuments } from '../../lib/documents';
 import { askSoma, applyProposal, applyAll, dismissProposal, type ApplyOptions } from '../../lib/assistant';
 import { pinBlock, pinKey, pinnedKeys } from '../../lib/pinnedBlocks';
 import { loadDayVersions, loadKept, pushVersion, saveDayVersions, saveKept, type DayVersion } from '../../lib/dayVersions';
-import MoveNote, { AheadNote, type MovedBlock } from './MoveNote';
-import { logMoves } from '../../lib/moveLog';
+import AheadNote from './AheadNote';
+import PlanPreview, { BlockAsk, PlanMyDay, useMoves } from './PlanPreview';
+import { canUndo, changesToday, firstLook, markLooked, moveOf, noteOf, oldSpots, shortenTo, stuckReason } from '../../lib/planPreview';
+import { logMoves, setMoveStatus, undoMove, type MoveEntry } from '../../lib/moveLog';
 import { GRACE_MIN } from '../../lib/dayReclaim';
 import { overrunReason, reclaimReason } from '../../lib/moveReasons';
-import WhatChanged from './WhatChanged';
 import { pullMarks, watchMarks } from '../../lib/userMarks';
 import { focusEndMinutes, nowMinutes, overrunToday, planToday, reclaimWindowEnd, toVersionBlocks } from '../../lib/reclaimToday';
 import { spanMinutes } from '../../lib/clockRange';
@@ -165,9 +165,13 @@ export default function LiveDashboard({userId}:{userId:string}) {
  const [compareOn,setCompareOn]=useState(false);
  const [compareId,setCompareId]=useState('');
  // What the reclaim last moved, kept on today's plan until dismissed or undone.
- const [moveNote,setMoveNote]=useState<{reason:'reclaim'|'overrun';moves:MovedBlock[]}|null>(null);
+ const {moves:changed,needs}=useMoves(userId);
+ const [whyOpen,setWhyOpen]=useState(false);
+ const [fullPreview]=useState(()=>firstLook(userId));
+ useEffect(()=>{if(snapshot)markLooked(userId);},[userId,snapshot]);
  // What the task scheduler last moved, and how many tasks don't fit before they're due.
- const [taskNote,setTaskNote]=useState<{moves:MovedBlock[];atRisk:number;atRiskTitles:string[]}|null>(null);
+ // Work that doesn't fit before it's due, by name.
+ const [atRisk,setAtRisk]=useState<string[]>([]);
  const [ahead,setAhead]=useState<AheadOffer|null>(null);
  // Task details open (Tasks/TaskDetail.tsx), and the brain dump waiting to hear whether it was saved.
  const [detail,setDetail]=useState<TaskDetailTarget|null>(null);
@@ -229,11 +233,7 @@ export default function LiveDashboard({userId}:{userId:string}) {
   if(delay<=0)void go();else scheduleTimer.current=window.setTimeout(()=>void go(),delay);
  },[userId]);
  const showResult=useCallback((result:RescheduleResult)=>{
-   const day=(d:Date)=>d.toLocaleDateString(undefined,{weekday:'short'});
-   const clock=(d:Date)=>`${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
-   const moves:MovedBlock[]=result.moved.map((m,i)=>({id:`${m.todoId}-${i}`,todoId:m.todoId,title:m.title,from:m.from ? clock(m.from) : '',to:clock(m.to),fromLabel:m.from ? `${day(m.from)} ${formatClock(clock(m.from))}` : 'new',toLabel:`${day(m.to)} ${formatClock(clock(m.to))}`}));
-   const atRisk=Object.keys(result.atRisk).length;
-   if(moves.length || atRisk)setTaskNote({moves,atRisk,atRiskTitles:result.atRiskTitles ?? []});else setTaskNote(n=>n && null);
+   setAtRisk(result.atRiskTitles ?? []);
    if(result.ahead)setAhead(result.ahead);
    const changed=!!(result.moved.length || result.created || result.removed);
    if(changed)void reload().catch(()=>{});
@@ -321,7 +321,7 @@ export default function LiveDashboard({userId}:{userId:string}) {
  const reclaimOpts=()=>{const date=localDate(origin);if(stuck.current.date!==date)stuck.current={date,ids:new Set()};for(const id of loadKept(userId,date))stuck.current.ids.add(id);return {activeId:focusId(),pins:pinnedKeys(userId,snapshot?.sessions),date,stuck:stuck.current.ids};};
  async function applyMoves(fresh:Snapshot,result:{moved:{id:string;to:string}[];blocks:{id:string;time:string}[];traded?:string[]},reason:'reclaim'|'overrun',completedId?:string|number):Promise<boolean>{
   if(fresh.calendarError)throw new Error('Calendar could not be fully loaded. Retry before moving study blocks.');
-  const moves:MovedBlock[]=[],movedAt=nowMinutes();
+  const moves:{id:string;todoId?:string;title:string;from:string;to:string}[]=[],movedAt=nowMinutes();
   // Every move passes the placement rules (placementRules.ts) first. One that
   // doesn't is not made and goes to What changed as "needs you". If its old
   // time is still ahead, another block may have been given it, so nothing in
@@ -357,7 +357,6 @@ export default function LiveDashboard({userId}:{userId:string}) {
   const list=pushVersion(loadDayVersions(userId,date),{at:new Date().toISOString(),reason,blocks:toVersionBlocks(after.blocks)});
   saveDayVersions(userId,date,list);
   setVersions(list);
-  setMoveNote({reason,moves});
   // What changed (moveLog.ts): kept past a reload, on every device.
   const iso=(t:string,end=false)=>{if(!t)return '';const [a,z]=rangeOf(t);const d=new Date(origin);d.setHours(0,end ? z : a,0,0);return d.toISOString();};
   const late=completedId!=null ? fresh.blocks.find(b=>String(b.id)===String(completedId))?.title : undefined;
@@ -366,30 +365,35 @@ export default function LiveDashboard({userId}:{userId:string}) {
   void logMoves(userId,moves.filter(m=>m.to && !(completedId!=null && m.id===String(completedId))).map(m=>({title:m.title,todoId:m.todoId,sessionId:fresh.blocks.find(b=>String(b.id)===m.id)?.sessionId,from:m.from ? {start:iso(m.from),end:iso(m.from,true)} : null,to:{start:iso(m.to),end:iso(m.to,true)},trigger:reason,status:'moved' as const,reason:reason==='overrun' ? overrunReason(late) : reclaimReason({id:m.id,endMin:m.from ? rangeOf(m.from)[1] : 0,fromTime:!!m.from},{nowMin:movedAt,grace:GRACE_MIN,missedTitles,traded:result.traded})})));
   return true;
  }
- /** Undo: the moved blocks go back to where they were, and stay there today. */
- async function undoMoves(){
-  if(!moveNote || writing.current || reclaimLock.current)return;
+ /**
+  * Undo one move (the list of changes). Ahead of its old time it goes back
+  * there, pinned (moveLog.ts). A block today's reclaim or an overrun moved goes
+  * back even once that time has passed, and stays there for the day.
+  */
+ async function undoChange(e:MoveEntry){
+  if(!canUndo(e,new Date()) || !e.from)throw new Error('Its old time has already passed.');
+  if(writing.current || reclaimLock.current)throw new Error('Please wait for the current save to finish.');
   writing.current=true;setBusy(true);setError('');
   try{
-   const fresh=await readPlan(userId,origin,rangeRef.current,7);
-   const date=localDate(origin),kept=loadKept(userId,date);
-   for(const move of moveNote.moves){
-    // A block placed from an unscheduled task gets a new id when it's saved.
-    const live=fresh.blocks.find(b=>b.day===0 && String(b.id)===move.id) ?? fresh.blocks.find(b=>b.day===0 && !!move.todoId && b.todoId===move.todoId && b.time===move.to);
-    if(!live)continue;
-    const minutes=move.from ? spanMinutes(...move.from.split('–') as [string,string]) : 0;
-    await savePlanBlock(userId,origin,{...live,time:move.from,minutes},fresh);
-    kept.add(String(live.id));kept.add(move.id);
+   if(+new Date(e.from.end)>Date.now())await undoMove(userId,e);
+   else{
+    const fresh=await readPlan(userId,origin,rangeRef.current,7);
+    const live=fresh.blocks.find(b=>b.day===0 && b.sessionId===e.sessionId);
+    if(!live)throw new Error('That block isn’t on today’s plan anymore.');
+    const hm=(iso:string)=>{const d=new Date(iso);return `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;};
+    const time=`${hm(e.from.start)}–${hm(e.from.end)}`;
+    await savePlanBlock(userId,origin,{...live,time,minutes:spanMinutes(...time.split('–') as [string,string])},fresh);
+    await setMoveStatus(userId,e.id,'undone');
    }
-   saveKept(userId,date,kept);
-   for(const id of kept)reclaimOpts().stuck.add(id);
+   // Today's reclaim leaves it where the student put it.
+   const date=localDate(origin),kept=loadKept(userId,date);
+   kept.add(e.sessionId!);saveKept(userId,date,kept);
+   reclaimOpts().stuck.add(e.sessionId!);
    const after=await readPlan(userId,origin,rangeRef.current,7);
    const list=pushVersion(loadDayVersions(userId,date),{at:new Date().toISOString(),reason:'undo',blocks:toVersionBlocks(after.blocks)});
    saveDayVersions(userId,date,list);setVersions(list);
-   setMoveNote(null);
    await reload();
-  }catch(e){setError(e instanceof Error ? e.message : 'Could not undo the move. Please retry.');}
-  finally{writing.current=false;setBusy(false);}
+  }finally{writing.current=false;setBusy(false);}
  }
  async function runReclaim(){
   // While a scheduler run is on or waiting, the plan on screen is about to change: check after it (showResult).
@@ -656,7 +660,23 @@ export default function LiveDashboard({userId}:{userId:string}) {
  })();
  const guessLength=(text:string,subjectId?:string)=>{const sb=snapshot.subjects.find(x=>x.id===subjectId);return sb ? planEstimate({key:'detail',title:text,subject:sb.name,subjectId:sb.id,color:'',due:''},snapshot.history).minutes : 60;};
  const pulseDays=Array.from({length:7},(_,i)=>snapshot.history.filter(h=>h.date===localDate(dateAt(origin,i-6))).reduce((n,h)=>n+Math.max(0,h.duration_seconds||0),0));
- return <><div className={styles.liveNotice} aria-live="polite">{error && <p role="alert">{error} <button disabled={busy} onClick={()=>{setError('');void reload().catch(e=>setError(e.message));}}>Refresh plan</button></p>}{snapshot.calendarError && <p role="alert">{snapshot.calendarError}</p>}{busy && <span>Saving your plan…</span>}</div><DashboardV2 key={localDate(origin)} runtime={{onEditingChange,initialConversation:memory.ui,onConversationChange:items=>{memory.ui=items;},blocks:[...blocks,...proposals],activeId:active?.id??null,timerActive:!!timer.activeSession,onSave:b=>save(b,b.state==='Proposal'),onState:change,onDismiss:id=>dismissProposal(userId,id),onStoppedAt:stoppedAt,onDelete:remove,onAcceptAll:acceptAll,planNotice:<><WhatChanged userId={userId}/>{ahead && <AheadNote title={ahead.title} opened={ahead.opened} from={ahead.from} start={ahead.start} end={ahead.end} busy={busy} onAccept={()=>{const offer=ahead;setAhead(null);void (async()=>{try{await acceptAhead(userId,offer);await reload();runSchedule(300);}catch(e){setError(e instanceof Error ? e.message : 'Could not move it.');}})();}} onDecline={()=>{declineAhead(userId);setAhead(null);}}/>}{moveNote && <MoveNote reason={moveNote.reason} moves={moveNote.moves} busy={busy} onUndo={()=>void undoMoves()} onDismiss={()=>setMoveNote(null)}/>}{taskNote && <MoveNote reason="tasks" moves={taskNote.moves} atRisk={taskNote.atRisk} atRiskTitles={taskNote.atRiskTitles} busy={busy} onTasks={()=>navigate('/tasks')} onDismiss={()=>setTaskNote(null)}/>}</>,compare:{shown:compareOn,toggle:()=>setCompareOn(v=>!v),panel:<DayCompare current={toVersionBlocks(snapshot.blocks)} versions={versions} selectedId={compareId || versions[0]?.id || ''} onSelect={setCompareId}/>},rangeStart,initialDay:picked?.day,onRange:setRangeStart,onPropose:propose,brief:<CatchUp key={localDate(origin)} userId={userId} origin={origin} onApply={applyBatch}>{(catchUp,worked)=><AgentBrief catchUp={catchUp} worked={worked}/>}</CatchUp>,dump:<BrainDump userId={userId} onPlan={planDump} onMakeTask={(text,courseId)=>new Promise<boolean>(resolve=>{detailDone.current=resolve;setDetail({seed:{title:text,...(courseId ? {subjectId:courseId} : {})}});})}/>,habits:<Habits/>,layout,onLayout:saveLayout,due:[...taskDues,...due.flatMap((raw):DueCard[]=>{
+ const todayChanges=changesToday(changed,new Date());
+ // With three or more, the header carries the reasons and the plan stays clear of notes.
+ const noted=todayChanges.filter(e=>e.from && e.to).length<3;
+ const liveMove=(b:PlanBlock)=>b.time ? moveOf(todayChanges,String(b.id),(()=>{const d=dateAt(origin,b.day);d.setHours(0,rangeOf(b.time)[0],0,0);return d;})()) : undefined;
+ // One decision at a time: the stuck block that comes first today.
+ const askNow=needs.filter(e=>e.sessionId && snapshot.blocks.some(b=>b.day===0 && b.sessionId===e.sessionId)).sort((a,b)=>(a.from?.start ?? '').localeCompare(b.from?.start ?? ''))[0];
+ const nextUp=snapshot.blocks.filter(b=>b.day===0 && !!b.time && !b.external && b.state==='Planned' && rangeOf(b.time)[0]>nowMinutes()).sort((a,b)=>a.time.localeCompare(b.time))[0];
+ return <CatchUp key={localDate(origin)} userId={userId} origin={origin} onApply={applyBatch}>{slots=><><div className={styles.liveNotice} aria-live="polite">{error && <p role="alert">{error} <button disabled={busy} onClick={()=>{setError('');void reload().catch(e=>setError(e.message));}}>Refresh plan</button></p>}{snapshot.calendarError && <p role="alert">{snapshot.calendarError}</p>}{busy && <span>Saving your plan…</span>}</div><DashboardV2 key={localDate(origin)} runtime={{onEditingChange,initialConversation:memory.ui,onConversationChange:items=>{memory.ui=items;},blocks:[...blocks,...proposals],activeId:active?.id??null,timerActive:!!timer.activeSession,onSave:b=>save(b,b.state==='Proposal'),onState:change,onDismiss:id=>dismissProposal(userId,id),onStoppedAt:stoppedAt,onDelete:remove,onAcceptAll:acceptAll,planNotice:<>{slots.panel}{ahead && !askNow && <AheadNote title={ahead.title} opened={ahead.opened} from={ahead.from} start={ahead.start} end={ahead.end} busy={busy} onAccept={()=>{const offer=ahead;setAhead(null);void (async()=>{try{await acceptAhead(userId,offer);await reload();runSchedule(300);}catch(e){setError(e instanceof Error ? e.message : 'Could not move it.');}})();}} onDecline={()=>{declineAhead(userId);setAhead(null);}}/>}</>,
+ preview:(today,tomorrow)=><PlanPreview full={fullPreview} due={today} tomorrow={tomorrow} moves={changed} needs={needs} atRisk={atRisk} next={nextUp && {title:nextUp.title,time:nextUp.time.split('–')[0]}} open={whyOpen} onOpen={setWhyOpen} onUndo={undoChange} onKeep={e=>void setMoveStatus(userId,e.id,'undone')} onTasks={()=>navigate('/tasks')}/>,
+ planTools:<>{slots.button}<PlanMyDay worked={slots.worked}/></>,yesterday:slots.yesterday,
+ oldSpots:whyOpen ? oldSpots(todayChanges,new Date()) : [],
+ blockNote:b=>{const e=noted ? liveMove(b) : undefined;return e && b.state==='Planned' && !(b.focusedSeconds??0) ? noteOf(e,new Date(),formatClock) : undefined;},
+ blockAsk:(b,edit)=>{const e=needs.find(x=>x.sessionId===String(b.id));if(!e || (b.day===0 && e!==askNow))return null;
+  const [a,z]=b.time ? rangeOf(b.time) : [0,0];
+  const cut=b.time ? shortenTo(a,z,snapshot.blocks.filter(x=>x.external && !x.manual && x.day===b.day && x.time && !skipped.has(eventKey(x.id,localDate(dateAt(origin,x.day))))).map(x=>rangeOf(x.time) as [number,number]),Math.max(15,storage.getSomaSettings().chunks?.min ?? 30)) : null;
+  return <BlockAsk reason={stuckReason(e.reason)} shorten={cut ? cut[1]-cut[0] : undefined} onShorten={cut ? ()=>void (async()=>{try{await save({...b,time:`${clockOf(cut[0])}–${clockOf(cut[1]%1440)}`,minutes:cut[1]-cut[0]},false);await setMoveStatus(userId,e.id,'undone');}catch(err){setError(err instanceof Error ? err.message : 'Could not shorten it.');}})() : undefined} onChange={edit} onKeep={()=>void setMoveStatus(userId,e.id,'undone')}/>;},
+ compare:{shown:compareOn,toggle:()=>setCompareOn(v=>!v),panel:<DayCompare current={toVersionBlocks(snapshot.blocks)} versions={versions} selectedId={compareId || versions[0]?.id || ''} onSelect={setCompareId}/>},rangeStart,initialDay:picked?.day,onRange:setRangeStart,onPropose:propose,dump:<BrainDump userId={userId} onPlan={planDump} onMakeTask={(text,courseId)=>new Promise<boolean>(resolve=>{detailDone.current=resolve;setDetail({seed:{title:text,...(courseId ? {subjectId:courseId} : {})}});})}/>,habits:<Habits/>,layout,onLayout:saveLayout,due:[...taskDues,...due.flatMap((raw):DueCard[]=>{
   // Shown under the course its task is filed in, with that course's colour, like its sittings.
   const filed=snapshot.todos.find(t=>t.assignmentId===raw.id && t.status!=='done');
   const course=filed?.subjectId ? snapshot.subjects.find(sb=>sb.id===filed.subjectId) : undefined;
@@ -788,5 +808,5 @@ export default function LiveDashboard({userId}:{userId:string}) {
  // Newest first by when each session started; the date alone left same-day sessions in any order.
  .sort((a,c)=>new Date(c.start??`${c.date}T12:00:00`).getTime()-new Date(a.start??`${a.date}T12:00:00`).getTime());},focus:<section className={styles.focus} aria-label="Focus timer"><h2>Focus</h2><p className={styles.description}>{timer.activeSession?.subject.name??'One thing at a time.'}</p><h3>{timer.activeSession?.task??'Ready when you are'}</h3><div className={styles.timer}>{String(Math.floor(timer.elapsed/60)).padStart(2,'0')}<span>:</span>{String(timer.elapsed%60).padStart(2,'0')}{timer.pausedSince!==null && <PausedFor since={timer.pausedSince} className={styles.pausedFor}/>}</div>{timer.activeSession ? <div className={styles.focusActions}><button disabled={timer.saving || timer.savePending} onClick={()=>timer.isPaused ? timer.resumeSession() : timer.pauseSession()}>{timer.isPaused ? 'Resume' : 'Pause'}</button><button disabled={timer.saving} onClick={()=>void timer.stopSession()}>{timer.saving ? 'Saving…' : 'Stop & save'}</button></div> : <p className={styles.description}>Choose Focus on a study block or a due assignment to begin.</p>}{timer.error && <p role="alert">{timer.error}</p>}<small>Actual work is tracked separately from your plan. Complete the task when it is finished.</small></section>}}/>{detail && <TaskDetail userId={userId} target={detail} subjects={snapshot.subjects.filter(sb=>!sb.archived)} sessions={snapshot.sessions}
   guess={guessLength}
-  onClose={saved=>{setDetail(null);detailDone.current?.(saved);detailDone.current=null;if(saved)void reload().catch(()=>{});}}/>}</>;
+  onClose={saved=>{setDetail(null);detailDone.current?.(saved);detailDone.current=null;if(saved)void reload().catch(()=>{});}}/>}</>}</CatchUp>;
 }

@@ -1,11 +1,11 @@
 import { test, expect, type Page } from '@playwright/test';
 
 /**
- * Catch-Up and the yesterday card on the live dashboard (2026-10-29): the plan
- * is shown, nothing is saved until the student accepts it, and accepting moves
- * the blocks that didn't happen instead of copying them. Since 2026-10-30
- * Catch-Up is a button in the morning brief, next to "Plan my day", and never
- * opens by itself.
+ * Catch-Up and yesterday's leftovers on the live dashboard (2026-10-29): the
+ * plan is shown, nothing is saved until the student accepts it, and accepting
+ * moves the blocks that didn't happen instead of copying them. Since
+ * 2026-12-02 Catch-Up is a button with the plan's buttons and yesterday is the
+ * last row of today's plan; neither is a card above it.
  */
 
 const account = { id: '11111111-1111-4111-8111-111111111111', email: 'student@example.com', aud: 'authenticated', role: 'authenticated', created_at: '2025-01-01T00:00:00Z', app_metadata: {}, user_metadata: {} };
@@ -90,55 +90,39 @@ test('Catch-Up never opens by itself: one missed block shows only the button, an
   await expect(button).toBeVisible();
 });
 
-test('the Catch-Up button sits in the morning brief beside "Plan my day", not in the yesterday card', async ({ page }) => {
+test('the Catch-Up button sits with the plan’s buttons, beside "Plan my day", and opens inside the plan', async ({ page }) => {
   const missed = slipped('lab', 'Lab 7 report', -1);
-  const hw = { id: 'hw4', user_id: account.id, text: 'HW 4', subject_id: 'math', status: 'nothing', date: dateOf(-1), estimated_minutes: 60 };
-  await setup(page, {
-    todos: [missed.todo, hw],
-    todo_sessions: [missed.session, { id: 'hw4-slot', user_id: account.id, todo_id: 'hw4', date: dateOf(-1), start_time: at(-1, '15:00'), end_time: at(-1, '16:00') }],
-    timer_sessions: [{ id: 'log1', user_id: account.id, subject_id: 'math', task_text: 'HW 4', duration_seconds: 40 * 60, date: dateOf(-1), start_time: at(-1, '15:00'), end_time: at(-1, '15:40') }],
-  });
+  await setup(page, { todos: [missed.todo], todo_sessions: [missed.session] });
   await page.goto('/dashboard');
-  const card = page.getByRole('region', { name: 'From yesterday' });
-  const brief = page.getByRole('region', { name: 'Good morning. Here’s your day.' });
-  await expect(card.getByRole('button', { name: 'Looks right' })).toBeVisible();
-  await expect(brief.getByRole('button', { name: 'Plan my day' })).toBeVisible();
-  await expect(card.getByRole('button', { name: /Catch up/ })).toHaveCount(0);
-  await brief.getByRole('button', { name: 'Catch up on 1 thing' }).click();
+  await expect(page.getByRole('button', { name: 'Plan my day' })).toBeVisible();
+  await page.getByRole('button', { name: 'Catch up on 1 thing' }).click();
   await expect(page.getByRole('region', { name: 'A few things slipped.' })).toContainText('Lab 7 report');
-  await expect(card).toBeVisible();
-  await expect(brief).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Today’s plan' })).toBeVisible();
 });
 
-test('the yesterday card suggests the rest for today, checks nothing off, and "I finished it" is the student’s tap', async ({ page }) => {
-  const hw = { id: 'hw4', user_id: account.id, text: 'HW 4', subject_id: 'math', status: 'nothing', date: dateOf(-1), estimated_minutes: 60 };
-  const quiz = { id: 'quiz', user_id: account.id, text: 'Quiz prep', subject_id: 'math', status: 'nothing', date: dateOf(-1), estimated_minutes: 30 };
+test('yesterday’s leftovers are the last row of the plan: "Finished" checks off, "Add" adds the rest', async ({ page }) => {
+  const T = (id: string, text: string, m: number) => ({ id, user_id: account.id, text, subject_id: 'math', status: 'nothing', date: dateOf(-1), estimated_minutes: m });
+  const L = (id: string, text: string, min: number, from: string, to: string) => ({ id, user_id: account.id, subject_id: 'math', task_text: text, duration_seconds: min * 60, date: dateOf(-1), start_time: at(-1, from), end_time: at(-1, to) });
   const state = await setup(page, {
-    todos: [hw, quiz],
+    todos: [T('hw4', 'HW 4', 60), T('quiz', 'Quiz prep', 30)],
     todo_sessions: [
       { id: 'hw4-slot', user_id: account.id, todo_id: 'hw4', date: dateOf(-1), start_time: at(-1, '15:00'), end_time: at(-1, '16:00') },
       { id: 'quiz-slot', user_id: account.id, todo_id: 'quiz', date: dateOf(-1), start_time: at(-1, '17:00'), end_time: at(-1, '17:30') },
     ],
-    timer_sessions: [
-      { id: 'log1', user_id: account.id, subject_id: 'math', task_text: 'HW 4', duration_seconds: 40 * 60, date: dateOf(-1), start_time: at(-1, '15:00'), end_time: at(-1, '15:40') },
-      { id: 'log2', user_id: account.id, subject_id: 'math', task_text: 'Quiz prep', duration_seconds: 25 * 60, date: dateOf(-1), start_time: at(-1, '17:00'), end_time: at(-1, '17:25') },
-    ],
+    timer_sessions: [L('log1', 'HW 4', 40, '15:00', '15:40'), L('log2', 'Quiz prep', 25, '17:00', '17:25')],
   });
   await page.goto('/dashboard');
-  const card = page.getByRole('region', { name: 'From yesterday' });
-  await expect(card).toContainText('You put in 40 min. The last 20 min go on today at 9:00 AM–9:20 AM.');
-  await card.getByRole('button', { name: 'Change what happens with Quiz prep' }).click();
-  await card.getByRole('button', { name: 'I finished it' }).click();
-  await expect(card).toContainText('Checked off, with your time on it.');
+  const rows = page.getByRole('group', { name: 'From yesterday' });
+  await expect(rows).toContainText('You put in 40 min on HW 4; about 20 min is left.');
+  await expect(rows).toContainText('You put in 25 min on Quiz prep, nearly all of the 30 min planned. It’s still open.');
   expect(state.tables.todos.every(t => t.status === 'nothing')).toBe(true);
-
-  await card.getByRole('button', { name: 'Looks right' }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Yesterday’s work is sorted.' })).toBeVisible();
+  await rows.getByRole('button', { name: 'Finished: Quiz prep' }).click();
+  await expect.poll(() => state.tables.todos.find(t => t.id === 'quiz')?.status).toBe('done');
+  await rows.getByRole('button', { name: 'Add 20 min for HW 4' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Added 20 min for “HW 4”.' })).toBeVisible();
   expect(state.tables.todos.find(t => t.id === 'hw4')?.status).toBe('nothing');
-  expect(state.tables.todos.find(t => t.id === 'quiz')?.status).toBe('done');
   const rest = state.tables.todos.find(t => t.text === 'HW 4' && t.id !== 'hw4');
-  expect(rest).toBeTruthy();
-  expect(state.tables.todo_sessions.find(s => s.todo_id === rest!.id)?.date).toBe(dateOf(0));
+  expect(state.tables.todo_sessions.find(s => s.todo_id === rest!.id)).toMatchObject({ date: dateOf(0), start_time: at(0, '09:00'), end_time: at(0, '09:20') });
 });
 
 // 2026-11-20: a missed block went to Sunday because today was full of old
@@ -168,12 +152,11 @@ test('Catch-Up moves lower-priority work aside for what was missed, and saves bo
   expect(sessions.find(s => s.id === 'old9-slot')?.date).toBe(dateOf(1));
 });
 
-// 2026-12-02: the two cards contradicted each other: "you worked on this" and
-// "didn't happen yesterday".
-test('work logged yesterday is one row, isn’t called "didn’t happen", and "I finished it" checks every block off', async ({ page }) => {
+// 2026-12-02: one homework in three blocks was three rows.
+test('work logged yesterday is one row, isn’t sent as "didn’t happen", and "Finished" checks every block off', async ({ page }) => {
   const parts = ['a', 'b'].map(id => ({ id, user_id: account.id, text: 'HW 4', subject_id: 'math', status: 'nothing', date: dateOf(-1) }));
   const state = await setup(page, {
-    todos: [...parts, { id: 'lab', user_id: account.id, text: 'Lab 9', subject_id: 'math', status: 'nothing', date: dateOf(-1) }],
+    todos: parts,
     todo_sessions: [
       { id: 'sa', user_id: account.id, todo_id: 'a', date: dateOf(-1), start_time: at(-1, '13:00'), end_time: at(-1, '13:40') },
       { id: 'sb', user_id: account.id, todo_id: 'b', date: dateOf(-1), start_time: at(-1, '14:00'), end_time: at(-1, '15:00') },
@@ -181,16 +164,13 @@ test('work logged yesterday is one row, isn’t called "didn’t happen", and "I
     timer_sessions: [{ id: 'log1', user_id: account.id, subject_id: 'math', task_text: 'HW 4', duration_seconds: 150 * 60, date: dateOf(-1), start_time: at(-1, '13:00'), end_time: at(-1, '15:30') }],
   });
   await page.goto('/dashboard');
-  const card = page.getByRole('region', { name: 'From yesterday' });
-  await expect(card.getByRole('listitem')).toHaveCount(1);
-  await expect(card).toContainText('You put in 2h 30m of the 1h 40m planned. It stays open unless you finished it.');
-  const brief = page.getByRole('region', { name: /Here’s your day/ });
-  await expect(brief).toContainText('Lab 9');
-  await expect(brief).not.toContainText('HW 4');
-  await card.getByRole('button', { name: 'Change what happens with HW 4' }).click();
-  await card.getByRole('button', { name: 'I finished it' }).click();
-  await card.getByRole('button', { name: 'Looks right' }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Yesterday’s work is sorted.' })).toBeVisible();
-  expect(state.tables.todos.filter(t => t.text === 'HW 4').map(t => t.status)).toEqual(['done', 'done']);
-  expect(state.tables.todos).toHaveLength(3);
+  const rows = page.getByRole('group', { name: 'From yesterday' });
+  await expect(rows).toContainText('You put in 2h 30m on HW 4, of 1h 40m planned. It’s still open.');
+  await expect(rows.getByRole('button', { name: /^Finished/ })).toHaveCount(1);
+  await expect(rows.getByRole('button', { name: 'Add 30 min for HW 4' })).toBeVisible();
+  await page.waitForTimeout(1600);
+  await expect(page.getByRole('button', { name: 'Plan my day' })).toHaveCount(0);
+  await rows.getByRole('button', { name: 'Finished: HW 4' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Checked off “HW 4”.' })).toBeVisible();
+  expect(state.tables.todos.map(t => t.status)).toEqual(['done', 'done']);
 });

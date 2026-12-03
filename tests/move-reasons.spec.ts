@@ -128,11 +128,10 @@ test('the scheduler saves the real cause and which block, so it shows in What ch
   expect(added).toMatchObject({ from_start: null });
   expect(String(added.reason)).toMatch(/^It needed time before it’s due\n/);
   const box = page.getByRole('region', { name: 'What changed' });
-  await box.getByRole('button', { name: 'See what changed' }).click();
+  await page.getByRole('button', { name: 'See why' }).click();
   await expect(box).toContainText('You hadn’t started it. First open time, before it’s due');
-  await expect(box).toContainText('2 changes in the last 2 days');
   await expect(box).not.toContainText('no longer fit');
-  await expect(box.getByRole('listitem').filter({ hasText: 'New homework' })).toContainText('Added');
+  await expect(box.getByRole('listitem').filter({ hasText: 'New homework' })).toContainText('added');
 });
 
 test('Undo works on a sitting the scheduler moved', async ({ page }) => {
@@ -147,7 +146,7 @@ test('Undo works on a sitting the scheduler moved', async ({ page }) => {
   await page.goto('/dashboard');
   await expect.poll(() => state.tables.todo_sessions.find(s => s.id === S)!.start_time).not.toBe(at(0, '15:00'));
   const box = page.getByRole('region', { name: 'What changed' });
-  await box.getByRole('button', { name: 'See what changed' }).click();
+  await page.getByRole('button', { name: 'See why' }).click();
   await expect(box).toContainText('“Office hours” is on that time now');
   await box.getByRole('button', { name: 'Undo' }).click();
   await expect.poll(() => state.tables.todo_sessions.find(s => s.id === S)).toMatchObject({ start_time: at(0, '15:00'), pinned: true });
