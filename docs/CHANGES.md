@@ -9,6 +9,36 @@ still needed.
 
 ---
 
+## 2026-12-02 (Calmer dashboard, step 1: the cards count right and agree)
+
+- **Why:** the owner: "theres just too much user input and its too messy". The
+  dashboard said "51 blocks need you", listed one homework three times under
+  From yesterday, each with "the last 20 min", and the brief said the same
+  homework "didn't happen".
+- **What:**
+  - "Needs you" (`src/lib/moveNeeds.ts`, new): every scheduler run logged the
+    same stuck block again. A block is logged once where it sits, counts once,
+    and stops counting when it moved, was dismissed (older copies too), its task
+    was checked off or deleted, or its day is over. Dismissed ones aren't moves.
+  - From yesterday (`buildYesterday`): blocks of one name in a course are one
+    row with their time added up; "I finished it" checks each task off once.
+    The 20-minute guess is gone: with the planned time put in, nothing is
+    scheduled and it stays open. Not shown when today already carries some of
+    the same sections on, as the same kind of work.
+  - Brief: work with 5+ minutes logged yesterday isn't under "Didn't happen
+    yesterday" (nor in Plan my day's prompt); the same title shows once.
+- **Not a display bug:** 402 min of math on 2026-12-01 is the sum of saved Focus
+  sessions, two of which overlap by an hour (13:00–14:39, 13:39–15:34). Which
+  is wrong isn't known; saved sessions weren't touched.
+- **Where:** `src/lib/{moveNeeds,moveLog,catchUp,brief}.ts`,
+  `DashboardV2/{WhatChanged,CatchUp,AgentBrief,LiveDashboard}.tsx`.
+- **Tests:** move-needs.spec.ts (new), catch-up.spec.ts, catch-up-dashboard.spec.ts
+  (one row; fails on the old code). Changed on purpose: the Lab row expected the
+  20-minute guess; the Catch-Up button test relied on worked-on homework being
+  in "didn't happen". Full run: 963 passed; `ai-load-limit:31` failed (already
+  broken on master).
+- **Setup:** none. Branch `calmer-dashboard-fixes`, not on master.
+
 ## 2026-12-02 (Homework in guide order; renames go through; Soma talks like a person)
 
 - **Why:** the owner: "start on the math homework" got "16.7, 16.5"; asking for

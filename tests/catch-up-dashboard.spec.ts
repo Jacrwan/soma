@@ -91,7 +91,7 @@ test('Catch-Up never opens by itself: one missed block shows only the button, an
 });
 
 test('the Catch-Up button sits in the morning brief beside "Plan my day", not in the yesterday card', async ({ page }) => {
-  const missed = slipped('lab', 'Lab 7 report', -2);
+  const missed = slipped('lab', 'Lab 7 report', -1);
   const hw = { id: 'hw4', user_id: account.id, text: 'HW 4', subject_id: 'math', status: 'nothing', date: dateOf(-1), estimated_minutes: 60 };
   await setup(page, {
     todos: [missed.todo, hw],
@@ -166,4 +166,31 @@ test('Catch-Up moves lower-priority work aside for what was missed, and saves bo
   const sessions = state.tables.todo_sessions;
   expect(sessions.find(s => s.id === 'read-slot')).toMatchObject({ date: dateOf(0), start_time: at(0, '09:00') });
   expect(sessions.find(s => s.id === 'old9-slot')?.date).toBe(dateOf(1));
+});
+
+// 2026-12-02: the two cards contradicted each other: "you worked on this" and
+// "didn't happen yesterday".
+test('work logged yesterday is one row, isn’t called "didn’t happen", and "I finished it" checks every block off', async ({ page }) => {
+  const parts = ['a', 'b'].map(id => ({ id, user_id: account.id, text: 'HW 4', subject_id: 'math', status: 'nothing', date: dateOf(-1) }));
+  const state = await setup(page, {
+    todos: [...parts, { id: 'lab', user_id: account.id, text: 'Lab 9', subject_id: 'math', status: 'nothing', date: dateOf(-1) }],
+    todo_sessions: [
+      { id: 'sa', user_id: account.id, todo_id: 'a', date: dateOf(-1), start_time: at(-1, '13:00'), end_time: at(-1, '13:40') },
+      { id: 'sb', user_id: account.id, todo_id: 'b', date: dateOf(-1), start_time: at(-1, '14:00'), end_time: at(-1, '15:00') },
+    ],
+    timer_sessions: [{ id: 'log1', user_id: account.id, subject_id: 'math', task_text: 'HW 4', duration_seconds: 150 * 60, date: dateOf(-1), start_time: at(-1, '13:00'), end_time: at(-1, '15:30') }],
+  });
+  await page.goto('/dashboard');
+  const card = page.getByRole('region', { name: 'From yesterday' });
+  await expect(card.getByRole('listitem')).toHaveCount(1);
+  await expect(card).toContainText('You put in 2h 30m of the 1h 40m planned. It stays open unless you finished it.');
+  const brief = page.getByRole('region', { name: /Here’s your day/ });
+  await expect(brief).toContainText('Lab 9');
+  await expect(brief).not.toContainText('HW 4');
+  await card.getByRole('button', { name: 'Change what happens with HW 4' }).click();
+  await card.getByRole('button', { name: 'I finished it' }).click();
+  await card.getByRole('button', { name: 'Looks right' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Yesterday’s work is sorted.' })).toBeVisible();
+  expect(state.tables.todos.filter(t => t.text === 'HW 4').map(t => t.status)).toEqual(['done', 'done']);
+  expect(state.tables.todos).toHaveLength(3);
 });

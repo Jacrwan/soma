@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { buildCatchUp, buildYesterday, type CatchUpAssignment } from '../src/lib/catchUp';
+import { buildCatchUp, buildYesterday, workedYesterday, type CatchUpAssignment } from '../src/lib/catchUp';
 import type { LiveBlock, Snapshot } from '../src/components/DashboardV2/liveData';
 import type { SomaSettings } from '../src/lib/storage';
 import type { Todo } from '../src/types';
@@ -116,7 +116,34 @@ test('yesterday card: logged but unchecked work gets the rest today; nothing is 
       [todo('t1', 'HW 4'), todo('t2', 'Reading'), todo('t3', 'Lab')]),
     origin, settings, new Set(), morning,
   );
-  expect(rows.map(r => [r.title, r.did, r.rest, r.time, r.day])).toEqual([['HW 4', 40, 20, '09:00–09:20', 0], ['Lab', 45, 20, '09:30–09:50', 0]]);
+  expect(rows.map(r => [r.title, r.did, r.rest, r.time, r.day])).toEqual([['HW 4', 40, 20, '09:00–09:20', 0], ['Lab', 45, 0, '', 1]]);
   // Handled once, it doesn't come back.
   expect(buildYesterday(snap([block('s1', 't1', 'HW 4', -1, { actualSeconds: 2400 })], [todo('t1', 'HW 4')]), origin, settings, new Set(['y:s1']), morning)).toEqual([]);
+});
+
+// 2026-12-02: one homework in three blocks was three rows, each asking for a
+// made-up "last 20 min" though more than the planned time had been put in.
+test('yesterday card: blocks of the same work are one row, and nothing is left once the planned time is in', () => {
+  const t = (id: string) => todo(id, 'Math 53 homework: 16.5, 16.6, 16.7, 16.8');
+  const b = (id: string, minutes: number, did: number, extra: Partial<LiveBlock> = {}) => block(id, `t-${id}`, 'Math 53 homework: 16.5, 16.6, 16.7, 16.8', -1, { minutes, actualSeconds: did * 60, ...extra });
+  const blocks = [b('a', 40, 107), b('b', 65, 174), b('c', 45, 121)], todos = blocks.map(x => t(x.todoId!));
+  const rows = buildYesterday(snap(blocks, todos), origin, settings, new Set(), morning);
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({ did: 402, planned: 150, rest: 0, time: '', keys: ['y:a', 'y:b', 'y:c'] });
+  expect(rows[0].blocks.map(x => x.id)).toEqual(['a', 'b', 'c']);
+  // Part of it left: one session for what's left in all, not one per block.
+  const part = buildYesterday(snap([b('a', 60, 30), b('b', 60, 45)], todos), origin, settings, new Set(), morning);
+  expect(part.map(r => [r.did, r.rest, r.time])).toEqual([[75, 45, '09:00–09:45']]);
+  // Blocks of one task are checked off once.
+  const same = buildYesterday(snap([b('a', 60, 30), b('b', 60, 45, { todoId: 't-a' })], todos), origin, settings, new Set(), morning);
+  expect(same[0].blocks).toHaveLength(1);
+  // Today already carries some of those sections on: nothing to suggest. A reading of them is other work.
+  const on = (title: string) => buildYesterday(snap([...blocks, block('d', 't-d', title, 0)], [...todos, todo('t-d', title)]), origin, settings, new Set(), morning).length;
+  expect(on('Math 53 homework: 16.6, 16.7, 16.8')).toBe(0);
+  expect(on('Math 53 reading: 16.6')).toBe(1);
+  expect(on('Math 53 homework: 16.9')).toBe(1);
+});
+
+test('what was worked on yesterday did happen', () => {
+  expect([...workedYesterday(snap([block('a', 't1', 'HW', -1, { actualSeconds: 1800 }), block('b', 't2', 'Lab', -1), block('c', 't3', 'Quiz', 0, { actualSeconds: 1800 })]))]).toEqual(['t1']);
 });

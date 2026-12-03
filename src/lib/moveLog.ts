@@ -8,6 +8,7 @@
  * browser too, so the list works before the migration runs and offline.
  */
 import { supabase } from './supabase';
+import { alreadyLogged, blockKey } from './moveNeeds';
 
 export type MoveTrigger = 'scheduler' | 'calendar' | 'reclaim' | 'overrun' | 'catch-up' | 'hours' | 'chat' | 'drag' | 'connector';
 export type MoveEntry = {
@@ -55,6 +56,9 @@ const entryOf = (r: Record<string, unknown>): MoveEntry => ({
 
 /** Record moves (and moves held back). Never throws: logging must not stop a move. */
 export async function logMoves(userId: string, entries: Omit<MoveEntry, 'id' | 'at'>[]) {
+  // A block stuck where it was is one entry, not one per run (2026-12-02).
+  const local = readLocal(userId);
+  entries = entries.filter((e, i) => e.status !== 'needs-you' || (!alreadyLogged(local, e) && entries.findIndex(x => x.status === 'needs-you' && blockKey(x) === blockKey(e)) === i));
   if (!entries.length) return;
   const at = new Date().toISOString();
   const full = entries.map(e => ({ ...e, id: crypto.randomUUID(), at }));

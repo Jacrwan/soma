@@ -3,7 +3,8 @@ import type { SomaSettings } from './storage';
 import type { Todo } from '../types';
 import { freeTime } from './aiPlanning';
 import { clockOf, rangeOf } from './clockRange';
-import { estimate, isSittingOf } from './planIt';
+import { estimate, isSittingOf, kindOf } from './planIt';
+import { sectionsIn } from './weekGuide';
 import { deadlineOf } from './taskDetails';
 import { pinKey } from './pinnedBlocks';
 import { comesBefore, priorityOf, UNDATED } from './workOrder';
@@ -336,27 +337,47 @@ export function buildCatchUp(input: CatchUpInput): CatchUpPlan {
 
 export const catchUpDayName = (day: number, origin: Date) => capital(dayName(day, origin));
 
+/** "Math homework: 16.6, 16.7" today carries on "Math homework: 16.5–16.8"; a reading of the same sections doesn't. */
+const sharesSections = (a: string, b: string) => { const mine = sectionsIn(b); return kindOf(a) === kindOf(b) && sectionsIn(a).some(x => mine.includes(x)); };
+
 export type YesterdayRow = {
-  key: string; blockId: string | number; title: string; subject: string; color: string; did: number; rest: number;
-  today?: string; tomorrow?: string; time: string; day: number; base: { day: number; time: string };
+  key: string;
+  /** Every block of this work, each marked handled; one per task is checked off. */
+  keys: string[]; blocks: { id: string | number; base: { day: number; time: string } }[];
+  title: string; subject: string; color: string; did: number; planned: number;
+  /** Minutes left of what was planned; 0 when the planned time was put in. */
+  rest: number;
+  today?: string; tomorrow?: string; time: string; day: number;
 };
 
 /**
  * Yesterday's blocks with logged time that weren't checked off, and where the
- * rest of each could go: today if there's room, else tomorrow.
+ * rest of each could go: today if there's room, else tomorrow. Blocks with the
+ * same name in a course are one row (2026-12-02: one homework was three rows,
+ * each with "the last 20 min", though all the planned time had been put in).
  */
 export function buildYesterday(snapshot: Snapshot, origin: Date, settings: SomaSettings, handled: Set<string>, now = new Date()): YesterdayRow[] {
   const ahead = snapshot.blocks.filter(b => b.day >= 0 && !b.external);
   const rows = snapshot.blocks.filter((b): b is LiveBlock & { todoId: string } => b.day === -1 && !b.external && !!b.todoId && b.state !== 'Completed' && (b.actualSeconds ?? 0) >= 300)
     .filter(b => !handled.has(`y:${b.id}`) && snapshot.todos.find(t => t.id === b.todoId)?.status !== 'done')
     // Already back on the plan.
-    .filter(b => !ahead.some(x => x.todoId === b.todoId || (x.subjectId === b.subjectId && norm(x.title) === norm(b.title))));
+    // Already back on the plan, under its name or as the same sections of the same kind of work.
+    .filter(b => !ahead.some(x => x.todoId === b.todoId || (x.subjectId === b.subjectId && (norm(x.title) === norm(b.title) || sharesSections(x.title, b.title)))));
   const slots = openSlots(snapshot, origin, settings, now, 2);
-  return rows.map(b => {
-    const did = Math.round((b.actualSeconds ?? 0) / 60);
-    const planned = b.minutes || snapshot.todos.find(t => t.id === b.todoId)?.estimatedMinutes || 60;
-    const rest = planned - did >= 15 ? Math.round((planned - did) / 5) * 5 : 20;
-    const today = take(slots[0], rest) ?? undefined, tomorrow = take(slots[1], rest) ?? undefined;
-    return { key: `y:${b.id}`, blockId: b.id, title: b.title, subject: b.subject, color: b.color, did, rest, today, tomorrow, time: today ?? tomorrow ?? '', day: today ? 0 : 1, base: { day: b.day, time: b.time } };
+  const groups = new Map<string, typeof rows>();
+  for (const b of rows) { const k = `${b.subjectId ?? b.subject}|${norm(b.title)}`; groups.set(k, [...(groups.get(k) ?? []), b]); }
+  return [...groups.values()].map(list => {
+    const b = list[0];
+    const did = Math.round(list.reduce((n, x) => n + (x.actualSeconds ?? 0), 0) / 60);
+    const planned = list.reduce((n, x) => n + x.minutes, 0) || snapshot.todos.find(t => t.id === b.todoId)?.estimatedMinutes || 60;
+    // Never a made-up "last 20 min": with the planned time put in, nothing is scheduled.
+    const rest = planned - did >= 15 ? Math.round((planned - did) / 5) * 5 : 0;
+    const today = rest ? take(slots[0], rest) ?? undefined : undefined, tomorrow = rest ? take(slots[1], rest) ?? undefined : undefined;
+    const tasks = list.filter((x, i) => list.findIndex(y => y.todoId === x.todoId) === i);
+    return { key: `y:${b.id}`, keys: list.map(x => `y:${x.id}`), blocks: tasks.map(x => ({ id: x.id, base: { day: x.day, time: x.time } })), title: b.title, subject: b.subject, color: b.color, did, planned, rest, today, tomorrow, time: today ?? tomorrow ?? '', day: today ? 0 : 1 };
   });
 }
+
+/** Yesterday's tasks with time logged: the brief doesn't call those "didn't happen". */
+export const workedYesterday = (snapshot: Snapshot): Set<string> =>
+  new Set(snapshot.blocks.filter(b => b.day === -1 && !b.external && b.todoId && (b.actualSeconds ?? 0) >= 300).map(b => b.todoId!));

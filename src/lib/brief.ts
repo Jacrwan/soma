@@ -17,7 +17,8 @@ const key = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart
 const shift = (d: Date, days: number) => { const x = new Date(d); x.setDate(x.getDate() + days); return x; };
 const short = (name: string) => name.split(/[:,]| - /)[0].trim().slice(0, 30);
 
-export function buildBrief(now = new Date()): Brief {
+/** `worked`: yesterday's tasks with time logged, which did happen; undefined until that's known. */
+export function buildBrief(now = new Date(), worked?: Set<string>): Brief {
   const today = key(now), tomorrow = key(shift(now, 1)), yesterday = key(shift(now, -1));
   const subjects = new Map(storage.getSubjects().map(s => [s.id, s.name]));
   const status = storage.getAssignmentStatus() as Record<string, string>;
@@ -44,7 +45,7 @@ export function buildBrief(now = new Date()): Brief {
       if (day === today || day === tomorrow) due.push({ title: t.text, course, due: day, source: 'task' });
     }
     // Planned for yesterday and not checked off: it didn't happen (or wasn't marked).
-    if (t.date === yesterday && !t.dueDate?.startsWith(yesterday)) slipped.push({ title: t.text, course, due: t.date, source: 'task' });
+    if (worked && !worked.has(t.id) && t.date === yesterday && !t.dueDate?.startsWith(yesterday)) slipped.push({ title: t.text, course, due: t.date, source: 'task' });
   }
   const dayOf = (i: BriefItem) => i.source === 'task' ? i.due : (new Date(i.due).getHours() < 3 ? key(shift(new Date(i.due), -1)) : key(new Date(i.due)));
   const byTime = (a: BriefItem, b: BriefItem) => a.due.localeCompare(b.due);
@@ -54,7 +55,7 @@ export function buildBrief(now = new Date()): Brief {
     // Under the student's course name, as on Deadlines' What changed.
     changed: recentChanges(1, undefined, now.getTime()).slice(0, 5)
       .map(c => ({ ...c, course: subjectForChange(storage.getSubjects(), c)?.name ?? canvasCourseOfChange(c)?.name ?? c.course })),
-    slipped: slipped.slice(0, 5),
+    slipped: slipped.filter((s, i) => slipped.findIndex(x => x.title === s.title && x.course === s.course) === i).slice(0, 5),
   };
 }
 

@@ -13,18 +13,19 @@ import styles from './AgentBrief.module.css';
  * when the brief is hidden or has nothing in it. A hidden brief leaves a line
  * with "Show today's brief" so it can come back.
  */
-export default function AgentBrief({ catchUp }: { catchUp?: ReactNode }) {
+export default function AgentBrief({ catchUp, worked }: { catchUp?: ReactNode; worked?: Set<string> }) {
   const navigate = useNavigate();
-  const [brief, setBrief] = useState<Brief>(() => buildBrief());
+  const [brief, setBrief] = useState<Brief>(() => buildBrief(new Date(), worked));
   const [hidden, setHidden] = useState(briefDismissedToday);
 
   useEffect(() => {
     // Tasks and synced work load after the dashboard; the brief follows them.
-    const refresh = () => setBrief(buildBrief());
+    const refresh = () => setBrief(buildBrief(new Date(), worked));
+    refresh();
     for (const e of ['soma_todos_changed', 'soma_subjects_changed', CANVAS_CHANGED]) window.addEventListener(e, refresh);
     const t = setTimeout(refresh, 1500);
     return () => { clearTimeout(t); for (const e of ['soma_todos_changed', 'soma_subjects_changed', CANVAS_CHANGED]) window.removeEventListener(e, refresh); };
-  }, []);
+  }, [worked]);
 
   const slipped = 'Some of your work slipped. Soma can plan a way to catch up.';
   if (briefIsEmpty(brief)) return catchUp ? <div className={styles.bar}><span>{slipped}</span>{catchUp}</div> : null;

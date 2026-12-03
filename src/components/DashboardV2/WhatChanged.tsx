@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { formatClock } from '../../lib/timeFormat';
 import { listMoves, MOVES_CHANGED, setMoveStatus, undoMove, whenLabel, type MoveEntry } from '../../lib/moveLog';
+import { stillNeeds } from '../../lib/moveNeeds';
+import { storage } from '../../lib/storage';
 import styles from './DashboardV2.module.css';
 
 const SHOW_DAYS = 2;
@@ -25,12 +27,16 @@ export default function WhatChanged({ userId }: { userId: string }) {
   }, [userId]);
   useEffect(() => {
     load();
-    window.addEventListener(MOVES_CHANGED, load);
-    return () => window.removeEventListener(MOVES_CHANGED, load);
+    // Checking a task off settles what it needed.
+    const events = [MOVES_CHANGED, 'soma_todos_changed'];
+    events.forEach(e => window.addEventListener(e, load));
+    return () => events.forEach(e => window.removeEventListener(e, load));
   }, [load]);
-  const needs = moves.filter(e => e.status === 'needs-you');
-  const rest = moves.filter(e => e.status !== 'needs-you');
-  if (!moves.length) return null;
+  const todos = storage.getTodos();
+  const needs = stillNeeds(moves, new Date(), todos.length ? new Set(todos.filter(t => t.status !== 'done').map(t => t.id)) : undefined);
+  // A dismissed "needs you" never moved, so it isn't a move.
+  const rest = moves.filter(e => e.status === 'moved' || (e.status === 'undone' && e.to != null));
+  if (!needs.length && !rest.length) return null;
   const when = (iso?: string) => iso ? whenLabel(iso, formatClock) : '';
   const undo = async (e: MoveEntry) => {
     setBusy(e.id); setError('');
