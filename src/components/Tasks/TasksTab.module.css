@@ -280,3 +280,27 @@
 
 .link { padding: 0; border: none; background: none; color: var(--accent); font: inherit; font-size: var(--text-sm); font-weight: 500; }
 .link:hover { text-decoration: underline; }
+
+/* ── 2026-12-03: one set of columns down both lists: name, length, when, more ── */
+.rowMain { gap: 12px; }
+.left { width: 124px; justify-content: space-between; gap: 0; }
+.left span { min-width: 0; flex: 1; text-align: center; white-space: nowrap; }
+.next { width: 176px; align-items: flex-start; text-align: left; padding-left: 8px; }
+.expandSpot { width: 28px; flex: none; }
+.next > .link { height: 30px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg); text-decoration: none; }
+.next > .link:hover { background: var(--bg-tertiary); text-decoration: none; }
+.when { margin-left: -8px; padding: 4px 8px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text-secondary); font: inherit; font-size: var(--text-sm); font-variant-numeric: tabular-nums; text-align: left; white-space: nowrap; cursor: pointer; }
+.when:hover { background: var(--bg-tertiary); color: var(--text-primary); }
+.row:has(.setTime) .rowMain { flex-wrap: wrap; }
+.row .next:has(.setTime) { width: 100%; padding: 0 0 4px 46px; }
+.setTime { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.setTime input { height: 32px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg); color: var(--text-primary); font: inherit; font-size: var(--text-sm); }
+.setTime input[type=number] { width: 64px; }
+.setTime input::-webkit-calendar-picker-indicator { opacity: .5; }
+.setTime button { height: 32px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg); color: var(--text-primary); font: inherit; font-size: var(--text-sm); }
+.setTime button[type=submit] { border-color: transparent; background: var(--accent-fill); color: var(--on-accent); font-weight: 500; }
+.setTime button:disabled { opacity: .5; }
+.sittings li { min-height: 32px; }
+.pin { margin-left: 0; }
+@media (max-width: 640px) { .left { margin-left: 46px; width: 116px; } .next { width: auto; padding-left: 0; } .row .next:has(.setTime) { padding-left: 46px; } .expandSpot { display: none; } }
+.row:has(.setTime) .left, .row:has(.setTime) .expandSpot { display: none; }

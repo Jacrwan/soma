@@ -1,19 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { X } from 'lucide-react';
+import { ThumbsDown, ThumbsUp, X } from 'lucide-react';
 import {
-  DETAILS_MAX, NOTE_MAX, NotSetUpError, TITLE_MAX, decideRequest, isOwner, listAll, listMine, submitRequest,
-  type WidgetRequest, type WidgetRequestStatus,
+  DETAILS_MAX, NOTE_MAX, NotSetUpError, TITLE_MAX, decideRequest, isOwner, listAll, listBoard, listMine, markIdeasSeen, postRequest, submitRequest, unseenIdeas, voteIdea,
+  type BoardIdea, type WidgetRequest, type WidgetRequestStatus,
 } from '../../lib/widgetRequests';
 import styles from './WidgetIdeas.module.css';
 
 /**
  * Widget ideas (lib/widgetRequests.ts). A student opens "Suggest a widget"
  * from Customize: a name, an optional line on how they'd use it, Send. Their
- * ideas are listed under the form with what was decided. The owner gets a
- * "Widget ideas" button beside Customize, with how many are waiting, and
- * reviews them here: Build it, Not planned, then Mark built once it ships,
- * each with an optional note the student sees.
+ * ideas are listed under the form with what was decided. "Widget ideas",
+ * beside Customize, is everyone's: ideas the owner has posted, newest first,
+ * with a vote up or down on each, and a red count when there are new ones.
+ * The owner's has a Review tab too: post an idea, Build it, Not planned, then
+ * Mark built once it ships, each with an optional note the student sees.
  */
 
 const STATUS_LABEL: Record<WidgetRequestStatus, string> = {
@@ -121,7 +122,7 @@ export function SuggestWidget({ onClose }: { onClose: () => void }) {
 }
 
 /** The owner's side: every idea, waiting ones first, with the decisions. */
-export function ReviewWidgetIdeas({ onClose, onChange }: { onClose: () => void; onChange?: (waiting: number) => void }) {
+function ReviewIdeas({ onChange, onPosted }: { onChange?: (waiting: number) => void; onPosted?: () => void }) {
   const [ideas, setIdeas] = useState<WidgetRequest[] | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
@@ -140,6 +141,16 @@ export function ReviewWidgetIdeas({ onClose, onChange }: { onClose: () => void; 
       const next = (ideas ?? []).map(x => x.id === r.id ? { ...x, status, ownerNote: (notes[r.id] ?? '').trim() || null } : x);
       setIdeas(next);
       onChange?.(next.filter(x => x.status === 'new').length);
+    } catch (e) { setError(errorText(e)); }
+    finally { setBusy(null); }
+  }
+
+  async function post(r: WidgetRequest) {
+    setBusy(r.id); setError('');
+    try {
+      const postedAt = await postRequest(r.id, !r.postedAt);
+      setIdeas((ideas ?? []).map(x => x.id === r.id ? { ...x, postedAt } : x));
+      onPosted?.();
     } catch (e) { setError(errorText(e)); }
     finally { setBusy(null); }
   }
@@ -166,6 +177,7 @@ export function ReviewWidgetIdeas({ onClose, onChange }: { onClose: () => void; 
             ? <button type="button" className={styles.build} disabled={busy === r.id} onClick={() => void decide(r, 'planned')}>Build it</button>
             : <button type="button" className={styles.build} disabled={busy === r.id} onClick={() => void decide(r, 'built')}>Mark built</button>}
           <button type="button" className={styles.reject} disabled={busy === r.id} onClick={() => void decide(r, 'declined')}>Not planned</button>
+          <button type="button" className={styles.reject} disabled={busy === r.id} aria-pressed={!!r.postedAt} title={r.postedAt ? 'Students can see it and vote' : 'Students see the name and the description, not who sent it'} onClick={() => void post(r)}>{r.postedAt ? 'Take it down' : 'Post for votes'}</button>
         </div>
       </> : <>
         {r.ownerNote && <p className={styles.note}>{r.ownerNote}</p>}
@@ -175,7 +187,7 @@ export function ReviewWidgetIdeas({ onClose, onChange }: { onClose: () => void; 
   );
 
   return (
-    <Dialog title="Widget ideas" onClose={onClose}>
+    <>
       <p className={styles.lead}>{ideas === null ? 'Loading…' : waiting ? `${waiting} waiting for your decision.` : 'Nothing waiting for a decision.'} Students see what you decide and any note.</p>
       {error && <p role="alert" className={styles.error}>{error}</p>}
       {open.length > 0 && <ul className={styles.list}>{open.map(row)}</ul>}
@@ -185,17 +197,44 @@ export function ReviewWidgetIdeas({ onClose, onChange }: { onClose: () => void; 
         </button>
         {showDecided && <ul className={styles.list}>{decided.map(row)}</ul>}
       </>}
-    </Dialog>
+    </>
   );
 }
 
-/** Owner only: "Widget ideas" beside Customize, with how many are waiting. */
+/** What's posted, with a vote on each. Pressing your own vote again takes it back. */
+function IdeaBoard({ ideas, onVote, error }: { ideas: BoardIdea[] | null; onVote: (idea: BoardIdea, choice: -1 | 1) => void; error: string }) {
+  if (ideas === null) return <p className={styles.lead}>Loading…</p>;
+  return <>
+    {error && <p role="alert" className={styles.error}>{error}</p>}
+    {!ideas.length ? <p className={styles.lead}>No ideas to vote on yet. Suggest one, and if it fits Soma it’s posted here.</p> : <ul className={styles.list}>
+      {ideas.map(i => <li key={i.id} className={`${styles.item} ${styles.boardItem}`}>
+        <div className={styles.boardWords}>
+          <strong>{i.title}</strong>
+          {i.details && <p className={styles.details}>{i.details}</p>}
+          {i.status !== 'new' && <p className={styles.meta}>{STATUS_LABEL[i.status]}</p>}
+          {i.ownerNote && <p className={styles.note}>{i.ownerNote}</p>}
+        </div>
+        <div className={styles.votes} role="group" aria-label={`Vote on ${i.title}`}>
+          <button type="button" aria-pressed={i.mine === 1} aria-label={`I’d use it: ${i.up}`} onClick={() => onVote(i, 1)}><ThumbsUp size={15} aria-hidden="true"/>{i.up}</button>
+          <button type="button" aria-pressed={i.mine === -1} aria-label={`Not for me: ${i.down}`} onClick={() => onVote(i, -1)}><ThumbsDown size={15} aria-hidden="true"/>{i.down}</button>
+        </div>
+      </li>)}
+    </ul>}
+  </>;
+}
+
+/** "Widget ideas" beside Customize: for everyone, with a red count of new postings (and, for the owner, of ideas waiting). */
 export function WidgetIdeasButton({ className }: { className?: string }) {
   const [owner, setOwner] = useState(false);
   const [waiting, setWaiting] = useState(0);
-  const [open, setOpen] = useState(false);
+  const [fresh, setFresh] = useState(0);
+  const [board, setBoard] = useState<BoardIdea[] | null>(null);
+  const [open, setOpen] = useState<null | 'board' | 'review' | 'suggest'>(null);
+  const [error, setError] = useState('');
+  const load = () => listBoard().then(async all => { setBoard(all); return all; });
   useEffect(() => {
     let live = true;
+    load().then(async all => { const n = await unseenIdeas(all); if (live) setFresh(n); }).catch(() => { if (live) setBoard([]); });
     isOwner().then(yes => {
       if (!live || !yes) return;
       setOwner(true);
@@ -203,11 +242,33 @@ export function WidgetIdeasButton({ className }: { className?: string }) {
     });
     return () => { live = false; };
   }, []);
-  if (!owner) return null;
+  function show() {
+    setOpen('board'); setError('');
+    void load().then(all => markIdeasSeen(all)).then(() => setFresh(0)).catch(e => setError(errorText(e)));
+  }
+  async function vote(i: BoardIdea, choice: -1 | 1) {
+    const before = board, mine = (i.mine === choice ? 0 : choice) as -1 | 0 | 1;
+    const count = (v: -1 | 1, n: number) => n - (i.mine === v ? 1 : 0) + (mine === v ? 1 : 0);
+    setError('');
+    setBoard((board ?? []).map(x => x.id === i.id ? { ...x, mine, up: count(1, x.up), down: count(-1, x.down) } : x));
+    try { await voteIdea(i.id, mine); } catch (e) { setBoard(before); setError(errorText(e)); }
+  }
+  const news = fresh + waiting;
   return <>
-    <button type="button" className={className} onClick={() => setOpen(true)}>
-      Widget ideas{waiting > 0 && <span className={styles.badge} aria-label={`${waiting} waiting`}>{waiting}</span>}
+    <button type="button" className={className} onClick={show}>
+      Widget ideas{news > 0 && <span className={styles.badge} aria-label={fresh ? `${fresh} new` : `${waiting} waiting`}>{news}</span>}
     </button>
-    {open && <ReviewWidgetIdeas onClose={() => setOpen(false)} onChange={setWaiting}/>}
+    {open === 'suggest' && <SuggestWidget onClose={() => setOpen('board')}/>}
+    {open && open !== 'suggest' && <Dialog title="Widget ideas" onClose={() => setOpen(null)}>
+      {owner && <div className={styles.tabs} role="group" aria-label="Widget ideas">
+        <button type="button" aria-pressed={open === 'board'} onClick={() => setOpen('board')}>Posted</button>
+        <button type="button" aria-pressed={open === 'review'} onClick={() => setOpen('review')}>Review{waiting > 0 ? ` (${waiting})` : ''}</button>
+      </div>}
+      {open === 'review' ? <ReviewIdeas onChange={setWaiting} onPosted={() => void load()}/> : <>
+        <p className={styles.lead}>Vote for the widgets you’d use. The ones students want most get built first.</p>
+        <IdeaBoard ideas={board} error={error} onVote={(i, c) => void vote(i, c)}/>
+        <div className={styles.formFoot}><span/><button type="button" className={styles.primary} onClick={() => setOpen('suggest')}>Suggest a widget</button></div>
+      </>}
+    </Dialog>}
   </>;
 }

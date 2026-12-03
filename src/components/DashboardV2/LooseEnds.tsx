@@ -20,11 +20,19 @@ export default function LooseEnds({ items: all, note, leftKey }: { items: LooseE
   const [left, setLeft] = useState(() => readLeft(leftKey));
   const box = useRef<HTMLDivElement>(null);
   // It's the plan's last line: opened, the buttons would be below the fold.
-  useEffect(() => { if (open) box.current?.scrollIntoView({ block: 'nearest' }); }, [open]);
   // Most urgent first; a new one that outranks what's open waits its turn behind the arrows.
   const items = all.filter(x => !left.includes(x.key)).sort((a, b) => a.rank - b.rank);
+  const i = Math.min(at, items.length - 1), key = items[i]?.key;
+  // The last thing in the plan: all the way down, so a longer one keeps the same room under its buttons.
+  useEffect(() => {
+    if (!open) return;
+    let p = box.current?.parentElement ?? null;
+    while (p && !(/(auto|scroll)/.test(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight + 1)) p = p.parentElement;
+    if (p?.closest('[data-widget]')) p.scrollTop = p.scrollHeight;
+    else box.current?.scrollIntoView({ block: 'nearest' });
+  }, [open, key]);
   if (!items.length) return note ? <div className={styles.loose}>{note}</div> : null;
-  const i = Math.min(at, items.length - 1), item = items[i];
+  const item = items[i];
   const go = (by: number) => setAt((i + by + items.length) % items.length);
   function leave() {
     setAt(i);

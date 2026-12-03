@@ -9,6 +9,20 @@ still needed.
 
 ---
 
+## 2026-12-03 — UI pass from the owner's notes (branch ui-feedback)
+
+- Plan rows: Focus and check, then the length, then the pin, all on the row's middle. Overlapping halves use the same parts in the same places when 300px or wider.
+- Any block, due item or Plan it opens as the right-side panel (panelAside) from the plan too; nothing in the grid moves. Its bottom buttons: remove left, save right, one gap.
+- Loose ends: due Canvas work offers Schedule it (opens Plan it) in place of Start focus; opening or moving between them scrolls the plan to its end.
+- Next 7 days: the day's grey box reaches the +; blocks tilt on hover and while dragged.
+- Widgets' scroll bars are hidden until scrolling (`data-scrolling`).
+- Tasks: both lists share columns (name, length, when). Every task shows its length and time; both can be changed in the row, and a time you set is pinned.
+- Settings: Study blocks section removed (saved values still apply); plain time fields; hours by day lighter until changed; Archive/Forget are red only on hover.
+- Calendar's back arrow isn't clipped. The message bubble says "Report a problem or idea" (owner: "Feedback inbox").
+- Widget ideas is everyone's: posted ideas with up/down votes, red count of new ones; the owner reviews and posts. Needs widget_votes_migration.sql.
+- Tour: the box follows scrolling at once; one look; words match the app.
+- Guard: tests/ui-feedback.spec.ts, widget-ideas.spec.ts.
+
 ## 2026-12-03 — Landing: reviews in a new order, plans as blocks, a fuller top
 
 - Reviews: Notion, Todoist, Sunsama, Motion, Motion. Notion Calendar's is gone. New clips: connect Google and import a course site, then Schedule; loose ends and Catch up; the pin; three things placed around events and pins. A clip has its own length (`ms`).

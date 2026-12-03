@@ -1159,3 +1159,27 @@
   .themeToggle { flex-wrap: wrap; }
 }
 @media (prefers-reduced-motion: reduce) { .tagRemove, .addBlockedBtn { transition: none; } }
+
+/* ── 2026-12-03, owner's pass: times read as times, quiet row actions ── */
+.timeInput { width: auto; min-width: 92px; text-align: center; font-variant-numeric: tabular-nums; cursor: text; }
+.timeInput::-webkit-calendar-picker-indicator { display: none; }
+.timeInput::-webkit-datetime-edit { padding: 0; }
+.timeInput::-webkit-datetime-edit-fields-wrapper { justify-content: center; }
+.timeInput:hover { border-color: color-mix(in oklch, var(--text-muted) 60%, var(--border)); }
+.hoursPair { display: flex; align-items: center; gap: 4px; color: var(--text-muted); }
+/* A day's own hours are in ink; the ones it takes from study hours are lighter. */
+.hoursPair .timeInput { border-color: transparent; background: none; color: var(--text-muted); }
+.hoursPair[data-own] .timeInput { color: var(--text-primary); }
+.hoursPair .timeInput:is(:hover, :focus) { border-color: var(--border); background: var(--bg); color: var(--text-primary); }
+.prefLabel:has(> input[type='checkbox']) { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.prefGrid:has(.hoursPair) { gap: 4px; }
+.prefGrid:has(.hoursPair) .prefRow { min-height: 36px; }
+.settingsContent a { color: var(--accent); text-underline-offset: 3px; }
+.courseActions { gap: 8px; }
+/* Nothing in a list is red until it is pointed at: these can be undone. */
+.courseRow .deleteSubjectBtn, .courseRow .restoreBtn, .deleteSubjectBtn { border-color: var(--border); background: var(--bg); color: var(--text-secondary); }
+.deleteSubjectBtn:hover:not(:disabled) { border-color: color-mix(in oklch, var(--danger) 40%, var(--border)); background: color-mix(in oklch, var(--danger) 6%, var(--bg)); color: var(--danger); }
+.neutralBtn + .neutralBtn { margin-left: 8px; }
+.section > .archivedEmpty + *, .section > p + .prefRow { margin-top: 12px; }
+.profileBlock > div:has(> .restoreBtn:last-child) { justify-content: space-between; }
+.profileName { font-weight: 500; }

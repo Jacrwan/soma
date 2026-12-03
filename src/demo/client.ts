@@ -14,6 +14,11 @@ import { installDemoApi } from './api';
 type Row = Record<string, unknown>;
 type Result = { data: unknown; error: { message: string; code?: string } | null; count?: number | null };
 
+/** Posted widget ideas, for the demo to vote on. */
+const IDEAS = [
+  { id: 'idea-1', title: 'A countdown to my next exam', details: 'So I can see how many days are left without opening Deadlines.', status: 'planned', owner_note: 'Good one. Coming next.', posted_at: '2026-12-02T18:00:00Z', up: 41, down: 3, mine: 0 },
+  { id: 'idea-2', title: 'Study streak with friends', details: 'See who in my group studied today.', status: 'new', owner_note: null, posted_at: '2026-12-01T18:00:00Z', up: 18, down: 9, mine: 0 },
+];
 const user = {
   id: DEMO_USER_ID,
   aud: 'authenticated',
@@ -157,7 +162,12 @@ export function createDemoClient(): SupabaseClient {
       };
     },
     // The demo student also gets the owner's tools, like reopening the update card.
-    rpc: (name: string) => ok(!PROMO && name === 'is_soma_owner' ? true : null),
+    rpc: (name: string, args?: { idea?: string; choice?: number }) => {
+      if (name === 'widget_board') return ok(IDEAS.map(i => ({ ...i })));
+      const idea = name === 'vote_widget' ? IDEAS.find(i => i.id === args?.idea) : undefined;
+      if (idea) { const was = idea.mine, now = args?.choice ?? 0; idea.up += +(now === 1) - +(was === 1); idea.down += +(now === -1) - +(was === -1); idea.mine = now; }
+      return ok(!PROMO && name === 'is_soma_owner' ? true : null);
+    },
     auth: {
       getUser: () => ok({ user: signedIn?.user ?? null }),
       getSession: () => ok({ session: signedIn }),

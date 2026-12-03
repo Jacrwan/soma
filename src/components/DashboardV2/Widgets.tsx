@@ -1,5 +1,5 @@
 import { examBlockLabel } from '../../lib/legacyExamBlocks';
-import { useState, type CSSProperties } from 'react';
+import { useState, type CSSProperties, type DragEvent } from 'react';
 import { CalendarPlus, Check, ChevronRight, Flag, Play, Plus } from 'lucide-react';
 import { clockLabel } from './progress';
 import { formatClock, formatClockRange, type TimeFormat } from '../../lib/timeFormat';
@@ -96,6 +96,19 @@ export function StudyWeek({ days, origin }: { days: number[]; origin: Date }) {
   );
 }
 
+/** What's carried is the block itself, a little tilted, as if picked up. */
+function tilted(e: DragEvent<HTMLElement>) {
+  const el = e.currentTarget, r = el.getBoundingClientRect(), pad = 24;
+  if (!e.dataTransfer.setDragImage) return;
+  const box = document.createElement('div'), copy = el.cloneNode(true) as HTMLElement;
+  box.style.cssText = `position:fixed;left:-2000px;top:0;padding:${pad}px;width:${r.width + pad * 2}px;box-sizing:border-box;pointer-events:none`;
+  Object.assign(copy.style, { width: `${r.width}px`, transform: 'rotate(-2deg)', boxShadow: '0 14px 30px oklch(20% .02 265 / .22)', opacity: '1' });
+  // Inside the page's styles, out of sight, until the browser has drawn it.
+  box.append(copy); el.closest('main')?.append(box);
+  e.dataTransfer.setDragImage(box, e.clientX - r.left + pad, e.clientY - r.top + pad);
+  window.setTimeout(() => box.remove(), 0);
+}
+
 /**
  * The seven days on screen, side by side: each day's planned work in order,
  * its classes and events quieter between, and what's due that day on top.
@@ -140,8 +153,8 @@ export function WeekGlance({ blocks, due, origin, rangeStart, day, now, timeForm
               <button type="button" className={styles.weekName} aria-pressed={day === i} onClick={() => { if (window.matchMedia('(max-width:600px)').matches) setOpened(o => { const n = new Set(o); if (!n.delete(i)) n.add(i); return n; }); onPick(i); }}
                 aria-label={`${name}: ${items.length} ${items.length === 1 ? 'block' : 'blocks'}${dueHere.length ? `, ${dueHere.length} due` : ''}`}>
                 <span>{i === 0 ? 'Today' : d.toLocaleDateString(undefined, { weekday: 'short' })}</span><strong>{d.getDate()}</strong>
+                <small>{left ? hm(left) : study.length ? 'Done' : ''}</small>
               </button>
-              <small>{left ? hm(left) : study.length ? 'Done' : ''}</small>
               {onAdd && i >= 0 && <button type="button" className={styles.weekAdd} aria-label={`Add a block on ${name}`} title="Add a block" onClick={() => onAdd(i)}><Plus size={14}/></button>}
             </div>
             <ul>
@@ -156,7 +169,7 @@ export function WeekGlance({ blocks, due, origin, rangeStart, day, now, timeForm
                 const can = !!onOpen && (canOpen?.(b) ?? true);
                 return <li key={b.id}>{can
                   ? <button type="button" className={cls} data-done={done || undefined} data-dragging={drag?.id === b.id || undefined} draggable={!!onMove && !done} data-over={over || undefined} aria-label={`Edit: ${label}, ${when}`} title={onMove && !done ? `${label}, ${when}. Drag to another day.` : `${label}, ${when}`}
-                      onDragStart={e => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(b.id)); setDrag({ id: b.id, over: null }); }} onDragEnd={() => setDrag(null)}
+                      onDragStart={e => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(b.id)); tilted(e); setDrag({ id: b.id, over: null }); }} onDragEnd={() => setDrag(null)}
                       onClick={() => onOpen!(b)}>{inside}</button>
                   : <div className={cls} data-done={done || undefined} data-proposal={b.state === 'Proposal' || undefined}>{inside}</div>}</li>;
               })}

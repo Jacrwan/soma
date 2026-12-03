@@ -267,3 +267,15 @@
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+
+/* ── The board ── */
+.boardItem { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
+.boardWords { min-width: 0; }
+.votes { display: flex; flex: none; gap: 6px; }
+.votes button { display: inline-flex; align-items: center; gap: 6px; min-width: 52px; height: 32px; justify-content: center; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg); color: var(--text-secondary); font: inherit; font-size: var(--text-sm); font-variant-numeric: tabular-nums; cursor: pointer; }
+.votes button:hover { background: var(--bg-tertiary); color: var(--text-primary); }
+.votes button[aria-pressed='true'] { border-color: var(--accent); background: color-mix(in oklch, var(--accent) 10%, var(--bg)); color: var(--accent); }
+.tabs { display: inline-flex; gap: 2px; padding: 2px; margin-bottom: 14px; border-radius: var(--r-md); background: var(--bg-tertiary); }
+.tabs button { height: 28px; padding: 0 12px; border: 1px solid transparent; border-radius: var(--r-sm); background: none; color: var(--text-secondary); font: inherit; font-size: var(--text-sm); cursor: pointer; }
+.tabs button[aria-pressed='true'] { border-color: var(--border); background: var(--bg); color: var(--text-primary); font-weight: 600; }
+.badge { background: var(--danger) !important; color: #fff !important; }

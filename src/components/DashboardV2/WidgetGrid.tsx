@@ -1,6 +1,6 @@
-import { useRef, type CSSProperties, type DragEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { useRef, type CSSProperties, type DragEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type UIEvent } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, GripVertical, Lightbulb, Plus, X } from 'lucide-react';
-import { COLUMNS, SIZES, WIDGETS, addWidget, boxOf, hideWidget, placeAt, sameLayout, settle, widgetInfo, type Box, type DashboardLayout, type WidgetId, type WidgetSize } from '../../lib/dashboardLayout';
+import { COLUMNS, SIZES, WIDGETS, addWidget, boxOf, hideWidget, placeAt, sameLayout, widgetInfo, type Box, type DashboardLayout, type WidgetId, type WidgetSize } from '../../lib/dashboardLayout';
 import styles from './DashboardV2.module.css';
 
 /**
@@ -9,7 +9,7 @@ import styles from './DashboardV2.module.css';
  * with its arrows; it can also be resized or hidden, and hidden ones wait in
  * "Add widgets", which ends with a card for suggesting a new one. The handle along a widget's bottom edge makes it taller or
  * shorter, a row at a time. The widgets themselves can't be used until Done. `panel`
- * (the block editor or Plan it) opens beside Today's plan.
+ * (the block editor, Plan it, a due item) opens over the page's right side, so nothing moves.
  *
  * On the desktop grid each widget sits at its own column and row. Narrower
  * screens have fewer columns, so there the widgets flow in reading order.
@@ -21,8 +21,6 @@ type Props = {
   onChange: (layout: DashboardLayout) => void;
   render: (id: WidgetId, size: WidgetSize) => ReactNode;
   panel?: ReactNode;
-  /** Opened from far from the plan (the week): beside the page, so nothing moves. */
-  panelAside?: boolean;
   /** Opens "Suggest a widget" (WidgetIdeas.tsx), from the last card in Add widgets. */
   onSuggest?: () => void;
 };
@@ -30,16 +28,7 @@ type Props = {
 const sizeClass = (w: number, h: number) => `${styles[`c${w}`]} ${styles[`r${h}`]}`;
 const place = (b: Box) => ({ '--x': b.x + 1, '--y': b.y + 1, '--w': b.w, '--h': b.h }) as CSSProperties;
 
-/** Beside the plan, on the side with room; under it when the plan is full width. */
-function withPanel(layout: DashboardLayout): Box[] {
-  const boxes: Box[] = layout.map(boxOf);
-  const plan = boxes.find(b => b.id === 'plan');
-  const x = !plan ? 0 : plan.x + plan.w < COLUMNS ? plan.x + plan.w : plan.x > 0 ? plan.x - 1 : 0;
-  const y = !plan ? 0 : plan.w === COLUMNS ? plan.y + plan.h : plan.y;
-  return settle([...boxes, { id: 'panel', x, y, w: 1, h: 3 }], 'panel');
-}
-
-export default function WidgetGrid({ layout, customizing, onChange, render, panel, panelAside, onSuggest }: Props) {
+export default function WidgetGrid({ layout, customizing, onChange, render, panel, onSuggest }: Props) {
   const grid = useRef<HTMLDivElement>(null);
   // While dragging: which widget, the layout it started from, and which cell of the widget was grabbed.
   const drag = useRef<{ id: WidgetId; from: DashboardLayout; grab: { x: number; y: number }; at: string } | null>(null);
@@ -107,18 +96,26 @@ export default function WidgetGrid({ layout, customizing, onChange, render, pane
   }
 
   const hidden = WIDGETS.filter(w => !layout.some(p => p.id === w.id));
-  const boxes = panel && !customizing && !panelAside ? withPanel(layout) : layout.map(boxOf);
+  const boxes = layout.map(boxOf);
   const moves = (id: WidgetId, x: number, y: number) => {
     const next = placeAt(layout, id, x, y);
     return sameLayout(next, layout) ? undefined : () => onChange(next);
   };
 
+  // A widget's scroll bar shows while it scrolls, and goes.
+  const quiet = useRef(new Map<Element, number>());
+  const onScroll = (e: UIEvent) => {
+    const el = e.target as Element;
+    el.setAttribute?.('data-scrolling', '');
+    window.clearTimeout(quiet.current.get(el));
+    quiet.current.set(el, window.setTimeout(() => { el.removeAttribute('data-scrolling'); quiet.current.delete(el); }, 900));
+  };
+
   return <>
-    <div ref={grid} className={`${styles.widgetGrid}${customizing ? ` ${styles.customizing}` : ''}`} onDragOver={e => dragOver(e)} onDrop={e => e.preventDefault()}>
+    <div ref={grid} onScrollCapture={onScroll} className={`${styles.widgetGrid}${customizing ? ` ${styles.customizing}` : ''}`} onDragOver={e => dragOver(e)} onDrop={e => e.preventDefault()}>
       {layout.length === 0 && !customizing && <p className={styles.widgetEmpty}>Your dashboard is empty. Press Customize to add widgets.</p>}
-      {panel && !customizing && panelAside && <div className={styles.panelAside} data-widget="panel">{panel}</div>}
+      {panel && !customizing && <div className={styles.panelAside} data-widget="panel">{panel}</div>}
       {boxes.map(b => {
-        if (b.id === 'panel') return <div key="panel" className={`${styles.widget} ${styles.placed} ${sizeClass(1, 3)}`} style={place(b)} data-widget="panel">{panel}</div>;
         const w = layout.find(p => p.id === b.id)!;
         const info = widgetInfo(w.id);
         const step = (dx: number, dy: number) => moves(w.id, w.x + dx, w.y + dy);

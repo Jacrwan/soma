@@ -141,7 +141,6 @@ export default function DashboardV2({runtime}:{runtime?:DashboardRuntime}) {
   const [planning, setPlanning] = useState<PlanTarget | null>(() => runtime?.initialPlan ?? null);
   const rangeStart = runtime?.rangeStart ?? 0;
   // The block panel was opened from the week widget: it comes out at the side.
-  const [aside, setAside] = useState(false);
   const [weekOff] = useState(() => { try { return localStorage.getItem('soma_week_off') === '1'; } catch { return false; } });
   // The arrows step a day at a time: the strip and the chosen day move together.
   function setPlanEditing(value: boolean) { setEditing(value); runtime?.onEditingChange?.(value); }
@@ -298,9 +297,10 @@ export default function DashboardV2({runtime}:{runtime?:DashboardRuntime}) {
       <div className={styles.rowTime} title={formatClockRange(b.time,timeFormat) || undefined}>{isNext && <em>{active===b.id ? 'Now' : b.time && rangeStartMin(b)<=nowMin ? 'Now' : 'Next'}</em>}<span aria-hidden="true">{cell ? formatClockRange(b.time,timeFormat) : from ? formatClock(from,timeFormat) : 'Any time'}</span><span className={styles.srOnly}>{formatClockRange(b.time,timeFormat) || 'Any time'}</span></div>
       <i className={styles.rowDot} aria-hidden="true"/>
       {canEdit(b) ? <button type="button" className={styles.rowBody} aria-label={`Edit: ${x.title}`} onClick={()=>openEditor(b)}>{body}</button> : <div className={styles.rowBody}>{body}</div>}
-      {pinButton(b, x.title)}
-      <span className={styles.rowLen}>{finished ? <Check size={16} aria-label="Completed"/> : b.minutes ? `${b.minutes} min` : ''}</span>
       {!b.external && !finished && <div className={`${styles.rowActs}${isNext ? ` ${styles.rowActsShown}` : ''}`}>{tracking && day>=0 && <button disabled={runtime!.timerActive} aria-label={`Start focus: ${x.title}`} onClick={()=>start(b.id)}><Play size={13}/> Focus</button>}{x.stop}<button className={isNext ? styles.rowCheck : undefined} disabled={active===b.id} aria-label={`Complete: ${x.title}`} title="Mark done" onClick={()=>update(b.id,'Completed')}><Check size={14}/></button></div>}
+      <span className={styles.rowLen}>{finished ? <Check size={16} aria-label="Completed"/> : b.minutes ? `${b.minutes} min` : ''}</span>
+      {/* Its place is kept when there is none, so every length lines up. */}
+      <span className={styles.rowPinSpot}>{pinButton(b, x.title)}</span>
     </article>;
   }
   const rangeStartMin = (b: Block) => { const [h,m]=b.time.split('–')[0].split(':').map(Number); return h*60+m; };
@@ -333,11 +333,15 @@ export default function DashboardV2({runtime}:{runtime?:DashboardRuntime}) {
     const parts=[done && `${done} done`, open && `${open} incomplete`, !done && !open && events && `${events} ${events===1 ? 'event' : 'events'}`].filter(Boolean);
     return parts.length ? `Earlier today: ${parts.join(', ')}` : '';
   }
+  /** Opens Plan it for due work: how long, then Soma finds the times. */
+  const planDue = (x: { id: number | string; title: string; subject: string; subjectId?: string; color: string; dueAt: string }) => { setEditor(null); setDueOpen(null); setPlanning({ key: `canvas-${x.id}`, title: x.title, subject: x.subject, subjectId: x.subjectId, color: x.color, due: x.dueAt }); };
   /** Due today with no time on it: a loose end, with what its card's buttons did. */
   const dueEnds = (): LooseEnd[] => dueToday.map(x => ({
     key: `due-${x.id}`, rank: runtime?.dueRank?.(x) ?? 0,
     text: <>{runtime?.duePanel ? <button type="button" className={styles.looseName} aria-label={`Details: ${x.title}`} onClick={() => { setEditor(null); setPlanning(null); setDueOpen(x.id); }}>{x.title}</button> : <strong>{x.title}</strong>} is due at {formatClock(hmOf(x.dueAt),timeFormat)}. {progressWords(x.plan) ? `${progressWords(x.plan)}. No more time is set for it.` : 'No time is set for it.'}</>,
-    suggest: { words: 'Start focus', label: `Start focus: ${x.title}`, disabled: !runtime?.onFocusDue || runtime.timerActive, onClick: () => runtime?.onFocusDue?.(x.id) },
+    suggest: runtime?.planIt && !x.task
+      ? { words: 'Schedule it', label: `Schedule it: ${x.title}`, onClick: () => planDue(x) }
+      : { words: 'Start focus', label: `Start focus: ${x.title}`, disabled: !runtime?.onFocusDue || runtime.timerActive, onClick: () => runtime?.onFocusDue?.(x.id) },
     ...(runtime?.onDueDone ? { done: { label: `It’s done: ${x.title}`, onClick: () => runtime.onDueDone!(x.id) } } : {}),
   }));
   const hmOf = (iso: string) => { const d=new Date(iso); return `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; };
@@ -418,7 +422,6 @@ export default function DashboardV2({runtime}:{runtime?:DashboardRuntime}) {
   }
 
   function openEditor(block?: Block, start='12:00', end='12:30') {
-    setAside(false);
     setEditor({block,start:block?.time.split('–')[0] || start,end:block?.time.split('–')[1] || end,day});
   }
   async function saveBlock(block:Block) {
@@ -484,12 +487,12 @@ export default function DashboardV2({runtime}:{runtime?:DashboardRuntime}) {
       case 'plan': return <div className={styles.planCard}>{progressSection}{weekNav}{planSection}</div>;
       case 'brief': return runtime?.brief?.({ today: dueOn(0), coming: dueItems.filter(x=>x.day>0 && x.day<7), overdue: dueItems.filter(x=>x.day<0 && x.day>=-7), done: doneOn(0).length }) ?? null;
       // The week repeats the plan's blocks: the regression tests read the plan alone (playwright.config.ts), except its own.
-      case 'calendar': if (weekOff) return null; return <WeekGlance blocks={blocks} due={dueItems} origin={origin} rangeStart={rangeStart} day={day} now={now} timeFormat={timeFormat} onPick={d=>{setDay(d);setEditor(null);if(!window.matchMedia('(max-width:600px)').matches)document.querySelector('[data-widget=plan]')?.scrollIntoView({block:'start',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});}} {...(runtime ? { onOpen: (b: Block)=>{setAside(true);setDay(b.day);setPlanning(null);setEditor({block:b,start:b.time.split('–')[0] || '12:00',end:b.time.split('–')[1] || '12:30',day:b.day});}, onAdd: (d: number)=>{setAside(true);setDay(d);setPlanning(null);setEditor({start:'12:00',end:'12:30',day:d});}, onMove: (b: Block, d: number)=>void moveToDay(b, d), canOpen: canEdit } : {})}/>;
+      case 'calendar': if (weekOff) return null; return <WeekGlance blocks={blocks} due={dueItems} origin={origin} rangeStart={rangeStart} day={day} now={now} timeFormat={timeFormat} onPick={d=>{setDay(d);setEditor(null);if(!window.matchMedia('(max-width:600px)').matches)document.querySelector('[data-widget=plan]')?.scrollIntoView({block:'start',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});}} {...(runtime ? { onOpen: (b: Block)=>{setDay(b.day);setPlanning(null);setEditor({block:b,start:b.time.split('–')[0] || '12:00',end:b.time.split('–')[1] || '12:30',day:b.day});}, onAdd: (d: number)=>{setDay(d);setPlanning(null);setEditor({start:'12:00',end:'12:30',day:d});}, onMove: (b: Block, d: number)=>void moveToDay(b, d), canOpen: canEdit } : {})}/>;
       case 'focus': return focusSection;
       case 'ask': return chatSection;
       case 'dump': return runtime?.dump ?? null;
       case 'next': return <UpNext blocks={blocks} now={now} timeFormat={timeFormat} canFocus={tracking && !runtime?.timerActive} onFocus={start}/>;
-      case 'due': return <DueSoon items={dueItems} origin={origin} timeFormat={timeFormat} onPlan={runtime?.planIt ? x=>{const item=dueItems.find(d=>d.id===x.id);setEditor(null);setPlanning({key:`canvas-${x.id}`,title:x.title,subject:x.subject,subjectId:item?.subjectId,color:x.color,due:x.dueAt});} : undefined}/>;
+      case 'due': return <DueSoon items={dueItems} origin={origin} timeFormat={timeFormat} onPlan={runtime?.planIt ? x=>planDue({...x,subjectId:dueItems.find(d=>d.id===x.id)?.subjectId}) : undefined}/>;
       case 'stats': return <StudyWeek days={runtime?.pulseDays ?? []} origin={origin}/>;
       case 'habits': return runtime?.habits ?? null;
     }
@@ -507,8 +510,8 @@ export default function DashboardV2({runtime}:{runtime?:DashboardRuntime}) {
     {!runtime && <aside className={styles.sidebar}><a className={styles.brand} href="/dashboard">soma<span>study with intention</span></a><nav aria-label="Preview navigation"><span className={styles.selected}><CalendarDays size={17}/> Dashboard</span><a href="/calendar">Calendar <ArrowUpRight size={15}/></a><a href="/insights">Insights <ArrowUpRight size={15}/></a><a href="/ai">Ask Soma <ArrowUpRight size={15}/></a></nav><p className={styles.sideNote}>A little structure.<br/>Room to focus.</p></aside>}
     <main className={styles.main}>
       {!runtime && <div className={styles.preview}><span>Dashboard preview · Sample data · Resets on refresh</span></div>}
-      <header className={styles.header}><div><h1>{now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</h1></div><div className={styles.headerTools}>{runtime?.onLayout && (customizing ? <><button type="button" onClick={()=>setDraftLayout(DEFAULT_LAYOUT)} disabled={savingLayout}>Reset</button><button type="button" onClick={()=>{setCustomizing(false);setLayoutError('');}} disabled={savingLayout}>Cancel</button><button type="button" className={styles.layoutDone} onClick={()=>void finishCustomizing()} disabled={savingLayout}>{savingLayout ? 'Saving…' : 'Done'}</button></> : <><WidgetIdeasButton className={styles.customize}/><button type="button" className={styles.customize} onClick={startCustomizing} data-tour="customize"><LayoutGrid size={14}/> Customize</button></>)}<time className={styles.clock} dateTime={now.toISOString()}>{formatClockWithSeconds(now, timeFormat)}</time></div></header>{layoutError && <p role="alert" className={styles.layoutError}>{layoutError}</p>}{customizing && <p className={styles.layoutHint}>Drag a widget to any spot, or move it a step with its arrows. Pick a size, or hide what you don’t need. Press Done to save.</p>}{suggesting && <SuggestWidget onClose={()=>setSuggesting(false)}/>}
-      {runtime ? <WidgetGrid layout={customizing ? draftLayout : savedLayout} customizing={customizing} onChange={setDraftLayout} render={renderWidget} panel={sidePanel} panelAside={aside && !!editor} onSuggest={()=>setSuggesting(true)}/> : <div className={styles.columns}><div className={styles.planColumn}>
+      <header className={styles.header}><div><h1>{now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</h1></div><div className={styles.headerTools}><time className={styles.clock} dateTime={now.toISOString()}>{formatClockWithSeconds(now, timeFormat)}</time>{runtime?.onLayout && (customizing ? <><button type="button" onClick={()=>setDraftLayout(DEFAULT_LAYOUT)} disabled={savingLayout}>Reset</button><button type="button" onClick={()=>{setCustomizing(false);setLayoutError('');}} disabled={savingLayout}>Cancel</button><button type="button" className={styles.layoutDone} onClick={()=>void finishCustomizing()} disabled={savingLayout}>{savingLayout ? 'Saving…' : 'Done'}</button></> : <><WidgetIdeasButton className={styles.customize}/><button type="button" className={styles.customize} onClick={startCustomizing} data-tour="customize"><LayoutGrid size={14}/> Customize</button></>)}</div></header>{layoutError && <p role="alert" className={styles.layoutError}>{layoutError}</p>}{customizing && <p className={styles.layoutHint}>Drag a widget to any spot, or move it a step with its arrows. Pick a size, or hide what you don’t need. Press Done to save.</p>}{suggesting && <SuggestWidget onClose={()=>setSuggesting(false)}/>}
+      {runtime ? <WidgetGrid layout={customizing ? draftLayout : savedLayout} customizing={customizing} onChange={setDraftLayout} render={renderWidget} panel={sidePanel} onSuggest={()=>setSuggesting(true)}/> : <div className={styles.columns}><div className={styles.planColumn}>
       {progressSection}{weekNav}{planSection}
       </div><aside className={styles.right}>{sidePanel ?? chatSection}{focusSection}</aside></div>}
     </main></div>;

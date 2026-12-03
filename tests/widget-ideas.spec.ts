@@ -10,8 +10,8 @@ import { test, expect, type Page } from '@playwright/test';
 const account = { id: '44444444-4444-4444-8444-444444444444', email: 'student@example.com', aud: 'authenticated', role: 'authenticated', created_at: '2025-01-01T00:00:00Z', app_metadata: {}, user_metadata: {} };
 type Row = Record<string, unknown>;
 
-async function setup(page: Page, o: { owner?: boolean; ideas?: Row[]; missing?: boolean } = {}) {
-  const state = { ideas: [...(o.ideas ?? [])], inserts: [] as Row[], updates: [] as { id: string; body: Row }[] };
+async function setup(page: Page, o: { board?: Row[]; owner?: boolean; ideas?: Row[]; missing?: boolean } = {}) {
+  const state = { ideas: [...(o.ideas ?? [])], inserts: [] as Row[], updates: [] as { id: string; body: Row }[], votes: [] as Row[] };
   await page.addInitScript(a => {
     localStorage.setItem('sb-soma-regression-auth-token', JSON.stringify({ access_token: 't', refresh_token: 'r', token_type: 'bearer', expires_at: Math.floor(Date.now() / 1000) + 3600, expires_in: 3600, user: a }));
   }, account);
@@ -19,6 +19,8 @@ async function setup(page: Page, o: { owner?: boolean; ideas?: Row[]; missing?: 
     const req = route.request(), url = new URL(req.url()), table = url.pathname.split('/').pop()!;
     if (url.pathname.includes('/auth/v1/')) return route.fulfill({ json: account });
     if (url.pathname.endsWith('/rpc/is_soma_owner')) return route.fulfill({ json: o.owner === true });
+    if (table === 'widget_board') return route.fulfill({ json: o.board ?? [] });
+    if (table === 'vote_widget') { state.votes.push(req.postDataJSON() as Row); return route.fulfill({ json: null }); }
     if (table === 'settings') {
       if (req.method() !== 'GET') return route.fulfill({ json: null });
       return route.fulfill({ json: { data: { theme: 'light', onboardingCompleted: true, walkthroughCompleted: true } } });
@@ -53,10 +55,6 @@ const idea = (id: string, title: string, status: string, extra: Row = {}) =>
 test('a student suggests a widget from Customize and sees it waiting, with past decisions and notes', async ({ page }) => {
   const state = await setup(page, { ideas: [idea('old', 'Water tracker', 'declined', { owner_note: 'Out of scope for a study app.' })] });
   await page.goto('/dashboard');
-  // Only the owner sees the review button.
-  await expect(page.getByRole('button', { name: 'Customize' })).toBeVisible();
-  await expect(page.getByRole('button', { name: /Widget ideas/ })).toHaveCount(0);
-
   await page.getByRole('button', { name: 'Customize' }).click();
   await page.getByRole('button', { name: 'Suggest', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Suggest a widget' });
@@ -91,6 +89,7 @@ test('the owner sees how many ideas are waiting and decides them, with a note', 
   await button.click();
 
   const dialog = page.getByRole('dialog', { name: 'Widget ideas' });
+  await dialog.getByRole('button', { name: 'Review (2)' }).click();
   await expect(dialog.getByText('2 waiting for your decision.')).toBeVisible();
   const countdown = dialog.getByRole('listitem').filter({ hasText: 'Exam countdown' });
   await expect(countdown).toContainText('Days left until each exam.');
@@ -130,4 +129,36 @@ test('before the migration runs, the student is told widget ideas aren’t set u
   await page.getByRole('button', { name: 'Suggest', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Suggest a widget' });
   await expect(dialog.getByRole('alert')).toContainText('aren’t set up yet');
+});
+
+test('posted ideas: a red count when there are new ones, one vote each way, taken back by pressing it again', async ({ page }) => {
+  const state = await setup(page, { board: [
+    { id: 'p1', title: 'Exam countdown', details: 'Days left.', status: 'planned', owner_note: null, posted_at: '2026-12-02T00:00:00Z', up: 4, down: 1, mine: 0 },
+  ] });
+  await page.goto('/dashboard');
+  const button = page.getByRole('button', { name: /Widget ideas/ });
+  await expect(button.getByLabel('1 new')).toBeVisible();
+  await button.click();
+  const dialog = page.getByRole('dialog', { name: 'Widget ideas' });
+  // A student has no review list.
+  await expect(dialog.getByRole('button', { name: /^Review/ })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'I’d use it: 4' }).click();
+  await dialog.getByRole('button', { name: 'Not for me: 1' }).click();
+  await expect(dialog.getByRole('button', { name: 'I’d use it: 4' })).toHaveAttribute('aria-pressed', 'false');
+  await dialog.getByRole('button', { name: 'Not for me: 2' }).click();
+  await expect.poll(() => state.votes).toEqual([{ idea: 'p1', choice: 1 }, { idea: 'p1', choice: -1 }, { idea: 'p1', choice: 0 }]);
+  await page.keyboard.press('Escape');
+  await page.reload();
+  await expect(button).toBeVisible();
+  await expect(button.getByLabel('1 new')).toHaveCount(0);
+});
+
+test('the owner posts an idea for votes', async ({ page }) => {
+  const state = await setup(page, { owner: true, ideas: [idea('a', 'Exam countdown', 'new')] });
+  await page.goto('/dashboard');
+  await page.getByRole('button', { name: /Widget ideas/ }).click();
+  await page.getByRole('button', { name: 'Review (1)' }).click();
+  await page.getByRole('button', { name: 'Post for votes' }).click();
+  await expect(page.getByRole('button', { name: 'Take it down' })).toBeVisible();
+  expect(state.updates[0].body.posted_at).toBeTruthy();
 });

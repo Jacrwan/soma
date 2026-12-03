@@ -45,6 +45,22 @@ function whenLabel(d: Date, timeFormat: '12h' | '24h') {
   return `${name} ${formatClock(hm(d), timeFormat)}`;
 }
 
+/** When it's set for. Soma sets it; pressing it changes the day, the start or the length, and pins it there. */
+function SetTime({ name, start, end, format, busy, onSave }: { name: string; start: Date; end: Date; format: '12h' | '24h'; busy: boolean; onSave: (start: Date, minutes: number) => void }) {
+  const [editing, setEditing] = useState(false);
+  const length = Math.max(5, Math.round((+end - +start) / 60000));
+  const [day, setDay] = useState(''), [at, setAt] = useState(''), [minutes, setMinutes] = useState(length);
+  if (!editing) return <button type="button" className={styles.when} disabled={busy} aria-label={`Change when: ${name}, ${whenLabel(start, format)}`} title="Change when" onClick={() => { setDay(localDate(start)); setAt(hm(start)); setMinutes(length); setEditing(true); }}>{whenLabel(start, format)}</button>;
+  const to = new Date(`${day}T${at}:00`), ok = !Number.isNaN(+to) && +to > Date.now() && minutes >= 5 && minutes <= 600;
+  return <form className={styles.setTime} aria-label={`When to do ${name}`} onSubmit={e => { e.preventDefault(); if (!ok) return; setEditing(false); onSave(to, minutes); }} onKeyDown={e => { if (e.key === 'Escape') setEditing(false); }}>
+    <input type="date" aria-label="Day" autoFocus min={localDate(new Date())} value={day} onChange={e => setDay(e.target.value)} />
+    <input type="time" aria-label="Start" value={at} onChange={e => setAt(e.target.value)} />
+    <label><input type="number" aria-label="Minutes" min={5} max={600} step={5} value={minutes} onChange={e => setMinutes(Number(e.target.value))} /> min</label>
+    <button type="submit" disabled={!ok}>Save</button>
+    <button type="button" onClick={() => setEditing(false)}>Cancel</button>
+  </form>;
+}
+
 export default function TasksTab({ userId }: { userId: string }) {
   const timeFormat = useTimeFormat();
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
@@ -143,6 +159,12 @@ export default function TasksTab({ userId }: { userId: string }) {
   const setManaged = (t: TaskInfo, on: boolean) => act(() => storage.saveTodo({ ...t.todo, autoSchedule: on }), on ? `Soma is scheduling “${t.todo.text}”.` : `Soma stopped scheduling “${t.todo.text}”. Its sittings stay on your plan.`);
   const pin = (sessionId: string, pinned: boolean) => act(() => setSittingPinned(userId, sessionId, pinned));
 
+  /** The student's own time for it: saved, pinned, and everything else is placed around it. */
+  const setWhen = (sessionId: string, name: string, start: Date, minutes: number) => act(async () => {
+    await storage.updateTodoSession(sessionId, { startTime: start.toISOString(), endTime: new Date(+start + minutes * 60000).toISOString() });
+    await setSittingPinned(userId, sessionId, true).catch(() => undefined);
+  }, `“${name}” is at ${whenLabel(start, timeFormat)}, and pinned there.`);
+
   return (
     <div className={frame.frame}>
       <PageHeader title="Tasks" description="Soma fits these in before they’re due. Drag to change what goes first.">
@@ -219,7 +241,7 @@ export default function TasksTab({ userId }: { userId: string }) {
                   </div>
                   <div className={styles.next}>
                     {!t.managed ? <button type="button" className={styles.link} disabled={busy} onClick={() => void setManaged(t, true)}>Schedule</button>
-                      : next ? <span>{whenLabel(next.start, timeFormat)}</span>
+                      : next ? <SetTime name={t.todo.text} start={next.start} end={next.end} format={timeFormat} busy={busy} onSave={(a, m) => void setWhen(next.id, t.todo.text, a, m)} />
                       : t.left ? <span className={styles.muted}>Waiting for open time</span> : <span className={styles.muted}>Nothing left to place</span>}
                     {short > 0 && <span className={styles.risk}>{hours(short)} doesn’t fit{finishBy ? ` by ${finishBy.toLocaleDateString(undefined, { weekday: 'short' })}` : ''}</span>}
                   </div>
@@ -269,14 +291,30 @@ export default function TasksTab({ userId }: { userId: string }) {
                       <button type="button" className={styles.title} aria-label={`Details: ${r.todo.text}`} onClick={() => setDetails(r.todo)}>{r.todo.text}</button>
                       <span className={styles.meta}>{tagPills(r.tags)}{subject?.name ?? 'Personal'}{r.status.kind !== 'scheduled' && <> · <span className={r.status.kind === 'missed' ? styles.risk : undefined}>{statusText(r)}</span></>}</span>
                     </div>
+                    {(() => {
+                      // Its length: the student's, else the time it's set for, else Soma's guess.
+                      const sn = r.status.kind === 'scheduled' ? snapshot.sessions.find(x => x.todoId === r.todo.id && x.startTime && x.endTime && +new Date(x.startTime) === +(r.status as { at: Date }).at) : undefined;
+                      const set = (sn ? Math.round((+new Date(sn.endTime!) - +new Date(sn.startTime!)) / 60000) : 0) || r.todo.estimatedMinutes || lengthGuess(r.todo.text, r.todo.subjectId);
+                      const change = (by: number) => void act(async () => {
+                        const minutes = Math.max(15, Math.min(600, set + by));
+                        if (sn) await storage.updateTodoSession(sn.id, { endTime: new Date(+new Date(sn.startTime!) + minutes * 60000).toISOString() });
+                        await storage.saveTodo({ ...r.todo, estimatedMinutes: minutes });
+                      });
+                      return <div className={styles.left} role="group" aria-label={`Time for ${r.todo.text}`}>
+                        <button type="button" disabled={busy || set <= 15} aria-label={`15 minutes less for ${r.todo.text}`} onClick={() => change(-15)}><Minus size={13}/></button>
+                        <span title={r.todo.estimatedMinutes ? undefined : 'Set by Soma'}>{hours(set)}</span>
+                        <button type="button" disabled={busy} aria-label={`15 minutes more for ${r.todo.text}`} onClick={() => change(15)}><Plus size={13}/></button>
+                      </div>;
+                    })()}
                     <div className={styles.next}>
-                      {r.status.kind === 'scheduled' ? <span>{whenLabel(r.status.at, timeFormat)}</span>
+                      {r.status.kind === 'scheduled' ? (() => { const at = r.status.at, sn = snapshot.sessions.find(x => x.todoId === r.todo.id && x.startTime && x.endTime && +new Date(x.startTime) === +at); return sn ? <SetTime name={r.todo.text} start={at} end={new Date(sn.endTime!)} format={timeFormat} busy={busy} onSave={(a, m) => void setWhen(sn.id, r.todo.text, a, m)} /> : <span>{whenLabel(at, timeFormat)}</span>; })()
                         : <button type="button" className={styles.link} disabled={busy} aria-label={`Schedule ${r.todo.text}`} onClick={() => void act(async () => {
                           const minutes = r.todo.estimatedMinutes || lengthGuess(r.todo.text, r.todo.subjectId);
                           const at = await placeTodo(userId, r.todo, minutes);
                           if (!at) throw new Error(`No open ${hours(minutes)} in the next week for “${r.todo.text}”.`);
                         }, `Scheduled “${r.todo.text}”.`)}>Schedule it</button>}
                     </div>
+                    <span className={styles.expandSpot} aria-hidden="true" />
                   </div>
                 </li>
               );

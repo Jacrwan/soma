@@ -868,3 +868,56 @@
 .dueList{flex:1;min-height:0;overflow-y:auto;align-content:start;padding-bottom:24px;scrollbar-width:thin;mask-image:linear-gradient(#000 calc(100% - 24px),transparent)}
 @media(max-width:780px){.studyBars{min-height:120px}}
 @media(max-width:600px){.page .weekDay[data-open] .weekAdd{display:grid;position:static;width:44px;height:44px;opacity:1;background:none}}
+
+
+/* ── 2026-12-03, owner's pass ── */
+/* Rows: name, then Focus and the check on hover, the length, the pin. All on the row's middle. */
+.row:not(.cell) .rowLen,.row:not(.cell) .rowPinSpot{align-self:center}
+.rowPinSpot{flex:none;display:grid;place-items:center;width:24px;height:24px;margin-left:-4px}
+.page .rowPin,.row[data-next]:not(.cell) .rowPin{align-self:auto;margin:0;width:24px;height:24px;min-height:24px;display:grid;place-items:center}
+.rowActs{right:102px}
+.rowActsShown{right:auto}
+@media(hover:none){.rowPinSpot:not(:has([aria-pressed=true])){display:none}}
+/* Side by side, a half has the same parts in the same places when it is wide enough. */
+.lanes>div{container-type:inline-size}
+.cell .rowTime{order:0}
+.cell .rowLen{order:4}
+.cell .rowPinSpot{order:5}
+@container(min-width:300px){
+  .row.cell{flex-wrap:wrap;align-items:center}
+  .page .cell .rowLen{flex:none;order:4;text-align:right}
+  .cell .rowDot{align-self:flex-start;margin-top:7px}
+  .cell .rowActsShown{flex:none;order:3;margin:0}
+  .cell .rowActs:not(.rowActsShown){top:auto;bottom:8px;right:90px}
+}
+@container(max-width:299.9px){
+  .cell .rowPinSpot{order:3}
+  .cell .rowActs:not(.rowActsShown){right:6px;bottom:6px}
+}
+/* The same room under the plan's last line, however long it is. */
+.loose{padding-bottom:4px}
+.looseActs{row-gap:8px}
+/* Scroll bars come out while scrolling. */
+.widgetBody :is(*){scrollbar-color:transparent transparent}
+.widgetBody :is(*)[data-scrolling]{scrollbar-color:color-mix(in oklch,var(--text-muted),transparent 50%) transparent}
+.weekDays{scrollbar-gutter:auto}
+/* The week's day: one box to the plus. */
+.page .weekName{margin:0 -4px 0 -6px;padding-right:8px}
+.page .weekName small{margin-left:auto}
+.page .weekAdd{right:0;top:6px;background:none}
+@media(hover:hover){.weekDay:hover .weekHead:has(.weekAdd) .weekName small{visibility:hidden}}
+.page .weekEarlier{text-align:left;align-items:baseline;padding-left:9px}
+.weekEarlier svg{align-self:center}
+/* Picked up: the tilt it has when it's carried. */
+.page button.weekStudy{transition:background 120ms,transform .22s cubic-bezier(.16,1,.3,1),box-shadow .22s}
+@media(hover:hover) and (prefers-reduced-motion:no-preference){.page button.weekStudy[draggable=true]:hover{position:relative;z-index:2;transform:rotate(-1.2deg) scale(1.02);box-shadow:var(--pop)}}
+/* The block's panel: what removes on the left, what saves on the right, one gap. */
+.editorButtons{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:20px;padding-top:16px;border-top:1px solid var(--border)}
+.editorButtons button{margin:0!important}
+.editorButtons .editorDelete{border-color:transparent;background:none;padding-inline:8px}
+.editorButtons .editorDelete:first-child{margin-left:-8px!important}
+.editorButtons .editorDelete+button:not(.editorDelete),.editorButtons button:first-child:not(.editorDelete){margin-left:auto!important}
+.panelAside :is(section,form)>.sectionHeading{position:sticky;top:0}
+.headerTools .clock{width:auto;padding:0 10px 0 0}
+.page .editorButtons button[type=submit]{border-color:transparent;background:var(--accent-fill);color:var(--on-accent)}
+.panelAside>*{padding-bottom:64px}

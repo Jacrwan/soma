@@ -1016,7 +1016,7 @@ export default function SettingsTab() {
                       <label className={styles.prefLabel}>
                         <input type="checkbox" checked={!w?.off} onChange={e => setDay(d, e.target.checked ? (w && (w.start !== settings.studyWindow.start || w.end !== settings.studyWindow.end) ? { start: w.start, end: w.end } : undefined) : { start: shown.start, end: shown.end, off: true })} aria-label={`Study on ${name}`} /> {name}
                       </label>
-                      {w?.off ? <span className={styles.subsectionHint}>No study</span> : <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                      {w?.off ? <span className={styles.subsectionHint}>No study</span> : <span className={styles.hoursPair} data-own={!!w || undefined}>
                         <input type="time" className={styles.timeInput} aria-label={`${name} start`} value={shown.start} onChange={e => e.target.value && setDay(d, { start: e.target.value, end: shown.end })} />
                         <span aria-hidden="true">–</span>
                         <input type="time" className={styles.timeInput} aria-label={`${name} end`} value={shown.end} onChange={e => e.target.value && setDay(d, { start: shown.start, end: e.target.value })} />
@@ -1039,45 +1039,6 @@ export default function SettingsTab() {
             <p className={styles.subsectionHint}>
               {sched.spread === 'even' ? 'Work starts about two days per block before it’s due (2 to 14 days), so something due in three weeks doesn’t land on today. ' : sched.spread === 'early' ? 'Work starts on the first open time, however far off it’s due. ' : 'One sitting a day, ending on the finish day. '}{sched.autoImported ? 'Canvas and course-site work due in the next three weeks gets sittings without asking. Drag it down on Tasks if it matters less.' : 'Imported work waits on Tasks until you press Schedule.'}
             </p>
-            <h3 className={`${styles.subsectionTitle} ${styles.groupTitle}`}>Study blocks</h3>
-            <p className={styles.subsectionHint}>
-              Soma keeps each task in one block when it fits. Only when nothing fits does it offer to split the task across your gaps, and never into blocks shorter than this.
-            </p>
-            <div className={styles.prefGrid}>
-              <div className={styles.prefRow}>
-                <label className={styles.prefLabel} htmlFor="chunk-min">Smallest piece (min)</label>
-                <input
-                  id="chunk-min"
-                  type="number"
-                  min={15}
-                  max={240}
-                  step={5}
-                  className={styles.timeInput}
-                  value={settings.chunks?.min ?? 30}
-                  onChange={e => e.target.value && save({ ...settings, chunks: { min: Number(e.target.value) } })}
-                />
-              </div>
-              <div className={styles.prefRow}>
-                <label className={styles.prefLabel} htmlFor="sched-usual">Usual block (min)</label>
-                <input id="sched-usual" type="number" min={15} max={240} step={5} className={styles.timeInput} value={sched.usual} onChange={e => e.target.value && setSched({ usual: Number(e.target.value) })} />
-              </div>
-              <div className={styles.prefRow}>
-                <label className={styles.prefLabel} htmlFor="sched-longest">Longest block (min)</label>
-                <input id="sched-longest" type="number" min={30} max={240} step={15} className={styles.timeInput} value={sched.longest} onChange={e => e.target.value && setSched({ longest: Number(e.target.value) })} />
-              </div>
-              <div className={styles.prefRow}>
-                <label className={styles.prefLabel} htmlFor="sched-break">Break after a block</label>
-                <select id="sched-break" className={styles.timeInput} value={sched.breakMinutes} onChange={e => setSched({ breakMinutes: Number(e.target.value) })}>
-                  {[0, 5, 10, 15, 20, 30].map(m => <option key={m} value={m}>{m ? `${m} min` : 'None'}</option>)}
-                </select>
-              </div>
-              <div className={styles.prefRow}>
-                <label className={styles.prefLabel} htmlFor="sched-max">Most study in a day</label>
-                <select id="sched-max" className={styles.timeInput} value={sched.maxPerDay} onChange={e => setSched({ maxPerDay: Number(e.target.value) })}>
-                  {[0, 120, 180, 240, 300, 360, 480].map(m => <option key={m} value={m}>{m ? `${m / 60} hours` : 'No limit'}</option>)}
-                </select>
-              </div>
-            </div>
             <div className={styles.saveRow}>
               <button
                 className={styles.saveBtn}
