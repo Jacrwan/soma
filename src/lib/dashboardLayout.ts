@@ -13,7 +13,7 @@
  * rises into any empty space above it, so the grid never has holes.
  */
 
-export type WidgetId = 'plan' | 'calendar' | 'focus' | 'ask' | 'dump' | 'due' | 'next' | 'stats' | 'habits';
+export type WidgetId = 'brief' | 'plan' | 'calendar' | 'focus' | 'ask' | 'dump' | 'due' | 'next' | 'stats' | 'habits';
 export type WidgetSize = 'small' | 'wide' | 'tall' | 'large' | 'xl' | 'full';
 export type WidgetPlacement = { id: WidgetId; size: WidgetSize; x: number; y: number; rows?: number };
 export type DashboardLayout = WidgetPlacement[];
@@ -34,6 +34,7 @@ export type WidgetInfo = { id: WidgetId; name: string; description: string; size
 
 /** Every widget, in the order the "Add widgets" tray lists them. */
 export const WIDGETS: WidgetInfo[] = [
+  { id: 'brief', name: 'Daily brief', description: 'New from your classes: announcements, grades, new work and moved dates, plus what’s due tomorrow.', sizes: ['small', 'wide', 'tall'], size: 'small', rows: [1, 4] },
   { id: 'plan', name: 'Today’s plan', description: 'Your schedule for the day, with the week strip and subject progress.', sizes: ['large', 'xl', 'full'], size: 'xl', rows: [2, 6] },
   { id: 'calendar', name: 'This week', description: 'A small calendar of the seven days on screen. Pick a day to open it.', sizes: ['wide', 'large', 'full'], size: 'large', rows: [1, 4] },
   { id: 'focus', name: 'Focus timer', description: 'Start, pause and stop focus on a block.', sizes: ['small', 'tall'], size: 'small', rows: [1, 3] },
@@ -47,14 +48,15 @@ export const WIDGETS: WidgetInfo[] = [
 
 export const widgetInfo = (id: WidgetId) => WIDGETS.find(w => w.id === id)!;
 
-/** What a new student sees: the dashboard as it was, plus Up next and Due soon. */
+/** What a new student sees: the plan beside the Daily brief, Ask Soma and Focus, then the small ones. */
 export const DEFAULT_LAYOUT: DashboardLayout = [
-  { id: 'plan', size: 'xl', x: 0, y: 0 },
-  { id: 'ask', size: 'tall', x: 2, y: 0 },
-  { id: 'focus', size: 'small', x: 2, y: 2 },
-  { id: 'dump', size: 'small', x: 0, y: 3 },
-  { id: 'next', size: 'small', x: 1, y: 3 },
-  { id: 'due', size: 'small', x: 2, y: 3 },
+  { id: 'plan', size: 'xl', x: 0, y: 0, rows: 4 },
+  { id: 'brief', size: 'small', x: 2, y: 0 },
+  { id: 'ask', size: 'tall', x: 2, y: 1 },
+  { id: 'focus', size: 'small', x: 2, y: 3 },
+  { id: 'dump', size: 'small', x: 0, y: 4 },
+  { id: 'next', size: 'small', x: 1, y: 4 },
+  { id: 'due', size: 'small', x: 2, y: 4 },
 ];
 
 /** Anything on the grid, widgets and the editor panel alike. */
@@ -129,6 +131,19 @@ export function addWidget(layout: DashboardLayout, id: WidgetId): DashboardLayou
   if (layout.some(p => p.id === id)) return layout;
   const size = widgetInfo(id).size;
   return fromBoxes(settle([...layout.map(boxOf), boxOf({ id, size, ...firstFree(layout.map(boxOf), SIZES[size].cols, SIZES[size].rows) })]));
+}
+
+/**
+ * The Daily brief joins a layout saved before it existed (2026-12-02), at the
+ * top of the right column so the plan doesn't move down; the column makes
+ * room. Where something wide is there, it takes the first free spot instead. Only until the student next saves their layout
+ * (`dashboardBrief` in settings): hidden after that, it stays hidden. A
+ * dashboard the student emptied stays empty.
+ */
+export function withBrief(layout: DashboardLayout, seen: unknown): DashboardLayout {
+  if (seen === true || !layout.length || layout.some(p => p.id === 'brief')) return layout;
+  if (layout.map(boxOf).some(b => b.w > 1 && hits(b, { id: '', x: COLUMNS - 1, y: 0, w: 1, h: 1 }))) return addWidget(layout, 'brief');
+  return placeAt([...layout, { id: 'brief', size: 'small', x: 0, y: 500 }], 'brief', COLUMNS - 1, 0);
 }
 
 /** Takes a widget off; the ones below rise into its space. */

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { DEFAULT_LAYOUT, placeAt, readLayout } from '../src/lib/dashboardLayout';
+import { DEFAULT_LAYOUT, hideWidget, placeAt, readLayout, withBrief, type DashboardLayout } from '../src/lib/dashboardLayout';
 
 /**
  * The dashboard as widgets (2026-10-30): Today's plan, This week, Focus, Ask
@@ -16,9 +16,15 @@ const at = (offset: number, time: string) => new Date(`${dateOf(offset)}T${time}
 const todo = (id: string, text: string, off: number) => ({ id, user_id: account.id, text, subject_id: 'math', status: 'nothing', date: dateOf(off), estimated_minutes: 60 });
 const session = (id: string, todoId: string, off: number, a: string, b: string) => ({ id, user_id: account.id, todo_id: todoId, date: dateOf(off), start_time: at(off, a), end_time: at(off, b) });
 
-async function setup(page: Page, opts: { layout?: unknown; failSettingsSave?: boolean } = {}) {
+// The default until 2026-12-02: these are about placing, whatever the default is.
+const BEFORE_BRIEF: DashboardLayout = [
+  { id: 'plan', size: 'xl', x: 0, y: 0 }, { id: 'ask', size: 'tall', x: 2, y: 0 }, { id: 'focus', size: 'small', x: 2, y: 2 },
+  { id: 'dump', size: 'small', x: 0, y: 3 }, { id: 'next', size: 'small', x: 1, y: 3 }, { id: 'due', size: 'small', x: 2, y: 3 },
+];
+
+async function setup(page: Page, opts: { layout?: unknown; /** Saved before the Daily brief existed. */ old?: boolean; failSettingsSave?: boolean } = {}) {
   const state = {
-    settings: { onboardingCompleted: true, theme: 'light', ...(opts.layout !== undefined ? { dashboardLayout: opts.layout } : {}) } as Record<string, unknown>,
+    settings: { onboardingCompleted: true, theme: 'light', ...(opts.layout !== undefined ? { dashboardLayout: opts.layout, ...(opts.old ? {} : { dashboardBrief: true }) } : {}) } as Record<string, unknown>,
     saves: [] as Record<string, unknown>[],
     tables: {
       subjects: [{ id: 'math', user_id: account.id, name: 'MATH 221', color: '#42a5f5', archived: false }],
@@ -54,7 +60,7 @@ async function setup(page: Page, opts: { layout?: unknown; failSettingsSave?: bo
 
 const widgetIds = (page: Page) => page.locator('[data-widget]').evaluateAll(els => els.map(e => e.getAttribute('data-widget')));
 
-test('a new student sees the default widgets: the plan, Ask Soma, Focus, Brain dump, Up next and Due soon', async ({ page }) => {
+test('a new student sees the default widgets: the plan, the Daily brief, Ask Soma, Focus, Brain dump, Up next and Due soon', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await setup(page);
   await page.goto('/dashboard');
@@ -64,20 +70,22 @@ test('a new student sees the default widgets: the plan, Ask Soma, Focus, Brain d
   await expect(next).toContainText('10:00 AM');
   await expect(next).toContainText('Problem set 5');
   await expect(next.getByRole('button', { name: 'Start focus: Problem set 5' })).toBeVisible();
-  // Today's plan sits beside Ask Soma, as the two columns did.
-  const plan = (await page.locator('[data-widget=plan]').boundingBox())!, ask = (await page.locator('[data-widget=ask]').boundingBox())!;
-  expect(ask.x).toBeGreaterThan(plan.x + plan.width - 1);
-  expect(Math.abs(ask.y - plan.y)).toBeLessThan(2);
+  // Today's plan sits beside the Daily brief, with Ask Soma under it.
+  const box = async (id: string) => (await page.locator(`[data-widget=${id}]`).boundingBox())!;
+  const [plan, brief, ask] = [await box('plan'), await box('brief'), await box('ask')];
+  expect(brief.x).toBeGreaterThan(plan.x + plan.width - 1);
+  expect(Math.abs(brief.y - plan.y)).toBeLessThan(2);
+  expect(ask.y).toBeGreaterThan(brief.y + brief.height - 1);
 });
 
 test('Customize: hide, add, resize and move widgets; nothing is saved until Done, then it stays after a reload', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  const state = await setup(page);
+  const state = await setup(page, { layout: BEFORE_BRIEF });
   await page.goto('/dashboard');
   await page.getByRole('button', { name: 'Customize' }).click();
   // The widgets can't be used while arranging them.
   await expect(page.locator('[data-widget=plan] > [inert]')).toHaveCount(1);
-  expect(await page.locator('[data-widget] > [inert]').count()).toBe(DEFAULT_LAYOUT.length);
+  expect(await page.locator('[data-widget] > [inert]').count()).toBe(BEFORE_BRIEF.length);
   await expect(page.getByRole('button', { name: 'Move Today’s plan left' })).toBeDisabled();
 
   // Without Ask Soma, the widgets under it rise into its space.
@@ -221,23 +229,54 @@ test('a stored layout is checked: unknown widgets, bad sizes, bad spots, overlap
 });
 
 test('placing a widget: same-size widgets swap, moving down goes under, anything else moves out of the way', () => {
-  expect(placeAt(DEFAULT_LAYOUT, 'dump', 1, 3).filter(w => ['dump', 'next'].includes(w.id)))
+  expect(placeAt(BEFORE_BRIEF, 'dump', 1, 3).filter(w => ['dump', 'next'].includes(w.id)))
     .toEqual([{ id: 'next', size: 'small', x: 0, y: 3 }, { id: 'dump', size: 'small', x: 1, y: 3 }]);
   const column = readLayout([{ id: 'focus', size: 'small', x: 2, y: 0 }, { id: 'ask', size: 'tall', x: 2, y: 1 }]);
   expect(placeAt(column, 'focus', 2, 1)).toEqual([{ id: 'ask', size: 'tall', x: 2, y: 0 }, { id: 'focus', size: 'small', x: 2, y: 2 }]);
   expect(placeAt(placeAt(column, 'focus', 2, 1), 'focus', 2, 1)).toEqual([{ id: 'focus', size: 'small', x: 2, y: 0 }, { id: 'ask', size: 'tall', x: 2, y: 1 }]);
   // A widget can't hang off the grid, and with nothing under it, moving down changes nothing.
-  expect(placeAt(DEFAULT_LAYOUT, 'plan', 2, 0)).toEqual(placeAt(DEFAULT_LAYOUT, 'plan', 1, 0));
-  expect(placeAt(DEFAULT_LAYOUT, 'due', 2, 4)).toEqual(DEFAULT_LAYOUT);
+  expect(placeAt(BEFORE_BRIEF, 'plan', 2, 0)).toEqual(placeAt(BEFORE_BRIEF, 'plan', 1, 0));
+  expect(placeAt(BEFORE_BRIEF, 'due', 2, 4)).toEqual(BEFORE_BRIEF);
 });
 
 test('a widget’s height stays in its range, a new size starts at that size’s height, and bad stored heights are dropped', () => {
-  const taller = placeAt(DEFAULT_LAYOUT, 'ask', 2, 0, { rows: 4 });
+  const taller = placeAt(BEFORE_BRIEF, 'ask', 2, 0, { rows: 4 });
   expect(taller.find(w => w.id === 'ask')).toEqual({ id: 'ask', size: 'tall', x: 2, y: 0, rows: 4 });
   expect(taller.find(w => w.id === 'focus')).toMatchObject({ x: 2, y: 4 });            // pushed down under it
-  expect(placeAt(DEFAULT_LAYOUT, 'ask', 2, 0, { rows: 99 }).find(w => w.id === 'ask')?.rows).toBe(6);
-  expect(placeAt(DEFAULT_LAYOUT, 'ask', 2, 0, { rows: 2 }).find(w => w.id === 'ask')).toEqual({ id: 'ask', size: 'tall', x: 2, y: 0 });
+  expect(placeAt(BEFORE_BRIEF, 'ask', 2, 0, { rows: 99 }).find(w => w.id === 'ask')?.rows).toBe(6);
+  expect(placeAt(BEFORE_BRIEF, 'ask', 2, 0, { rows: 2 }).find(w => w.id === 'ask')).toEqual({ id: 'ask', size: 'tall', x: 2, y: 0 });
   expect(placeAt(taller, 'ask', 1, 0, { size: 'large' }).find(w => w.id === 'ask')).toEqual({ id: 'ask', size: 'large', x: 1, y: 0 });
   expect(readLayout([{ id: 'plan', size: 'xl', x: 0, y: 0, rows: 'tall' }, { id: 'next', size: 'small', x: 2, y: 0, rows: 9 }]))
     .toEqual([{ id: 'plan', size: 'xl', x: 0, y: 0 }, { id: 'next', size: 'small', x: 2, y: 0, rows: 2 }]);
+});
+
+// ── Daily brief (2026-12-02) ────────────────────────────────────────────────
+test('the Daily brief joins a saved layout once, at the top right, without moving the plan', () => {
+  const next = withBrief(BEFORE_BRIEF, undefined);
+  expect(next.find(w => w.id === 'plan')).toEqual(BEFORE_BRIEF[0]);
+  expect(next.find(w => w.id === 'brief')).toEqual({ id: 'brief', size: 'small', x: 2, y: 0 });
+  expect(next.find(w => w.id === 'ask')).toMatchObject({ x: 2, y: 1 });
+  expect(withBrief(next, undefined)).toEqual(next);
+  // Saved since: hidden stays hidden. An emptied dashboard stays empty.
+  expect(withBrief(hideWidget(next, 'brief'), true).some(w => w.id === 'brief')).toBe(false);
+  expect(withBrief([], undefined)).toEqual([]);
+  // A full-width plan stays on top: the brief takes the first free spot.
+  expect(withBrief([{ id: 'plan', size: 'full', x: 0, y: 0 }], undefined)).toEqual([{ id: 'plan', size: 'full', x: 0, y: 0 }, { id: 'brief', size: 'small', x: 0, y: 2 }]);
+});
+
+test('hidden in Customize, the Daily brief stays hidden after a reload; the week strip and bar stay in the plan', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const state = await setup(page, { layout: BEFORE_BRIEF, old: true });
+  await page.goto('/dashboard');
+  const brief = page.locator('[data-widget=brief]');
+  await expect(brief).toContainText('Nothing new from your classes.');
+  await expect(page.locator('[data-widget=plan]').getByLabel('Next seven days')).toBeVisible();
+  await expect(page.locator('[data-widget=plan]').getByLabel('Day progress')).toBeVisible();
+  await page.getByRole('button', { name: 'Customize' }).click();
+  await page.getByRole('button', { name: 'Hide Daily brief' }).click();
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect.poll(() => state.saves.at(-1)?.dashboardBrief).toBe(true);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Today’s plan' })).toBeVisible();
+  await expect(brief).toHaveCount(0);
 });

@@ -570,3 +570,14 @@
 .editorDue div{display:flex;flex-wrap:wrap;gap:6px}
 .editorDue small{display:block;margin-top:6px;color:var(--text-secondary)}
 .dueDoneLine{display:flex;align-items:center;gap:6px;margin:0;padding:4px 2px;font-size:12px;color:var(--text-secondary)}
+
+/* Daily brief (DailyBrief.tsx). */
+.briefCard ul{list-style:none;margin:0;padding:0}
+.briefCard li+li{border-top:1px solid var(--border)}
+.page .briefCard li button{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 10px;width:100%;min-height:0;padding:7px 4px;border:0;border-radius:6px;background:none;text-align:left;font-size:13px;line-height:1.4;cursor:pointer}
+.page .briefCard li button:hover{background:var(--bg-secondary)}
+.briefCard small{grid-column:1/-1;font-size:11px;color:var(--text-secondary)}
+.briefCard li span{overflow-wrap:anywhere;font-weight:500}
+.briefCard em{font-style:normal;font-size:12px;color:var(--text-secondary);font-variant-numeric:tabular-nums;text-align:right}
+.briefCard h3{margin:12px 0 2px;font-size:12px;font-weight:600;color:var(--text-secondary)}
+.briefQuiet{margin:4px 0 0;font-size:13px;color:var(--text-secondary)}

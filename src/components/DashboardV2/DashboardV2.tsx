@@ -110,6 +110,8 @@ export interface DashboardRuntime {
  planNotice?: ReactNode;
  /** The preview in today's plan (PlanPreview.tsx), given what's due today and tomorrow. */
  preview?: (due: { title: string; dueAt: string }[], tomorrow: { title: string; dueAt: string }[], done: number) => ReactNode;
+ /** The Daily brief widget, given what's due tomorrow. */
+ brief?: (tomorrow: { id: number | string; title: string; subject: string; dueAt: string }[]) => ReactNode;
  /** Plan my day and Catch up, with the plan's own buttons. */
  planTools?: ReactNode;
  /** Why a block is where it is, and the one choice a stuck block needs. */
@@ -372,6 +374,7 @@ export default function DashboardV2({runtime}:{runtime?:DashboardRuntime}) {
   function renderWidget(id: WidgetId) {
     switch (id) {
       case 'plan': return <div className={styles.planCard}>{progressSection}{weekNav}{planSection}</div>;
+      case 'brief': return runtime?.brief?.(dueOn(1)) ?? null;
       case 'calendar': return <WeekGlance blocks={blocks} due={dueItems} origin={origin} rangeStart={rangeStart} day={day} now={now} onPick={d=>{setDay(d);setEditor(null);}}/>;
       case 'focus': return focusSection;
       case 'ask': return chatSection;

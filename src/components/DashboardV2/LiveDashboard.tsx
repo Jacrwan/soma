@@ -3,7 +3,7 @@ import CatchUp from './CatchUp';
 import BrainDump, { type DumpPlanner } from './BrainDump';
 import TaskDetail, { type TaskDetailTarget } from '../Tasks/TaskDetail';
 import Habits from './Habits';
-import { readLayout, type DashboardLayout } from '../../lib/dashboardLayout';
+import { readLayout, withBrief, type DashboardLayout } from '../../lib/dashboardLayout';
 import { CANVAS_CHANGED } from '../../lib/canvasExtension';
 import { useLocation, useNavigate } from 'react-router-dom';
 import DashboardV2, { type DashboardRuntime } from './DashboardV2';
@@ -19,6 +19,7 @@ import { askSoma, applyProposal, applyAll, dismissProposal, type ApplyOptions } 
 import { pinBlock, pinKey, pinnedKeys } from '../../lib/pinnedBlocks';
 import { loadDayVersions, loadKept, pushVersion, saveDayVersions, saveKept, type DayVersion } from '../../lib/dayVersions';
 import AheadNote from './AheadNote';
+import DailyBrief from './DailyBrief';
 import PlanPreview, { BlockAsk, PlanMyDay, useMoves } from './PlanPreview';
 import { canUndo, changesToday, firstLook, markLooked, moveOf, noteOf, oldSpots, shortenTo, stuckReason } from '../../lib/planPreview';
 import { logMoves, setMoveStatus, undoMove, type MoveEntry } from '../../lib/moveLog';
@@ -155,8 +156,8 @@ export default function LiveDashboard({userId}:{userId:string}) {
  useEffect(()=>{const id=window.setInterval(today,60_000);window.addEventListener('focus',today);document.addEventListener('visibilitychange',today);return()=>{window.clearInterval(id);window.removeEventListener('focus',today);document.removeEventListener('visibilitychange',today);};},[today]);
  const [snapshot,setSnapshot]=useState<Snapshot|null>(null);
  // The widgets: this browser's copy at once, then the account's (another device may have changed them).
- const [layout,setLayout]=useState<DashboardLayout>(()=>readLayout(storage.getSomaSettings().dashboardLayout));
- useEffect(()=>{let gone=false;storage.getSettings().then(s=>{if(!gone && s.dashboardLayout!==undefined)setLayout(readLayout(s.dashboardLayout));}).catch(()=>{});return()=>{gone=true;};},[userId]);
+ const [layout,setLayout]=useState<DashboardLayout>(()=>{const s=storage.getSomaSettings();return withBrief(readLayout(s.dashboardLayout),s.dashboardBrief);});
+ useEffect(()=>{let gone=false;storage.getSettings().then(s=>{if(!gone && s.dashboardLayout!==undefined)setLayout(withBrief(readLayout(s.dashboardLayout),s.dashboardBrief));}).catch(()=>{});return()=>{gone=true;};},[userId]);
  const [error,setError]=useState('');
  const [busy,setBusy]=useState(false);
  // Shared with the AI page, so a proposal made there shows up here too.
@@ -619,8 +620,8 @@ export default function LiveDashboard({userId}:{userId:string}) {
  }
  /** Customize's Done: saved with the rest of the settings (merged, never replacing them), then kept in this browser's copy. */
  async function saveLayout(next:DashboardLayout){
-  await storage.saveSettings({dashboardLayout:next});
-  storage.setSomaSettings({...storage.getSomaSettings(),dashboardLayout:next});
+  await storage.saveSettings({dashboardLayout:next,dashboardBrief:true});
+  storage.setSomaSettings({...storage.getSomaSettings(),dashboardLayout:next,dashboardBrief:true});
   setLayout(next);
  }
  async function acceptAll(){
@@ -699,8 +700,8 @@ export default function LiveDashboard({userId}:{userId:string}) {
  const askNow=needs.filter(e=>e.sessionId && snapshot.blocks.some(b=>b.day===0 && b.sessionId===e.sessionId)).sort((a,b)=>(a.from?.start ?? '').localeCompare(b.from?.start ?? ''))[0];
  const nextUp=snapshot.blocks.filter(b=>b.day===0 && !!b.time && !b.external && b.state==='Planned' && rangeOf(b.time)[0]>nowMinutes()).sort((a,b)=>a.time.localeCompare(b.time))[0];
  return <CatchUp key={localDate(origin)} userId={userId} origin={origin} onApply={applyBatch}>{slots=><><div className={styles.liveNotice} aria-live="polite">{error && <p role="alert">{error} <button disabled={busy} onClick={()=>{setError('');void reload().catch(e=>setError(e.message));}}>Refresh plan</button></p>}{snapshot.calendarError && <p role="alert">{snapshot.calendarError}</p>}{busy && <span>Saving your plan…</span>}</div><DashboardV2 key={localDate(origin)} runtime={{onEditingChange,initialConversation:memory.ui,onConversationChange:items=>{memory.ui=items;},blocks:[...blocks,...proposals],activeId:active?.id??null,timerActive:!!timer.activeSession,onSave:b=>save(b,b.state==='Proposal'),onState:change,onDismiss:id=>dismissProposal(userId,id),onStoppedAt:stoppedAt,onDelete:remove,onAcceptAll:acceptAll,planNotice:<>{slots.panel}{ahead && !askNow && <AheadNote title={ahead.title} opened={ahead.opened} from={ahead.from} start={ahead.start} end={ahead.end} busy={busy} onAccept={()=>{const offer=ahead;setAhead(null);void (async()=>{try{await acceptAhead(userId,offer);await reload();runSchedule(300);}catch(e){setError(e instanceof Error ? e.message : 'Could not move it.');}})();}} onDecline={()=>{declineAhead(userId);setAhead(null);}}/>}</>,
- preview:(today,tomorrow,done)=><PlanPreview done={done+alsoDone} full={fullPreview} due={[...today,...alsoDue]} tomorrow={tomorrow} moves={changed} needs={needs} atRisk={atRisk} next={nextUp && {title:nextUp.title,time:nextUp.time.split('–')[0]}} open={whyOpen} onOpen={setWhyOpen} onUndo={undoChange} onKeep={e=>void setMoveStatus(userId,e.id,'undone')} onTasks={()=>navigate('/tasks')}/>,
- planTools:<>{slots.button}<PlanMyDay worked={slots.worked}/></>,yesterday:slots.yesterday,
+ preview:(today,_tomorrow,done)=><PlanPreview done={done+alsoDone} full={fullPreview} due={[...today,...alsoDue]} tomorrow={[]} moves={changed} needs={needs} atRisk={atRisk} next={nextUp && {title:nextUp.title,time:nextUp.time.split('–')[0]}} open={whyOpen} onOpen={setWhyOpen} onUndo={undoChange} onKeep={e=>void setMoveStatus(userId,e.id,'undone')} onTasks={()=>navigate('/tasks')}/>,
+ brief:tomorrow=><DailyBrief tomorrow={tomorrow}/>,planTools:<>{slots.button}<PlanMyDay worked={slots.worked}/></>,yesterday:slots.yesterday,
  oldSpots:whyOpen ? oldSpots(todayChanges,new Date()) : [],
  blockNote:b=>{const e=noted ? liveMove(b) : undefined;return e && b.state==='Planned' && !(b.focusedSeconds??0) ? noteOf(e,new Date(),formatClock) : undefined;},
  blockAsk:(b,edit)=>{const e=needs.find(x=>x.sessionId===String(b.id));if(!e || (b.day===0 && e!==askNow))return null;

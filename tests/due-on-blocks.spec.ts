@@ -117,3 +117,12 @@ test('finishing work filed on its own due day still reads as done, not as nothin
   await page.goto('/dashboard');
   await expect(page.getByRole('region', { name: 'Today at a glance' })).toContainText('What was due today is done.');
 });
+
+test('work due tomorrow is in the Daily brief, and the plan’s header keeps to today', async ({ page }) => {
+  await setup(page, { todos: [T(A, 'Lab 12', { due_date: dateOf(1), kind: 'lab', auto_schedule: true })], todo_sessions: [SES(S, A, 0, '17:00', '18:00')] });
+  await page.goto('/dashboard');
+  const brief = page.getByRole('region', { name: 'Daily brief' });
+  await expect(brief).toContainText('Due tomorrow');
+  await expect(brief.getByRole('listitem').filter({ hasText: 'Lab 12' })).toContainText('11:59 PM');
+  await expect(page.getByRole('region', { name: 'Today at a glance' })).not.toContainText('tomorrow');
+});

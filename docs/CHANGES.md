@@ -9,6 +9,28 @@ still needed.
 
 ---
 
+## 2026-12-02 (Daily brief widget: class news back on the dashboard)
+
+- **Why:** the owner liked seeing announcements and posted grades right away;
+  part 2 had left them on Deadlines only. The bar and week strip stay in the plan.
+- **What:**
+  - New widget `brief` (`DailyBrief.tsx`): announcements, grades, new work and
+    moved dates from the last day (what Deadlines' What changed has), and what's
+    due tomorrow. Rows open Deadlines. Quiet: "Nothing new from your classes."
+    No AI, no questions. The plan's header keeps to today.
+  - Default layout: the brief at the top of the right column, the plan four rows
+    tall beside it. Saved layouts get it there once (`withBrief`), or in the first
+    free spot where something wide is. Saving a layout sets
+    `settings.dashboardBrief`, so hidden stays hidden. Emptied ones stay empty.
+  - The words for a change are shared with Deadlines (`changeWords.ts`).
+  - The header's one-line count leaves out added sittings (it can be dozens).
+- **Where:** `DashboardV2/{DailyBrief,DashboardV2,LiveDashboard,PlanPreview}.tsx`,
+  `src/lib/{dashboardLayout,changeWords,storage}.ts`, `Deadlines/WhatChanged.tsx`.
+- **Tests:** dashboard-widgets, canvas-extension, due-on-blocks. Placement tests
+  use the old default layout. Full run: 994 passed; `ai-load-limit:31` failed
+  (broken on master).
+- **Setup:** none. Branch `daily-brief-widget`, on `due-on-blocks`; not on master.
+
 ## 2026-12-02 (Due on the block; part 3 of the redesign)
 
 - **Why:** the same assignment showed as a Due card and as a block, and finished

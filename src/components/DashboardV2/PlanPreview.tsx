@@ -66,7 +66,7 @@ export default function PlanPreview({ full, done, due, tomorrow, moves, needs, a
       {full ? <>
         <p>{dueSentence(due, tomorrow, now, formatClock, done)}{!due.length && next ? ` ${next.title} is at ${formatClock(next.time)}.` : ''}</p>
         {changes.length > 0 && <p className={styles.previewSoft}>{changeSentences(changes, now, formatClock).join(' ')} {why}</p>}
-      </> : <p className={styles.previewSoft}>{summaryLine(due.length, changes.length, done)} {why}</p>}
+      </> : <p className={styles.previewSoft}>{summaryLine(due.length, changes.filter(e => e.from).length, done)} {why}</p>}
       {atRisk.length > 0 && <p className={styles.previewRisk}>{atRisk.length === 1 ? `${atRisk[0]} doesn’t fit before it’s due.` : `These don’t fit before they’re due: ${atRisk.join(', ')}.`} <button type="button" className={styles.previewWhy} onClick={onTasks}>See tasks</button></p>}
       {full && changes.length === 0 && why && <p className={styles.previewSoft}>{why}</p>}
       {open && why && <div className={styles.previewList} role="region" aria-label="What changed">

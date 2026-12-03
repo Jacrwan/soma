@@ -342,6 +342,27 @@ test('What changed on Deadlines: moved dates, new work and grades, newest first;
   await expect(panel).not.toContainText('Last month');
 });
 
+// 2026-12-02: the owner wants announcements and grades in sight on the dashboard.
+test('the Daily brief shows the last day’s announcements, grades and moved dates, and opens Deadlines', async ({ page }) => {
+  await setup(page);
+  await page.goto('/deadlines');
+  await expect(page.getByRole('link', { name: 'Add to Chrome' })).toBeVisible();
+  const ago = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
+  await fromExtension(page, snapshot({ changes: [
+    { at: ago(1), site: 'canvas', type: 'announcement', name: 'Missing Homeworks', course: 'BIO 101', url: 'https://school.instructure.com/courses/456/discussion_topics/9' },
+    { at: ago(3), site: 'canvas', type: 'graded', name: 'Lab 2', course: 'BIO 101', url: 'https://school.instructure.com/courses/456/assignments/90', score: 9, maxScore: 10 },
+    { at: ago(30), site: 'canvas', type: 'new', name: 'Older news', course: 'BIO 101', url: '', to: `${offset(5)}T18:00:00Z` },
+  ] }));
+  await expect(page.getByRole('region', { name: 'What changed' })).toBeVisible();
+  await page.goto('/dashboard');
+  const brief = page.getByRole('region', { name: 'Daily brief' });
+  await expect(brief.getByRole('listitem').filter({ hasText: 'Missing Homeworks' })).toContainText('Announcement');
+  await expect(brief.getByRole('listitem').filter({ hasText: 'Lab 2' })).toContainText('9 / 10');
+  await expect(brief).not.toContainText('Older news');
+  await brief.getByRole('button', { name: /Missing Homeworks/ }).click();
+  await expect(page).toHaveURL(/\/deadlines$/);
+});
+
 test('What changed stays hidden until there is a change', async ({ page }) => {
   await setup(page);
   await page.goto('/deadlines');

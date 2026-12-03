@@ -45,6 +45,8 @@ export interface SomaSettings {
   bossState?: unknown; // Bosses feature state blob (synced as-is)
   /** The dashboard's widgets; read through readLayout (lib/dashboardLayout.ts), never trusted as-is. */
   dashboardLayout?: unknown;
+  /** The layout was saved since the Daily brief existed: it's only there if the student keeps it. */
+  dashboardBrief?: boolean;
   /** Habits and their check-offs; read through readHabits (lib/habits.ts), never trusted as-is. */
   habits?: unknown;
   /** Course websites re-checked for new dates; read through readSites (lib/courseSites.ts), never trusted as-is. */

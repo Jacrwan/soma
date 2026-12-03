@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { canvasCourseOfChange, recentChanges, subjectForChange, type SnapshotChange } from '../../lib/canvasDeepSync';
 import { storage } from '../../lib/storage';
 import { CANVAS_CHANGED } from '../../lib/canvasExtension';
-import { formatDateTime, useTimeFormat } from '../../lib/timeFormat';
+import { CHANGE_LABELS, changeDetail } from '../../lib/changeWords';
+import { useTimeFormat } from '../../lib/timeFormat';
 import styles from './DeadlinesTab.module.css';
 
 /**
@@ -12,25 +13,8 @@ import styles from './DeadlinesTab.module.css';
  * a site has synced twice.
  */
 
-const LABELS: Record<SnapshotChange['type'], string> = {
-  new: 'New', due_moved: 'Due date moved', graded: 'Graded', announcement: 'Announcement',
-};
 const SITES: Record<SnapshotChange['site'], string> = { canvas: 'Canvas', gradescope: 'Gradescope', webassign: 'WebAssign' };
 const SHOWN = 4;
-
-/** "Thu, Oct 29, 2:00 PM": a moved due date often keeps its time, so the day has to show. */
-const at = (iso?: string | null) => {
-  if (!iso) return '';
-  const d = new Date(iso);
-  return `${d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}, ${formatDateTime(d)}`;
-};
-
-function detail(c: SnapshotChange): string {
-  if (c.type === 'due_moved') return `now ${at(c.to)}${c.from ? `, was ${at(c.from)}` : ''}`;
-  if (c.type === 'new') return c.to ? `due ${at(c.to)}` : 'no due date';
-  if (c.type === 'graded') return c.score != null && c.maxScore ? `${c.score} / ${c.maxScore}` : 'grade posted';
-  return '';
-}
 
 export default function WhatChanged() {
   useTimeFormat();
@@ -59,13 +43,13 @@ export default function WhatChanged() {
           const course = subject?.name ?? canvasCourseOfChange(c)?.name ?? c.course;
           const body = (
             <>
-              <span className={`${styles.changeType} ${c.type === 'due_moved' ? styles.changeTypeMoved : ''}`}>{LABELS[c.type]}</span>
+              <span className={`${styles.changeType} ${c.type === 'due_moved' ? styles.changeTypeMoved : ''}`}>{CHANGE_LABELS[c.type]}</span>
               <span className={styles.dot} style={{ background: subject?.color ?? 'var(--text-muted)' }} />
               <span className={styles.assignmentInfo}>
                 <span className={styles.assignmentCourse}>{[course, c.site === 'canvas' ? '' : SITES[c.site]].filter(Boolean).join(' · ')}</span>
                 <span className={styles.assignmentName}>{c.name}</span>
               </span>
-              {detail(c) && <span className={styles.dueTime}>{detail(c)}</span>}
+              {changeDetail(c) && <span className={styles.dueTime}>{changeDetail(c)}</span>}
             </>
           );
           const key = `${c.site}-${c.type}-${c.assignmentId ?? c.name}-${c.at}`;
