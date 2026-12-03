@@ -21,6 +21,8 @@ import { pinBlock, pinKey, pinnedKeys } from '../../lib/pinnedBlocks';
 import { loadDayVersions, loadKept, pushVersion, saveDayVersions, saveKept, type DayVersion } from '../../lib/dayVersions';
 import MoveNote, { AheadNote, type MovedBlock } from './MoveNote';
 import { logMoves } from '../../lib/moveLog';
+import { GRACE_MIN } from '../../lib/dayReclaim';
+import { overrunReason, reclaimReason } from '../../lib/moveReasons';
 import WhatChanged from './WhatChanged';
 import { pullMarks, watchMarks } from '../../lib/userMarks';
 import { focusEndMinutes, nowMinutes, overrunToday, planToday, reclaimWindowEnd, toVersionBlocks } from '../../lib/reclaimToday';
@@ -317,9 +319,9 @@ export default function LiveDashboard({userId}:{userId:string}) {
   return match?.id ?? null;
  }
  const reclaimOpts=()=>{const date=localDate(origin);if(stuck.current.date!==date)stuck.current={date,ids:new Set()};for(const id of loadKept(userId,date))stuck.current.ids.add(id);return {activeId:focusId(),pins:pinnedKeys(userId,snapshot?.sessions),date,stuck:stuck.current.ids};};
- async function applyMoves(fresh:Snapshot,result:{moved:{id:string;to:string}[];blocks:{id:string;time:string}[]},reason:'reclaim'|'overrun',completedId?:string|number):Promise<boolean>{
+ async function applyMoves(fresh:Snapshot,result:{moved:{id:string;to:string}[];blocks:{id:string;time:string}[];traded?:string[]},reason:'reclaim'|'overrun',completedId?:string|number):Promise<boolean>{
   if(fresh.calendarError)throw new Error('Calendar could not be fully loaded. Retry before moving study blocks.');
-  const moves:MovedBlock[]=[];
+  const moves:MovedBlock[]=[],movedAt=nowMinutes();
   // Every move passes the placement rules (placementRules.ts) first. One that
   // doesn't is not made and goes to What changed as "needs you". If its old
   // time is still ahead, another block may have been given it, so nothing in
@@ -358,7 +360,10 @@ export default function LiveDashboard({userId}:{userId:string}) {
   setMoveNote({reason,moves});
   // What changed (moveLog.ts): kept past a reload, on every device.
   const iso=(t:string,end=false)=>{if(!t)return '';const [a,z]=rangeOf(t);const d=new Date(origin);d.setHours(0,end ? z : a,0,0);return d.toISOString();};
-  void logMoves(userId,moves.filter(m=>m.from && m.to).map(m=>({title:m.title,todoId:m.todoId,sessionId:fresh.blocks.find(b=>String(b.id)===m.id)?.sessionId,from:{start:iso(m.from),end:iso(m.from,true)},to:{start:iso(m.to),end:iso(m.to,true)},trigger:reason,status:'moved' as const,reason:reason==='overrun' ? 'You finished the block before it late' : 'Its time passed and you hadn’t started it'})));
+  const late=completedId!=null ? fresh.blocks.find(b=>String(b.id)===String(completedId))?.title : undefined;
+  const missedTitles=moves.filter(m=>m.from && rangeOf(m.from)[1]+GRACE_MIN<=movedAt).map(m=>m.title);
+  // The finished block only ends later: it didn't move.
+  void logMoves(userId,moves.filter(m=>m.to && !(completedId!=null && m.id===String(completedId))).map(m=>({title:m.title,todoId:m.todoId,sessionId:fresh.blocks.find(b=>String(b.id)===m.id)?.sessionId,from:m.from ? {start:iso(m.from),end:iso(m.from,true)} : null,to:{start:iso(m.to),end:iso(m.to,true)},trigger:reason,status:'moved' as const,reason:reason==='overrun' ? overrunReason(late) : reclaimReason({id:m.id,endMin:m.from ? rangeOf(m.from)[1] : 0,fromTime:!!m.from},{nowMin:movedAt,grace:GRACE_MIN,missedTitles,traded:result.traded})})));
   return true;
  }
  /** Undo: the moved blocks go back to where they were, and stay there today. */

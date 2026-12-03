@@ -44,6 +44,8 @@ export type ReclaimResult = {
   moved: ReclaimMove[];
   /** Missed work that did not fit before the study-hours end. */
   unplaced: string[];
+  /** Blocks that traded times to keep a series in order. */
+  traded?: string[];
   /** Focus is still running past the planned end. The day waits. */
   held: boolean;
 };
@@ -169,7 +171,7 @@ export function reclaimDay(blocks: DayBlock[], nowMin: number, windowEnd: number
  * time changes and nothing is pushed later (series.ts). Only blocks that
  * haven't started and are still ahead trade.
  */
-function keepOrder(r: { blocks: DayBlock[]; moved: ReclaimMove[] }, nowMin: number, _limit: number, items: CourseItem[]): { blocks: DayBlock[]; moved: ReclaimMove[] } {
+function keepOrder(r: { blocks: DayBlock[]; moved: ReclaimMove[] }, nowMin: number, _limit: number, items: CourseItem[]): { blocks: DayBlock[]; moved: ReclaimMove[]; traded?: string[] } {
   if (!r.moved.some(m => m.to)) return r;
   const swaps = reorderSeries(r.blocks.filter(b => b.time).map(b => ({ id: b.id, title: b.title, subjectId: b.subjectId, covers: b.covers, start: rangeOf(b.time)[0], end: rangeOf(b.time)[1], movable: movable(b) && rangeOf(b.time)[0] >= nowMin })), items);
   if (!swaps.length) return r;
@@ -182,7 +184,7 @@ function keepOrder(r: { blocks: DayBlock[]; moved: ReclaimMove[] }, nowMin: numb
     if (at >= 0) moved[at] = { ...moved[at], to }; else moved.push({ id: b.id, from: b.time, to });
     return { ...b, time: to };
   });
-  return { blocks, moved };
+  return { blocks, moved, traded: swaps.map(x => String(x.id)) };
 }
 
 /**

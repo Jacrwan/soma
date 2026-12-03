@@ -1,16 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { formatClock } from '../../lib/timeFormat';
 import { listMoves, MOVES_CHANGED, setMoveStatus, undoMove, whenLabel, type MoveEntry } from '../../lib/moveLog';
+import { reasonParts } from '../../lib/moveReasons';
 import { stillNeeds } from '../../lib/moveNeeds';
 import { storage } from '../../lib/storage';
 import styles from './DashboardV2.module.css';
 
 const SHOW_DAYS = 2;
-const WHO: Record<MoveEntry['trigger'], string> = {
-  scheduler: 'Task scheduler', calendar: 'Calendar change', reclaim: 'Missed block', overrun: 'Ran late',
-  'catch-up': 'Catch-Up', hours: 'Study hours', chat: 'Soma chat', drag: 'You', connector: 'Claude',
-};
-
 /**
  * What changed (2026-11-30): every block Soma moved in the last two days,
  * from where to where and why, with Undo; and blocks it couldn't move
@@ -37,6 +33,8 @@ export default function WhatChanged({ userId }: { userId: string }) {
   // A dismissed "needs you" never moved, so it isn't a move.
   const rest = moves.filter(e => e.status === 'moved' || (e.status === 'undone' && e.to != null));
   if (!needs.length && !rest.length) return null;
+  // Why it left its old time, then why it landed on the new one.
+  const why = (reason: string) => { const { left, landed } = reasonParts(reason); return <>{left}.{landed && <> {landed}.</>}</>; };
   const when = (iso?: string) => iso ? whenLabel(iso, formatClock) : '';
   const undo = async (e: MoveEntry) => {
     setBusy(e.id); setError('');
@@ -44,7 +42,7 @@ export default function WhatChanged({ userId }: { userId: string }) {
     catch (err) { setError(`${e.title}: ${err instanceof Error ? err.message : 'Could not undo.'}`); }
     finally { setBusy(''); }
   };
-  const summary = [needs.length ? `${needs.length} ${needs.length === 1 ? 'block needs' : 'blocks need'} you` : '', rest.length ? `${rest.length} ${rest.length === 1 ? 'move' : 'moves'} in the last 2 days` : ''].filter(Boolean).join(' · ');
+  const summary = [needs.length ? `${needs.length} ${needs.length === 1 ? 'block needs' : 'blocks need'} you` : '', rest.length ? `${rest.length} ${rest.length === 1 ? 'change' : 'changes'} in the last 2 days` : ''].filter(Boolean).join(' · ');
   return (
     <div className={styles.moveNote} role="region" aria-label="What changed">
       <div className={styles.moveNoteActions} style={{ marginTop: 0, justifyContent: 'space-between', alignItems: 'center' }}>
@@ -64,12 +62,12 @@ export default function WhatChanged({ userId }: { userId: string }) {
         {rest.length > 0 && <ul style={{ marginTop: 10 }}>
           {rest.map(e => (
             <li key={e.id}>
-              <span className={styles.moveNoteTitle}>{e.title}<br /><span className={styles.moveNoteTimes}>{WHO[e.trigger]}: {e.reason}</span></span>
+              <span className={styles.moveNoteTitle}>{e.title}<br /><span className={styles.moveNoteTimes}>{why(e.reason)}</span></span>
               <span className={styles.moveNoteTimes}>
-                {e.from ? when(e.from.start) : 'new'} <span aria-hidden="true">→</span><span className={styles.srOnly}> to</span> {e.to ? when(e.to.start) : 'off the clock'}
+                {e.from ? when(e.from.start) : 'Added'} <span aria-hidden="true">→</span><span className={styles.srOnly}> to</span> {e.to ? when(e.to.start) : 'off the clock'}
                 {' '}{e.status === 'undone'
                   ? <em>· undone</em>
-                  : e.sessionId && e.from && +new Date(e.from.end) > Date.now() && <button type="button" disabled={!!busy} onClick={() => void undo(e)}>{busy === e.id ? 'Undoing…' : 'Undo'}</button>}
+                  : e.sessionId && e.from && e.to && +new Date(e.from.end) > Date.now() && <button type="button" disabled={!!busy} onClick={() => void undo(e)}>{busy === e.id ? 'Undoing…' : 'Undo'}</button>}
               </span>
             </li>
           ))}

@@ -9,6 +9,42 @@ still needed.
 
 ---
 
+## 2026-12-02 (Real reasons for moves; part 1 of the plan-header redesign)
+
+- **Why:** the owner: "it's still important to show what has actually changed
+  and the reasoning for it". Every scheduler move said "It was missed or no
+  longer fit where it was", most had no Undo, and added or removed sittings
+  weren't listed. The approved redesign is built from these reasons.
+- **What:**
+  - `schedule()` records why each sitting left (`Left`: missed, blocked by what,
+    outside hours, past due, early, bumped for what, step order, sitting count,
+    joined, less left, done, steps changed, new) and why it landed (`Landed`:
+    first open time, open time, took whose time, joined, shorter). Where things
+    go is unchanged.
+  - `src/lib/moveReasons.ts` (new): the words, from what the code decided.
+    `block_moves.reason` holds two lines, left then landed, so part 2 can show
+    either; older one-line reasons still read.
+  - Scheduler moves save their session id (so Undo works while the old time is
+    ahead) and their true end. Sittings added and taken off are logged, and so
+    are ones cleared because the work was handed in. Calendar clashes name the
+    event; series trades say so.
+  - Reclaim tells missed blocks from ones that made room or kept a series in
+    order (`traded`); overrun names the block finished late, and no longer
+    lists that block as moved. Catch-Up, chat and study-hours moves say why.
+  - What changed shows both facts; "changes", not "moves". No Undo on a sitting
+    that was added or taken off (its row is new or gone).
+- **Not in this part:** the layout, the two notices, "Got it", reasons in
+  calendar/Tasks/Ask Soma, and the Claude connector's moves (still not logged).
+- **Where:** `src/lib/{moveReasons,taskScheduler,taskSchedule,dayReclaim,moveLog,assistant}.ts`,
+  `DashboardV2/{LiveDashboard,WhatChanged}.tsx`, `Settings/HoursChangePrompt.tsx`.
+- **Tests:** move-reasons.spec.ts (new; 8 of 11 fail on the old code, the other
+  3 test the new words). task-scheduler.spec.ts compares positions exactly as
+  before, with reasons stripped. Full run: 972 passed; failed: `ai-load-limit:31`
+  (broken on master), `ai-plan-changes:263` and `live-dashboard:122` (flaky: the
+  latter 5/40 without this change, 4/40 with it).
+- **Setup:** none (no new columns; `block_moves_migration.sql` as before).
+  Branch `real-move-reasons`, on top of `calmer-dashboard-fixes`; not on master.
+
 ## 2026-12-02 (Calmer dashboard, step 1: the cards count right and agree)
 
 - **Why:** the owner: "theres just too much user input and its too messy". The

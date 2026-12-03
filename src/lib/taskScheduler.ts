@@ -99,6 +99,8 @@ export type SchedSitting = {
 };
 export type SchedTask = {
   id: string;
+  /** Its name, for saying what another sitting gave way to. */
+  label?: string;
   /** Lower is more important. */
   rank: number;
   /** Minutes the whole task takes. */
@@ -120,7 +122,11 @@ export type SchedTask = {
   from?: number;
   until?: number;
 };
-export type BusyBlock = { start: number; end: number; /** Counts toward the daily study limit. */ study?: boolean };
+export type BusyBlock = { start: number; end: number; /** Counts toward the daily study limit. */ study?: boolean; /** Its name, for saying what a sitting gave way to. */ label?: string };
+/** Why a sitting left its time (words in moveReasons.ts). */
+export type Left = { code: 'missed' | 'blocked' | 'hours' | 'due' | 'early' | 'bumped' | 'order' | 'count' | 'joined' | 'less' | 'done' | 'steps' | 'new'; /** What's on its time now. */ on?: string[]; /** The task that needed its time. */ for?: string; /** The student set the start day. */ chosen?: boolean };
+/** Why it landed where it did. */
+export type Landed = { code: 'first' | 'open' | 'took' | 'joined' | 'shorter'; /** The task whose time it took. */ from?: string };
 export type ScheduleInput = {
   tasks: SchedTask[];
   busy: BusyBlock[];
@@ -132,10 +138,10 @@ export type ScheduleInput = {
   weekday0: number;
 };
 /** A new sitting (no id) or an existing one moved or resized (id). */
-export type Placement = { taskId: string; id?: string; start: number; end: number; stepId?: string };
+export type Placement = { taskId: string; id?: string; start: number; end: number; stepId?: string; left?: Left; landed?: Landed };
 export type ScheduleResult = {
   place: Placement[];
-  remove: { taskId: string; id: string }[];
+  remove: { taskId: string; id: string; left?: Left }[];
   /** Minutes that fit nowhere before the task's finish day. */
   atRisk: { taskId: string; short: number }[];
   /** When each task has to be finished by, absolute minutes. */
@@ -233,6 +239,8 @@ export function schedule(input: ScheduleInput): ScheduleResult {
   const { prefs, now: rawNow, days, weekday0 } = input;
   const now = ceil5(rawNow);
   const { brk } = prefs;
+  /** Why each sitting lost its time, by sitting. */
+  const left = new Map<string, Left>();
   const place: Placement[] = [], remove: ScheduleResult['remove'] = [], atRisk: ScheduleResult['atRisk'] = [];
   const finishBy: Record<string, number> = {};
 
@@ -254,6 +262,17 @@ export function schedule(input: ScheduleInput): ScheduleResult {
   const reserve = (a: number, z: number) => { free = subtract(free, a, z + brk); };
   const release = (a: number, z: number) => { free = union(free, Math.max(a, now), z); };
   const isFree = (a: number, z: number) => free.some(([x, y]) => x <= a && y >= z);
+  /** What's on [a, z) now, or that it's outside study hours: why a sitting can't keep it. */
+  const notFree = (a: number, z: number, own?: string): Left => {
+    const on = input.busy.filter(b => b.start < z && b.end > a).flatMap(b => b.label ? [b.label] : []);
+    // Or a more important task's sitting, kept there already.
+    if (!on.length) for (const st of states) if (st.task.id !== own && st.task.label && (st.movable.some(x => x.start < z && x.end > a) || st.task.sittings.some(x => !x.done && (x.pinned || x.started) && x.start < z && x.end > a))) on.push(st.task.label);
+    if (on.length) return { code: 'blocked', on };
+    if (input.busy.some(b => b.start < z && b.end > a)) return { code: 'blocked' };
+    // Tonight's hours may run past midnight, so the day before counts too.
+    const inHours = [dayOf(a) - 1, dayOf(a)].some(d => { const w = prefs.windowFor(((weekday0 + d) % 7 + 7) % 7); return !!w && d * DAY + w[0] <= a && d * DAY + w[1] >= z; });
+    return inHours ? { code: 'blocked' } : { code: 'hours' };
+  };
   const capOk = (start: number, len: number) => !prefs.maxPerDay || (used.get(dayOf(start)) ?? 0) + len <= prefs.maxPerDay;
 
   const states: State[] = [...input.tasks].sort((a, b) => a.rank - b.rank).map((task, order) => {
@@ -301,6 +320,7 @@ export function schedule(input: ScheduleInput): ScheduleResult {
         && s.start - lastEnd <= brk + 5 && prev.end - prev.start + s.end - s.start <= prefs.longest) {
         prev.end += s.end - s.start;
         joined.add(prev.id);
+        left.set(prev.id, { code: 'joined' }); left.set(s.id, { code: 'joined' });
         remove.push({ taskId: st.task.id, id: s.id });
       } else out.push(s);
       lastEnd = s.end;
@@ -317,12 +337,13 @@ export function schedule(input: ScheduleInput): ScheduleResult {
       // With steps, a sitting stands for one open step; generic ones and extras go.
       const stepOk = !open || (!!s.stepId && open.has(s.stepId) && !st.stepEnd.has(s.stepId) && !st.pool.some(p => p.stepId === s.stepId));
       if (open && !stepOk && !s.pinned && !s.started) {
-        if (s.end > now) st.pool.push({ id: s.id, len, asap: false, removable: true });
+        if (s.end > now) { left.set(s.id, { code: 'steps' }); st.pool.push({ id: s.id, len, asap: false, removable: true }); }
         continue;
       }
       if (s.end <= now) {
         // Missed (never started): moved, unless long gone. A pin holds a time
         // until it passes unstarted, then it moves like any miss (2026-11-16).
+        left.set(s.id, { code: 'missed' });
         if (!s.started && s.start >= now - MISSED_LOOKBACK) st.pool.push({ id: s.id, len, asap: true, removable: false, ...(open && s.stepId ? { stepId: s.stepId } : {}) });
         // Worked on in its time: that step has had its sitting, even if it isn't
         // ticked yet. Without this the step looked unplaced and, needing to come
@@ -349,8 +370,8 @@ export function schedule(input: ScheduleInput): ScheduleResult {
           if (dayOf(s.start) === today) todayRoom -= len;
           st.covered += len; st.days.add(dayOf(s.start));
           if (open && stepOk && s.stepId) st.stepEnd.set(s.stepId, s.end);
-          if (joined.has(s.id)) place.push({ taskId: st.task.id, id: s.id, start: s.start, end: s.end });
-        } else st.pool.push({ id: s.id, len, asap: false, removable: true, ...(open && s.stepId ? { stepId: s.stepId } : {}) });
+          if (joined.has(s.id)) place.push({ taskId: st.task.id, id: s.id, start: s.start, end: s.end, landed: { code: 'joined' } });
+        } else { left.set(s.id, notFree(now, s.end, st.task.id)); st.pool.push({ id: s.id, len, asap: false, removable: true, ...(open && s.stepId ? { stepId: s.stepId } : {}) }); }
         continue;
       }
       // Fine where it is: open, before the deadline, and not before the task's
@@ -360,8 +381,11 @@ export function schedule(input: ScheduleInput): ScheduleResult {
         if (dayOf(s.start) === today) todayRoom -= len;
         st.covered += len; st.movable.push(s); st.days.add(dayOf(s.start));
         if (open && s.stepId) st.stepEnd.set(s.stepId, s.end);
-        if (joined.has(s.id)) place.push({ taskId: st.task.id, id: s.id, start: s.start, end: s.end });
-      } else st.pool.push({ id: s.id, len, asap: false, removable: true, ...(open && s.stepId ? { stepId: s.stepId } : {}) });
+        if (joined.has(s.id)) place.push({ taskId: st.task.id, id: s.id, start: s.start, end: s.end, landed: { code: 'joined' } });
+      } else {
+        left.set(s.id, s.end > st.dueT ? { code: 'due' } : !isFree(s.start, s.end) ? notFree(s.start, s.end, st.task.id) : { code: 'early', ...(st.task.from !== undefined ? { chosen: true } : {}) });
+        st.pool.push({ id: s.id, len, asap: false, removable: true, ...(open && s.stepId ? { stepId: s.stepId } : {}) });
+      }
     }
     // Steps keep their order: a kept sitting that now starts before an earlier step's ends has to move.
     if (st.task.steps) {
@@ -375,6 +399,7 @@ export function schedule(input: ScheduleInput): ScheduleResult {
           release(s.start, s.end); use(s.start, -(s.end - s.start));
           if (dayOf(s.start) === today) todayRoom += s.end - s.start;
           st.stepEnd.delete(step.id);
+          left.set(s.id, { code: 'order' });
           st.pool.push({ id: s.id, len: s.end - s.start, asap: false, removable: true, stepId: step.id });
           continue;
         }
@@ -394,6 +419,7 @@ export function schedule(input: ScheduleInput): ScheduleResult {
           release(s.start, s.end); use(s.start, -(s.end - s.start));
           if (dayOf(s.start) === today) todayRoom += s.end - s.start;
           st.covered -= s.end - s.start; st.days.delete(dayOf(s.start));
+          left.set(s.id, { code: 'count' });
           st.pool.push({ id: s.id, len: s.end - s.start, asap: false, removable: true });
         }
         st.movable = [];
@@ -408,12 +434,14 @@ export function schedule(input: ScheduleInput): ScheduleResult {
       if (extra >= len) {
         st.movable = st.movable.filter(x => x !== s); st.covered -= len;
         release(s.start, s.end); use(s.start, -len);
+        left.set(s.id, { code: 'done' });
         remove.push({ taskId: st.task.id, id: s.id });
       } else if (len - extra >= prefs.shortest && extra >= 5) {
         const end = s.start + round5(len - extra);
         release(end, s.end); use(s.start, end - s.end);
         st.covered -= s.end - end; s.end = end;
-        place.push({ taskId: st.task.id, id: s.id, start: s.start, end });
+        left.set(s.id, { code: 'less' });
+        place.push({ taskId: st.task.id, id: s.id, start: s.start, end, landed: { code: 'shorter' } });
         break;
       } else break;
     }
@@ -442,7 +470,7 @@ export function schedule(input: ScheduleInput): ScheduleResult {
     }
     return true;
   };
-  const commit = (st: State, start: number, end: number, asap: boolean, stepId?: string) => {
+  const commit = (st: State, start: number, end: number, asap: boolean, stepId?: string, landed: Landed = { code: asap ? 'first' : 'open' }) => {
     reserve(start, end); use(start, end - start);
     if (dayOf(start) === today) todayRoom -= end - start;
     st.covered += end - start; st.days.add(dayOf(start)); st.placedN++;
@@ -451,7 +479,7 @@ export function schedule(input: ScheduleInput): ScheduleResult {
     const reuse = at >= 0 ? at : st.pool.findIndex(p => !stepId || !p.stepId);
     const id = reuse >= 0 ? st.pool.splice(reuse, 1)[0].id : undefined;
     if (stepId) st.stepEnd.set(stepId, end);
-    place.push({ taskId: st.task.id, ...(id ? { id } : {}), start, end, ...(stepId ? { stepId } : {}) });
+    place.push({ taskId: st.task.id, ...(id ? { id } : {}), start, end, landed, ...(stepId ? { stepId } : {}) });
   };
   /** Open stretches starting on day d (not before now, ending by `lastT`). */
   const segsOn = (d: number, lastT: number): Seg[] => free
@@ -461,7 +489,8 @@ export function schedule(input: ScheduleInput): ScheduleResult {
     .flatMap(owner => owner.movable.map(s => ({ owner, s })))
     .filter(({ s }) => s.start >= now && s.end <= st.lastT)
     .sort((p, q) => p.s.start - q.s.start);
-  const bump = (owner: State, s: SchedSitting) => {
+  const bump = (owner: State, s: SchedSitting, by: State) => {
+    left.set(s.id, { code: 'bumped', ...(by.task.label ? { for: by.task.label } : {}) });
     owner.movable = owner.movable.filter(x => x !== s);
     owner.covered -= s.end - s.start;
     use(s.start, -(s.end - s.start));
@@ -493,6 +522,7 @@ export function schedule(input: ScheduleInput): ScheduleResult {
         release(s.start, s.end + brk); use(s.start, -len);
         if (dayOf(s.start) === today) todayRoom += len;
         st.covered -= len; st.stepEnd.delete(s.stepId!);
+        left.set(s.id, { code: 'order' });
         st.pool.push({ id: s.id, len, asap: false, removable: true, stepId: s.stepId });
       }
       st.movable = st.movable.filter(x => !x.stepId);
@@ -579,11 +609,11 @@ export function schedule(input: ScheduleInput): ScheduleResult {
         commit(st, open[0], open[0] + len, true);
         asapLeft -= len; short -= len;
       } else if (swap) {
-        bump(swap.owner, swap.s);
+        bump(swap.owner, swap.s, st);
         const seg = segAt(swap.s.start);
         const len = Math.min(piece, (seg ? Math.min(seg[1], lastT) : swap.s.end) - swap.s.start);
         if (len < Math.min(prefs.shortest, asapLeft)) break;
-        commit(st, swap.s.start, swap.s.start + len, true);
+        commit(st, swap.s.start, swap.s.start + len, true, undefined, { code: 'took', ...(swap.owner.task.label ? { from: swap.owner.task.label } : {}) });
         asapLeft -= len; short -= len;
       }
     }
@@ -686,10 +716,10 @@ export function schedule(input: ScheduleInput): ScheduleResult {
       if (short <= 0 || picks <= 0 || scrap(short)) break;
       const len0 = Math.min(short, cap, s.end - s.start, dayOf(s.start) === today ? roomOn(st, today) + (s.end - s.start) : Infinity);
       if (len0 < Math.min(short, prefs.shortest) || !capOk(s.start, 0) || !safe(st, s.start, s.start + len0, { owner, s })) continue;
-      bump(owner, s);
+      bump(owner, s, st);
       const seg = segAt(s.start);
       const len = Math.min(short, cap, (seg ? Math.min(seg[1], lastT) : s.end) - s.start, roomOn(st, dayOf(s.start)));
-      commit(st, s.start, s.start + len, false); short -= len; picks--;
+      commit(st, s.start, s.start + len, false, undefined, { code: 'took', ...(owner.task.label ? { from: owner.task.label } : {}) }); short -= len; picks--;
     }
 
     if (short >= 5 && !scrap(short)) atRisk.push({ taskId: st.task.id, short });
@@ -703,7 +733,8 @@ export function schedule(input: ScheduleInput): ScheduleResult {
   // A sitting placed twice in one run (joined, then moved or trimmed) keeps its last time.
   const last = new Map(place.map((p, i) => [p.id ?? i, i] as const));
   const placed = place.filter((p, i) => last.get(p.id ?? i) === i)
-    .filter(p => { const o = p.id ? original.get(p.id) : undefined; return !o || o.start !== p.start || o.end !== p.end; });
+    .filter(p => { const o = p.id ? original.get(p.id) : undefined; return !o || o.start !== p.start || o.end !== p.end; })
+    .map(p => ({ ...p, left: p.id ? left.get(p.id) : { code: 'new' as const } }));
   // Today's open time, and the sitting that could fill it if the student wants.
   const todayOpen = segsOnDay(free, today, now).reduce((n, [a, z]) => n + z - a, 0);
   let ahead: ScheduleResult['ahead'];
@@ -725,7 +756,7 @@ export function schedule(input: ScheduleInput): ScheduleResult {
     const slot = segsOnDay(free, today, now).find(([a, z]) => z - a >= len && capOk(a, len));
     if (slot) { ahead = { taskId: st.task.id, id: later.id, from: later.start, start: slot[0], end: slot[0] + len }; break; }
   }
-  return { place: placed, remove, atRisk, finishBy, todayOpen, ...(ahead ? { ahead } : {}) };
+  return { place: placed, remove: remove.map(r => ({ ...r, left: left.get(r.id) })), atRisk, finishBy, todayOpen, ...(ahead ? { ahead } : {}) };
 }
 
 const segsOnDay = (free: Seg[], d: number, now: number): Seg[] => free

@@ -12,6 +12,8 @@ import { subjectForCourse } from './canvasDeepSync';
 import { readMirror } from './activeTimerMirror';
 import { asTodoKind, type Todo, type TodoSession } from '../types';
 import { dueMoment, effectiveRank, isManaged, plannedOn, resolvePrefs, schedule, type SchedTask } from './taskScheduler';
+import { formatClock } from './timeFormat';
+import { calendarReason, HANDED_IN_REASON, landedWords, leftWords, reasonOf, SERIES_REASON } from './moveReasons';
 import { logMoves, type MoveEntry } from './moveLog';
 import { checkMoveAt } from './placementRules';
 
@@ -45,7 +47,7 @@ export type TaskInfo = {
   rank: number;
 };
 export type RescheduleResult = {
-  moved: { todoId: string; title: string; from: Date | null; to: Date }[];
+  moved: { todoId: string; title: string; from: Date | null; to: Date; /** For What changed: which block, how long, and why. */ sessionId?: string; fromEnd?: Date; toEnd?: Date; reason?: string; trigger?: MoveEntry['trigger'] }[];
   created: number;
   removed: number;
   atRisk: Record<string, number>;
@@ -116,7 +118,7 @@ function sittingsOf(todo: Todo, sessions: TodoSession[], history: History[], pin
 
 /** Scheduler ids for blocks moved off a calendar event: `block:<session id>`. */
 const BLOCK = 'block:';
-type Clash = { sessionId: string; todoId: string; title: string; start: number; end: number; pinned: boolean };
+type Clash = { sessionId: string; todoId: string; title: string; /** The events now on it. */ events: string[]; start: number; end: number; pinned: boolean };
 
 /**
  * Event times as they were last seen here, per event and date ("gym@2026-11-19"
@@ -179,7 +181,7 @@ function calendarClashes(userId: string, snapshot: Snapshot, managed: Set<string
     const focused = snapshot.history.some(h => h.subject_id === b.subjectId && h.task_text === b.title && h.start_time && h.end_time
       && +new Date(utcIso(h.start_time)) < +new Date(session.endTime!) && +new Date(utcIso(h.end_time)) > +new Date(session.startTime!));
     if (focused) return [];
-    return [{ sessionId: b.sessionId, todoId: b.todoId, title: b.title, start: a, end: z, pinned }];
+    return [{ sessionId: b.sessionId, todoId: b.todoId, title: b.title, events: on.filter(movedOnto).map(e => e.title), start: a, end: z, pinned }];
   });
   return { clashes, remember };
 }
@@ -250,7 +252,8 @@ export { plannedOn } from './taskScheduler';
  * once missed, moved to the next open time until the due date passed.
  * Only `status` is written, so nothing else on the row can be overwritten.
  */
-async function closeHandedIn(userId: string, todos: Todo[]): Promise<number> {
+async function closeHandedIn(userId: string, todos: Todo[]): Promise<{ closed: number; cleared: Omit<MoveEntry, 'id' | 'at'>[] }> {
+  const cleared: Omit<MoveEntry, 'id' | 'at'>[] = [];
   const handedIn = new Set(storage.getCachedAssignments().filter(a => a.submittedAt).map(a => a.id));
   let closed = 0;
   for (const t of todos) {
@@ -260,14 +263,16 @@ async function closeHandedIn(userId: string, todos: Todo[]): Promise<number> {
     t.status = 'done';
     const { data, error: readError } = await supabase.from('todo_sessions').select('*').eq('todo_id', t.id).eq('user_id', userId);
     if (readError) throw new Error(readError.message);
-    await clearFutureSittings(userId, ((data ?? []) as Record<string, unknown>[]).map(r => ({
+    const rows = (data ?? []) as Record<string, unknown>[];
+    for (const r of rows) if (!r.done_at && r.start_time && r.end_time && +new Date(utcIso(String(r.start_time))) > Date.now()) cleared.push({ title: t.text, todoId: t.id, sessionId: String(r.id), from: { start: utcIso(String(r.start_time)), end: utcIso(String(r.end_time)) }, to: null, trigger: 'scheduler', status: 'moved', reason: HANDED_IN_REASON });
+    await clearFutureSittings(userId, rows.map(r => ({
       id: String(r.id), todoId: t.id, date: String(r.date),
       startTime: r.start_time ? utcIso(String(r.start_time)) : undefined,
       ...(r.done_at ? { doneAt: String(r.done_at) } : {}),
     })));
     closed++;
   }
-  return closed;
+  return { closed, cleared };
 }
 
 /**
@@ -317,7 +322,8 @@ export async function runScheduler(userId: string): Promise<RescheduleResult> {
   const now = new Date(), origin = dateAt(now, 0), today = localDate(origin);
 
   let todos = await readTodos(userId);
-  const closed = await closeHandedIn(userId, todos);
+  const { closed, cleared } = await closeHandedIn(userId, todos);
+  if (cleared.length) void logMoves(userId, cleared);
   if (auto && await adoptCanvas(userId, todos)) todos = await readTodos(userId);
   const managed = todos.filter(t => isManaged(t, auto, today));
   const nothing = () => {
@@ -345,7 +351,7 @@ export async function runScheduler(userId: string): Promise<RescheduleResult> {
     const sittings = info.get(t.id)!.sittings;
     const steps = t.steps?.length ? openSteps(t, sittings).map(x => ({ id: x.id, minutes: x.minutes })) : undefined;
     return {
-      id: t.id,
+      id: t.id, label: t.text,
       rank: rankOf(t),
       total: steps ? steps.reduce((n, x) => n + x.minutes, 0) : totalFor(t, snapshot, plannedOn(sittings, loggedOn(t, snapshot.history))).minutes,
       logged: loggedOn(t, snapshot.history),
@@ -366,7 +372,7 @@ export async function runScheduler(userId: string): Promise<RescheduleResult> {
   // A block a calendar event now sits on isn't in the way: it's moving.
   const clashing = new Set(clashes.map(c => c.sessionId));
   const busy = [...snapshot.blocks.filter(b => b.time && !(b.todoId && ids.has(b.todoId)) && !(b.sessionId && clashing.has(b.sessionId))), ...waiting]
-    .map(b => { const [a, z] = rangeOf(b.time); return { start: b.day * 1440 + a, end: b.day * 1440 + z, study: !b.external }; });
+    .map(b => { const [a, z] = rangeOf(b.time); return { start: b.day * 1440 + a, end: b.day * 1440 + z, study: !b.external, label: b.title }; });
   // Each goes to the first open time after where it was, whole, on its day or
   // the next few, after every task with a due date has had its turn.
   // Never past the block's own due time (2026-11-30: it used to look 8 days ahead whatever was due).
@@ -397,9 +403,22 @@ export async function runScheduler(userId: string): Promise<RescheduleResult> {
   const moment = (minute: number) => new Date(origin.getFullYear(), origin.getMonth(), origin.getDate(), 0, minute);
 
   const fail = (e: { message: string } | null) => { if (e) throw new Error(/step_id/.test(e.message) ? 'Run task_details_migration.sql in Supabase to schedule steps.' : /done_at|pinned/.test(e.message) ? 'Run task_scheduler_migration.sql in Supabase to schedule tasks.' : e.message); };
+  // What changed (moveLog.ts): sittings taken off and added are changes too.
+  const logged: Omit<MoveEntry, 'id' | 'at'>[] = [];
+  const wd = (d: Date) => d.toLocaleDateString('en-US', { weekday: 'short' });
+  const dueWords = (t: Todo | undefined, endAbs: number) => {
+    const d = t && deadlineOf(t);
+    if (!d || abs(dueMoment(d)) < endAbs) return undefined;
+    const at = dueMoment(d), far = +at - +now > 6 * DAY_MS;
+    const day = far ? at.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : wd(at);
+    return d.length > 10 ? `${day} ${formatClock(`${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`)}` : day;
+  };
   for (const r of result.remove) {
     const { error } = await supabase.from('todo_sessions').delete().eq('id', r.id).eq('user_id', userId);
     fail(error);
+    const t = info.get(r.taskId), s = t?.sittings.find(x => x.id === r.id);
+    if (t && s && r.left) logged.push({ title: t.todo.text, todoId: r.taskId, sessionId: r.id, from: { start: s.start.toISOString(), end: s.end.toISOString() }, to: null, trigger: 'scheduler', status: 'moved',
+      reason: reasonOf(leftWords(r.left), r.left.code === 'done' || r.left.code === 'joined' ? undefined : result.atRisk.some(x => x.taskId === r.taskId) ? 'No open time left before it’s due' : 'Its other sittings cover it') });
   }
   const moved: RescheduleResult['moved'] = [];
   let created = 0;
@@ -428,17 +447,21 @@ export async function runScheduler(userId: string): Promise<RescheduleResult> {
       fail(error);
       // A time the student chose stays theirs at its new time.
       if (c.pinned) pinBlock(userId, pinKey(c.todoId, row.date, `${String(start.getHours()).padStart(2, '0')}:${String(start.getMinutes()).padStart(2, '0')}`));
-      moved.push({ todoId: c.todoId, title: c.title, from: moment(c.start), to: start });
+      moved.push({ todoId: c.todoId, title: c.title, from: moment(c.start), to: start, sessionId: c.sessionId, fromEnd: moment(c.end), toEnd: end, trigger: 'calendar', reason: calendarReason(c.events, landedWords({ code: 'open' }, dueWords(todos.find(t => t.id === c.todoId), p.end), wd(start))) });
       continue;
     }
+    const task = info.get(p.taskId)!.todo;
+    const why = reasonOf(p.left ? leftWords(p.left) : 'Its time changed', landedWords(p.landed ?? { code: 'open' }, dueWords(task, p.end), wd(start)));
     if (p.id) {
       const { error } = await supabase.from('todo_sessions').update(row).eq('id', p.id).eq('user_id', userId);
       fail(error);
       const was = info.get(p.taskId)?.sittings.find(s => s.id === p.id);
-      moved.push({ todoId: p.taskId, title: info.get(p.taskId)!.todo.text, from: was?.start ?? null, to: start });
+      moved.push({ todoId: p.taskId, title: task.text, from: was?.start ?? null, to: start, sessionId: p.id, ...(was ? { fromEnd: was.end } : {}), toEnd: end, trigger: 'scheduler', reason: why });
     } else {
-      const { error } = await supabase.from('todo_sessions').insert({ id: crypto.randomUUID(), user_id: userId, todo_id: p.taskId, ...row });
+      const newId = crypto.randomUUID();
+      const { error } = await supabase.from('todo_sessions').insert({ id: newId, user_id: userId, todo_id: p.taskId, ...row });
       fail(error);
+      logged.push({ title: task.text, todoId: p.taskId, sessionId: newId, from: null, to: { start: start.toISOString(), end: end.toISOString() }, trigger: 'scheduler', status: 'moved', reason: why });
       created++;
     }
   }
@@ -463,8 +486,9 @@ export async function runScheduler(userId: string): Promise<RescheduleResult> {
         const start = moment(sw.to[0]), end = moment(sw.to[1]);
         const { error } = await supabase.from('todo_sessions').update({ date: localDate(start), start_time: start.toISOString(), end_time: end.toISOString() }).eq('id', b.sessionId!).eq('user_id', userId);
         fail(error);
-        const m = moved.find(x => x.todoId === b.todoId);
-        if (m) m.to = start; else moved.push({ todoId: b.todoId!, title: b.title, from: moment(at(b)), to: start });
+        const m = moved.find(x => x.sessionId === b.sessionId);
+        if (m) { m.to = start; m.toEnd = end; m.reason = reasonOf((m.reason ?? '').split('\n')[0], 'In order with the rest of its series'); }
+        else moved.push({ todoId: b.todoId!, title: b.title, from: moment(at(b)), to: start, sessionId: b.sessionId, fromEnd: moment(b.day * 1440 + rangeOf(b.time)[1]), toEnd: end, trigger: 'calendar', reason: SERIES_REASON });
       }
     }
   }
@@ -485,21 +509,11 @@ export async function runScheduler(userId: string): Promise<RescheduleResult> {
     finishBy: Object.fromEntries(Object.entries(result.finishBy).map(([id, m]) => [id, moment(m)])),
   };
   remember();
-  // What changed, with why (moveLog.ts). Placements of new sittings aren't moves.
+  // What changed, with why (moveLog.ts): moves, then sittings added and taken off.
   const isoOf = (d: Date) => d.toISOString();
-  const durationOf = (m: RescheduleResult['moved'][number]) => {
-    const c = clashes.find(x => x.todoId === m.todoId);
-    if (c) return c.end - c.start;
-    const s = info.get(m.todoId)?.sittings.find(x => m.from && +x.start === +m.from);
-    return s ? Math.round((+s.end - +s.start) / 60000) : 0;
-  };
   await logMoves(userId, [
-    ...moved.filter(m => m.from).map(m => {
-      const c = clashes.find(x => x.todoId === m.todoId), len = durationOf(m);
-      return { title: m.title, todoId: m.todoId, ...(c ? { sessionId: c.sessionId } : {}), from: { start: isoOf(m.from!), end: isoOf(new Date(+m.from! + len * 60000)) }, to: { start: isoOf(m.to), end: isoOf(new Date(+m.to + len * 60000)) },
-        trigger: (c ? 'calendar' : 'scheduler') as MoveEntry['trigger'], status: 'moved' as const,
-        reason: c ? 'A calendar event landed on it' : 'It was missed or no longer fit where it was' };
-    }),
+    ...moved.filter(m => m.from && m.fromEnd && m.toEnd).map(m => ({ title: m.title, todoId: m.todoId, sessionId: m.sessionId, from: { start: isoOf(m.from!), end: isoOf(m.fromEnd!) }, to: { start: isoOf(m.to), end: isoOf(m.toEnd!) }, trigger: m.trigger ?? 'scheduler', status: 'moved' as const, reason: m.reason ?? 'Its time changed' })),
+    ...logged,
     ...needsYou,
   ]);
   if (needsYou.length) out.needsYou = needsYou.map(n => n.title);

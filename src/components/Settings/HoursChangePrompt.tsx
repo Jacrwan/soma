@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { rangeOf } from '../../lib/clockRange';
 import { logMoves } from '../../lib/moveLog';
+import { HOURS_REASON } from '../../lib/moveReasons';
 import { supabase } from '../../lib/supabase';
 import { storage } from '../../lib/storage';
 import { pinnedKeys } from '../../lib/pinnedBlocks';
@@ -76,7 +77,7 @@ export default function HoursChangePrompt({ onDone }: { onDone: () => void }) {
         for (const m of moves) await savePlanBlock(userId, origin, { ...m.block, day: m.day, time: m.time, minutes: m.block.minutes }, snapshot);
         // What changed (moveLog.ts).
         void logMoves(userId, [
-          ...moves.filter(m => m.block.time).map(m => ({ title: m.block.title, todoId: m.block.todoId, sessionId: m.block.sessionId, from: { start: at(m.block.day, m.block.time), end: at(m.block.day, m.block.time, true) }, to: { start: at(m.day, m.time), end: at(m.day, m.time, true) }, trigger: 'hours' as const, status: 'moved' as const, reason: 'You changed your study hours and chose to move it' })),
+          ...moves.filter(m => m.block.time).map(m => ({ title: m.block.title, todoId: m.block.todoId, sessionId: m.block.sessionId, from: { start: at(m.block.day, m.block.time), end: at(m.block.day, m.block.time, true) }, to: { start: at(m.day, m.time), end: at(m.day, m.time, true) }, trigger: 'hours' as const, status: 'moved' as const, reason: HOURS_REASON })),
           ...refused.map(({ block, why }) => ({ title: block.title, todoId: block.todoId, sessionId: block.sessionId, from: { start: at(block.day, block.time), end: at(block.day, block.time, true) }, to: null, trigger: 'hours' as const, status: 'needs-you' as const, reason: `Soma wanted to move it inside your study hours but didn’t: ${why}.` })),
         ]);
         return { moves, left: [...placed.left, ...refused.map(r => r.block)] };

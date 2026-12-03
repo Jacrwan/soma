@@ -1,11 +1,16 @@
 import { test, expect } from '@playwright/test';
-import { startDayOf, finishByOf, guessRank, isManaged, rankBetween, resolvePrefs, schedule, type SchedTask, type ScheduleInput } from '../src/lib/taskScheduler';
+import { startDayOf, finishByOf, guessRank, isManaged, rankBetween, resolvePrefs, schedule as scheduleWithReasons, type SchedTask, type ScheduleInput } from '../src/lib/taskScheduler';
 
 /**
  * The task scheduler (2026-11-15): tasks place and re-place their own
  * sittings before they're due, with a silent priority order. No AI.
  */
 
+// Reasons (moveReasons.ts) are tested in move-reasons.spec.ts; here, exactly where things go.
+const schedule = (input: ScheduleInput) => {
+  const r = scheduleWithReasons(input);
+  return { ...r, place: r.place.map(({ left: _l, landed: _d, ...p }) => p), remove: r.remove.map(({ left: _l, ...x }) => x) };
+};
 const D = 1440;
 const at = (day: number, h: number, m = 0) => day * D + h * 60 + m;
 const prefs = resolvePrefs({ studyWindow: { start: '08:00', end: '23:00' }, chunks: { min: 30 } });

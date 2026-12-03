@@ -39,6 +39,7 @@ import { effectiveRank, dueMoment } from './taskScheduler';
 import { deadlineOf } from './taskDetails';
 import { beforeNames, dueAbsOf, minPieceOf } from './placementRules';
 import { logMoves } from './moveLog';
+import { acceptedReason } from './moveReasons';
 import { placeInSeries, reorderSeries, seriesOf } from './series';
 import { layChain, fitsAfter, outranks, overlaps, unbackedClaims, withoutClaims, keyOf as claimKey, type Span } from './replan';
 
@@ -2116,8 +2117,7 @@ export async function applyProposal(userId: string, origin: Date, block: PlanBlo
       // What changed (moveLog.ts): a move the student accepted, and what it was for.
       if (retimed && target.time) {
         const at = (day: number, t: string, end = false) => { const [a, z] = rangeOf(t); const d = dateAt(origin, day); d.setHours(0, end ? (z < a ? z + 1440 : z) : a, 0, 0); return d.toISOString(); };
-        const forWhat = /to make room for "([^"]+)"/.exec(block.note ?? '')?.[1];
-        void logMoves(userId, [{ title: block.title, todoId, sessionId: target.sessionId, from: { start: at(target.day, target.time), end: at(target.day, target.time, true) }, to: { start: at(edited.day, edited.time), end: at(edited.day, edited.time, true) }, trigger: 'chat', status: 'moved', reason: forWhat ? `Made room for "${forWhat}" (you accepted it)` : 'You accepted this move from Soma' }]);
+        void logMoves(userId, [{ title: block.title, todoId, sessionId: target.sessionId, from: { start: at(target.day, target.time), end: at(target.day, target.time, true) }, to: { start: at(edited.day, edited.time), end: at(edited.day, edited.time, true) }, status: 'moved', ...acceptedReason({ id: block.id, note: block.note, ...(target.day < 0 ? { fromDay: dateAt(origin, target.day).toLocaleDateString('en-US', { weekday: 'long' }) } : {}) }) }]);
       }
       if (block.pinned && edited.time) {
         pinBlock(userId, pinKey(todoId, localDate(dateAt(origin, edited.day)), edited.time.split('–')[0]));

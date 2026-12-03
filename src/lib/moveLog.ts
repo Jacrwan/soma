@@ -102,7 +102,7 @@ export const whenLabel = (iso: string, clock: (hhmm: string) => string) => {
  * passed or another block of theirs sits there now.
  */
 export async function undoMove(userId: string, e: MoveEntry): Promise<void> {
-  if (!e.sessionId || !e.from) throw new Error('This move can’t be undone from here. Move the block yourself in Edit plan.');
+  if (!e.sessionId || !e.from || !e.to) throw new Error('This move can’t be undone from here. Move the block yourself in Edit plan.');
   const start = new Date(e.from.start), end = new Date(e.from.end);
   if (+end <= Date.now()) throw new Error('Its old time has already passed.');
   const { data, error } = await supabase.from('todo_sessions').select('id,start_time,end_time').eq('user_id', userId).lt('start_time', end.toISOString()).gt('end_time', start.toISOString());
