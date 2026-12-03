@@ -75,7 +75,7 @@ export const STOPS: Stop[] = [
     section: 'Dashboard',
     route: '/dashboard',
     title: 'Daily brief',
-    body: 'What you missed, what’s due, what’s coming this week, and what’s new from your classes. When Soma moves something, the top of today’s plan says so, and See why has the reason and Undo.',
+    body: 'What you missed, what’s due, what’s coming this week, and what’s new from your classes. When Soma moves something, the top of today’s plan says so; open the block to put it back.',
     find: () => q('[data-widget="brief"]'),
     optional: true,
   },
