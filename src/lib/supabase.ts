@@ -14,7 +14,12 @@ export const supabase = import.meta.env.MODE === 'demo' || import.meta.env.MODE 
         detectSessionInUrl: (_url: URL, params: Record<string, string>) => {
           let stored: string | null = null
           try { stored = localStorage.getItem(`sb-${new URL(import.meta.env.VITE_SUPABASE_URL).hostname.split('.')[0]}-auth-token`) } catch { /* storage blocked */ }
-          return mayUseUrlSession(params, stored)
+          const may = mayUseUrlSession(params, stored)
+          if (!may && params.access_token) {
+            history.replaceState(null, '', location.pathname)
+            setTimeout(() => window.alert('That link is for another Soma account. Log out first, then open it again.'), 0)
+          }
+          return may
         },
       },
     }

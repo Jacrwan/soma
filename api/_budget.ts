@@ -72,7 +72,7 @@ interface AdminLike {
   from(table: string): {
     select(columns: string, options?: { count: 'exact' }): {
       eq(column: string, value: string): {
-        gte(column: string, value: string): UsageRows & { order(column: string): { range(from: number, to: number): UsageRows } };
+        gte(column: string, value: string): UsageRows & { order(column: string): { order(column: string): { range(from: number, to: number): UsageRows } } };
         maybeSingle(): PromiseLike<{ data: Record<string, unknown> | null; error: { message: string } | null }>;
       };
     };
@@ -102,7 +102,7 @@ export async function budgetStatus(admin: AdminLike, userId: string, now = new D
   if ((usage.count ?? 0) > rows.length) {
     const all: Record<string, unknown>[] = [];
     for (;;) {
-      const page = await admin.from('ai_usage').select('cost_usd').eq('user_id', userId).gte('created_at', since).order('created_at').range(all.length, all.length + 999);
+      const page = await admin.from('ai_usage').select('cost_usd').eq('user_id', userId).gte('created_at', since).order('created_at').order('id').range(all.length, all.length + 999);
       if (page.error) { console.error(JSON.stringify({ event: 'ai_budget_unknown', message: page.error.message })); return null; }
       if (!page.data?.length) break;
       all.push(...page.data);

@@ -1097,7 +1097,7 @@ export const storage = {
       localStorage.removeItem(KEYS.googleCacheTimestamp);
       clearLocalSnapshots();
       // Older features' copies, which carried no account (2026-12-03).
-      for (const k of ['soma_brief_text', 'soma_brief_date', KEYS.timerSessions, SOMA_BLOCKS_KEY, KEYS.assignmentStatus, KEYS.clearedAssignments, 'soma_subjects', 'soma_todos', 'soma_chat_sessions', 'soma_chat_history']) localStorage.removeItem(k);
+      for (const k of ['soma_brief_text', 'soma_brief_date', KEYS.timerSessions, SOMA_BLOCKS_KEY, KEYS.assignmentStatus, KEYS.clearedAssignments, 'soma_subjects', 'soma_todos', 'soma_chat_sessions', 'soma_chat_history', 'soma_google_token', 'soma_canvas_ical_url', 'soma_active_session_id', 'soma_ob_canvas']) localStorage.removeItem(k);
       for (const k of Object.keys(localStorage)) if (k.startsWith('soma_elapsed_')) localStorage.removeItem(k);
       _subjects = []; _todos = [];
       _canvasIcalUrl = ''; _courseSites = undefined; _googleToken = ''; _googleRefreshToken = '';

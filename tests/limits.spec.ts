@@ -17,7 +17,7 @@ test('a large broken page reads as fast as a good one', () => {
 
 test('every row of a busy month is counted', async () => {
   const rows = Array.from({ length: 2500 }, () => ({ cost_usd: 0.001 }));
-  const usage = () => Object.assign(Promise.resolve({ data: rows.slice(0, 1000), error: null, count: rows.length }), { order: () => ({ range: async (a: number, b: number) => ({ data: rows.slice(a, b + 1), error: null }) }) });
+  const usage = () => Object.assign(Promise.resolve({ data: rows.slice(0, 1000), error: null, count: rows.length }), { order: () => ({ order: () => ({ range: async (a: number, b: number) => ({ data: rows.slice(a, b + 1), error: null }) }) }) });
   const admin = { from: (t: string) => ({ select: () => ({ eq: () => ({ gte: () => t === 'ai_usage' ? usage() : Promise.resolve({ data: [], error: null }), maybeSingle: async () => ({ data: null, error: null }) }) }) }) };
   expect((await budgetStatus(admin as never, 'u'))?.used).toBe(2.5);
 });
@@ -36,6 +36,7 @@ test('a sign-in link never swaps the account this browser is in', () => {
   expect(mayUseUrlSession({ access_token: token('me') }, null)).toBe(true);
   expect(mayUseUrlSession({ access_token: token('other') }, here)).toBe(false);
   expect(mayUseUrlSession({ access_token: 'junk' }, here)).toBe(false);
+  expect(mayUseUrlSession({ access_token: token('me') }, 'not json')).toBe(true);
   expect(mayUseUrlSession({ error_description: 'x' }, here)).toBe(true);
   expect(mayUseUrlSession({}, here)).toBe(false);
 });

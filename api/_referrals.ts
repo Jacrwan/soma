@@ -147,7 +147,7 @@ export async function applyReward(admin: Admin, stripe: Stripe | null, userId: s
     if (e) { await putBack(); return; }
   }
   try {
-    await stripe!.subscriptions.update(row.stripe_subscription_id, { trial_end: plan.trialEnd, proration_behavior: 'none' });
+    await stripe!.subscriptions.update(row.stripe_subscription_id, { trial_end: plan.trialEnd, proration_behavior: 'none' }, { idempotencyKey: `referral-${rewardId}-${plan.trialEnd}` });
   } catch (err: any) {
     console.error('[referrals] free week not given:', err?.message);
     await putBack();

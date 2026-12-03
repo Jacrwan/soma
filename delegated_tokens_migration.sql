@@ -30,3 +30,21 @@ CREATE POLICY "Not for connected apps" ON storage.objects AS RESTRICTIVE FOR ALL
 -- the app itself.
 DROP POLICY IF EXISTS "Users can manage own calendar connections" ON google_calendar_connections;
 REVOKE ALL ON google_calendar_connections FROM anon, authenticated;
+
+-- The owner's pages answer the owner's own sign-in, not an app connected to it.
+CREATE OR REPLACE FUNCTION public.is_soma_owner()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT (auth.jwt() ->> 'client_id') IS NULL AND EXISTS (
+    SELECT 1 FROM auth.users
+    WHERE id = auth.uid()
+      AND lower(email) IN ('jacrwan@gmail.com', 'jacrwan1k@gmail.com')
+      AND email_confirmed_at IS NOT NULL
+  );
+$$;
+REVOKE ALL ON FUNCTION public.is_soma_owner() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.is_soma_owner() TO authenticated;

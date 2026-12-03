@@ -6,9 +6,10 @@
 export function mayUseUrlSession(params: Record<string, string>, storedSession: string | null): boolean {
   if (!params.access_token) return Boolean(params.error_description);
   if (!storedSession) return true;
+  let here: unknown;
+  try { here = JSON.parse(storedSession)?.user?.id; } catch { return true; }
+  if (!here) return true;
   try {
-    const here = JSON.parse(storedSession)?.user?.id;
-    if (!here) return true;
     return JSON.parse(atob(params.access_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sub === here;
   } catch { return false; }
 }

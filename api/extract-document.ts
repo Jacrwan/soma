@@ -63,7 +63,11 @@ async function extract(fileType: string, bytes: Uint8Array): Promise<string | nu
  * folder, as the app writes it (2026-12-03).
  */
 export function ownsPath(userId: string, path: unknown): path is string {
-  return typeof path === 'string' && path.startsWith(`${userId}/`) && /^[^/\\%?#\u0000-\u001f\u007f]+$/.test(path.slice(userId.length + 1)) && !/^\.{1,2}$/.test(path.slice(userId.length + 1));
+  if (typeof path !== 'string' || !path.startsWith(`${userId}/`)) return false;
+  const name = path.slice(userId.length + 1);
+  // Nothing that could read as another folder once it is part of an address.
+  if (!name || /[/\\\u0000-\u001f\u007f]|%(2e|2f|5c|25|[01])/i.test(name)) return false;
+  return !/^\s*\.{1,2}\s*([?#]|$)/.test(name);
 }
 
 export default async function handler(req: any, res: any) {
@@ -98,7 +102,10 @@ export default async function handler(req: any, res: any) {
     .single();
   if (docErr || !doc) return res.status(404).json({ error: 'not_found' });
   if (doc.user_id !== user.id) return res.status(403).json({ error: 'forbidden' });
-  if (!ownsPath(user.id, doc.storage_path)) return res.status(403).json({ error: 'forbidden' });
+  if (!ownsPath(user.id, doc.storage_path)) {
+    await admin.from('documents').update({ extraction_status: 'failed', extraction_error: 'bad_path' }).eq('id', documentId);
+    return res.status(403).json({ error: 'forbidden' });
+  }
 
   await admin.from('documents').update({ extraction_status: 'processing' }).eq('id', documentId);
 
