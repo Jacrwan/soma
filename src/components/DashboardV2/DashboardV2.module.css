@@ -658,9 +658,21 @@
 .r1 .focus:has(> .beforeThis) .focusActions{margin-left:auto}
 .rowPin{flex:none;color:var(--text-secondary)}
 .rowPin svg{vertical-align:-1px}
-/* Things on at the same time share a box, so an overlap shows before it's read. */
-.clashGroup{margin:4px 0;padding:2px 0;border:1px solid var(--border);border-radius:10px;background:var(--bg-secondary)}
-.clashNote{display:block;margin-top:2px;font-size:12px;line-height:1.4;font-weight:500;color:var(--text-primary)}
-.clashGroup .row:hover,.clashGroup .row:focus-within,.clashGroup .row[data-next],.clashGroup .rowActs{background:var(--bg-tertiary)}
-.clashGroup .rowActsShown{background:none}
-.clashGroup .row[data-next]{margin:2px}
+/* On at once: one box, equal columns, each with its own times; they stack when there's no room. */
+.clashGroup{margin:6px 0;border:1px solid var(--border);border-radius:10px;overflow:hidden}
+.clashLabel{margin:0;padding:6px 12px;font-size:12px;font-weight:500;color:var(--text-secondary);font-variant-numeric:tabular-nums}
+.lanes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:1px;background:var(--border);border-top:1px solid var(--border)}
+.lanes>div{min-width:0;background:var(--bg)}
+.cell{flex-wrap:wrap;gap:2px 8px;padding:10px 12px;border-radius:0}
+.cell .rowTime{width:auto;flex:1 0 100%;white-space:normal}
+.cell .rowTime em{display:inline;margin-right:6px}
+.cell[data-kind=event] .rowDot{display:none}
+.cell .rowBody{flex:1 1 0}
+.page .cell .rowLen{flex:0 0 100%;order:3}
+.cell .rowPin{order:2}
+.cell .rowActs{top:6px;transform:none}
+.cell .rowActsShown{position:static;order:4;flex:0 0 100%;margin-top:4px}
+.row.cell[data-next]{margin:0;padding:10px 12px;align-items:baseline}
+.row.cell:hover,.row.cell:has(> button.rowBody):hover,.row.cell:has(> button.rowBody:focus-visible){transform:none;box-shadow:none}
+@media(max-width:780px){.row.cell[data-next] .rowLen{display:block}}
+.row.cell[data-next] .rowCheck{order:0}

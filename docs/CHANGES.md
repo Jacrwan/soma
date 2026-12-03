@@ -9,6 +9,14 @@ still needed.
 
 ---
 
+## 2026-12-03 (overlaps side by side, branch daily-brief-widget)
+
+Owner: "I'd rather see it side by side … what if they start at the exact same time?"; approved after a look at Align, Memry, UT Law's planner and School Timetable.
+
+- Things on at once share a box with a "45 min overlap" label (like "1h free") and equal columns, each with its own start and end. Earliest on the left, the longer one when they start together; one after another inside a longer event share a column (`src/lib/overlapLanes.ts`, unit-tested). Up to three columns; past that, or with a suggestion among them, rows in the box. Columns stack where there's no room (phone).
+- The "Overlaps …" line is gone. Gray in the plan means Now or Next only, one shade.
+- Tests: `goes-next.spec.ts`.
+
 ## 2026-12-03 (steps of a task by chat, branch daily-brief-widget)
 
 Owner: the AI "should be able to clear multi-step tasks, everything within this app".
