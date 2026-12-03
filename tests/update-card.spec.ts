@@ -28,14 +28,17 @@ async function setup(page: Page, o: { created?: string; settings?: Record<string
 }
 const card = (page: Page) => page.getByRole('dialog', { name: UPDATE.title });
 
+const slide = (page: Page, n: number) => card(page).getByRole('group', { name: `${n} of ${UPDATE.items.length}` });
+const dot = (page: Page, n: number) => card(page).getByRole('button', { name: `Go to ${UPDATE.items[n - 1].name}` });
+
 test('it shows once: not after a reload, and not on another device', async ({ page, browser }) => {
   const state = await setup(page);
   await page.goto('/dashboard');
-  await expect(card(page).getByRole('listitem')).toHaveCount(UPDATE.items.length);
-  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}update.png` });
+  await expect(slide(page, 1)).toContainText(UPDATE.items[0].name);
+  await expect(card(page).locator('[aria-roledescription=slide]')).toHaveCount(UPDATE.items.length);
   await expect.poll(() => state.settings.updateSeen).toBe(UPDATE.id);
   expect(state.settings.onboardingCompleted).toBe(true);
-  await card(page).getByRole('button', { name: 'Got it' }).click();
+  await card(page).getByRole('button', { name: 'Skip' }).click();
   await expect(card(page)).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
@@ -53,7 +56,7 @@ test('it shows once: not after a reload, and not on another device', async ({ pa
 test('a refresh while it is open does not bring it back; Escape closes it', async ({ page }) => {
   await setup(page);
   await page.goto('/tasks');
-  await expect(card(page).getByRole('button', { name: 'Got it' })).toBeFocused();
+  await expect(card(page).getByRole('button', { name: 'Next' })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(card(page)).toHaveCount(0);
   await page.reload();
@@ -76,7 +79,7 @@ test('one popup at a time: the invite waits until the card is closed', async ({ 
   await page.waitForTimeout(2000);
   const invite = page.getByRole('dialog', { name: 'Get a free week of Soma' });
   await expect(invite).toHaveCount(0);
-  await card(page).getByRole('button', { name: 'Got it' }).click();
+  await card(page).getByRole('button', { name: 'Skip' }).click();
   await expect(invite).toBeVisible();
 });
 
@@ -95,4 +98,72 @@ test('Open beta sits beside the logo, and goes with it when the sidebar is colla
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}beta.png`, clip: { x: 0, y: 0, width: 260, height: 160 } });
   await page.getByRole('button', { name: 'Collapse sidebar' }).click();
   await expect(tag).not.toBeVisible();
+});
+
+test('slides: Next and the dots move through them, and the last one closes it', async ({ page }) => {
+  await setup(page);
+  await page.goto('/dashboard');
+  await expect(dot(page, 1)).toHaveAttribute('aria-current', 'true');
+  for (let n = 1; n <= UPDATE.items.length; n++) {
+    await expect(dot(page, n)).toHaveAttribute('aria-current', 'true');
+    await expect(slide(page, n)).toBeInViewport({ ratio: 0.95 });
+    if (process.env.SHOT) { await page.waitForTimeout(4200); await card(page).screenshot({ path: `${process.env.SHOT}slide${n}.png` }); }
+    if (n < UPDATE.items.length) await card(page).getByRole('button', { name: 'Next' }).click();
+  }
+  await dot(page, 2).click();
+  await expect(slide(page, 2)).toBeInViewport({ ratio: 0.95 });
+  await page.keyboard.press('ArrowRight');
+  await expect(dot(page, 3)).toHaveAttribute('aria-current', 'true');
+  await dot(page, UPDATE.items.length).click();
+  await card(page).getByRole('button', { name: 'Got it' }).click();
+  await expect(card(page)).toHaveCount(0);
+});
+
+test('swiping moves a slide at a time', async ({ page }) => {
+  await setup(page);
+  await page.goto('/dashboard');
+  const track = card(page).getByRole('group', { name: 'Updates' });
+  await track.hover();
+  await page.mouse.wheel(300, 0);
+  await expect(dot(page, 2)).toHaveAttribute('aria-current', 'true');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+test('it plays by itself until the student takes over; only the slide in view is animated', async ({ page }) => {
+  await page.clock.install();
+  await setup(page);
+  await page.goto('/dashboard');
+  await expect(dot(page, 1)).toHaveAttribute('aria-current', 'true');
+  const playing = (n: number) => slide(page, n).locator('[data-scene]').evaluate(e => e.getAnimations({ subtree: true }).length);
+  expect(await playing(1)).toBeGreaterThan(0);
+  expect(await playing(2)).toBe(0);
+  await page.clock.runFor(6500);
+  await expect(dot(page, 2)).toHaveAttribute('aria-current', 'true');
+  await dot(page, 1).click();
+  await expect(dot(page, 1)).toHaveAttribute('aria-current', 'true');
+  await page.clock.runFor(20_000);
+  await expect(dot(page, 1)).toHaveAttribute('aria-current', 'true');
+});
+
+test('with reduced motion nothing plays or moves by itself, and each scene shows its last frame', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.clock.install();
+  await setup(page);
+  await page.goto('/dashboard');
+  await expect(slide(page, 1)).toContainText('You hadn’t started it');
+  expect(await slide(page, 1).locator('[data-scene]').evaluate(e => e.getAnimations({ subtree: true }).length)).toBe(0);
+  await page.clock.runFor(20_000);
+  await expect(dot(page, 1)).toHaveAttribute('aria-current', 'true');
+});
+
+test('it fits a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await setup(page);
+  await page.goto('/dashboard');
+  const box = (await card(page).boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(375);
+  expect(box.y + box.height).toBeLessThanOrEqual(667);
+  await expect(page.getByText('Open beta', { exact: true })).not.toBeVisible();
+  if (process.env.SHOT) { await page.waitForTimeout(4200); await page.screenshot({ path: `${process.env.SHOT}phone.png` }); }
 });

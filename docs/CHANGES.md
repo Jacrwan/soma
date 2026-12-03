@@ -9,6 +9,22 @@ still needed.
 
 ---
 
+## 2026-12-03 (The update card is a carousel with animations)
+
+- **Why:** the owner wants it like an Instagram post: swipe sideways, dots, and
+  animated like a video.
+- **What:** one slide per update (`updates.ts`), each with a small
+  scene of the interface (`UpdateScenes.tsx`, CSS only; no files to download)
+  that plays when its slide comes into view. Swipe, trackpad, arrow keys, dots
+  or Next; Skip any time, Got it at the end. Moves on by itself every 6 s until
+  the student takes over or points at it. With reduced motion nothing plays or
+  moves by itself and each scene shows its last frame. The Open beta tag is
+  hidden on phones, where it squeezed the top bar.
+- **Where:** `shared/{UpdateCard,UpdateScenes}.*`, `src/lib/updates.ts`,
+  `App.module.css`.
+- **Tests:** update-card.spec.ts (10). The full suite was not rerun: only the card changed.
+- **Setup:** none. Branch `daily-brief-widget`; not on master.
+
 ## 2026-12-03 (Update card; Open beta tag)
 
 - **Why:** the owner: a card that shows once and goes over the updates, and an
