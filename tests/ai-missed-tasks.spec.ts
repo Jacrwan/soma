@@ -46,15 +46,15 @@ function rows() {
   return { subjects, todos, todo_sessions, timer_sessions };
 }
 
-type Ctx = { tasks: Record<string, string[]>; lastWeek: Record<string, string[]> };
-async function setup(page: Page, reply: (ctx: Ctx) => unknown) {
+type Ctx = { tasks: Record<string, string[]>; lastWeek: Record<string, string[]>; days: { d: string; w: string; h?: string }[]; free: Record<string, string[]> };
+async function setup(page: Page, reply: (ctx: Ctx) => unknown, schedule?: unknown, clock = '13:00') {
   const db: Record<string, Row[]> = rows();
   const state = { db, prompt: '' };
-  await page.clock.install({ time: new Date(`${TODAY}T13:00:00`) });
-  await page.addInitScript(a => {
+  await page.clock.install({ time: new Date(`${TODAY}T${clock}:00`) });
+  await page.addInitScript(([a, sched]) => {
     localStorage.setItem('sb-soma-regression-auth-token', JSON.stringify({ access_token: 't', refresh_token: 'r', token_type: 'bearer', expires_at: Math.floor(Date.now() / 1000) + 30 * 86400, expires_in: 30 * 86400, user: a }));
-    localStorage.setItem('soma_settings', JSON.stringify({ theme: 'light', studyWindow: { start: '08:00', end: '23:30' } }));
-  }, account);
+    localStorage.setItem('soma_settings', JSON.stringify({ theme: 'light', studyWindow: { start: '08:00', end: '23:30' }, ...(sched ? { schedule: sched } : {}) }));
+  }, [account, schedule] as const);
   await page.route('https://soma-regression.supabase.co/**', route => {
     const req = route.request(), url = new URL(req.url()), table = url.pathname.split('/').pop()!;
     if (url.pathname.includes('/auth/v1/')) return route.fulfill({ json: account });
@@ -150,4 +150,39 @@ test('Soma is told to reuse existing tasks, split in place, and keep "X before Y
   expect(state.prompt).toContain('The original never stays beside the parts');
   expect(state.prompt).toContain('"X before Y"');
   expect(state.prompt).toContain('never the reading at its old time');
+});
+
+// Tried on 2026-12-04 after the fix above: Soma sent "Physics reading: 13" and
+// "Physics reading: 14" as two new blocks, and the original stayed beside them.
+test('two new parts of an open task split it: the first part is the original, renamed', async ({ page }) => {
+  const state = await setup(page, () => ({ reply: "I'll split the reading.", blocks: [
+    { title: 'Physics reading: 13 Special Relativity', subject: 'PHYSICS 5A', minutes: 60, after: '15:00' },
+    { title: 'Physics reading: 14 Special Relativity', subject: 'PHYSICS 5A', minutes: 60, after: '16:00' },
+  ] }));
+  await ask(page, MESSAGE);
+  await expect(page.getByText(/Renamed from "Physics reading: 13, 14 Special Relativity"/).first()).toBeVisible();
+  await page.getByRole('button', { name: /Accept all \(2\)/ }).click();
+  await expect(page.getByRole('button', { name: /Accept all/ })).toHaveCount(0);
+  const reading = state.db.todos.filter(t => String(t.text).startsWith('Physics reading'));
+  expect(reading.map(t => t.text).sort()).toEqual(['Physics reading: 13 Special Relativity', 'Physics reading: 14 Special Relativity']);
+  // The original task, with its course and everything on it, is part 13.
+  expect(reading.find(t => t.id === 't-phys')?.text).toBe('Physics reading: 13 Special Relativity');
+});
+
+// Same day: Friday's study hours end at 7 PM (Hours by day), and Soma put
+// "Physics reading: 14" at 7–8 PM. It placed with the usual hours only.
+test("Soma places work inside that day's own study hours", async ({ page }) => {
+  const friday = { days: { '5': { start: '10:00', end: '19:00' } } };
+  let seen: Ctx | undefined;
+  // 6:30 PM: half an hour is left of Friday's hours (four by the usual ones).
+  const state = await setup(page, ctx => { seen = ctx; return { reply: "I'll fit the reading in tonight.", blocks: [{ title: 'Physics reading: 14 Special Relativity', subject: 'PHYSICS 5A', minutes: 60 }] }; }, friday, '18:30');
+  await ask(page, 'fit the physics reading in tonight');
+  // Not 6:30–7:30 PM today: today is full, so it goes to Saturday morning.
+  await expect(page.getByText('Proposal · Today is full')).toBeVisible();
+  await expect(page.getByText('8:00 AM–9:00 AM')).toBeVisible();
+  await expect(page.getByText(/6:30 PM–7:30 PM/)).toHaveCount(0);
+  expect(seen!.days.find(d => d.d === TODAY)).toMatchObject({ w: 'Fri', h: '10:00–19:00' });
+  expect(seen!.days.find(d => d.d === '2026-12-05')?.h).toBeUndefined();
+  expect(seen!.free[TODAY].at(-1)).toMatch(/–19:00$/);
+  expect(state.db.todos.some(t => t.text === 'Physics reading: 14 Special Relativity')).toBe(false);
 });

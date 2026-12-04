@@ -2,7 +2,8 @@ import type { Snapshot } from '../components/DashboardV2/liveData';
 import type { PlanBlock } from '../components/DashboardV2/PlanEditor';
 import type { SomaSettings } from './storage';
 import { formatClock } from './timeFormat';
-import { activeWindow, clockMinutes as minuteValue, clockOf, rangeOf, spanMinutes, windowOf } from './clockRange';
+import { clockMinutes as minuteValue, clockOf, rangeOf, spanMinutes, windowOf } from './clockRange';
+import { resolvePrefs } from './taskScheduler';
 const dateAt=(origin:Date,day:number)=>{const d=new Date(origin);d.setDate(d.getDate()+day);return d;};
 const localDate=(d:Date)=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 /**
@@ -13,6 +14,15 @@ const localDate=(d:Date)=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(
  * satisfied at all.
  */
 const START_GRACE_MS=15*60*1000;
+/**
+ * A day's study hours as [open, close] minutes from its midnight, or null on a
+ * day off: Settings → Hours by day, else the usual study hours. Soma's own
+ * placing used only the usual hours, so on 2026-12-04 a Friday that ends at
+ * 7 PM got a reading block at 7–8 PM.
+ */
+export function studyWindowOn(settings:Pick<SomaSettings,'studyWindow'|'schedule'|'chunks'>,date:Date):[number,number]|null {
+ return resolvePrefs(settings).windowFor(date.getDay());
+}
 /** The smallest piece Soma may split work into when it has to, in minutes (default 30). */
 export function chunkSizes(settings:SomaSettings):{min:number}{
  return {min:Math.min(240,Math.max(15,Math.round(settings.chunks?.min ?? 30)))};
@@ -48,9 +58,12 @@ export function validateProposal(block:PlanBlock,snapshot:Snapshot,origin:Date,s
  const own=overlapping.filter(b=>!(b.external && !b.manual));
  if(own.length && !allowOwnOverlap)throw new Error(`That time overlaps ${own[0].title}. Ask Soma for another time.`);
  if(commitments.length && !allowCommitmentOverlap)throw new Error(`That time is during ${commitments[0].title} on your calendar. Ask Soma for another time, or say you're skipping it.`);
- // Inside today's study hours, or in the after-midnight tail of yesterday's.
- const [open,close]=windowOf(activeWindow(settings.studyWindow));
- if(checkStudyHours && !settings.studyWindow.off && !(from>=open && to<=close) && !(from+1440>=open && to+1440<=close))throw new Error(`That time is outside your study hours (${formatClock(settings.studyWindow.start)}–${formatClock(settings.studyWindow.end)}). Change them in Settings.`);
+ // Inside that day's study hours, or in the after-midnight tail of the day before's.
+ if(checkStudyHours && !settings.studyWindow.off){
+  const today=studyWindowOn(settings,date),before=studyWindowOn(settings,dateAt(origin,block.day-1));
+  const inside=(today && from>=today[0] && to<=today[1]) || (before && from+1440>=before[0] && to+1440<=before[1]);
+  if(!inside)throw new Error(today ? `That time is outside your study hours${today[0]===windowOf(settings.studyWindow)[0] && today[1]===windowOf(settings.studyWindow)[1] ? '' : ` on ${date.toLocaleDateString('en-US',{weekday:'long'})}`} (${formatClock(clockOf(today[0]))}–${formatClock(clockOf(today[1]))}). Change them in Settings.` : 'That day is off in your study hours. Change them in Settings.');
+ }
  return commitments.map(b=>b.title);
 }
 
@@ -66,13 +79,12 @@ export function freeTime(snapshot:Snapshot,origin:Date,settings:SomaSettings,now
  const base=new Date(origin);base.setHours(0,0,0,0);
  const nowAt=Math.ceil((now.getTime()-base.getTime())/60000/15)*15;
  const busy=snapshot.blocks.filter(b=>b.time).map(b=>{const [f,t]=rangeOf(b.time);return [b.day*1440+f,b.day*1440+t] as [number,number];}).sort((a,b)=>a[0]-b[0]);
- const [open,close]=windowOf(activeWindow(settings.studyWindow));
  const out=Array.from({length:days},(_,day)=>({date:localDate(dateAt(base,day)),free:[] as string[]}));
  // With study hours off, time runs on through midnight: one window for the
  // whole stretch, so open time across 12 AM stays one slot.
  const windows:[number,number][]=settings.studyWindow.off ? [[0,days*1440]]
-  // Yesterday's hours may still be running after midnight.
-  : Array.from({length:days+(close>1440 ? 1 : 0)},(_,i)=>{const day=i-(close>1440 ? 1 : 0);return [day*1440+open,day*1440+close];});
+  // Each day's own hours (Hours by day); yesterday's may still be running after midnight.
+  : Array.from({length:days+1},(_,i)=>i-1).flatMap((day):[number,number][]=>{const w=studyWindowOn(settings,dateAt(base,day));return w && (day>=0 || w[1]>1440) ? [[day*1440+w[0],day*1440+w[1]]] : [];});
  // A slot stays under a day long: "00:45–00:45" would read as no time at all.
  const add=(a:number,z:number)=>{for(let from=a;z-from>=minMinutes;){const to=Math.min(z,from+1435);const slot=out[Math.floor(from/1440)];if(slot)slot.free.push(`${clockOf(from)}–${clockOf(to)}`);from=to;}};
  for(const [start,end] of windows){
