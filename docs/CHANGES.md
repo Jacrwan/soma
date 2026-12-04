@@ -9,6 +9,15 @@ still needed.
 
 ---
 
+## 2026-12-04 — Soma schedules the tasks you already have (branch claude/project-thread-2dtgdy)
+
+- Reported: "review the cs lectures i missed before the physics reading, and split the reading into 13 and 14". Soma made "CS 61A: review lecture video 1–3" instead of scheduling the open "Review: CS 61A lecture from <date>" tasks, made two new reading tasks while "Physics reading: 13, 14" stayed, and left the reading at 3 PM ahead of the reviews.
+- Cause: all of that work had been missed on Wednesday. `taskBlocks` leaves out a task that has any block, and `lastWeek` gives an id only to yesterday's missed blocks, so Soma had no id for any of it and could only make new tasks. The app's own duplicate check (`sameWork`) also looked only at today onward.
+- Fix (`assistant.ts`): an open task whose last block passed untouched (under 5 min logged, nothing planned ahead) is listed under `tasks` by that block's id, flagged "missed <day>"; a move moves that block, and a new block with the same name is folded into that move. Past the 20 tasks due soonest, a course the message names keeps all its open tasks (up to 40): undated lecture reviews sorted last and were cut.
+- Prompt: loosely named work ("the lectures I missed") is the existing entries, oldest first, with a one-line check when more fit than asked for; new blocks only when nothing exists. New SPLITTING rule: "update" the original into the first part and add only the rest. ORDER covers "X before Y", with every piece in the sequence, including work already planned at a time.
+- Not code-enforced: whether the model sends the "before" order as a sequence. The fix is the prompt. The 3 PM pin most likely came from the reading being sent as a new block "after" the 2–3 PM event (placed exactly there and pinned) with no sequence; the model output was not logged, so this is inferred.
+- Guard: tests/ai-missed-tasks.spec.ts (all five fail without the fix).
+
 ## 2026-12-04 — Type a task's time on the Tasks page (branch claude/project-thread-euu54r)
 
 - The length between − and + is now a button: press it and type one ("45m", "1h30", "1:30", "1.5h", "2 hours"). Enter or clicking away saves; Escape, or something that isn't a length, keeps the old one. A bare number is hours up to 12 or with a decimal, else minutes. The − and + stepper is unchanged.
