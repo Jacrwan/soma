@@ -668,3 +668,47 @@ test('made high, work goes first, but never so that something due is late; undat
   await expect.poll(() => String(row('sf').start_time) < String(row('sr').start_time)).toBe(true);
   expect(String(row('sl').end_time) <= at(0, '11:00')).toBe(true);
 });
+
+// 2026-12-04: the time between − and + can be typed too ("45m", "1h30", "1.5h"); the stepper stays.
+test('a task\'s time can be typed: press it, type a length, Enter saves, Escape does not', async ({ page }) => {
+  const state = await setup(page, { todos: [task('essay', 'Essay draft', dateOf(6)), undatedTask('notes', 'Clean up notes', { estimated_minutes: 60 })] });
+  await page.goto('/tasks');
+  const essay = page.getByRole('group', { name: 'Time for Essay draft' });
+  await essay.getByRole('button', { name: '1h left' }).click();
+  const field = page.getByRole('textbox', { name: 'How long for Essay draft' });
+  await expect(field).toHaveValue('1h');
+  await field.fill('1h30');
+  await field.press('Enter');
+  await expect.poll(() => state.tables.todos.find(t => t.id === 'essay')?.estimated_minutes).toBe(90);
+  await expect(essay.getByRole('button', { name: '1h 30m left' })).toBeVisible();
+  // The stepper still works.
+  await essay.getByRole('button', { name: '30 minutes more for Essay draft' }).click();
+  await expect.poll(() => state.tables.todos.find(t => t.id === 'essay')?.estimated_minutes).toBe(120);
+
+  const notes = page.getByRole('group', { name: 'Time for Clean up notes' });
+  await notes.getByRole('button', { name: '1h' }).click();
+  const box = page.getByRole('textbox', { name: 'How long for Clean up notes' });
+  await box.fill('nonsense');
+  await expect(box).toHaveAttribute('aria-invalid', 'true');
+  await box.press('Escape');
+  await expect(box).toHaveCount(0);
+  expect(state.tables.todos.find(t => t.id === 'notes')?.estimated_minutes).toBe(60);
+  await notes.getByRole('button', { name: '1h' }).click();
+  await box.fill('45m');
+  await box.press('Enter');
+  await expect.poll(() => state.tables.todos.find(t => t.id === 'notes')?.estimated_minutes).toBe(45);
+  await expect(notes.getByRole('button', { name: '45 min' })).toBeVisible();
+  await notes.getByRole('button', { name: '45 min' }).click();
+  await box.fill('1.5h');
+  await box.blur();
+  await expect.poll(() => state.tables.todos.find(t => t.id === 'notes')?.estimated_minutes).toBe(90);
+});
+
+test('typed lengths: the forms students write', async ({ page }) => {
+  await page.goto('/');
+  const read = await page.evaluate(async () => {
+    const { parseDuration } = await import('/src/lib/duration.ts');
+    return ['45m', '45 min', '1h', '1h30', '1h 30m', '1:30', '1.5h', '1.5', '2', '90', '2 hours', '90 minutes', '1,5h', '', 'abc', '0', 'h'].map(t => parseDuration(t));
+  });
+  expect(read).toEqual([45, 45, 60, 90, 90, 90, 90, 90, 120, 90, 120, 90, 90, null, null, null, null]);
+});

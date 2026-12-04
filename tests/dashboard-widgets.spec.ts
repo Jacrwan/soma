@@ -289,6 +289,29 @@ test('Next 7 days: a block opens its panel, + adds to that day, and a drag moves
   await week.getByRole('button', { name: /^Edit: Reading 4.4/ }).dragTo(week.getByRole('button', { name: /^Saturday/ }));
   expect((await saved).postData()).toContain('2026-10-31');
 });
+// 2026-12-04: today's past blocks stay in place in Next 7 days, not folded under "Earlier".
+test('Next 7 days shows today’s past blocks in place, not folded', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const state = await setup(page, { layout: [{ id: 'plan', size: 'xl' }, { id: 'calendar', size: 'full' }] });
+  state.tables.todos.push(todo('qz', 'Quiz review', 0));
+  state.tables.todo_sessions.push(session('s0', 'qz', 0, '07:00', '08:00'));   // over by 9 AM
+  await page.goto('/dashboard');
+  const week = page.locator('[data-widget=calendar]');
+  await expect(week.getByRole('button', { name: /^Edit: Quiz review/ })).toBeVisible();
+  await expect(week.getByRole('button', { name: /^Earlier/ })).toHaveCount(0);
+});
+// 2026-12-04: a day's header box sits evenly between the column lines, its + centered in it.
+test('Next 7 days: the day header box has equal gaps to both column lines and a centered +', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await setup(page, { layout: [{ id: 'plan', size: 'xl' }, { id: 'calendar', size: 'full' }] });
+  await page.goto('/dashboard');
+  const day = page.locator('[data-widget=calendar] [class*=weekDay]').nth(2);
+  await day.hover();
+  const r = await day.evaluate(d => { const b=(e:Element|null)=>e?.getBoundingClientRect(); const D=b(d)!, N=b(d.querySelector('[class*=weekName]'))!, A=b(d.querySelector('[class*=weekAdd]'))!, nx=b(d.nextElementSibling)!;
+    return { leftGap: N.left-D.left-1, rightGap: nx.left-N.right, nameMid:(N.top+N.bottom)/2, addMid:(A.top+A.bottom)/2, addRightInset:N.right-A.right }; });
+  expect(Math.abs(r.leftGap - r.rightGap)).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(r.nameMid - r.addMid)).toBeLessThanOrEqual(0.5);
+});
 test('Next 7 days opens a day in Today’s plan; Last 7 days totals the last seven days', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await setup(page, { layout: [{ id: 'plan', size: 'xl' }, { id: 'calendar', size: 'large' }, { id: 'stats', size: 'small' }] });

@@ -341,3 +341,7 @@
 .more[aria-expanded='true'] svg { transform: rotate(90deg); }
 .advanced { display: grid; margin-top: -6px; }
 @media (prefers-reduced-motion: reduce) { .more svg { transition: none; } }
+
+/* Dropdowns: a drawn arrow, inset like the field's text (2026-12-04). */
+.dialog select,
+.panel select { appearance: none; background-image: var(--chevron-down); background-repeat: no-repeat; background-position: right 10px center; padding-right: 30px; }

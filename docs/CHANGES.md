@@ -14,6 +14,63 @@ still needed.
 - Before block_moves_migration.sql runs, `block_moves` and `user_marks` answer 404 (PGRST205). What changed, the plan preview, Catch up and the scheduler asked again on every refresh: dozens of 404s a minute on somastudy.app. Now the first "table not found" marks the table for the page load (`missingTable.ts`) and `moveLog.ts` / `userMarks.ts` stop asking; the browser copies work as before. A reload after the migration asks again.
 - block_moves_migration.sql is safe to run twice (DROP POLICY IF EXISTS) and reloads the API's schema at the end.
 - Guard: tests/missing-table.spec.ts.
+## 2026-12-04 — Visual polish: nothing cut, one dropdown arrow (branch claude/project-thread-70774o)
+
+- Next 7 days as a list (narrow widget): today's grey box reached 6px past its text and was cut by the list's scroll edge. The list now has that room on each side (`DashboardV2.module.css`, container query at the end).
+- Dropdowns drew the browser's own arrow, flush against the right border and slanted on a Mac. Every native one now uses the drawn chevron the filter selects already had (`--chevron-down` in `index.css`), inset 10px: Task details (Course, Priority, steps), the block editor, Past sessions, Customize's size picker, Habits, Brain dump, Settings, Documents' modals, Grades.
+- Customize: each widget's bar covered its top, so a line of text showed cut in half under it. The widget now sits below its bar while customizing (`.customizing .widgetBody`).
+- The chat button sat over the block panel's Save. It steps aside while the panel is open (`SupportChat.module.css`).
+- Guard: tests/visual-polish.spec.ts.
+
+## 2026-12-04 — Soma schedules the tasks you already have (branch claude/project-thread-2dtgdy)
+
+- Reported: "review the cs lectures i missed before the physics reading, and split the reading into 13 and 14". Soma made "CS 61A: review lecture video 1–3" instead of scheduling the open "Review: CS 61A lecture from <date>" tasks, made two new reading tasks while "Physics reading: 13, 14" stayed, and left the reading at 3 PM ahead of the reviews.
+- Cause: all of that work had been missed on Wednesday. `taskBlocks` leaves out a task that has any block, and `lastWeek` gives an id only to yesterday's missed blocks, so Soma had no id for any of it and could only make new tasks. The app's own duplicate check (`sameWork`) also looked only at today onward.
+- Fix (`assistant.ts`): an open task whose last block passed untouched (under 5 min logged, nothing planned ahead) is listed under `tasks` by that block's id, flagged "missed <day>"; a move moves that block, and a new block with the same name is folded into that move. Past the 20 tasks due soonest, a course the message names keeps all its open tasks (up to 40): undated lecture reviews sorted last and were cut.
+- Prompt: loosely named work ("the lectures I missed") is the existing entries, oldest first, with a one-line check when more fit than asked for; new blocks only when nothing exists. New SPLITTING rule: "update" the original into the first part and add only the rest. ORDER covers "X before Y", with every piece in the sequence, including work already planned at a time.
+- Not code-enforced: whether the model sends the "before" order as a sequence. The fix is the prompt. The 3 PM pin most likely came from the reading being sent as a new block "after" the 2–3 PM event (placed exactly there and pinned) with no sequence; the model output was not logged, so this is inferred.
+- Guard: tests/ai-missed-tasks.spec.ts (all five fail without the fix).
+
+## 2026-12-04 — Type a task's time on the Tasks page (branch claude/project-thread-euu54r)
+
+- The length between − and + is now a button: press it and type one ("45m", "1h30", "1:30", "1.5h", "2 hours"). Enter or clicking away saves; Escape, or something that isn't a length, keeps the old one. A bare number is hours up to 12 or with a decimal, else minutes. The − and + stepper is unchanged.
+- With a due date, the typed time is what's left ("2h left"), so the total becomes work done plus it (still 15 min to 20h). With no due date, it's the length (15 min to 10h), and a scheduled block's end moves with it, as the stepper does. Tasks with steps stay set by their steps.
+- Where: `src/lib/duration.ts` (`parseDuration`), `TypeTime` in `src/components/Tasks/TasksTab.tsx`, `.typeTime` in `TasksTab.module.css`.
+- Guard: tests/tasks-page.spec.ts ("a task's time can be typed…", "typed lengths…").
+
+## 2026-12-04 — Connecting Google shows your calendar without a hidden step (branch claude/project-thread-4s7m4q)
+
+- Why: the owner connected Google and saw nothing on the Calendar page or dashboard, because no calendar was ticked and the list was folded away. "users wont understand that you have to tick it; maybe dont make it collapse?"
+- Back from connecting, Settings opens on Integrations and ticks the account's primary calendar if it has none ticked (as onboarding already does). Only right after connecting, so a student who unticks everything later is not overridden.
+- Each account's calendars are always listed, no fold, with "Tick the calendars Soma should show on your calendar and dashboard."
+- Calendar page: an account connected with nothing ticked shows "Choose Google calendars" (to Settings → Integrations), not "Connect Google Calendar" (which sent them through Google again). "Manage calendars" opens Integrations too. `?section=integrations` opens that section.
+- Where: `src/components/Settings/SettingsTab.tsx` (`selectPrimaryIfNone`), `SettingsTab.module.css`, `src/components/Calendar/CalendarTab.tsx`.
+- Guard: tests/calendar-link.spec.ts › "just after connecting, Settings opens on Integrations and ticks the primary calendar", "an account's calendars are listed without opening it…", "connected with nothing ticked, the Calendar page sends the student to pick…".
+
+## 2026-12-04 — Google routes share one server function (branch claude/project-thread-4s7m4q)
+
+- Why: the Vercel plan allows 12 server functions and all 12 were used, which blocked new server work (a mobile app's push notifications or App Store webhook). This frees 3 slots: api/ now has 9 functions.
+- `api/google.ts` serves every Google route, chosen by `?route=`: `connections`, `events`, `callback`, and none for the token refresh as before. The handlers moved unchanged to `api/_googleConnections.ts`, `_googleEvents.ts` and `_googleCallback.ts` (files starting `_` are not functions).
+- vercel.json rewrites keep the old addresses, ahead of the `/api/(.*)` catch-all: `/api/google-calendar-connections`, `/api/google-calendar-events` and `/api/google-calendar-oauth-callback` (still Google's authorized redirect URI). The browser code is unchanged.
+- One config for all: body up to 20 kb (events was 5 kb) and 60 s max duration (events had it; the rest had the default).
+- Guard: tests/google-routes.spec.ts (rewrites, dispatch, function count ≤ 12); tests/calendar-link.spec.ts now imports the callback from its new file.
+- Setup: none. After deploy, check that connecting a Google Calendar still finishes on a Vercel preview.
+
+## 2026-12-04 — Proposal buttons side by side (branch claude/project-thread-9za28j)
+
+- On a proposed block in today's plan, Accept, Keep both and Dismiss sit in one row, centred in the card, instead of stacking. On a narrow card the row drops below the title rather than stacking (`DashboardV2.module.css`, `.block.proposal > .actions`).
+- Guard: tests/proposal-buttons.spec.ts (1280, 1050 and 700 px).
+
+## 2026-12-04 — Next 7 days: day header box even, + centered (branch claude/project-thread-8v1x2w)
+
+- The gray box behind a day's name sat 2px from the left column line and 4px from the right, and its + was 2px low. Now 3px each side, + centered on the box (`.weekName` margin, `.weekAdd` centered with top/bottom + auto margin) in DashboardV2.module.css.
+- Guard: tests/dashboard-widgets.spec.ts, "the day header box has equal gaps to both column lines and a centered +".
+
+## 2026-12-04 — Next 7 days: today's past events stay in place (branch claude/project-thread-8v1x2w)
+
+- Today's column no longer folds what's over under "Earlier". Past events and blocks stay in time order, dimmed (`data-over`); a missed block still says "Not done", and over work still doesn't count in the time left.
+- Where: `WeekGlance` in `src/components/DashboardV2/Widgets.tsx` (fold and `.weekEarlier` styles removed). Today's plan keeps its own "Earlier today" fold.
+- Guard: tests/dashboard-widgets.spec.ts, "Next 7 days shows today's past blocks in place, not folded".
 
 ## 2026-12-03 — Missed work goes back by itself, across days (branch simple-task-popup)
 

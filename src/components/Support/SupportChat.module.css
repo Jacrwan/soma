@@ -266,3 +266,6 @@
   .panel { right: 16px; left: 16px; width: auto; max-width: none; }
   .launcher { right: 16px; }
 }
+
+/* The dashboard's block panel sits in this corner, its Save at the bottom: the launcher steps aside while it's open (2026-12-04). */
+:global(body:has([data-widget="panel"])) .launcher { display: none; }

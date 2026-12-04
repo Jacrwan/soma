@@ -837,10 +837,6 @@
 .weekDue:not([data-soon]) svg{color:var(--tone,var(--text-muted))}
 .weekDay:is(:hover,:focus-within) .weekHead:has(.weekAdd) small{visibility:hidden}
 @media(hover:none){.weekDay .weekHead small{visibility:visible!important}}
-.page .weekEarlier{display:flex;justify-content:flex-start;gap:4px;width:100%;min-height:28px;padding:2px 9px 2px 6px;border:0;background:none;color:var(--text-secondary);font-size:var(--text-sm)}
-.page .weekEarlier:hover{background:var(--row-hover);color:var(--text-primary)}
-.weekEarlier svg{flex:none;transition:transform .15s}
-.weekEarlier[aria-expanded=true] svg{transform:rotate(90deg)}
 /* Over and not checked off: not ahead any more. */
 .page .weekStudy[data-over]:not([data-done]){background:none;box-shadow:inset 0 0 0 1px var(--border)}
 .weekDays{padding-bottom:28px;scrollbar-gutter:stable}
@@ -902,12 +898,10 @@
 .widgetBody :is(*)[data-scrolling]{scrollbar-color:color-mix(in oklch,var(--text-muted),transparent 50%) transparent}
 .weekDays{scrollbar-gutter:auto}
 /* The week's day: one box to the plus. */
-.page .weekName{margin:0 -4px 0 -6px;padding-right:8px}
+.page .weekName{margin:0 -5px;padding-right:8px}
 .page .weekName small{margin-left:auto}
-.page .weekAdd{right:0;top:6px;background:none}
+.page .weekAdd{right:-1px;top:0;bottom:8px;margin:auto 0;background:none}
 @media(hover:hover){.weekDay:hover .weekHead:has(.weekAdd) .weekName small{visibility:hidden}}
-.page .weekEarlier{text-align:left;align-items:baseline;padding-left:9px}
-.weekEarlier svg{align-self:center}
 /* Picked up: the tilt it has when it's carried. */
 .page button.weekStudy{transition:background 120ms,transform .22s cubic-bezier(.16,1,.3,1),box-shadow .22s}
 @media(hover:hover) and (prefers-reduced-motion:no-preference){.page button.weekStudy[draggable=true]:hover{position:relative;z-index:2;transform:rotate(-1.2deg) scale(1.02);box-shadow:var(--pop)}}
@@ -930,3 +924,19 @@
 @container(min-width:300px){.row.cell .rowBody{align-self:center}.row.cell .rowDot{align-self:center;margin:0}}
 @container(min-width:300px){.row.cell:has(.dueWords,.movedNote) .rowDot{align-self:flex-start;margin-top:7px}.row.cell:has(.dueWords,.movedNote) .rowBody{align-self:flex-start}}
 @container(min-width:300px){.row.cell[data-next]{align-items:center}}
+
+/* ── 2026-12-04, polish ── */
+/* Next 7 days as a list: room for the day's box to reach past its text, as it does in columns, instead of being cut at the list's edge. */
+@container (max-width:940px){.weekDays{margin-inline:-6px;padding-inline:6px}}
+/* Dropdowns: a drawn arrow, inset like the text, not the browser's own. */
+.page :is(.editor,.earlier) select{appearance:none;background-image:var(--chevron-down);background-repeat:no-repeat;background-position:right 10px center;padding-right:30px}
+.page .widgetBar select{appearance:none;background-image:var(--chevron-down);background-repeat:no-repeat;background-position:right 7px center;padding-right:24px}
+/* Customize: the widget sits below its bar, so no line of it shows cut in half under the bar. */
+.customizing .widgetBody{padding-top:42px}
+
+/* Proposal blocks: Accept and Dismiss side by side, centred in the row (2026-12-04).
+   On a narrow card the buttons drop below the title as a row, never stacked. */
+.block.proposal > .actions{max-width:none;flex-wrap:nowrap;align-items:center;align-self:center;flex-shrink:0}
+.block.proposal{flex-wrap:wrap}
+.block.proposal > .blockBody{min-width:160px}
+.block.proposal > .actions{margin-left:auto}

@@ -4,7 +4,6 @@ import { createClient } from '@supabase/supabase-js';
 import { getFreshAccessToken, type CalendarConnectionRow } from './_googleCalendarAuth';
 import { isRateLimited } from './_rateLimit';
 
-export const config = { api: { bodyParser: { sizeLimit: '5kb' } }, maxDuration: 60 };
 
 const ALLOWED_ORIGINS = [
   'https://somastudy.app',

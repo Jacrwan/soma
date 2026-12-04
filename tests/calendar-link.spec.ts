@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { isConnectedAppToken } from '../api/_delegated';
 import { isOurCallback, linkGoogleCalendar } from '../api/_googleCalendarLink';
-import callbackModule from '../api/google-calendar-oauth-callback';
+import callbackModule from '../api/_googleCallback';
 
 const callback = ((callbackModule as any).default ?? callbackModule) as (req: any, res: any) => Promise<void>;
 
@@ -62,4 +62,48 @@ for (const mine of [true, false]) test(mine ? 'a link this browser started is fi
     await page.waitForTimeout(800);
     expect(sent).toBeNull();
   }
+});
+
+/** Students didn't know to tick a calendar after connecting (owner, 2026-12-04): the primary one is ticked for them, and the list is always open. */
+async function signedIn(page: import('@playwright/test').Page, selected: { id: string; summary: string }[] = []) {
+  const updates: Record<string, unknown>[] = [];
+  await page.addInitScript(a => {
+    localStorage.setItem('sb-soma-regression-auth-token', JSON.stringify({ access_token: 'test-token', refresh_token: 'r', token_type: 'bearer', expires_at: Math.floor(Date.now() / 1000) + 3600, expires_in: 3600, user: a }));
+  }, account);
+  await page.route('https://soma-regression.supabase.co/**', r => r.fulfill({ json: r.request().url().includes('/auth/') ? account : r.request().url().includes('/settings') ? { data: { onboardingCompleted: true } } : [] }));
+  await page.route('**/api/stripe', r => r.fulfill({ json: { status: 'active' } }));
+  await page.route('**/api/google-calendar-events', r => r.fulfill({ json: { events: [] } }));
+  await page.route('**/api/google-calendar-connections', r => {
+    const b = r.request().postDataJSON();
+    if (b.action === 'list') return r.fulfill({ json: { connections: [{ id: 'c1', googleEmail: 'me@x.com', selectedCalendars: selected, createdAt: '2026-01-01' }] } });
+    if (b.action === 'list_calendars') return r.fulfill({ json: { calendars: [{ id: 'main', summary: 'Me', primary: true }, { id: 'hol', summary: 'Holidays' }] } });
+    if (b.action === 'update_selected') updates.push(b);
+    return r.fulfill({ json: { ok: true } });
+  });
+  return updates;
+}
+
+test('just after connecting, Settings opens on Integrations and ticks the primary calendar', async ({ page }) => {
+  const updates = await signedIn(page);
+  await page.goto('/settings?gcal_connected=me%40x.com');
+  await expect.poll(() => updates[0]).toMatchObject({ connectionId: 'c1', calendars: [{ id: 'main', primary: true }] });
+  await expect(page.getByRole('checkbox', { name: 'Me (primary)' })).toBeChecked();
+  await expect(page.getByRole('checkbox', { name: 'Holidays' })).not.toBeChecked();
+  expect(updates).toHaveLength(1);
+});
+
+test('an account’s calendars are listed without opening it, and nothing is ticked on a later visit', async ({ page }) => {
+  const updates = await signedIn(page);
+  await page.goto('/settings?section=integrations');
+  await expect(page.getByRole('checkbox', { name: 'Me (primary)' })).not.toBeChecked();
+  await page.waitForTimeout(300);
+  expect(updates).toHaveLength(0);
+});
+
+test('connected with nothing ticked, the Calendar page sends the student to pick, not to Google', async ({ page }) => {
+  await signedIn(page);
+  await page.goto('/calendar');
+  await page.getByRole('button', { name: 'Choose Google calendars' }).click();
+  await expect(page).toHaveURL(/\/settings\?section=integrations/);
+  await expect(page.getByRole('checkbox', { name: 'Holidays' })).toBeVisible();
 });

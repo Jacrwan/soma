@@ -5,7 +5,6 @@ import { isRateLimited } from './_rateLimit';
 import { isConnectedAppToken } from './_delegated';
 import { isOurCallback, linkGoogleCalendar } from './_googleCalendarLink';
 
-export const config = { api: { bodyParser: { sizeLimit: '20kb' } } };
 
 const ALLOWED_ORIGINS = [
   'https://somastudy.app',
