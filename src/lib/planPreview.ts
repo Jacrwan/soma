@@ -46,6 +46,11 @@ const touches = (e: MoveEntry, now: Date) => [e.from, e.to].some(x => x && sameD
 export function changeSentences(changes: MoveEntry[], now: Date, clock: Clock): string[] {
   const groups = new Map<string, MoveEntry[]>();
   const kind = (e: MoveEntry) => !e.from ? 'added' : !e.to ? 'off' : 'moved';
+  // Back after days off: one line, not a list.
+  const earlier = changes.filter(e => e.from && e.to && new Date(e.from.start) < midnight(now) && reasonParts(e.reason).left === 'You hadn’t started it');
+  const days = new Set(earlier.map(e => new Date(e.from!.start).toDateString())).size;
+  const back = earlier.length >= 3 ? [`${earlier.length} things from ${days === 1 ? 'a day' : `the ${days} days`} you missed have new times, by priority.`] : [];
+  if (back.length) changes = changes.filter(e => !earlier.includes(e));
   for (const e of [...changes].sort((a, b) => Number(touches(b, now)) - Number(touches(a, now)) || (kind(a) === 'moved' ? 0 : 1) - (kind(b) === 'moved' ? 0 : 1))) {
     const k = `${kind(e)}|${kind(e) === 'added' ? '' : reasonParts(e.reason).left}`;
     groups.set(k, [...(groups.get(k) ?? []), e]);
@@ -61,7 +66,7 @@ export function changeSentences(changes: MoveEntry[], now: Date, clock: Clock): 
   });
   const rest = all.slice(2).reduce((n, [, l]) => n + l.length, 0);
   if (rest) lines.push(`${rest} more ${rest === 1 ? 'change' : 'changes'}.`);
-  return lines;
+  return [...back, ...lines];
 }
 
 /** The move that put this block where it is now, for the note on it. */

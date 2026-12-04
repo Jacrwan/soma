@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { buildCatchUp, buildYesterday, catchUpDayName, workedYesterday, type CatchUpAssignment, type CatchUpItem, type CatchUpMove, type YesterdayRow } from '../../lib/catchUp';
 import { CANVAS_CHANGED } from '../../lib/canvasExtension';
 import { autoOfAssignment } from '../../lib/priorityContext';
+import { listMoves, type MoveEntry } from '../../lib/moveLog';
+import { keepWork, keptSince, MAX_SKIPS, skipsOf } from '../../lib/skips';
 import { storage } from '../../lib/storage';
 import { TASKS_CHANGED, urgencyOf, type RescheduleResult } from '../../lib/taskSchedule';
 import { effectiveRank } from '../../lib/taskScheduler';
@@ -46,7 +48,8 @@ function assignments(): CatchUpAssignment[] {
 
 export default function CatchUp({ onTasks, userId, origin, onApply, children }: Props) {
   const today = localDate(origin);
-  const keys = { handled: `soma_yesterday_handled:${userId}`, placed: `soma_catchup_placed:${userId}` };
+  const keys = { handled: `soma_yesterday_handled:${userId}`, placed: `soma_catchup_placed:${userId}`, dropped: `soma_dropped:${userId}` };
+  const [dropped, setDropped] = useState(() => new Set(read<string[]>(`soma_dropped:${userId}`, [])));
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [handled, setHandled] = useState(() => new Set(read<string[]>(keys.handled, [])));
   // How many were put on each day, so no day takes more than a few of them.
@@ -56,7 +59,8 @@ export default function CatchUp({ onTasks, userId, origin, onApply, children }: 
   const [error, setError] = useState('');
   const [done, setDone] = useState<string | null>(null);
 
-  const load = useCallback(() => readPlan(userId, origin, -7, 14).then(setSnapshot).catch(() => { setSnapshot(null); setFailed(true); }), [userId, origin]);
+  const [moves, setMoves] = useState<MoveEntry[]>([]);
+  const load = useCallback(() => readPlan(userId, origin, -7, 14).then(x => { setSnapshot(x); void listMoves(userId).then(setMoves); }).catch(() => { setSnapshot(null); setFailed(true); }), [userId, origin]);
   useEffect(() => {
     void load();
     // A scheduler run that changed the plan changes which times are open.
@@ -79,7 +83,7 @@ export default function CatchUp({ onTasks, userId, origin, onApply, children }: 
     const isToday = (due?: string) => !!due && localDate(new Date(due.length > 10 ? due : `${due}T12:00:00`)) === today;
     // Due today with no time is a loose end of its own already (DashboardV2).
     const dueToday = (p: CatchUpItem) => p.base === undefined && isToday(p.key.startsWith('a:') ? work.find(a => `a:${a.id}` === p.key)?.dueAt : snapshot.todos.find(t => `t:${t.id}` === p.key)?.dueDate);
-    const items = [...all.planned, ...all.unplaced].filter(p => !dueToday(p));
+    const items = [...all.planned, ...all.unplaced].filter(p => !dueToday(p) && !dropped.has(p.key));
     return items.map(p => {
       const only = { ...base, skipped: new Set(items.filter(o => o.key !== p.key).map(o => o.key)) };
       const find = (x: ReturnType<typeof buildCatchUp>) => x.planned.find(y => y.key === p.key);
@@ -88,7 +92,7 @@ export default function CatchUp({ onTasks, userId, origin, onApply, children }: 
       const a = find(open), b = find(moving), alone = a && (!p.base || !b || a.day! <= b.day!) && a.minutes >= (b?.minutes ?? 0) ? open : moving;
       return { item: alone.planned.find(x => x.key === p.key) ?? p, moves: alone.moves, work: work.find(a => `a:${a.id}` === p.key) };
     });
-  }, [snapshot, placed]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [snapshot, placed, dropped]); // eslint-disable-line react-hooks/exhaustive-deps
   const rows = useMemo(() => snapshot ? buildYesterday(snapshot, origin, settings, handled) : [], [snapshot, handled]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const worked = useMemo(() => snapshot ? workedYesterday(snapshot) : failed ? new Set<string>() : undefined, [snapshot, failed]);
@@ -96,17 +100,20 @@ export default function CatchUp({ onTasks, userId, origin, onApply, children }: 
   if (!slipped) return <>{children({ ends: [], note: null, worked })}</>;
   const urgency = (title: string) => urgencyOf(snapshot?.todos.find(t => t.text === title && t.status !== 'done'));
   const dayOf = (d: number) => d === 0 ? 'today' : d === 1 ? 'tomorrow' : catchUpDayName(d, origin);
-  const ends = slipped.map(({ item: p, moves, work }): LooseEnd => {
+  const ends = slipped.map(({ item: p, moves: aside0, work }): LooseEnd => {
+    const todoId = p.base !== undefined && !work ? snapshot!.blocks.find(b => b.id === p.replaces)?.todoId : undefined, todo = snapshot!.todos.find(t => t.id === todoId);
+    const skips = todoId && !todo?.dueDate ? skipsOf(moves, todoId, keptSince(userId, todoId)) : 0;
     const when = p.time ? p.day === 0 ? formatClock(p.time.split('–')[0]) : dayOf(p.day!) : '';
-    const aside = moves.length ? ` That moves ${moves.map(m => `“${m.title}” to ${m.to.day === 0 ? formatClock(m.to.time.split('–')[0]) : dayOf(m.to.day)}`).join(', ')}.` : '';
+    const aside = aside0.length ? ` That moves ${aside0.map(m => `“${m.title}” to ${m.to.day === 0 ? formatClock(m.to.time.split('–')[0]) : dayOf(m.to.day)}`).join(', ')}.` : '';
     return {
       key: `slip-${p.key}`,
       rank: work ? effectiveRank({ text: p.title, dueDate: work.dueAt, auto: work.auto }) : urgency(p.title),
-      text: <><strong>{p.title}</strong>. {p.why}{p.time ? aside : ' There’s no room before then.'}</>,
+      text: <><strong>{p.title}</strong>. {skips >= MAX_SKIPS ? `You’ve skipped this ${skips} times. Keep it, or drop it?` : p.why}{p.time ? aside : ' There’s no room before then.'}</>,
       suggest: p.time
-        ? { words: `${p.base ? 'Move to' : 'Schedule for'} ${when}`, label: `${p.base ? 'Move' : 'Schedule'} ${p.title}: ${dayOf(p.day!)} ${formatClockRange(p.time)}`, title: `${catchUpDayName(p.day!, origin)} ${formatClockRange(p.time)}, ${durOf(p.minutes)}`, disabled: saving, onClick: () => void place(p, moves) }
+        ? { words: `${skips >= MAX_SKIPS ? 'Keep it:' : p.base ? 'Move to' : 'Schedule for'} ${when}`, label: `${p.base ? 'Move' : 'Schedule'} ${p.title}: ${dayOf(p.day!)} ${formatClockRange(p.time)}`, title: `${catchUpDayName(p.day!, origin)} ${formatClockRange(p.time)}, ${durOf(p.minutes)}`, disabled: saving, onClick: () => { if (todoId && skips >= MAX_SKIPS) keepWork(userId, todoId); void place(p, aside0); } }
         : { words: 'Open tasks', onClick: onTasks },
       done: { label: `It’s done: ${p.title}`, disabled: saving, onClick: () => void finish(p, work?.id) },
+      ...(skips >= MAX_SKIPS ? { leaveWords: 'Drop it', onLeave: () => void drop(p) } : {}),
     };
   });
   /** Where it goes, with whatever that moves, saved as Accept all saves a suggestion. */
@@ -125,6 +132,19 @@ export default function CatchUp({ onTasks, userId, origin, onApply, children }: 
       const date = localDate(dateAt(origin, p.day!)), next = { ...placed, [date]: (placed[date] ?? 0) + 1 };
       if (!unsaved.length) { setPlaced(next); write(keys.placed, Object.fromEntries(Object.entries(next).filter(([d]) => d >= today))); }
       setDone(unsaved.length ? `Couldn’t save “${p.title}”. It’s waiting above for you to accept.` : `“${p.title}” is ${dayOf(p.day!)} at ${formatClock(p.time!.split('–')[0])}.`);
+      await load();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Could not save. Please retry.'); }
+    finally { setSaving(false); }
+  }
+  /** Off the plan; the task stays on the Tasks list. */
+  async function drop(p: CatchUpItem) {
+    setSaving(true); setError('');
+    try {
+      if (p.base && p.replaces !== undefined) await storage.deleteTodoSession(String(p.replaces));
+      const next = new Set([...dropped, p.key]);
+      setDropped(next); write(keys.dropped, [...next].slice(-100));
+      setDone(`“${p.title}” is off your plan. It’s still on Tasks.`);
+      window.dispatchEvent(new Event('soma_todos_changed'));
       await load();
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not save. Please retry.'); }
     finally { setSaving(false); }

@@ -4,7 +4,7 @@ import styles from './DashboardV2.module.css';
 
 type Act = { words: string; label?: string; title?: string; onClick: () => void; disabled?: boolean };
 /** A small decision. Always the same three places: what Soma suggests, "It's done" (when it's work), "Leave it". */
-export type LooseEnd = { key: string; /** Lower is more urgent: asked first. */ rank: number; text: ReactNode; suggest: Act; done?: Omit<Act, 'words'>; /** More than hiding it for today, when leaving it decides something. */ onLeave?: () => void };
+export type LooseEnd = { key: string; /** Lower is more urgent: asked first. */ rank: number; text: ReactNode; suggest: Act; done?: Omit<Act, 'words'>; /** More than hiding it for today, when leaving it decides something. */ onLeave?: () => void; /** What leaving it is called here, when it is more than leaving it. */ leaveWords?: string };
 
 const readLeft = (key: string): string[] => { try { const v: unknown = JSON.parse(localStorage.getItem(key) ?? '[]'); return Array.isArray(v) ? v.map(String) : []; } catch { return []; } };
 
@@ -50,7 +50,7 @@ export default function LooseEnds({ items: all, note, leftKey }: { items: LooseE
         <div className={styles.looseActs}>
           <button type="button" className={styles.looseSuggest} aria-label={item.suggest.label} title={item.suggest.title} disabled={item.suggest.disabled} onClick={item.suggest.onClick}>{item.suggest.words}</button>
           {item.done && <button type="button" aria-label={item.done.label} title={item.done.title} disabled={item.done.disabled} onClick={item.done.onClick}>It’s done</button>}
-          <button type="button" onClick={leave}>Leave it</button>
+          <button type="button" onClick={leave}>{item.leaveWords ?? 'Leave it'}</button>
           {items.length > 1 && <span className={styles.looseNav}>
             <button type="button" aria-label="Previous loose end" onClick={() => go(-1)}><ChevronLeft size={15}/></button>
             <small>{i + 1} of {items.length}</small>

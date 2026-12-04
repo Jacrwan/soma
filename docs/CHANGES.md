@@ -9,6 +9,13 @@ still needed.
 
 ---
 
+## 2026-12-03 — Missed work goes back by itself, across days (branch simple-task-popup)
+
+- One queue by priority (`slide.ts`, `missedGoesNext`): missed work, from today or the last two weeks, takes the earliest time not held by something at least as urgent; what it takes time from slides down, never past its due date. Miss 1, 2, 3 and have 4, 5, 6: 1, 4, 2, 5, 3, 6. At most three a day with no due date (dated work may go over rather than be late), within study hours and "Most study in a day".
+- Only work missed from 2026-12-03 on is picked up, so nobody's old misses flood their plan. Past its due date, it waits for the student. Skipped on three days (`skips.ts`, from the move log), it stops and asks "Keep it" or "Drop it" (off the plan, still on Tasks).
+- Three or more at once say one line: "7 things from the 7 days you missed have new times, by priority."
+- Guard: tests/slide.spec.ts, catch-up-dashboard.spec.ts.
+
 ## 2026-12-03 — No Catch up button (branch simple-task-popup)
 
 - Each thing that slipped, or is due soon with no time, is its own loose end with the time Soma picked: one press moves that one ("Move to 2:15 PM"), says what it moves aside, or check it off or leave it. The plan card, its Skip list and `?catchup` are gone. No more than three a day still (`usedOn`). Work due today with no time stays the loose end it was, not twice.

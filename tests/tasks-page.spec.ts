@@ -554,6 +554,8 @@ test('Tasks lists work with no due date, where each stands, with tags and a filt
       { id: 'f1', user_id: account.id, todo_id: 'flash', date: dateOf(1), start_time: at(1, '10:00'), end_time: at(1, '10:30') },
       { id: 'f2', user_id: account.id, todo_id: 'flash', date: dateOf(2), start_time: at(2, '10:00'), end_time: at(2, '10:30') },
     ],
+    // Skipped three times already, so it waits (2026-12-03); otherwise it would have a new time by itself.
+    block_moves: [-4, -3, -2].map(d => ({ id: `m${d}`, user_id: account.id, title: 'Reading: Chapter 5', todo_id: 'read', session_id: 'read-slot', from_start: at(d, '15:00'), from_end: at(d, '16:00'), to_start: at(d + 1, '15:00'), to_end: at(d + 1, '16:00'), trigger: 'reclaim', reason: 'You hadn’t started it. Earliest time by priority.', status: 'moved', created_at: at(d + 1, '09:00') })),
   });
   await page.goto('/tasks');
   const undated = page.getByRole('list', { name: 'Tasks with no due date' });

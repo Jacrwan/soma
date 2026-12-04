@@ -25,7 +25,9 @@ async function setup(page: Page, tables: Record<string, Record<string, unknown>[
       for (const key of ['id', 'todo_id', 'date']) { const filter = url.searchParams.get(key); if (filter?.startsWith('eq.')) rows = rows.filter(r => String(r[key]) === filter.slice(3)); }
       return route.fulfill({ json: req.headers().accept?.includes('vnd.pgrst.object') ? rows[0] ?? null : rows });
     }
-    if (table !== 'chat_sessions') state.writes++;
+    if (table !== 'chat_sessions' && table !== 'block_moves') state.writes++;
+    if (req.method() === 'PATCH') { const id = url.searchParams.get('id')?.slice(3); state.tables[table] = (state.tables[table] ?? []).map(r => String(r.id) === id ? { ...r, ...req.postDataJSON() } : r); return route.fulfill({ json: null }); }
+    if (req.method() === 'DELETE') { const id = url.searchParams.get('id')?.slice(3); state.tables[table] = (state.tables[table] ?? []).filter(r => String(r.id) !== id); return route.fulfill({ json: [{ id }] }); }
     if (req.method() === 'POST') {
       const row = req.postDataJSON(); const items = Array.isArray(row) ? row : [row];
       for (const item of items) { const current = state.tables[table] ?? []; state.tables[table] = [...current.filter(r => r.id !== item.id), item]; }
@@ -37,8 +39,9 @@ async function setup(page: Page, tables: Record<string, Record<string, unknown>[
   return state;
 }
 
-const slipped = (id: string, text: string, offset: number) => ({
-  todo: { id, user_id: account.id, text, subject_id: 'math', status: 'nothing', date: dateOf(offset), estimated_minutes: 60 },
+/** Past its due date, so it waits for the student: the rest goes back by itself. */
+const slipped = (id: string, text: string, offset: number, due: string | null = dateOf(offset)) => ({
+  todo: { id, user_id: account.id, text, subject_id: 'math', status: 'nothing', date: dateOf(offset), due_date: due, auto_schedule: false, estimated_minutes: 60 },
   session: { id: `${id}-slot`, user_id: account.id, todo_id: id, date: dateOf(offset), start_time: at(offset, '15:00'), end_time: at(offset, '16:00') },
 });
 
@@ -46,8 +49,7 @@ test('each thing that slipped is its own loose end: one press moves that one, an
   const work = [slipped('ps5', 'Problem set 5', -3), slipped('lab', 'Lab 7 report', -2), slipped('read', 'Reading 4.4', -1)];
   const state = await setup(page, { todos: work.map(w => w.todo), todo_sessions: work.map(w => w.session) });
   await page.goto('/dashboard');
-  // Two, not three: their own undated task from three days ago is let go.
-  await expect(page.getByRole('button', { name: /^2 loose ends/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^3 loose ends/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /Catch up/ })).toHaveCount(0);
   const move = await looseEnd(page, page.getByRole('button', { name: /^Move Lab 7 report: today/ }));
   await expect(page.getByRole('group', { name: 'Loose end' })).toContainText('Lab 7 report. Planned for Tuesday and didn’t happen.');
@@ -56,14 +58,14 @@ test('each thing that slipped is its own loose end: one press moves that one, an
   expect(state.writes).toBe(before);
   await move.click();
   await expect(page.getByRole('status').filter({ hasText: '“Lab 7 report” is today at' })).toBeVisible();
-  // Moved, not copied; the rest stay where they were, and one is left to answer.
+  // Moved, not copied; the rest stay where they were, and two are left to answer.
   const sessions = state.tables.todo_sessions;
   expect(state.tables.todos).toHaveLength(3);
   expect(sessions).toHaveLength(3);
   expect(sessions.find(s => s.id === 'lab-slot')?.date).toBe(dateOf(0));
   expect(sessions.find(s => s.id === 'read-slot')?.date).toBe(dateOf(-1));
   expect(sessions.find(s => s.id === 'ps5-slot')?.date).toBe(dateOf(-3));
-  await expect(page.getByRole('button', { name: /^1 loose end/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^2 loose ends/ })).toBeVisible();
 });
 
 test('a missed block can be checked off, or left for the day, from its loose end', async ({ page }) => {
@@ -97,11 +99,10 @@ test('what was started yesterday and not checked off is planned again today, wit
   expect(state.tables.todos.every(t => t.status === 'nothing')).toBe(true);
 });
 
-// 2026-11-20: a missed block went to Sunday because today was full of old
-// reviews. Now it goes back today and the review in its way moves aside; the
-// card lists the move, and "Add to my plan" saves both.
-test('moves lower-priority work aside for what was missed, and saves both', async ({ page }) => {
-  const missed = slipped('read', 'Reading 4.4', -1);
+// 2026-12-03: what was missed goes back by itself, by priority, and what is
+// less urgent slides down; loose ends are for decisions.
+test('a missed block goes back today by itself, and lower-priority work slides for it', async ({ page }) => {
+  const missed = slipped('read', 'Reading 4.4', -1, null);
   // Today is full from 9 AM to 11 PM with one-hour reviews; tomorrow is open.
   const old = Array.from({ length: 14 }, (_, i) => {
     const h = 9 + i, id = `old${h}`;
@@ -112,13 +113,36 @@ test('moves lower-priority work aside for what was missed, and saves both', asyn
   });
   const state = await setup(page, { todos: [missed.todo, ...old.map(o => o.todo)], todo_sessions: [missed.session, ...old.map(o => o.session)] });
   await page.goto('/dashboard');
-  const move = await looseEnd(page, page.getByRole('button', { name: /^Move Reading 4.4: today/ }));
-  await expect(page.getByRole('group', { name: 'Loose end' })).toContainText('That moves “Review: lecture from Tue 09-09” to');
-  await move.click();
-  await expect(page.getByRole('status').filter({ hasText: '“Reading 4.4” is today at' })).toBeVisible();
-  const sessions = state.tables.todo_sessions;
-  expect(sessions.find(s => s.id === 'read-slot')).toMatchObject({ date: dateOf(0), start_time: at(0, '09:00') });
-  expect(sessions.find(s => s.id === 'old9-slot')?.date).toBe(dateOf(1));
+  await expect.poll(() => state.tables.todo_sessions.find(s => s.id === 'read-slot')).toMatchObject({ date: dateOf(0), start_time: at(0, '09:00') });
+  await expect.poll(() => state.tables.todo_sessions.find(s => s.id === 'old9-slot')?.date).toBe(dateOf(1));
+  await expect(page.getByText(/Moved from .*you hadn’t started it/).first()).toBeVisible();
+});
+
+test('a week off: the missed work comes back spread out, three a day, with one line and nothing to answer', async ({ page }) => {
+  const work = [1, 2, 3, 4, 5, 6, 7].map(n => slipped(`w${n}`, `Work ${n}`, -n, null));
+  const state = await setup(page, { todos: work.map(w => w.todo), todo_sessions: work.map(w => w.session) });
+  await page.goto('/dashboard');
+  await expect.poll(() => state.tables.todo_sessions.every(s => String(s.date) >= dateOf(0))).toBe(true);
+  const days = new Map<string, number>();
+  for (const s of state.tables.todo_sessions) days.set(String(s.date), (days.get(String(s.date)) ?? 0) + 1);
+  expect(Math.max(...days.values())).toBe(3);
+  await expect(page.getByText('7 things from the 7 days you missed have new times, by priority.')).toBeVisible();
+  await expect(page.getByRole('button', { name: /loose end/ })).toHaveCount(0);
+});
+
+test('skipped three times, it stops moving and asks: keep it or drop it', async ({ page }) => {
+  const w = slipped('read', 'Reading 4.4', -1, null);
+  const todoId = '22222222-2222-4222-8222-222222222222', sessionId = '33333333-3333-4333-8333-333333333333';
+  const moves = [-4, -3, -2].map((d, i) => ({ id: `4444444${i}-4444-4444-8444-444444444444`, user_id: account.id, title: 'Reading 4.4', session_id: sessionId, todo_id: todoId, from_start: at(d, '15:00'), from_end: at(d, '16:00'), to_start: at(d + 1, '15:00'), to_end: at(d + 1, '16:00'), trigger: 'reclaim', reason: 'You hadn’t started it. Earliest time by priority.', status: 'moved', created_at: at(d + 1, '09:00') }));
+  const state = await setup(page, { todos: [{ ...w.todo, id: todoId }], todo_sessions: [{ ...w.session, id: sessionId, todo_id: todoId }], block_moves: moves });
+  await page.goto('/dashboard');
+  await looseEnd(page, page.getByRole('button', { name: 'Drop it' }));
+  await expect(page.getByRole('group', { name: 'Loose end' })).toContainText('You’ve skipped this 3 times. Keep it, or drop it?');
+  expect(state.tables.todo_sessions[0].date).toBe(dateOf(-1));
+  await page.getByRole('button', { name: 'Drop it' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'is off your plan. It’s still on Tasks.' })).toBeVisible();
+  expect(state.tables.todo_sessions).toHaveLength(0);
+  expect(state.tables.todos).toHaveLength(1);
 });
 
 // 2026-12-02: one homework in three blocks was three rows.
