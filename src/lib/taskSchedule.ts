@@ -348,9 +348,9 @@ type Next = { start: Date; end: Date; moves: { block: Snapshot['blocks'][number]
 /**
  * Its place by priority today (goesNext.ts): less urgent study in the way
  * moves to its own next open time, before its own deadline; what can't, stays.
- * Blocks the student placed move too: this is no AI (2026-12-03).
+ * A pinned block keeps its spot (owner, 2026-12-03).
  */
-function nextByPriority(userId: string, snapshot: Snapshot, origin: Date, now: Date, work: { todo: Todo; minutes: number; due: number; sessionId?: string; keepPins?: boolean }): Next | null {
+function nextByPriority(userId: string, snapshot: Snapshot, origin: Date, now: Date, work: { todo: Todo; minutes: number; due: number; sessionId?: string }): Next | null {
   const settings = storage.getSomaSettings(), { brk } = resolvePrefs(settings), kept = loadKept(userId, localDate(origin));
   const nowMin = Math.ceil((+now - +origin) / 60_000);
   const [, close] = settings.studyWindow.off ? [0, 1440] : windowOf(activeWindow(settings.studyWindow));
@@ -359,8 +359,8 @@ function nextByPriority(userId: string, snapshot: Snapshot, origin: Date, now: D
   const mine = { subjectId: work.todo.subjectId, title: work.todo.text };
   const today = snapshot.blocks.filter(b => b.day === 0 && b.time && b.sessionId !== work.sessionId);
   const waiting = getProposals(userId).filter(p => p.time && p.day === 0);
-  const pins = work.keepPins ? pinnedKeys(userId) : null;
-  const pinned = (b: { sessionId?: string; todoId?: string; time: string }) => !!pins && (!!snapshot.sessions.find(s => s.id === b.sessionId)?.pinned || pins.has(pinKey(b.todoId ?? '', localDate(origin), b.time.split('–')[0])));
+  const pins = pinnedKeys(userId);
+  const pinned = (b: { sessionId?: string; todoId?: string; time: string }) => (!!snapshot.sessions.find(s => s.id === b.sessionId)?.pinned || pins.has(pinKey(b.todoId ?? '', localDate(origin), b.time.split('–')[0])));
   const held: Held[] = [
     ...today.map(b => {
       const [start, end] = rangeOf(b.time);
@@ -468,11 +468,13 @@ async function missedGoesNext(userId: string, snapshot: Snapshot, origin: Date, 
     const z = d === 0 && settings.invadePersonalTime ? Math.max(w[1], 1440) : w[1];
     return d * 1440 + z > nowMin ? [[Math.max(d * 1440 + w[0], nowMin), d * 1440 + z] as [number, number]] : [];
   });
+  // Pinned keeps its spot; missed itself, it moves like any other.
+  const pins = pinnedKeys(userId), pinnedAt = (b: Snapshot['blocks'][number]) => !!snapshot.sessions.find(x => x.id === b.sessionId)?.pinned || pins.has(pinKey(b.todoId ?? '', localDate(dateAt(origin, b.day)), b.time.split('–')[0]));
   const board = (): SlideBlock[] => [
     ...snapshot.blocks.filter(b => b.day >= 0 && b.day < horizon && b.time && b.state !== 'Completed' && !(missedToday.some(m => m.sessionId === b.sessionId))).map(b => {
       const [s0, e0] = rangeOf(b.time), start = b.day * 1440 + s0, t = todoOf(b.todoId), d = t && deadlineOf(t);
       return { id: String(b.id), start, end: b.day * 1440 + e0, rank: urgencyOf(t), study: !b.external && b.day * 1440 + e0 > nowMin, ...(d ? { due: abs(dueMoment(d)) } : {}),
-        movable: !b.external && !!b.sessionId && !!b.todoId && b.state === 'Planned' && start >= nowMin && !(b.focusedSeconds ?? 0) && !b.examPlanId && !kept.has(b.sessionId) };
+        movable: !pinnedAt(b) && !b.external && !!b.sessionId && !!b.todoId && b.state === 'Planned' && start >= nowMin && !(b.focusedSeconds ?? 0) && !b.examPlanId && !kept.has(b.sessionId) };
     }),
     ...getProposals(userId).filter(p => p.time && p.day >= 0).map(p => { const [x, y] = rangeOf(p.time); return { id: String(p.id), start: p.day * 1440 + x, end: p.day * 1440 + y, rank: -Infinity, movable: false, study: true }; }),
   ];
@@ -529,7 +531,7 @@ async function moveUp(userId: string, snapshot: Snapshot, origin: Date, now: Dat
   if (!todo || !next || next.pinned || pins.has(pinKey(todoId, localDate(new Date(next.startTime!)), hm(new Date(next.startTime!))))) return 0;
   const was = new Date(next.startTime!), minutes = Math.round((+new Date(next.endTime!) - +was) / 60_000), d = deadlineOf(todo);
   const due = d ? +dueMoment(d) : Infinity;
-  const over = nextByPriority(userId, snapshot, origin, now, { todo, minutes, due, sessionId: next.id, keepPins: true });
+  const over = nextByPriority(userId, snapshot, origin, now, { todo, minutes, due, sessionId: next.id });
   const at = over ?? firstOpen(userId, { ...snapshot, blocks: snapshot.blocks.filter(b => b.sessionId !== next.id) }, origin, minutes, due, now);
   if (!at || +at.start >= +was) return 0;
   if (over) await logMoves(userId, await makeWay(userId, snapshot, origin, over, todo.text));

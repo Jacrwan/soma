@@ -275,7 +275,7 @@ export default function TasksTab({ userId }: { userId: string }) {
                         <li key={s.id}>
                           <span>{whenLabel(s.start, timeFormat)} – {formatClock(hm(s.end), timeFormat)}{s.stepId && t.todo.steps?.find(x => x.id === s.stepId) ? ` · ${t.todo.steps.find(x => x.id === s.stepId)!.title}` : ''}</span>
                           <span className={styles.muted}>{hours(Math.round((+s.end - +s.start) / 60000))}{s.started ? ' · started' : ''}</span>
-                          <button type="button" className={styles.pin} disabled={busy} aria-pressed={s.pinned} aria-label={s.pinned ? 'Unpin this block' : 'Pin this block so it never moves'} title={s.pinned ? 'Pinned: Soma won’t move it' : 'Pin so Soma won’t move it'} onClick={() => void pin(s.id, !s.pinned)}>
+                          <button type="button" className={styles.pin} disabled={busy} aria-pressed={s.pinned} aria-label={s.pinned ? 'Unpin this block' : 'Pin this block so it keeps its spot'} title={s.pinned ? 'Pinned: it keeps its spot' : 'Pin it: it keeps its spot'} onClick={() => void pin(s.id, !s.pinned)}>
                             {s.pinned ? <Pin size={13} /> : <PinOff size={13} />}{s.pinned ? 'Pinned' : 'Pin'}
                           </button>
                         </li>

@@ -13,7 +13,7 @@ export const UPDATE = {
     { scene: 'rows', name: 'A calmer Soma', body: 'Your day is a plain list, and every page now looks and works the same. Point at a block to start it or check it off.' },
     { scene: 'plan', name: 'A plan that explains itself', body: 'When Soma moves something, the plan says where it was and why. Open the block to put it back.' },
     { scene: 'loose', name: 'Loose ends, one at a time', body: 'Work you didn’t finish gets its own line, most important first. Answer it or leave it, and Soma plans the rest.' },
-    { scene: 'together', name: 'Overlaps and pins', body: 'Things at the same time sit side by side. Pin a block, and Soma’s chat won’t move it unless you ask.' },
+    { scene: 'together', name: 'Overlaps and pins', body: 'Things at the same time sit side by side. Pin a block and it keeps its spot.' },
     { scene: 'brief', name: 'Daily brief', body: 'What you missed and what’s due, with announcements and grades from your classes.' },
     { scene: 'chat', name: 'A more natural Soma', body: 'Soma talks like a person, plans homework in your class’s order, and can change a task’s steps for you.' },
   ],

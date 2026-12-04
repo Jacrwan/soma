@@ -163,3 +163,15 @@ test('one homework in two blocks yesterday, unfinished, goes on as one block', a
   expect(state.tables.todo_sessions.filter(x => x.date === dateOf(0))).toHaveLength(1);
   await expect(page.getByRole('button', { name: /loose end/ })).toHaveCount(0);
 });
+
+test('a pinned block keeps its spot when something more urgent was missed', async ({ page }) => {
+  const missed = slipped('read', 'Reading 4.4', -1, null);
+  const state = await setup(page, {
+    todos: [missed.todo, { id: 'p', user_id: account.id, text: 'Pinned review', subject_id: 'math', status: 'nothing', date: dateOf(0) }],
+    todo_sessions: [missed.session, { id: 'p-slot', user_id: account.id, todo_id: 'p', date: dateOf(0), start_time: at(0, '09:05'), end_time: at(0, '10:05'), pinned: true }],
+  });
+  await page.goto('/dashboard');
+  await expect.poll(() => state.tables.todo_sessions.find(s => s.id === 'read-slot')?.date).toBe(dateOf(0));
+  expect(state.tables.todo_sessions.find(s => s.id === 'p-slot')!.start_time).toBe(at(0, '09:05'));
+  expect(String(state.tables.todo_sessions.find(s => s.id === 'read-slot')!.start_time) >= at(0, '10:05')).toBe(true);
+});

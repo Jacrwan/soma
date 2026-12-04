@@ -96,11 +96,11 @@ test('missed but less urgent than what’s next: it waits for open time', async 
   expect(start(db, SB)).toBe(at(0, '13:00'));
 });
 
-test('a block the student placed moves too, and stays marked as theirs', async ({ page }) => {
+test('a pinned block keeps its spot: missed work goes around it (2026-12-03)', async ({ page }) => {
   const db = await setup(page, { todos: [todo(A, 'Homework 9', { due_date: dateOf(1), kind: 'homework', auto_schedule: true }), todo(B, 'Notes cleanup')], todo_sessions: [ses(SA, A, '10:00', '11:00'), ses(SB, B, '13:00', '14:00', { pinned: true })] });
-  await expect.poll(() => start(db, SA)).toBe(at(0, '12:30'));
-  await expect.poll(() => start(db, SB)).not.toBe(at(0, '13:00'));
-  const row = (t: string) => page.locator('article[data-kind="study"]').filter({ has: page.getByRole('button', { name: `Edit: ${t}` }) });
+  await expect.poll(() => start(db, SA)).not.toBe(at(0, '10:00'));
+  expect(start(db, SB)).toBe(at(0, '13:00'));
+  const row = (t: string) => page.locator('article[data-kind="study"]').filter({ has: page.getByRole('button', { name: `Edit: ${t}` }) }).first();
   await expect(row('Notes cleanup').getByRole('button', { name: 'Unpin: Notes cleanup' })).toHaveAttribute('aria-pressed', 'true');
   await expect(row('Homework 9').getByRole('button', { name: 'Pin: Homework 9' })).toHaveAttribute('aria-pressed', 'false');
   // Pin it or take the pin off.

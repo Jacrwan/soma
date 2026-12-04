@@ -13,6 +13,7 @@ still needed.
 
 - One queue by priority (`slide.ts`, `missedGoesNext`): missed work, from today or the last two weeks, takes the earliest time not held by something at least as urgent; what it takes time from slides down, never past its due date. Miss 1, 2, 3 and have 4, 5, 6: 1, 4, 2, 5, 3, 6. At most three a day with no due date (dated work may go over rather than be late), within study hours and "Most study in a day".
 - Only work missed from 2026-12-03 on is picked up, so nobody's old misses flood their plan. Past its due date, it waits for the student. Skipped on three days (`skips.ts`, from the move log), it stops and asks "Keep it" or "Drop it" (off the plan, still on Tasks).
+- A pinned block gives its spot to nothing (slide, missed-goes-next, reclaim, carry-over, loose ends). It moves only when it was missed, or a calendar event or a block that ran long is on it.
 - Three or more at once say one line: "7 things from the 7 days you missed have new times, by priority."
 - Guard: tests/slide.spec.ts, catch-up-dashboard.spec.ts.
 

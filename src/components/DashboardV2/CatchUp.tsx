@@ -4,6 +4,7 @@ import { CANVAS_CHANGED } from '../../lib/canvasExtension';
 import { autoOfAssignment } from '../../lib/priorityContext';
 import { listMoves, type MoveEntry } from '../../lib/moveLog';
 import { keepWork, keptSince, MAX_SKIPS, skipsOf } from '../../lib/skips';
+import { pinnedKeys } from '../../lib/pinnedBlocks';
 import { storage } from '../../lib/storage';
 import { TASKS_CHANGED, urgencyOf, type RescheduleResult } from '../../lib/taskSchedule';
 import { effectiveRank } from '../../lib/taskScheduler';
@@ -78,7 +79,7 @@ export default function CatchUp({ onTasks, userId, origin, onApply, children }: 
   // What slipped or has no time, and for each on its own: where it goes and what that moves.
   const slipped = useMemo(() => {
     if (!snapshot) return null;
-    const work = assignments(), base = { snapshot, assignments: work, settings, origin, usedOn, pins: new Set<string>() };
+    const work = assignments(), base = { snapshot, assignments: work, settings, origin, usedOn, pins: pinnedKeys(userId, snapshot.sessions) };
     const all = buildCatchUp(base);
     const isToday = (due?: string) => !!due && localDate(new Date(due.length > 10 ? due : `${due}T12:00:00`)) === today;
     // Due today with no time is a loose end of its own already (DashboardV2).

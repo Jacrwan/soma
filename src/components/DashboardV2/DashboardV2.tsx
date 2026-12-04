@@ -273,11 +273,11 @@ export default function DashboardV2({runtime}:{runtime?:DashboardRuntime}) {
   const endOf = (b: Block) => { const [f,t]=b.time.split('–').map(x=>{const [h,m]=x.split(':').map(Number);return h*60+m;}); return t<=f ? t+1440 : t; };
   /** The running block, else the next one to start: the only one that shows Focus without hovering. */
   const nextUp = day!==0 ? undefined : (visible.find(b=>b.id===active) ?? visible.find(b=>!b.external && b.time && (b.state==='Planned' || b.state==='Partially completed') && endOf(b)>nowMin))?.id;
-  /** Filled while pinned; an outline on hover to pin it. The AI leaves pinned blocks; no-AI rescheduling doesn't. */
+  /** Filled while pinned; an outline on hover to pin it. Pinned, it gives its spot to nothing else; missed, or under a calendar event, it moves. */
   function pinButton(b: Block, title: string) {
     if (b.external || !b.time || b.state === 'Completed' || b.day < 0 || (b.day === 0 && endOf(b) <= nowMin) || !runtime?.placedByYou) return null;
     const on = runtime.placedByYou(b);
-    return <button type="button" className={styles.rowPin} aria-pressed={on} aria-label={`${on ? 'Unpin' : 'Pin'}: ${title}`} title={on ? 'Pinned: Soma’s AI won’t move it. Click to unpin.' : 'Pin it: Soma’s AI won’t move it.'}
+    return <button type="button" className={styles.rowPin} aria-pressed={on} aria-label={`${on ? 'Unpin' : 'Pin'}: ${title}`} title={on ? 'Pinned: it keeps its spot. Click to unpin.' : 'Pin it: it keeps its spot.'}
       onClick={() => void runtime.onPin?.(b, !on).catch(e => setMessage(e instanceof Error ? e.message : 'Could not change the pin.'))}><Pin size={13} aria-hidden="true" fill={on ? 'currentColor' : 'none'}/></button>;
   }
   function rowCard(b: Block, x: { title: string; heading: string; under?: string; due: ReactNode; moved?: string; stop: ReactNode }, cell = false) {

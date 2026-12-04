@@ -130,7 +130,7 @@ test('"push project 4 for later, math right now for 2 hours, then oral presentat
 });
 
 test('"later" with no room left today asks about the first spot on another day, and Accept puts it there', async ({ page }) => {
-  const state = await setup(page, { ...NOV17, clock: '20:20', studyEnd: '21:00', events: [] }, ctx => ({
+  const state = await setup(page, { ...NOV17, todos: NOV17.todos.map(t => t.id === 't-math' ? { ...t, status: 'done' } : t), clock: '20:20', studyEnd: '21:00', events: [] }, ctx => ({
     reply: 'Project 4 can wait.',
     changes: [{ action: 'move', id: idIn(ctx, 'Project 4: Animator checkpoint 1'), later: true }],
   }));

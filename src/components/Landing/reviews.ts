@@ -27,7 +27,7 @@ export const REVIEWS: Review[] = [
   {
     quote: 'Doesn’t keep any tasks where I move them and moved everything around constantly.', app: 'Motion', stars: 1, date: 'February 2026', where: store(1580440623),
     complaint: 'It keeps moving things', clip: 'moves', title: 'Pin it',
-    answer: 'Press the pin, and Soma’s chat won’t move that block unless you ask it to. Everything else can shift around it, after you accept.',
+    answer: 'Press the pin and that block keeps its spot. Other work goes around it, and Soma’s chat won’t move it unless you ask.',
   },
   {
     quote: 'Motion scheduled tasks directly on top of existing calendar events', app: 'Motion', stars: 1, date: 'June 2026', where: store(1580440623),
