@@ -1,3 +1,4 @@
+import { withAuto } from '../../lib/priorityContext';
 import { detailsFromRow } from '../../lib/taskDetails';
 import { supabase } from '../../lib/supabase';
 import { storage } from '../../lib/storage';
@@ -64,9 +65,10 @@ export async function readPlan(userId:string,origin:Date,startDay=0,days=7):Prom
  const calendar=fetchAggregatedEvents(dateAt(origin,startDay).toISOString(),dateAt(origin,startDay+days).toISOString(),true).then(events=>({events,error:''})).catch(()=>({events:[] as GoogleCalendarEvent[],error:'Calendar could not be fully loaded. Reconnect or retry before accepting AI schedules.'}));
  const [subjectRows,todoRows,sessionRows,historyRows,google,items]=await Promise.all([rows('subjects',userId),rows('todos',userId),rows('todo_sessions',userId),rows('timer_sessions',userId),calendar,loadCourseItems(userId)]);
  const subjects=subjectRows.map(r=>({id:String(r.id),name:String(r.name),color:r.color as Subject['color'],archived:!!r.archived,totalTimeToday:0}));
- const todos=todoRows.map(todoRow);
+ const rawTodos=todoRows.map(todoRow);
  const sessions:TodoSession[]=sessionRows.map(r=>({id:String(r.id),todoId:String(r.todo_id),date:String(r.date),startTime:r.start_time ? utc(String(r.start_time)) : undefined,endTime:r.end_time ? utc(String(r.end_time)) : undefined,...(r.done_at ? {doneAt:utc(String(r.done_at))} : {}),...(r.pinned ? {pinned:true} : {}),...(typeof r.step_id==='string' && r.step_id ? {stepId:r.step_id} : {})}));
  const history=historyRows as unknown as History[];
+ const todos=withAuto(rawTodos,sessions,history);
  const blocks:LiveBlock[]=[];
  const color=(subjectId?:string)=>toneOf(subjects.find(s=>s.id===subjectId)?.color);
  // A scheduled task's sittings are checked off one at a time, not with the task.

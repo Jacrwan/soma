@@ -23,7 +23,7 @@ import { placeInSeries, reorderSeries } from './series';
  */
 
 /** Canvas work not handed in, already matched to the student's course. */
-export type CatchUpAssignment = { id: number; title: string; subjectId: string; subject: string; color: string; dueAt: string; groupName?: string; groupWeight?: number; lateDueAt?: string };
+export type CatchUpAssignment = { auto?: { lead: number; why: string[] }; id: number; title: string; subjectId: string; subject: string; color: string; dueAt: string; groupName?: string; groupWeight?: number; lateDueAt?: string };
 
 export type CatchUpItem = {
   key: string; title: string; subject: string; subjectId?: string; color: string; minutes: number; why: string;
@@ -142,7 +142,7 @@ function candidates({ snapshot, assignments, origin, now = new Date() }: CatchUp
       why: old ? 'Due over a week ago. Check Canvas if it’s still accepted.'
         : `${dueWords(due, origin)}${lateOpen ? ` Canvas still takes it until ${dayName(dueDay(a.lateDueAt!, origin), origin)}.` : ''}${worthWords(a)}`,
       notWorthIt: old, dueDay: due, weight: a.groupWeight ?? 0,
-      prio: priorityOf({ text: a.title, dueDate: a.dueAt }),
+      prio: priorityOf({ text: a.title, dueDate: a.dueAt, auto: a.auto }),
     });
   }
   return out;

@@ -1,3 +1,4 @@
+import { autoOfAssignment } from '../../lib/priorityContext';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import CatchUp from './CatchUp';
 import BrainDump, { type DumpPlanner } from './BrainDump';
@@ -750,7 +751,7 @@ export default function LiveDashboard({userId}:{userId:string}) {
   await setSittingPinned(userId,session.id,pin).catch(()=>undefined);
   await reload();
  },
- dueRank:x=>effectiveRank({text:x.title,dueDate:x.dueAt}),
+ dueRank:x=>{const t=snapshot.todos.find(y=>y.id===x.id || y.assignmentId===x.id);return effectiveRank(t ? {...t,dueDate:x.dueAt} : {text:x.title,dueDate:x.dueAt,auto:autoOfAssignment(x.id,x.subjectId)});},
  blockUndo:b=>{const e=liveMove(b);return e && canUndo(e,new Date()) ? ()=>undoChange(e) : undefined;},
  looseKey:`soma_loose_left:${userId}:${localDate(origin)}`,
  looseEnds:edit=>{

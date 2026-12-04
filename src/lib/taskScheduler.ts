@@ -125,8 +125,8 @@ export type SchedTask = {
   until?: number;
   /** The student made it high priority: it needn't wait for its start window. */
   high?: boolean;
-  /** Just made high: its next sitting goes to the earliest time there is. */
-  first?: boolean;
+  /** Just made high: its sittings go to the earliest times there are. 'take': over less important tasks' sittings. */
+  first?: 'take' | 'open';
 };
 export type BusyBlock = { start: number; end: number; /** Counts toward the daily study limit. */ study?: boolean; /** Its name, for saying what a sitting gave way to. */ label?: string };
 /** Why a sitting left its time (words in moveReasons.ts). */
@@ -337,18 +337,32 @@ export function schedule(input: ScheduleInput): ScheduleResult {
   // 1. Keep what can stay. Higher tasks claim first where two overlap.
   for (const st of states) {
     const open = st.task.steps ? new Set(st.task.steps.map(x => x.id)) : null;
-    // Just made high: only its next sitting, and only if it's free to move.
-    let up = !!st.task.first;
+    // Just made high: each sitting it can move goes to the earliest time there is, one a day after the first.
+    let lastDay = -1;
+    const sooner = (s: SchedSitting): number | undefined => {
+      const len = s.end - s.start;
+      // What is fixed, whoever it belongs to; with 'open', every other sitting too.
+      const held = input.tasks.flatMap(t => t.sittings.filter(x => !x.done && x.end > now && x.id !== s.id && (x.pinned || x.started || t !== st.task && st.task.first === 'open')));
+      let open = free.map(([a, z]) => [Math.max(a, st.startT), z] as Seg);
+      for (const h of held) open = subtract(open, h.start - brk, h.end + brk);
+      for (const [a0, z] of open) for (let a = ceil5(a0); a + len <= Math.min(z, st.dueT); a += 5) {
+        if (a >= s.start) return undefined;
+        if (lastDay >= 0 && dayOf(a) <= lastDay) { a = Math.max(a, (lastDay + 1) * DAY - 5); continue; }
+        if (capOk(a, len)) return a;
+      }
+      return undefined;
+    };
     for (const s of joinPieces(st)) {
       if (s.done) continue;
       const len = s.end - s.start;
-      if (up && s.end > now) {
-        up = false;
-        if (s.start > now && !s.pinned && !s.started && (!open || (s.stepId && open.has(s.stepId)))) {
+      if (st.task.first && s.start > now && !s.pinned && !s.started && (!open || (s.stepId && open.has(s.stepId)))) {
+        const at = sooner(s);
+        if (at !== undefined) {
           left.set(s.id, { code: 'priority' });
-          st.pool.push({ id: s.id, len, asap: true, removable: false, ...(open && s.stepId ? { stepId: s.stepId } : {}) });
-          continue;
+          place.push({ taskId: st.task.id, id: s.id, start: at, end: at + len, landed: { code: 'first' }, ...(s.stepId ? { stepId: s.stepId } : {}) });
+          Object.assign(s, { start: at, end: at + len });
         }
+        lastDay = dayOf(s.start);
       }
       // With steps, a sitting stands for one open step; generic ones and extras go.
       const stepOk = !open || (!!s.stepId && open.has(s.stepId) && !st.stepEnd.has(s.stepId) && !st.pool.some(p => p.stepId === s.stepId));
@@ -803,13 +817,28 @@ export function guessRank(t: { dueDate?: string; kind?: string; text: string }):
 export type Priority = 'high' | 'medium' | 'low';
 /** A priority the student set counts as due a month sooner, or later. A place they dragged it to wins. */
 const PRIORITY_LEAD: Record<Priority, number> = { high: 30, medium: 0, low: -30 };
-export const effectiveRank = (t: { rank?: number | null; priority?: Priority | null; dueDate?: string; kind?: string; text: string }) =>
-  t.rank ?? guessRank(t) - (t.priority ? PRIORITY_LEAD[t.priority] : 0);
-/** What the Tasks page shows: the student's, else by how soon it is due (bigger work sooner). */
-export function autoPriority(t: { dueDate?: string; kind?: string; text: string }, now = new Date()): Priority {
-  if (!t.dueDate) return 'low';
-  const days = guessRank(t) - now.getTime() / 86_400_000;
+type Rankable = { rank?: number | null; priority?: Priority | null; auto?: { lead: number; why: string[] }; dueDate?: string; kind?: string; text: string };
+/** With no due date but a priority the student set, it counts as due in a week. */
+export const effectiveRank = (t: Rankable, now = new Date()): number => {
+  if (t.rank != null) return t.rank;
+  const soon = !t.dueDate && t.priority && t.priority !== 'low' ? now.getTime() / 86_400_000 + 7 : guessRank(t);
+  return soon - (t.auto?.lead ?? 0) - (t.priority ? PRIORITY_LEAD[t.priority] : 0);
+};
+/** What the Tasks page shows until the student sets one. */
+export function autoPriority(t: Rankable, now = new Date()): Priority {
+  if (!t.dueDate) return t.auto?.why.includes('missed once already') ? 'medium' : 'low';
+  const days = guessRank(t) - (t.auto?.lead ?? 0) - now.getTime() / 86_400_000;
   return days <= 2 ? 'high' : days <= 7 ? 'medium' : 'low';
+}
+/** Why, in a few words: "due tomorrow, about 20% of your grade". */
+export function priorityWhy(t: Rankable, now = new Date()): string {
+  const parts: string[] = [];
+  if (t.dueDate) {
+    const d = dueMoment(t.dueDate), day = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / 86_400_000);
+    parts.push(day < 0 ? 'overdue' : day === 0 ? 'due today' : day === 1 ? 'due tomorrow' : `due in ${day} days`);
+  } else parts.push('no due date');
+  if (KIND_LEAD[t.kind ?? ''] >= 3) parts.push(t.kind === 'exam' ? 'an exam' : 'a big piece of work');
+  return [...parts, ...(t.auto?.why ?? [])].join(', ');
 }
 /** The rank that puts a task between two others in the list (either may be missing at the ends). */
 export function rankBetween(above?: number, below?: number): number {

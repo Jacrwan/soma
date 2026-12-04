@@ -120,7 +120,7 @@ export interface DashboardRuntime {
  /** Pin it where it is, or take the pin off. */
  onPin?: (block: Block, pinned: boolean) => Promise<void>;
  /** How urgent a due item is, lower first. */
- dueRank?: (x: { title: string; dueAt: string }) => number;
+ dueRank?: (x: { id: number | string; title: string; dueAt: string; subjectId?: string }) => number;
  /** Small decisions, behind one line under the plan (LooseEnds.tsx), and what was just settled. */
  looseEnds?: (edit: (block: Block) => void) => LooseEnd[]; looseNote?: ReactNode;
  /** Where "Leave it" is kept: per account and day. */ looseKey?: string;

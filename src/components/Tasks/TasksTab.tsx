@@ -4,10 +4,10 @@ import { deadlineOf } from '../../lib/taskDetails';
 import { GripVertical, Pin, PinOff, ChevronDown, ChevronRight, Plus, Minus } from 'lucide-react';
 import { storage } from '../../lib/storage';
 import { dateAt, localDate, readPlan, setTaskStatus, type Snapshot } from '../DashboardV2/liveData';
-import { clearFutureSittings, lastSchedule, raise, setSittingPinned, tasksFrom, TASKS_CHANGED, type RescheduleResult, type TaskInfo } from '../../lib/taskSchedule';
-import { rescheduleTasks, RESCHEDULED_ELSEWHERE } from '../../lib/reschedule';
+import { clearFutureSittings, lastSchedule, setSittingPinned, tasksFrom, TASKS_CHANGED, type RescheduleResult, type TaskInfo } from '../../lib/taskSchedule';
+import { raiseTask, rescheduleTasks, RESCHEDULED_ELSEWHERE } from '../../lib/reschedule';
 import { estimate } from '../../lib/planIt';
-import { autoPriority, rankBetween, type Priority } from '../../lib/taskScheduler';
+import { autoPriority, priorityWhy, rankBetween, type Priority } from '../../lib/taskScheduler';
 import { formatClock, useTimeFormat } from '../../lib/timeFormat';
 import type { Todo } from '../../types';
 import { SkeletonBlock, SkeletonPage } from '../UI/Skeleton';
@@ -51,8 +51,8 @@ const place = (t: Todo) => t.priority ? { high: 0, medium: 1, low: 3 }[t.priorit
 const LEVEL: Record<Priority, string> = { high: 'High', medium: 'Medium', low: 'Low' };
 /** How much it matters: Soma's reading until the student picks one. Lighter while it's automatic. */
 function SetPriority({ todo, busy, onSet }: { todo: Todo; busy: boolean; onSet: (p: Priority | null) => void }) {
-  const auto = autoPriority({ ...todo, dueDate: deadlineOf(todo) ?? undefined }), shown = todo.priority ?? auto;
-  return <label className={styles.priority} data-level={shown} data-auto={!todo.priority || undefined} title={todo.priority ? 'Set by you' : 'Set by Soma. Pick one to change it.'}>
+  const seen = { ...todo, dueDate: deadlineOf(todo) ?? undefined }, auto = autoPriority(seen), why = priorityWhy(seen), shown = todo.priority ?? auto;
+  return <label className={styles.priority} data-level={shown} data-auto={!todo.priority || undefined} title={todo.priority ? `Set by you. Soma would say ${LEVEL[auto].toLowerCase()}: ${why}.` : `${LEVEL[auto]}: ${why}. Pick one to change it.`}>
     <span className={styles.bars} aria-hidden="true"><i /><i /><i /></span><span aria-hidden="true">{LEVEL[shown]}</span>
     <select aria-label={`Priority of ${todo.text}`} disabled={busy} value={todo.priority ?? 'auto'} onChange={e => onSet(e.target.value === 'auto' ? null : e.target.value as Priority)}>
       <option value="auto">Automatic ({LEVEL[auto]})</option>
@@ -176,7 +176,7 @@ export default function TasksTab({ userId }: { userId: string }) {
   const pin = (sessionId: string, pinned: boolean) => act(() => setSittingPinned(userId, sessionId, pinned));
 
   /** Takes its new place in the list, so a spot it was dragged to before is let go. */
-  const setPriority = (todo: Todo, priority: Priority | null) => act(async () => { await storage.saveTodo({ ...todo, priority, ...(todo.rank != null ? { rank: null } : {}) }); if (priority === 'high') raise(todo.id); }, `“${todo.text}” is ${priority ? `${LEVEL[priority].toLowerCase()} priority` : 'back to automatic priority'}.`);
+  const setPriority = (todo: Todo, priority: Priority | null) => act(async () => { await storage.saveTodo({ ...todo, priority, ...(todo.rank != null ? { rank: null } : {}) }); if (priority === 'high') await raiseTask(userId, todo.id); }, `“${todo.text}” is ${priority ? `${LEVEL[priority].toLowerCase()} priority` : 'back to automatic priority'}.`);
   /** The student's own time for it: saved, pinned, and everything else is placed around it. */
   const setWhen = (sessionId: string, name: string, start: Date, minutes: number) => act(async () => {
     await storage.updateTodoSession(sessionId, { startTime: start.toISOString(), endTime: new Date(+start + minutes * 60000).toISOString() });
@@ -282,7 +282,7 @@ export default function TasksTab({ userId }: { userId: string }) {
                       ))}
                     </ul> : <p className={styles.muted}>No study blocks ahead.</p>}
                     <p className={styles.detailFoot}>
-                      {hours(t.total)} in all{t.logged ? ` · ${hours(t.logged)} logged` : ''}{t.basis ? ` · Soma's guess (${t.basis})` : ''}
+                      {LEVEL[t.todo.priority ?? autoPriority({ ...t.todo, dueDate: deadlineOf(t.todo) ?? undefined })]} priority{t.todo.priority ? ', set by you' : `: ${priorityWhy({ ...t.todo, dueDate: deadlineOf(t.todo) ?? undefined })}`} · {hours(t.total)} in all{t.logged ? ` · ${hours(t.logged)} logged` : ''}{t.basis ? ` · Soma's guess (${t.basis})` : ''}
                       {t.managed && <> · <button type="button" className={styles.link} disabled={busy} onClick={() => void setManaged(t, false)}>Stop scheduling</button></>}
                     </p>
                   </div>

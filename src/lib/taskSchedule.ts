@@ -346,7 +346,7 @@ type Next = { start: Date; end: Date; moves: { block: Snapshot['blocks'][number]
  * moves to its own next open time, before its own deadline; what can't, stays.
  * Blocks the student placed move too: this is no AI (2026-12-03).
  */
-function nextByPriority(userId: string, snapshot: Snapshot, origin: Date, now: Date, work: { todo: Todo; minutes: number; due: number; sessionId?: string }): Next | null {
+function nextByPriority(userId: string, snapshot: Snapshot, origin: Date, now: Date, work: { todo: Todo; minutes: number; due: number; sessionId?: string; keepPins?: boolean }): Next | null {
   const settings = storage.getSomaSettings(), { brk } = resolvePrefs(settings), kept = loadKept(userId, localDate(origin));
   const nowMin = Math.ceil((+now - +origin) / 60_000);
   const [, close] = settings.studyWindow.off ? [0, 1440] : windowOf(activeWindow(settings.studyWindow));
@@ -355,10 +355,12 @@ function nextByPriority(userId: string, snapshot: Snapshot, origin: Date, now: D
   const mine = { subjectId: work.todo.subjectId, title: work.todo.text };
   const today = snapshot.blocks.filter(b => b.day === 0 && b.time && b.sessionId !== work.sessionId);
   const waiting = getProposals(userId).filter(p => p.time && p.day === 0);
+  const pins = work.keepPins ? pinnedKeys(userId) : null;
+  const pinned = (b: { sessionId?: string; todoId?: string; time: string }) => !!pins && (!!snapshot.sessions.find(s => s.id === b.sessionId)?.pinned || pins.has(pinKey(b.todoId ?? '', localDate(origin), b.time.split('–')[0])));
   const held: Held[] = [
     ...today.map(b => {
       const [start, end] = rangeOf(b.time);
-      const movable = !b.external && !!b.sessionId && !!b.todoId && b.state === 'Planned' && start >= nowMin && !(b.focusedSeconds ?? 0) && !b.examPlanId && !kept.has(b.sessionId)
+      const movable = !pinned(b) && !b.external && !!b.sessionId && !!b.todoId && b.state === 'Planned' && start >= nowMin && !(b.focusedSeconds ?? 0) && !b.examPlanId && !kept.has(b.sessionId)
         && b.todoId !== work.todo.id && !comesBefore({ subjectId: b.subjectId, title: b.title, covers: b.covers?.map(c => c.id) }, mine, snapshot.items);
       return { id: String(b.id), start, end, rank: urgencyOf(todoOf(b)), movable, study: !b.external && b.state !== 'Completed' && end > nowMin };
     }),
@@ -442,17 +444,24 @@ async function missedGoesNext(userId: string, snapshot: Snapshot, origin: Date, 
   return entries.length;
 }
 
-/** Work with no due date, just made high: its next block goes to the first open time, if that is sooner. A pinned one stays. */
+/**
+ * Just made high: its next block goes to the earliest time there is, today
+ * over less important work that still makes its own due date, else the first
+ * open time. Pinned blocks, its own and others', stay.
+ */
 async function moveUp(userId: string, snapshot: Snapshot, origin: Date, now: Date, todoId: string): Promise<number> {
   const pins = pinnedKeys(userId), todo = snapshot.todos.find(t => t.id === todoId && t.status !== 'done');
   const hm = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   const next = todo && snapshot.sessions.filter(s => s.todoId === todoId && !s.doneAt && s.startTime && s.endTime && +new Date(s.startTime) > +now).sort((a, b) => a.startTime!.localeCompare(b.startTime!))[0];
   if (!todo || !next || next.pinned || pins.has(pinKey(todoId, localDate(new Date(next.startTime!)), hm(new Date(next.startTime!))))) return 0;
   const was = new Date(next.startTime!), minutes = Math.round((+new Date(next.endTime!) - +was) / 60_000), d = deadlineOf(todo);
-  const at = firstOpen(userId, { ...snapshot, blocks: snapshot.blocks.filter(b => b.sessionId !== next.id) }, origin, minutes, d ? +dueMoment(d) : Infinity, now);
+  const due = d ? +dueMoment(d) : Infinity;
+  const over = nextByPriority(userId, snapshot, origin, now, { todo, minutes, due, sessionId: next.id, keepPins: true });
+  const at = over ?? firstOpen(userId, { ...snapshot, blocks: snapshot.blocks.filter(b => b.sessionId !== next.id) }, origin, minutes, due, now);
   if (!at || +at.start >= +was) return 0;
+  if (over) await logMoves(userId, await makeWay(userId, snapshot, origin, over, todo.text));
   const { from } = await moveBlockTo(userId, snapshot, origin, { sessionId: next.id, todoId, title: todo.text }, at.start, at.end);
-  await logMoves(userId, [{ title: todo.text, todoId, sessionId: next.id, from, to: { start: at.start.toISOString(), end: at.end.toISOString() }, trigger: 'scheduler', status: 'moved', reason: reasonOf(leftWords({ code: 'priority' }), 'First open time') }]);
+  await logMoves(userId, [{ title: todo.text, todoId, sessionId: next.id, from, to: { start: at.start.toISOString(), end: at.end.toISOString() }, trigger: 'scheduler', status: 'moved', reason: reasonOf(leftWords({ code: 'priority' }), over ? `Ahead of ${over.moves.map(m => `“${m.block.title}”`).join(' and ')}` : 'First open time') }]);
   return 1;
 }
 
@@ -549,6 +558,8 @@ export async function runScheduler(userId: string): Promise<RescheduleResult> {
   // Half a calendar would read as open time and put work over classes.
   if (snapshot.calendarError) return managed.length ? { ...empty, skipped: snapshot.calendarError } : nothing();
 
+  // What moves their priority is worked out with the plan.
+  for (const t of todos) t.auto = snapshot.todos.find(x => x.id === t.id)?.auto;
   const ids = new Set(managed.map(t => t.id));
   const abs = (d: Date) => Math.round((+d - +origin) / 60000);
   const pins = pinnedKeys(userId);
@@ -556,7 +567,7 @@ export async function runScheduler(userId: string): Promise<RescheduleResult> {
   carried.added += await missedGoesNext(userId, snapshot, origin, now, ids, liveFocus(userId));
   const up = new Set(raised);
   raised.clear();
-  for (const id of up) if (!ids.has(id)) carried.added += await moveUp(userId, snapshot, origin, now, id);
+  for (const id of up) carried.added += await moveUp(userId, snapshot, origin, now, id);
   const { clashes, remember } = calendarClashes(userId, snapshot, ids, origin, abs(now), pins);
   if (!managed.length && !clashes.length) { remember(); return nothing(); }
   const live = liveFocus(userId);
@@ -580,7 +591,6 @@ export async function runScheduler(userId: string): Promise<RescheduleResult> {
       ...(steps ? { steps } : {}),
       ...(t.sittingCount && !steps ? { count: t.sittingCount } : {}),
       ...(t.priority === 'high' ? { high: true } : {}),
-      ...(up.has(t.id) ? { first: true } : {}),
       ...(t.workFrom ? { from: dayStart(t.workFrom) } : {}),
       ...(t.workUntil ? { until: dayStart(t.workUntil) + 1440 } : {}),
     };
@@ -605,7 +615,15 @@ export async function runScheduler(userId: string): Promise<RescheduleResult> {
     sittings: [{ id: c.sessionId, start: c.start, end: c.end }],
   });
 
-  const result = schedule({ tasks, busy, prefs, now: abs(now), days, weekday0: origin.getDay() });
+  const runWith = (first?: 'take' | 'open') => schedule({ tasks: first ? tasks.map(t => up.has(t.id) ? { ...t, first } : t) : tasks, busy, prefs, now: abs(now), days, weekday0: origin.getDay() });
+  let result = runWith();
+  if (up.size) {
+    // High goes first unless that would leave anything else without time before it's due.
+    const before = result, shortOf = (r: typeof result, id: string) => r.atRisk.find(x => x.taskId === id)?.short ?? 0;
+    const late = (r: typeof result) => r.atRisk.some(x => !up.has(x.taskId) && x.short > shortOf(before, x.taskId)) || r.remove.some(x => !up.has(x.taskId) && !before.remove.some(y => y.id === x.id));
+    const tries = (['take', 'open'] as const).map(m => runWith(m)).find(r => !late(r));
+    if (tries) result = tries;
+  }
   const clash = (taskId: string) => taskId.startsWith(BLOCK) ? clashes.find(c => BLOCK + c.sessionId === taskId) : undefined;
   // A block under an event moves whole or not at all: never shortened, and
   // never dropped without a word. One that can't move is the student's call.

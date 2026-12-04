@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { buildCatchUp, buildYesterday, catchUpDayName, workedYesterday, type CatchUpAssignment, type CatchUpItem, type YesterdayRow } from '../../lib/catchUp';
 import { CANVAS_CHANGED } from '../../lib/canvasExtension';
+import { autoOfAssignment } from '../../lib/priorityContext';
 import { storage } from '../../lib/storage';
 import { TASKS_CHANGED, urgencyOf, type RescheduleResult } from '../../lib/taskSchedule';
 import { subjectForCourse } from '../../lib/canvasDeepSync';
@@ -44,7 +45,7 @@ function assignments(): CatchUpAssignment[] {
     if (!a.dueAt || a.submittedAt || (marked[a.id] ?? a.status) === 'done') return [];
     const subject = subjectForCourse(subjects, a.courseId, a.courseName);
     if (!subject || subject.archived) return [];
-    return [{ id: a.id, title: a.name, subjectId: subject.id, subject: subject.name, color: toneOf(subject.color), dueAt: a.dueAt, groupName: a.groupName, groupWeight: a.groupWeight, lateDueAt: a.lateDueAt }];
+    return [{ id: a.id, title: a.name, subjectId: subject.id, subject: subject.name, color: toneOf(subject.color), dueAt: a.dueAt, groupName: a.groupName, groupWeight: a.groupWeight, lateDueAt: a.lateDueAt, auto: autoOfAssignment(a.id, subject.id) }];
   });
 }
 

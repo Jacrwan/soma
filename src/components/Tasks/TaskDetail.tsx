@@ -1,9 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { ChevronRight, Plus, X } from 'lucide-react';
 import { storage } from '../../lib/storage';
-import { rescheduleTasks } from '../../lib/reschedule';
-import { autoPriority, dueMoment, type Priority } from '../../lib/taskScheduler';
-import { raise } from '../../lib/taskSchedule';
+import { raiseTask, rescheduleTasks } from '../../lib/reschedule';
+import { autoPriority, dueMoment, priorityWhy, type Priority } from '../../lib/taskScheduler';
 import { parseLength, type TaskStep } from '../../lib/taskDetails';
 import { kindOf } from '../../lib/planIt';
 import { asTodoKind, type Todo, type TodoSession } from '../../types';
@@ -159,8 +158,8 @@ export default function TaskDetail({ userId, target, subjects, sessions, guess, 
         ...(priority !== (todo?.priority ?? null) && todo?.rank != null ? { rank: null } : {}),
       };
       await storage.saveTodo(next);
-      if (todo && priority === 'high' && todo.priority !== 'high') raise(todo.id);
-      await rescheduleTasks(userId, 'task-details');
+      if (priority === 'high' && todo?.priority !== 'high') await raiseTask(userId, next.id);
+      else await rescheduleTasks(userId, 'task-details');
       window.dispatchEvent(new Event('soma_todos_changed'));
       close(true);
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not save. Please retry.'); }
@@ -205,9 +204,10 @@ export default function TaskDetail({ userId, target, subjects, sessions, guess, 
         {more && <div className={styles.advanced}>
         <label className={styles.field}><span>Priority</span>
           <select aria-label="Priority" value={priority ?? 'auto'} onChange={e => setPriority(e.target.value === 'auto' ? null : e.target.value as Priority)}>
-            <option value="auto">Automatic{dueAt ? ` (${{ high: 'High', medium: 'Medium', low: 'Low' }[autoPriority({ text: title, kind: todo?.kind, dueDate: `${dueDay}T${dueTime || '23:59'}` })]})` : ''}</option>
+            <option value="auto">Automatic{dueAt ? ` (${{ high: 'High', medium: 'Medium', low: 'Low' }[autoPriority({ text: title, kind: todo?.kind, auto: todo?.auto, dueDate: `${dueDay}T${dueTime || '23:59'}` })]})` : ''}</option>
             <option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option>
           </select>
+          <small className={styles.hint}>{priority === 'high' ? 'Goes as early as it can, unless something else would be late.' : priority ? '' : dueAt ? `Soma goes by ${priorityWhy({ text: title, kind: todo?.kind, auto: todo?.auto, dueDate: `${dueDay}T${dueTime || '23:59'}` })}.` : 'Soma goes by the due date, what it’s worth and your grade.'}</small>
         </label>
 
         <fieldset className={styles.field}>

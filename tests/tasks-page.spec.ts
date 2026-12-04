@@ -641,3 +641,28 @@ test('made high, a task’s next block moves up; what else is planned stays, and
   await page.waitForTimeout(800);
   expect(start('sc')).toBe(was.c);
 });
+
+test('made high, work goes first, but never so that something due is late; undated work comes before other undated work', async ({ page }) => {
+  const state = await setup(page, {
+    todos: [task('lab', 'Lab due today', `${dateOf(0)}T11:00`, { auto_schedule: true, estimated_minutes: 60 }), task('essay', 'Essay later', dateOf(12), { auto_schedule: true, estimated_minutes: 60 }),
+      { ...task('read', 'Reading pages', ''), due_date: null }, { ...task('flowers', 'Get flowers', ''), due_date: null }],
+    todo_sessions: [
+      { id: 'sl', user_id: account.id, todo_id: 'lab', date: dateOf(0), start_time: at(0, '09:30'), end_time: at(0, '10:30'), pinned: false },
+      { id: 'se', user_id: account.id, todo_id: 'essay', date: dateOf(10), start_time: at(10, '10:00'), end_time: at(10, '11:00'), pinned: false },
+      { id: 'sr', user_id: account.id, todo_id: 'read', date: dateOf(0), start_time: at(0, '13:00'), end_time: at(0, '14:00'), pinned: false },
+      { id: 'sf', user_id: account.id, todo_id: 'flowers', date: dateOf(2), start_time: at(2, '15:00'), end_time: at(2, '15:30'), pinned: false },
+    ],
+  });
+  await page.goto('/tasks');
+  await expect(page.getByText('Essay later')).toBeVisible();
+  await page.waitForTimeout(800);
+  const row = (id: string) => state.tables.todo_sessions.find(r => r.id === id)!;
+  const wasEssay = String(row('se').start_time);
+  await page.getByRole('combobox', { name: 'Priority of Essay later' }).selectOption('high');
+  await expect.poll(() => String(row('se').start_time) < wasEssay).toBe(true);
+  await page.waitForTimeout(800);
+  expect(String(row('sl').end_time) <= at(0, '11:00')).toBe(true);
+  await page.getByRole('combobox', { name: 'Priority of Get flowers' }).selectOption('high');
+  await expect.poll(() => String(row('sf').start_time) < String(row('sr').start_time)).toBe(true);
+  expect(String(row('sl').end_time) <= at(0, '11:00')).toBe(true);
+});
