@@ -14,6 +14,7 @@ still needed.
 - Before block_moves_migration.sql runs, `block_moves` and `user_marks` answer 404 (PGRST205). What changed, the plan preview, Catch up and the scheduler asked again on every refresh: dozens of 404s a minute on somastudy.app. Now the first "table not found" marks the table for the page load (`missingTable.ts`) and `moveLog.ts` / `userMarks.ts` stop asking; the browser copies work as before. A reload after the migration asks again.
 - block_moves_migration.sql is safe to run twice (DROP POLICY IF EXISTS) and reloads the API's schema at the end.
 - Guard: tests/missing-table.spec.ts.
+
 ## 2026-12-04 — Visual polish: nothing cut, one dropdown arrow (branch claude/project-thread-70774o)
 
 - Next 7 days as a list (narrow widget): today's grey box reached 6px past its text and was cut by the list's scroll edge. The list now has that room on each side (`DashboardV2.module.css`, container query at the end).
