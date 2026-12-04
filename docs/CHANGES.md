@@ -15,6 +15,13 @@ still needed.
 - block_moves_migration.sql is safe to run twice (DROP POLICY IF EXISTS) and reloads the API's schema at the end.
 - Guard: tests/missing-table.spec.ts.
 
+## 2026-12-04 — Splitting keeps the original; Soma keeps to each day's hours (branch claude/project-thread-2dtgdy)
+
+- Reported after the fix below: Soma picked the right lecture reviews, but "split the physics reading into 13 and 14" still made two new tasks beside "Physics reading: 13, 14", and Friday's plan ran to 8 PM though Friday's hours end at 7.
+- Split (`assistant.ts`, `splitFrom`): the model sent both parts as new blocks. Now a new block whose title is an open entry's with fewer numbers, starting at its first ("Physics reading: 13 …" from "… 13, 14 …", same course) is that entry renamed and moved, so its course, notes, priority and logged time stay; the other parts are new. The card says "Renamed from …".
+- Hours (`aiPlanning.ts`, `studyWindowOn`): `freeTime` and `validateProposal` used only the usual study hours, never Settings → Hours by day, so Soma (and everything else using `freeTime`: Schedule it, loose ends, catch-up, brain dump) placed Friday work up to 11 PM. Each day now uses its own hours (`resolvePrefs().windowFor`, as the task scheduler already did), and a day turned off has none. Soma is told a day's own hours (`days[].h`), and "I can study till 3" stretches those too.
+- Guard: tests/ai-missed-tasks.spec.ts, "two new parts of an open task split it" and "Soma places work inside that day's own study hours" (both fail without the fix).
+
 ## 2026-12-04 — Visual polish: nothing cut, one dropdown arrow (branch claude/project-thread-70774o)
 
 - Next 7 days as a list (narrow widget): today's grey box reached 6px past its text and was cut by the list's scroll edge. The list now has that room on each side (`DashboardV2.module.css`, container query at the end).

@@ -6,7 +6,7 @@
  */
 import { readPlan, savePlanBlock, setTaskStatus, taskBlocks, deletePlanBlock, dateAt, localDate, utcIso, type Snapshot } from '../components/DashboardV2/liveData';
 import type { PlanBlock } from '../components/DashboardV2/PlanEditor';
-import { validateProposal, freeTime, chunkSizes, SOMA_MAX_MINUTES, STATED_MAX_MINUTES } from './aiPlanning';
+import { validateProposal, freeTime, chunkSizes, studyWindowOn, SOMA_MAX_MINUTES, STATED_MAX_MINUTES } from './aiPlanning';
 import { storage } from './storage';
 import { buildCanvasSection, buildDocumentExcerpts } from './aiContext';
 import { daysAround } from './docSearch';
@@ -70,7 +70,7 @@ WRITING THE REPLY: plain text. No markdown — no **bold**, no ##, no tables. Us
 
 DATES: resolve "today", "tomorrow" and weekday names against days, never by guessing. An end earlier than the start means it ends the next day ("23:30" to "01:00" is 90 minutes). Never split one block at midnight into two. A time without am/pm is its next occurrence after now: at 11:40 AM "until 1" is 13:00 today; at 11 PM "until 1" is 01:00 tonight. Slots in free can also run past midnight. Only describe plan entries whose date matches the day asked about. Dates in CONTEXT written with a weekday ("Thu 2026-10-01") already have the right one: say that weekday, never work one out; for any other date, take the weekday from days or leave it out. Every "date" you send is YYYY-MM-DD only. New work goes on today unless the student's latest message names another day (then send that day as "date") or asks for it off today ("another day", "not today": leave "date" out and the app picks); a day from an earlier message or your own earlier reply doesn't carry over, and neither does the sel day. When it doesn't all fit today, plan it anyway and don't ask whether to move other blocks: the app makes room by moving blocks whose time the student didn't set, says so on the cards, and asks only about what still doesn't fit. Never move it to another day on your own. weeks gives this week and last week (Monday to Sunday): "last week's homework" is the work assigned for last week (in a guide that lists work by lecture date, the one whose lectures fall in weeks.last), not the work the student happened to do last week. Take every date and week from now, days and weeks, never from memory. When CONTEXT has lateNight, it is after midnight and the student hasn't slept yet: follow it, so their next day is today's date, not the one after. A message that starts "[Sent <date> <time>, an earlier day]" was written that day: its "today", "tonight" and "now" meant that day, and what was planned then is in the past now. Answer about now, and look in plan and lastWeek for what happened since. Something due before now's date was due already, never "due soon" or "tomorrow": say it was due and when.
 
-STUDY HOURS: free only covers the student's study hours (studyHours). studyHours "off" means the student turned them off: work can go at any hour, and free runs through the night. Then never set studyUntil. When the student says they can go later this time ("I can study till 3"), set "studyUntil" to that time: this reply may then use time up to it, beyond free, still avoiding their blocks. Say it's for tonight only and that Settings → Scheduling changes it for good. Never set it on your own.
+STUDY HOURS: free only covers the student's study hours: studyHours, or a day's own hours where days gives "h" ("off" means no study that day). studyHours "off" means the student turned them off: work can go at any hour, and free runs through the night. Then never set studyUntil. When the student says they can go later this time ("I can study till 3"), set "studyUntil" to that time: this reply may then use time up to it, beyond free, still avoiding their blocks. Say it's for tonight only and that Settings → Scheduling changes it for good. Never set it on your own.
 
 PROPOSING BLOCKS: one block per task, as many as the plan needs; plan everything the student asked for in one reply, never part of it. You say what and how long (its whole length in minutes, from ESTIMATING); the app picks the clock time (and the day, unless the student named one) and writes the reason on each card. Give only what the student said:
 - "date": a day the student named for that work ("tomorrow", "Thursday"), or one day per session when spreading work over days (EXAM PREP, a week plan). Otherwise leave it out: the app uses today, or the first day with room before it's due.
@@ -481,7 +481,8 @@ export async function askSoma(opts: {
     timeFormat: getTimeFormat() === '24h' ? '24-hour' : '12-hour',
     studyHours: settings.studyWindow.off ? 'off' : `${settings.studyWindow.start}–${settings.studyWindow.end}`,
     smallestPiece: `${chunkSizes(settings).min} min`,
-    days: calendar.map(c => ({ d: c.date, w: c.weekday, ...(c.offset === day ? { sel: true } : {}) })),
+    // A day with its own study hours (Settings → Hours by day) says so.
+    days: calendar.map(c => { const w = settings.studyWindow.off ? undefined : studyWindowOn(settings, dateAt(origin, c.offset)); const own = w === null ? 'off' : w && (w[0] !== windowOf(settings.studyWindow)[0] || w[1] !== windowOf(settings.studyWindow)[1]) ? `${clockOf(w[0])}–${clockOf(w[1])}` : undefined; return { d: c.date, w: c.weekday, ...(own ? { h: own } : {}), ...(c.offset === day ? { sel: true } : {}) }; }),
     subjects: fresh.subjects.filter(s => !s.archived).map(s => s.name),
     // Grouped by date, with what's always the same left out: a hello cost
     // 12,000 tokens of plan, most of it repeated dates, "Google Calendar ·
@@ -603,7 +604,9 @@ export async function askSoma(opts: {
     // "I can study till 3": this reply may use later hours. Only ever stretches the window.
     const until = typeof result.studyUntil === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(result.studyUntil) ? result.studyUntil : '';
     const stretched = until && !settings.studyWindow.off && windowOf({ ...settings.studyWindow, end: until })[1] > windowOf(settings.studyWindow)[1];
-    const hours = stretched ? { ...settings, studyWindow: { ...settings.studyWindow, end: until } } : settings;
+    // A day with its own hours (Hours by day) stretches too, never shrinks.
+    const stretchDays = (days?: Partial<Record<string, { start: string; end: string; off?: boolean }>>) => days && Object.fromEntries(Object.entries(days).map(([k, w]) => [k, w && !w.off && windowOf({ ...w, end: until })[1] > windowOf(w)[1] ? { ...w, end: until } : w]));
+    const hours = stretched ? { ...settings, studyWindow: { ...settings.studyWindow, end: until }, ...(settings.schedule ? { schedule: { ...settings.schedule, days: stretchDays(settings.schedule.days) } } : {}) } : settings;
     // Late at night the model dates "1:15 AM" today, a time that has already
     // passed; it means the coming night. Such starts move to tomorrow.
     const nowMinute = nowDate.getHours() * 60 + nowDate.getMinutes();
@@ -781,6 +784,8 @@ export async function askSoma(opts: {
     // where things will be after the moves. Every targeted block is lifted out of
     // the working plan; one whose change fails is put back.
     const lifted = new Set(changes.map(targetOf).filter(Boolean).map(b => b!.id).filter(id => !stuck.has(id)));
+    /** Entries a part of a split already took over in this reply. */
+    const splitTaken = new Set<string | number>();
     const heldCards = proposals.filter(b => held.has(b.id) && b.time).flatMap((b): PlanBlock[] => [{ ...b, id: `held:${b.id}` }, ...(b.extra ?? []).map((x, i) => ({ ...b, id: `held:${b.id}:part${i}`, day: x.day, time: x.time }))]);
     let working: Snapshot = { ...fresh, blocks: [...fresh.blocks.filter(b => !lifted.has(b.id)), ...heldCards], sessions: fresh.sessions.filter(sn => !fresh.blocks.some(b => lifted.has(b.id) && b.sessionId === sn.id)) };
     /** Take a block out of the working plan: a sequence moves it even when no change named it. */
@@ -919,8 +924,9 @@ export async function askSoma(opts: {
         later.length && (o.hard === undefined || Math.floor(o.hard / 1440) > offset) ? `use later ${wd} time: ${later.join(', ')}` : '',
         whole ? `put it in the first open ${length}-minute slot, ${whole}` : '',
       ].filter(Boolean);
-      const pastHours = !hours.studyWindow.off && (lo >= windowOf(hours.studyWindow)[1] || (hi !== Infinity && hi > windowOf(hours.studyWindow)[1]));
-      const why = pastHours ? ` (that's past your study hours, which end at ${formatClock(hours.studyWindow.end)}; give exact times like "until 12:30 am" to go past them)` : gaps.length ? '' : ' (nothing is free then)';
+      const dayHours = studyWindowOn(hours, dateAt(origin, offset));
+      const pastHours = !hours.studyWindow.off && (!dayHours || lo >= dayHours[1] || (hi !== Infinity && hi > dayHours[1]));
+      const why = pastHours ? (dayHours ? ` (that's past your study hours, which end at ${formatClock(clockOf(dayHours[1]))} that day; give exact times like "until 12:30 am" to go past them)` : ' (that day is off in your study hours)') : gaps.length ? '' : ' (nothing is free then)';
       return `there isn't ${length} min open${keepWhole ? ' in one piece' : ''} on ${wd}${bounds}${why}. ${options.length ? `I could ${options.join(', or ')}. Which do you want?` : o.hard !== undefined ? "I don't see another opening before it's needed; want it shorter, or should it run later?" : 'Nothing is free this week either; want to stay up later or pick another day?'}`;
     };
     // The reason on a card whose time Soma picked, in plain words (2026-11-30).
@@ -1617,6 +1623,22 @@ export async function askSoma(opts: {
       // leaves one card instead of a delete and a copy.
       const removal = existing ? undefined : proposed.find(x => x.changeKind === 'remove' && x.subject.toLowerCase() === (p.subject as string).trim().toLowerCase() && (padded(x.title).includes(padded(title)) || padded(title).includes(padded(x.title))));
       if (removal) { proposed.splice(proposed.indexOf(removal), 1); existing = fresh.blocks.find(b => b.id === removal.replaces); }
+      // A part of an open entry ("Physics reading: 13 Special Relativity" from
+      // "Physics reading: 13, 14 Special Relativity"): the student asked to
+      // split it. The part with its first number is the original, renamed, so
+      // its course, notes, priority and logged time stay; the others are new.
+      // Before 2026-12-04 the parts were both new and the original stayed.
+      const splitFrom = existing ? undefined : (() => {
+        const mine = [...numbers(title)].map(Number);
+        if (!mine.length) return undefined;
+        const bare = (x: string) => padded(x.replace(/\d+(?:\.\d+)?/g, ' '));
+        return [...working.blocks.filter(b => b.day >= 0), ...tasks].find(b => {
+          if ((b.external && !b.manual) || b.state === 'Completed' || lifted.has(b.id) || splitTaken.has(b.id) || b.subject.toLowerCase() !== (p.subject as string).trim().toLowerCase() || bare(b.title) !== bare(title)) return false;
+          const theirs = [...numbers(b.title)].map(Number);
+          return theirs.length > mine.length && mine.every(n => theirs.includes(n)) && Math.min(...mine) === Math.min(...theirs);
+        });
+      })();
+      if (splitFrom) { existing = splitFrom; splitTaken.add(splitFrom.id); }
       if (!existing && [...fresh.blocks, ...tasks].some(b => sameTask(b) || sameWork(b))) { folded.push(`"${title}" is already being changed in this reply; the duplicate was dropped`); return; }
       const cover = coverFor(p.covers, title, existing?.todoId);
       const coverIds = cover.coverIds ?? (existing ? coversOf(existing) : undefined);
@@ -1635,9 +1657,9 @@ export async function askSoma(opts: {
       }
       if (existing) {
         const time = timed ? `${p.start}–${p.end}` : '';
-        if (time === existing.time) { room?.restore?.(); folded.push(`"${title}" is already in the plan${time ? ` at ${formatClockRange(time)}` : ' and unscheduled'}; nothing to add`); return; }
+        if (time === existing.time && !splitFrom) { room?.restore?.(); folded.push(`"${title}" is already in the plan${time ? ` at ${formatClockRange(time)}` : ' and unscheduled'}; nothing to add`); return; }
         const was = existing.time ? formatClockRange(existing.time) : 'unscheduled';
-        const moved: PlanBlock = { ...existing, id: `change:${crypto.randomUUID()}`, state: 'Proposal', time, minutes: timed ? spanMinutes(p.start as string, p.end as string) : 0, day: blockDay, replaces: existing.id, changeKind: 'move', note: time ? `Moves from ${was}` : `Takes this off the schedule (was ${was})`, ...(explicitTime || time ? { pinned: true } : {}), ...(cover.coverIds ? { coverIds: cover.coverIds } : {}), ...(finishByOf(p) ? { finishBy: finishByOf(p) } : {}) };
+        const moved: PlanBlock = { ...existing, id: `change:${crypto.randomUUID()}`, state: 'Proposal', time, minutes: timed ? spanMinutes(p.start as string, p.end as string) : 0, day: blockDay, replaces: existing.id, changeKind: splitFrom ? 'update' : 'move', ...(splitFrom ? { title } : {}), note: [splitFrom ? `Renamed from "${existing.title}"` : '', time ? `Moves from ${was}` : `Takes this off the schedule (was ${was})`].filter(Boolean).join(' · '), ...(explicitTime || time ? { pinned: true } : {}), ...(cover.coverIds ? { coverIds: cover.coverIds } : {}), ...(finishByOf(p) ? { finishBy: finishByOf(p) } : {}) };
         if (auto) autoPlaced.add(moved.id);
         mayOverlap.set(moved.id, p.overlapOk);
         if (extra) { moved.extra = extra; moved.note = withNote(moved.note, extraNote({ day: blockDay, time, extra })); }
