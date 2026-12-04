@@ -318,3 +318,10 @@
 .bars i:first-child, .priority[data-level='medium'] i:nth-child(2), .priority[data-level='high'] i { background: var(--level); }
 @media (max-width: 640px) { .priority { margin-left: 38px; } .priority + .left { margin-left: 0; } }
 @media (max-width: 640px) { .rowMain { position: relative; } .rowMain .next { flex: 0 0 calc(100% - 46px); margin-left: 46px; } .rowMain .expand { position: absolute; right: 0; top: 10px; } .rowMain .when { margin-left: 0; } }
+
+/* ── 2026-12-04: the length between − and + is a button: press it to type one ── */
+.row .left .typeTime { flex: 1; min-width: 0; width: auto; height: 26px; padding: 0 4px; border: 1px solid transparent; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; font-size: var(--text-sm); font-variant-numeric: tabular-nums; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 1; cursor: text; }
+.row .left button.typeTime:hover:not(:disabled) { background: var(--bg-tertiary); color: var(--text-primary); }
+.row:hover .left .typeTime:disabled, .row .left .typeTime:disabled { opacity: 1; cursor: default; }
+.row .left input.typeTime { border-color: var(--accent); background: var(--bg); color: var(--text-primary); outline: none; }
+.row .left input.typeTime[aria-invalid] { border-color: var(--danger, #d14343); }

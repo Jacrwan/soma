@@ -9,6 +9,13 @@ still needed.
 
 ---
 
+## 2026-12-04 — Type a task's time on the Tasks page (branch claude/project-thread-euu54r)
+
+- The length between − and + is now a button: press it and type one ("45m", "1h30", "1:30", "1.5h", "2 hours"). Enter or clicking away saves; Escape, or something that isn't a length, keeps the old one. A bare number is hours up to 12 or with a decimal, else minutes. The − and + stepper is unchanged.
+- With a due date, the typed time is what's left ("2h left"), so the total becomes work done plus it (still 15 min to 20h). With no due date, it's the length (15 min to 10h), and a scheduled block's end moves with it, as the stepper does. Tasks with steps stay set by their steps.
+- Where: `src/lib/duration.ts` (`parseDuration`), `TypeTime` in `src/components/Tasks/TasksTab.tsx`, `.typeTime` in `TasksTab.module.css`.
+- Guard: tests/tasks-page.spec.ts ("a task's time can be typed…", "typed lengths…").
+
 ## 2026-12-04 — Connecting Google shows your calendar without a hidden step (branch claude/project-thread-4s7m4q)
 
 - Why: the owner connected Google and saw nothing on the Calendar page or dashboard, because no calendar was ticked and the list was folded away. "users wont understand that you have to tick it; maybe dont make it collapse?"
