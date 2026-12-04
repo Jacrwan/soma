@@ -289,6 +289,17 @@ test('Next 7 days: a block opens its panel, + adds to that day, and a drag moves
   await week.getByRole('button', { name: /^Edit: Reading 4.4/ }).dragTo(week.getByRole('button', { name: /^Saturday/ }));
   expect((await saved).postData()).toContain('2026-10-31');
 });
+// 2026-12-04: today's past blocks stay in place in Next 7 days, not folded under "Earlier".
+test('Next 7 days shows today’s past blocks in place, not folded', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const state = await setup(page, { layout: [{ id: 'plan', size: 'xl' }, { id: 'calendar', size: 'full' }] });
+  state.tables.todos.push(todo('qz', 'Quiz review', 0));
+  state.tables.todo_sessions.push(session('s0', 'qz', 0, '07:00', '08:00'));   // over by 9 AM
+  await page.goto('/dashboard');
+  const week = page.locator('[data-widget=calendar]');
+  await expect(week.getByRole('button', { name: /^Edit: Quiz review/ })).toBeVisible();
+  await expect(week.getByRole('button', { name: /^Earlier/ })).toHaveCount(0);
+});
 test('Next 7 days opens a day in Today’s plan; Last 7 days totals the last seven days', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await setup(page, { layout: [{ id: 'plan', size: 'xl' }, { id: 'calendar', size: 'large' }, { id: 'stats', size: 'small' }] });
