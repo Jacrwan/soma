@@ -1034,6 +1034,12 @@ export default function SettingsTab() {
             <div className={styles.prefGrid}>
               {seg('Finish', 'sched-finish', sched.finishEarly, [[0, 'On the due day'], [1, '1 day early'], [2, '2 days early']], v => setSched({ finishEarly: v }))}
               {seg('Start working', 'sched-spread', sched.spread, [['even', 'A few days before'], ['early', 'As soon as there’s time'], ['late', 'As late as safe']], v => setSched({ spread: v }))}
+              <div className={styles.prefRow}>
+                <label className={styles.prefLabel} htmlFor="sched-max">Most study in a day</label>
+                <select id="sched-max" className={styles.prefSelect} value={sched.maxPerDay} onChange={e => setSched({ maxPerDay: Number(e.target.value) })}>
+                  {[0, 120, 180, 240, 300, 360, 480].map(m => <option key={m} value={m}>{m ? `${m / 60} hours` : 'No limit'}</option>)}
+                </select>
+              </div>
               {seg('Schedule imported assignments', 'sched-imported', sched.autoImported, [[true, 'On'], [false, 'Off']], v => setSched({ autoImported: v }))}
             </div>
             <p className={styles.subsectionHint}>

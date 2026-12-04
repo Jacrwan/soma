@@ -322,9 +322,11 @@ export const lastSchedule = () => last;
 export function firstOpen(userId: string, snapshot: Snapshot, origin: Date, minutes: number, due = Infinity, now = new Date()): { start: Date; end: Date } | null {
   const waiting = getProposals(userId).filter(p => p.time).map(p => ({ ...p, external: false }));
   const days = freeTime({ ...snapshot, blocks: [...snapshot.blocks, ...waiting] }, origin, storage.getSomaSettings(), now, 7, 15);
-  const { brk } = resolvePrefs(storage.getSomaSettings());
+  const { brk, maxPerDay } = resolvePrefs(storage.getSomaSettings());
+  // A day at the student's limit is full.
+  const planned = (day: number) => snapshot.blocks.filter(b => b.day === day && !b.external && b.time).reduce((n, b) => n + b.minutes, 0);
   const study = snapshot.blocks.filter(b => !b.external && b.time).map(b => { const [a, z] = rangeOf(b.time); return [b.day * 1440 + a, b.day * 1440 + z]; });
-  for (const [day, { free }] of days.entries()) for (const slot of free) {
+  for (const [day, { free }] of days.entries()) for (const slot of maxPerDay && planned(day) + minutes > maxPerDay ? [] : free) {
     // A break after the study before it, and before the study after.
     const [from, to] = rangeOf(slot), at = day * 1440;
     const a = study.reduce((m, [, z]) => z > at + m - brk && z <= at + m ? z + brk - at : m, from);

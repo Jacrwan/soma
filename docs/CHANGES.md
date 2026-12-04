@@ -12,6 +12,7 @@ still needed.
 ## 2026-12-03 — Add a task, shorter; high priority moves work up (branch simple-task-popup)
 
 - Task details shows Name, Course, Due and How long; priority, work days, steps and sittings are behind Advanced (open when the task uses them).
+- Settings: "Most study in a day" is back, and missed work, moves to the first open time and Catch up keep to it too (before, only the task scheduler).
 - One priority for the scheduler, missed work, Catch up, loose ends and chat (`effectiveRank`). Automatic: due date, kind of work, plus up to four days for share of the grade, a low course grade, a lot of time left and having been missed (`priority.ts`, `priorityContext.ts`; worked out on reading, never saved). The Tasks page and popup say why.
 - Setting High reschedules all that task's blocks as early as they fit, one a day, over less important blocks (`raiseTask`, `first`/`high`, `moveUp`). Not if anything else would lose its time before it's due: then only open time, then nothing. Pinned and started blocks never move. Undated High counts as due in a week, then a month sooner. Only a priority the student sets moves things; automatic ones only decide order.
 - Chat sees priorities on plan and task lines ("high priority", "looks high").

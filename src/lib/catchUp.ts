@@ -259,6 +259,10 @@ export function buildCatchUp(input: CatchUpInput): CatchUpPlan {
   };
 
   const count = Array(DAYS).fill(0);
+  // The student's most study in a day, when they set one: what's planned (not what was missed) plus what this adds.
+  const most = settings.schedule?.maxPerDay ?? 0;
+  const minutesOn = Array.from({ length: DAYS }, (_, d) => snapshot.blocks.filter(b => b.day === d && !b.external && b.time && (d > 0 || b.day * 1440 + startOf(b.time) >= nowAt || (b.actualSeconds ?? 0) > 0)).reduce((n, b) => n + b.minutes, 0));
+  const full = (day: number, length: number) => most > 0 && minutesOn[day] + length > most;
   const planned: (CatchUpItem & { from: Candidate })[] = [], unplaced: CatchUpItem[] = [];
   const strip = ({ dueDay: _d, weight: _w, slipped: _s, prio: _p, covers: _c, ...item }: Candidate): CatchUpItem => item;
   // What fell behind goes back now; work due later only takes open time.
@@ -268,11 +272,11 @@ export function buildCatchUp(input: CatchUpInput): CatchUpPlan {
     const last = c.dueDay !== undefined && c.dueDay >= 0 ? Math.min(DAYS - 1, c.dueDay) : DAYS - 1;
     const fit = (length: number) => {
       for (let day = 0; day <= last; day++) {
-        if (count[day] >= (day === 0 ? todayCap : PER_DAY)) continue;
+        if (count[day] >= (day === 0 ? todayCap : PER_DAY) || full(day, length)) continue;
         const slot = slotsOn(day).find(([a, z]) => z - a >= length);
-        if (slot) { occupy(`cu:${c.key}`, day, slot[0], length); count[day]++; return { day, time: span(slot[0], length) }; }
+        if (slot) { occupy(`cu:${c.key}`, day, slot[0], length); count[day]++; minutesOn[day] += length; return { day, time: span(slot[0], length) }; }
         const made = urgent(c) ? bump(day, c, length, true) : null;
-        if (made) { count[day]++; return made; }
+        if (made) { count[day]++; minutesOn[day] += length; return made; }
       }
       return null;
     };
