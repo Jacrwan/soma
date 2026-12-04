@@ -9,6 +9,15 @@ still needed.
 
 ---
 
+## 2026-12-04 — Google routes share one server function (branch claude/project-thread-4s7m4q)
+
+- Why: the Vercel plan allows 12 server functions and all 12 were used, which blocked new server work (a mobile app's push notifications or App Store webhook). This frees 3 slots: api/ now has 9 functions.
+- `api/google.ts` serves every Google route, chosen by `?route=`: `connections`, `events`, `callback`, and none for the token refresh as before. The handlers moved unchanged to `api/_googleConnections.ts`, `_googleEvents.ts` and `_googleCallback.ts` (files starting `_` are not functions).
+- vercel.json rewrites keep the old addresses, ahead of the `/api/(.*)` catch-all: `/api/google-calendar-connections`, `/api/google-calendar-events` and `/api/google-calendar-oauth-callback` (still Google's authorized redirect URI). The browser code is unchanged.
+- One config for all: body up to 20 kb (events was 5 kb) and 60 s max duration (events had it; the rest had the default).
+- Guard: tests/google-routes.spec.ts (rewrites, dispatch, function count ≤ 12); tests/calendar-link.spec.ts now imports the callback from its new file.
+- Setup: none. After deploy, check that connecting a Google Calendar still finishes on a Vercel preview.
+
 ## 2026-12-03 — Missed work goes back by itself, across days (branch simple-task-popup)
 
 - One queue by priority (`slide.ts`, `missedGoesNext`): missed work, from today or the last two weeks, takes the earliest time not held by something at least as urgent; what it takes time from slides down, never past its due date. Miss 1, 2, 3 and have 4, 5, 6: 1, 4, 2, 5, 3, 6. At most three a day with no due date (dated work may go over rather than be late), within study hours and "Most study in a day".

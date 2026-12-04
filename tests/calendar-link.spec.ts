@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { isConnectedAppToken } from '../api/_delegated';
 import { isOurCallback, linkGoogleCalendar } from '../api/_googleCalendarLink';
-import callbackModule from '../api/google-calendar-oauth-callback';
+import callbackModule from '../api/_googleCallback';
 
 const callback = ((callbackModule as any).default ?? callbackModule) as (req: any, res: any) => Promise<void>;
 

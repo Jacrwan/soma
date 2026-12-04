@@ -8,6 +8,8 @@
  * "connect"). Nothing here says whose account it is.
  *
  * Its address must be an authorized redirect URI on the Google OAuth client.
+ * Served by api/google.ts (?route=callback) through a vercel.json rewrite, so
+ * the address /api/google-calendar-oauth-callback is unchanged.
  */
 export default async function handler(req: any, res: any): Promise<void> {
   if (req.method !== 'GET') { res.status(405).json({ error: 'Method not allowed' }); return; }
