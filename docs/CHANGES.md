@@ -9,6 +9,17 @@ still needed.
 
 ---
 
+## 2026-12-04 — Next 7 days: day header box even, + centered (branch claude/project-thread-8v1x2w)
+
+- The gray box behind a day's name sat 2px from the left column line and 4px from the right, and its + was 2px low. Now 3px each side, + centered on the box (`.weekName` margin, `.weekAdd` centered with top/bottom + auto margin) in DashboardV2.module.css.
+- Guard: tests/dashboard-widgets.spec.ts, "the day header box has equal gaps to both column lines and a centered +".
+
+## 2026-12-04 — Next 7 days: today's past events stay in place (branch claude/project-thread-8v1x2w)
+
+- Today's column no longer folds what's over under "Earlier". Past events and blocks stay in time order, dimmed (`data-over`); a missed block still says "Not done", and over work still doesn't count in the time left.
+- Where: `WeekGlance` in `src/components/DashboardV2/Widgets.tsx` (fold and `.weekEarlier` styles removed). Today's plan keeps its own "Earlier today" fold.
+- Guard: tests/dashboard-widgets.spec.ts, "Next 7 days shows today's past blocks in place, not folded".
+
 ## 2026-12-03 — Missed work goes back by itself, across days (branch simple-task-popup)
 
 - One queue by priority (`slide.ts`, `missedGoesNext`): missed work, from today or the last two weeks, takes the earliest time not held by something at least as urgent; what it takes time from slides down, never past its due date. Miss 1, 2, 3 and have 4, 5, 6: 1, 4, 2, 5, 3, 6. At most three a day with no due date (dated work may go over rather than be late), within study hours and "Most study in a day".

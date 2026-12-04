@@ -1,6 +1,6 @@
 import { examBlockLabel } from '../../lib/legacyExamBlocks';
 import { useState, type CSSProperties, type DragEvent } from 'react';
-import { CalendarPlus, Check, ChevronRight, Flag, Play, Plus } from 'lucide-react';
+import { CalendarPlus, Check, Flag, Play, Plus } from 'lucide-react';
 import { clockLabel } from './progress';
 import { formatClock, formatClockRange, type TimeFormat } from '../../lib/timeFormat';
 import type { PlanBlock } from './PlanEditor';
@@ -122,7 +122,6 @@ export function WeekGlance({ blocks, due, origin, rangeStart, day, now, timeForm
   onPick: (day: number) => void; onOpen?: (b: PlanBlock) => void; onAdd?: (day: number) => void; onMove?: (b: PlanBlock, day: number) => void; canOpen?: (b: PlanBlock) => boolean;
 }) {
   const [drag, setDrag] = useState<{ id: PlanBlock['id']; over: number | null } | null>(null);
-  const [past, setPast] = useState(false);
   // A phone shows today and tomorrow; the rest open when pressed.
   const [opened, setOpened] = useState<Set<number>>(() => new Set([rangeStart, rangeStart + 1]));
   const days = Array.from({ length: 7 }, (_, k) => rangeStart + k);
@@ -138,10 +137,8 @@ export function WeekGlance({ blocks, due, origin, rangeStart, day, now, timeForm
           const d = dateAt(origin, i);
           const items = shown.filter(b => b.day === i).sort((a, b) => startOf(a) - startOf(b));
           const study = items.filter(b => !b.external && b.state !== 'Proposal');
-          // Today, what is done or over is folded, and no longer counts as ahead.
+          // Today, what is done or over stays in place, dimmed, and no longer counts as ahead.
           const isOver = (b: PlanBlock) => i === 0 && b.state !== 'Proposal' && (b.time ? (span(b.time)?.[1] ?? 1e6) <= nowAt : b.state === 'Completed');
-          const earlier = items.filter(isOver), rest = items.filter(b => !isOver(b));
-          const did = earlier.filter(b => !b.external && b.state === 'Completed').length, missed = earlier.filter(b => !b.external).length - did;
           const left = study.filter(b => b.state !== 'Completed' && !isOver(b)).reduce((n, b) => n + b.minutes, 0);
           const dueHere = due.filter(x => x.day === i).sort((a, b) => a.dueAt.localeCompare(b.dueAt));
           const name = d.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
@@ -159,8 +156,7 @@ export function WeekGlance({ blocks, due, origin, rangeStart, day, now, timeForm
             </div>
             <ul>
               {dueHere.map(x => <li key={`due-${x.id}`} data-soon={i <= 0 || undefined} className={`${styles.weekDue} ${styles[x.color as PlanBlock['color']] ?? ''}`}><Flag size={12} aria-hidden="true"/><span><b>{x.title}</b><small>Due {hhmm(x.dueAt)}</small></span></li>)}
-              {earlier.length > 0 && <li><button type="button" className={styles.weekEarlier} aria-expanded={past} onClick={() => setPast(v => !v)}><ChevronRight size={13} aria-hidden="true"/>Earlier{did || missed ? `: ${[did && `${did} done`, missed && `${missed} incomplete`].filter(Boolean).join(', ')}` : ''}</button></li>}
-              {(past ? items : rest).map(b => {
+              {items.map(b => {
                 const label = b.step ?? examBlockLabel(b), done = b.state === 'Completed', over = isOver(b);
                 const when = b.time ? formatClockRange(b.time, timeFormat) : 'Any time';
                 if (b.external) return <li key={b.id} className={styles.weekEvent} data-over={over || undefined} title={`${label}, ${when}`}><time>{b.time ? formatClock(b.time.split('–')[0], timeFormat) : ''}</time><span>{label.split(' · ')[0]}</span></li>;
