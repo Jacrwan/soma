@@ -13,6 +13,8 @@ still needed.
 
 - Next 7 days as a list (narrow widget): today's grey box reached 6px past its text and was cut by the list's scroll edge. The list now has that room on each side (`DashboardV2.module.css`, container query at the end).
 - Dropdowns drew the browser's own arrow, flush against the right border and slanted on a Mac. Every native one now uses the drawn chevron the filter selects already had (`--chevron-down` in `index.css`), inset 10px: Task details (Course, Priority, steps), the block editor, Past sessions, Customize's size picker, Habits, Brain dump, Settings, Documents' modals, Grades.
+- Customize: each widget's bar covered its top, so a line of text showed cut in half under it. The widget now sits below its bar while customizing (`.customizing .widgetBody`).
+- The chat button sat over the block panel's Save. It steps aside while the panel is open (`SupportChat.module.css`).
 - Guard: tests/visual-polish.spec.ts.
 
 ## 2026-12-03 — Missed work goes back by itself, across days (branch simple-task-popup)

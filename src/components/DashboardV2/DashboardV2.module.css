@@ -937,3 +937,5 @@
 /* Dropdowns: a drawn arrow, inset like the text, not the browser's own. */
 .page :is(.editor,.earlier) select{appearance:none;background-image:var(--chevron-down);background-repeat:no-repeat;background-position:right 10px center;padding-right:30px}
 .page .widgetBar select{appearance:none;background-image:var(--chevron-down);background-repeat:no-repeat;background-position:right 7px center;padding-right:24px}
+/* Customize: the widget sits below its bar, so no line of it shows cut in half under the bar. */
+.customizing .widgetBody{padding-top:42px}

@@ -65,3 +65,19 @@ test('Task details: every dropdown draws its own arrow, inset from the edge', as
   }
   expect(await dialog.locator('select').count()).toBeGreaterThanOrEqual(2);
 });
+
+test.describe('the block panel', () => {
+test.use({ storageState: { cookies: [], origins: [{ origin: 'http://127.0.0.1:5179', localStorage: [{ name: 'soma_updates_off', value: '1' }] }] } });
+test('the chat button steps aside while the block panel is open, so it never sits over Save', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await setup(page, { dashboardLayout: [{ id: 'plan', size: 'xl' }, { id: 'calendar', size: 'full' }] });
+  await page.goto('/dashboard');
+  const chat = page.getByRole('button', { name: /^Message/ });
+  await expect(chat).toBeVisible();
+  await page.locator('[data-widget=calendar]').getByRole('button', { name: /^Edit: Essay draft/ }).click();
+  await expect(page.getByRole('region', { name: 'Block editor' })).toBeVisible();
+  await expect(chat).toBeHidden();
+  await page.getByRole('button', { name: 'Close block editor' }).click();
+  await expect(chat).toBeVisible();
+});
+});
