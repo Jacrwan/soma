@@ -2,8 +2,17 @@
 import { isConnectedAppToken } from './_delegated';
 import { createClient } from '@supabase/supabase-js';
 import { refreshGoogleToken } from './_googleAuth';
+import connectionsHandler from './_googleConnections';
+import eventsHandler from './_googleEvents';
+import callbackHandler from './_googleCallback';
 
-export const config = { api: { bodyParser: { sizeLimit: '20kb' } } };
+// One function serves every Google route: the Vercel plan is capped at 12
+// server functions. vercel.json rewrites keep the old addresses and add
+// ?route=…; a request with no route is the token refresh below.
+//   /api/google-calendar-connections  -> ?route=connections
+//   /api/google-calendar-events       -> ?route=events
+//   /api/google-calendar-oauth-callback -> ?route=callback (Google's redirect URI)
+export const config = { api: { bodyParser: { sizeLimit: '20kb' } }, maxDuration: 60 };
 
 const ALLOWED_ORIGINS = [
   'https://somastudy.app',
@@ -22,9 +31,17 @@ function applyCors(req: any, res: any): boolean {
   return false;
 }
 
-// ── Main handler ──────────────────────────────────────────────────────────────
+export default function handler(req: any, res: any) {
+  const route = req.query?.route;
+  if (route === 'connections') return connectionsHandler(req, res);
+  if (route === 'events') return eventsHandler(req, res);
+  if (route === 'callback') return callbackHandler(req, res);
+  return refreshHandler(req, res);
+}
 
-export default async function handler(req: any, res: any) {
+// ── Refresh the sign-in Google token ──────────────────────────────────────────
+
+async function refreshHandler(req: any, res: any) {
   if (applyCors(req, res)) return;
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 

@@ -9,6 +9,24 @@ still needed.
 
 ---
 
+## 2026-12-04 — Connecting Google shows your calendar without a hidden step (branch claude/project-thread-4s7m4q)
+
+- Why: the owner connected Google and saw nothing on the Calendar page or dashboard, because no calendar was ticked and the list was folded away. "users wont understand that you have to tick it; maybe dont make it collapse?"
+- Back from connecting, Settings opens on Integrations and ticks the account's primary calendar if it has none ticked (as onboarding already does). Only right after connecting, so a student who unticks everything later is not overridden.
+- Each account's calendars are always listed, no fold, with "Tick the calendars Soma should show on your calendar and dashboard."
+- Calendar page: an account connected with nothing ticked shows "Choose Google calendars" (to Settings → Integrations), not "Connect Google Calendar" (which sent them through Google again). "Manage calendars" opens Integrations too. `?section=integrations` opens that section.
+- Where: `src/components/Settings/SettingsTab.tsx` (`selectPrimaryIfNone`), `SettingsTab.module.css`, `src/components/Calendar/CalendarTab.tsx`.
+- Guard: tests/calendar-link.spec.ts › "just after connecting, Settings opens on Integrations and ticks the primary calendar", "an account's calendars are listed without opening it…", "connected with nothing ticked, the Calendar page sends the student to pick…".
+
+## 2026-12-04 — Google routes share one server function (branch claude/project-thread-4s7m4q)
+
+- Why: the Vercel plan allows 12 server functions and all 12 were used, which blocked new server work (a mobile app's push notifications or App Store webhook). This frees 3 slots: api/ now has 9 functions.
+- `api/google.ts` serves every Google route, chosen by `?route=`: `connections`, `events`, `callback`, and none for the token refresh as before. The handlers moved unchanged to `api/_googleConnections.ts`, `_googleEvents.ts` and `_googleCallback.ts` (files starting `_` are not functions).
+- vercel.json rewrites keep the old addresses, ahead of the `/api/(.*)` catch-all: `/api/google-calendar-connections`, `/api/google-calendar-events` and `/api/google-calendar-oauth-callback` (still Google's authorized redirect URI). The browser code is unchanged.
+- One config for all: body up to 20 kb (events was 5 kb) and 60 s max duration (events had it; the rest had the default).
+- Guard: tests/google-routes.spec.ts (rewrites, dispatch, function count ≤ 12); tests/calendar-link.spec.ts now imports the callback from its new file.
+- Setup: none. After deploy, check that connecting a Google Calendar still finishes on a Vercel preview.
+
 ## 2026-12-04 — Proposal buttons side by side (branch claude/project-thread-9za28j)
 
 - On a proposed block in today's plan, Accept, Keep both and Dismiss sit in one row, centred in the card, instead of stacking. On a narrow card the row drops below the title rather than stacking (`DashboardV2.module.css`, `.block.proposal > .actions`).

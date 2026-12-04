@@ -944,6 +944,12 @@ export default function CalendarTab({ selectedDate, onSelectDate, onOpenDay }: C
             onClick={() => toggleFilter('gcal')}
             aria-pressed={filters.gcal}
           >{filters.gcal ? <Check size={13} strokeWidth={2}/> : <Plus size={13} strokeWidth={2}/>}Google Calendar</button>
+        ) : connections.length > 0 ? (
+          // Connected, but no calendar ticked yet: send them to pick, not through Google again.
+          <button
+            className={`${styles.filterPill} ${styles.filterPillConnect}`}
+            onClick={() => navigate('/settings?section=integrations')}
+          ><Plus size={13} strokeWidth={2}/>Choose Google calendars</button>
         ) : (
           <button
             className={`${styles.filterPill} ${styles.filterPillConnect}`}
@@ -961,7 +967,7 @@ export default function CalendarTab({ selectedDate, onSelectDate, onOpenDay }: C
           aria-pressed={filters.soma}
         >{filters.soma ? <Check size={13} strokeWidth={2}/> : <Plus size={13} strokeWidth={2}/>}Soma</button>
         {isConnected && (
-          <button className={styles.disconnectBtn} onClick={() => navigate('/settings')}>Manage calendars</button>
+          <button className={styles.disconnectBtn} onClick={() => navigate('/settings?section=integrations')}>Manage calendars</button>
         )}
         {/* A calendar's own grid is real structure and useful straight away, so
             it is not replaced by a skeleton. Drawing placeholder blocks at
