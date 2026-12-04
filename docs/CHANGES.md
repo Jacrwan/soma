@@ -9,6 +9,11 @@ still needed.
 
 ---
 
+## 2026-12-04 — Next 7 days: day header box even, + centered (branch claude/project-thread-8v1x2w)
+
+- The gray box behind a day's name sat 2px from the left column line and 4px from the right, and its + was 2px low. Now 3px each side, + centered on the box (`.weekName` margin, `.weekAdd` centered with top/bottom + auto margin) in DashboardV2.module.css.
+- Guard: tests/dashboard-widgets.spec.ts, "the day header box has equal gaps to both column lines and a centered +".
+
 ## 2026-12-04 — Next 7 days: today's past events stay in place (branch claude/project-thread-8v1x2w)
 
 - Today's column no longer folds what's over under "Earlier". Past events and blocks stay in time order, dimmed (`data-over`); a missed block still says "Not done", and over work still doesn't count in the time left.

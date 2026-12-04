@@ -898,9 +898,9 @@
 .widgetBody :is(*)[data-scrolling]{scrollbar-color:color-mix(in oklch,var(--text-muted),transparent 50%) transparent}
 .weekDays{scrollbar-gutter:auto}
 /* The week's day: one box to the plus. */
-.page .weekName{margin:0 -4px 0 -6px;padding-right:8px}
+.page .weekName{margin:0 -5px;padding-right:8px}
 .page .weekName small{margin-left:auto}
-.page .weekAdd{right:0;top:6px;background:none}
+.page .weekAdd{right:-1px;top:0;bottom:8px;margin:auto 0;background:none}
 @media(hover:hover){.weekDay:hover .weekHead:has(.weekAdd) .weekName small{visibility:hidden}}
 /* Picked up: the tilt it has when it's carried. */
 .page button.weekStudy{transition:background 120ms,transform .22s cubic-bezier(.16,1,.3,1),box-shadow .22s}
