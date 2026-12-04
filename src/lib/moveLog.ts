@@ -9,6 +9,7 @@
  */
 import { supabase } from './supabase';
 import { alreadyLogged, blockKey } from './moveNeeds';
+import { noteMissing, tableMissing } from './missingTable';
 
 export type MoveTrigger = 'scheduler' | 'calendar' | 'reclaim' | 'overrun' | 'catch-up' | 'hours' | 'chat' | 'drag' | 'connector';
 export type MoveEntry = {
@@ -64,19 +65,23 @@ export async function logMoves(userId: string, entries: Omit<MoveEntry, 'id' | '
   const full = entries.map(e => ({ ...e, id: crypto.randomUUID(), at }));
   writeLocal(userId, [...full.reverse(), ...readLocal(userId)]);
   window.dispatchEvent(new Event(MOVES_CHANGED));
+  if (tableMissing('block_moves')) return;
   try {
     const { error } = await supabase.from('block_moves').insert(full.map(e => rowOf(userId, e)));
-    if (error) console.warn('What changed is kept in this browser only until block_moves_migration.sql runs:', error.message);
+    if (error && noteMissing('block_moves', error)) console.warn('What changed is kept in this browser only until block_moves_migration.sql runs:', error.message);
+    else if (error) console.warn('What changed could not be saved to your account:', error.message);
   } catch { /* kept in this browser */ }
 }
 
 /** The last two weeks, newest first: the account's copy when it can be read, else this browser's. */
 export async function listMoves(userId: string): Promise<MoveEntry[]> {
   const local = readLocal(userId);
+  if (tableMissing('block_moves')) return local;
   try {
     const since = new Date(Date.now() - KEEP_DAYS * 86_400_000).toISOString();
     const { data, error } = await supabase.from('block_moves').select('*').eq('user_id', userId).gte('created_at', since).order('created_at', { ascending: false }).limit(KEEP_MAX);
-    if (error || !Array.isArray(data)) return local;
+    if (error) { if (noteMissing('block_moves', error)) console.warn('What changed is kept in this browser only until block_moves_migration.sql runs:', error.message); return local; }
+    if (!Array.isArray(data)) return local;
     const remote = data.map(r => entryOf(r as Record<string, unknown>));
     // Anything this browser logged that didn't reach the account yet.
     const ids = new Set(remote.map(e => e.id));
@@ -86,7 +91,12 @@ export async function listMoves(userId: string): Promise<MoveEntry[]> {
 
 export async function setMoveStatus(userId: string, id: string, status: MoveEntry['status']) {
   writeLocal(userId, readLocal(userId).map(e => e.id === id ? { ...e, status } : e));
-  try { await supabase.from('block_moves').update({ status }).eq('id', id).eq('user_id', userId); } catch { /* this browser has it */ }
+  if (!tableMissing('block_moves')) {
+    try {
+      const { error } = await supabase.from('block_moves').update({ status }).eq('id', id).eq('user_id', userId);
+      noteMissing('block_moves', error);
+    } catch { /* this browser has it */ }
+  }
   // After the account's copy has it: lists read that first, and showed the old status.
   window.dispatchEvent(new Event(MOVES_CHANGED));
 }

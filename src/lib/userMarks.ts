@@ -9,6 +9,7 @@
 import { supabase } from './supabase';
 import { MARK_CHANGED, mergePinned } from './pinnedBlocks';
 import { mergeSkipped } from './skippedEvents';
+import { noteMissing, tableMissing } from './missingTable';
 
 type Change = { userId: string; kind: 'skip' | 'pin'; add: string[]; remove: string[] };
 const dateIn = (key: string) => /@(\d{4}-\d{2}-\d{2})/.exec(key)?.[1];
@@ -22,19 +23,21 @@ export function watchMarks() {
 }
 
 async function save(c: Change) {
-  if (!c?.userId) return;
+  if (!c?.userId || tableMissing('user_marks')) return;
   try {
     const rows = c.add.filter(dateIn).map(key => ({ user_id: c.userId, kind: c.kind, key, on_date: dateIn(key)! }));
-    if (rows.length) await supabase.from('user_marks').upsert(rows, { onConflict: 'user_id,kind,key' });
-    if (c.remove.length) await supabase.from('user_marks').delete().eq('user_id', c.userId).eq('kind', c.kind).in('key', c.remove);
+    if (rows.length && noteMissing('user_marks', (await supabase.from('user_marks').upsert(rows, { onConflict: 'user_id,kind,key' })).error)) return;
+    if (c.remove.length) noteMissing('user_marks', (await supabase.from('user_marks').delete().eq('user_id', c.userId).eq('kind', c.kind).in('key', c.remove)).error);
   } catch { /* the browser copy still has it */ }
 }
 
 /** Read the account's skips and pins into this browser. */
 export async function pullMarks(userId: string): Promise<void> {
+  if (tableMissing('user_marks')) return;
   try {
     const { data, error } = await supabase.from('user_marks').select('kind,key').eq('user_id', userId).gte('on_date', today());
-    if (error || !Array.isArray(data)) return;
+    if (error) { noteMissing('user_marks', error); return; }
+    if (!Array.isArray(data)) return;
     const rows = data as { kind: string; key: string }[];
     mergeSkipped(userId, rows.filter(r => r.kind === 'skip').map(r => r.key));
     mergePinned(userId, rows.filter(r => r.kind === 'pin').map(r => r.key));

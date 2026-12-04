@@ -9,6 +9,12 @@ still needed.
 
 ---
 
+## 2026-12-04 — A missing table is asked for once per page load (branch claude/project-thread-xxbkwb)
+
+- Before block_moves_migration.sql runs, `block_moves` and `user_marks` answer 404 (PGRST205). What changed, the plan preview, Catch up and the scheduler asked again on every refresh: dozens of 404s a minute on somastudy.app. Now the first "table not found" marks the table for the page load (`missingTable.ts`) and `moveLog.ts` / `userMarks.ts` stop asking; the browser copies work as before. A reload after the migration asks again.
+- block_moves_migration.sql is safe to run twice (DROP POLICY IF EXISTS) and reloads the API's schema at the end.
+- Guard: tests/missing-table.spec.ts.
+
 ## 2026-12-04 — Splitting keeps the original; Soma keeps to each day's hours (branch claude/project-thread-2dtgdy)
 
 - Reported after the fix below: Soma picked the right lecture reviews, but "split the physics reading into 13 and 14" still made two new tasks beside "Physics reading: 13, 14", and Friday's plan ran to 8 PM though Friday's hours end at 7.
