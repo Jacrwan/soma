@@ -9,6 +9,11 @@ still needed.
 
 ---
 
+## 2026-12-04 — Proposal buttons side by side (branch claude/project-thread-9za28j)
+
+- On a proposed block in today's plan, Accept, Keep both and Dismiss sit in one row, centred in the card, instead of stacking. On a narrow card the row drops below the title rather than stacking (`DashboardV2.module.css`, `.block.proposal > .actions`).
+- Guard: tests/proposal-buttons.spec.ts (1280, 1050 and 700 px).
+
 ## 2026-12-04 — Next 7 days: day header box even, + centered (branch claude/project-thread-8v1x2w)
 
 - The gray box behind a day's name sat 2px from the left column line and 4px from the right, and its + was 2px low. Now 3px each side, + centered on the box (`.weekName` margin, `.weekAdd` centered with top/bottom + auto margin) in DashboardV2.module.css.

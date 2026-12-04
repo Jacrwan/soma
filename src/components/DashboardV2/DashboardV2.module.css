@@ -924,3 +924,10 @@
 @container(min-width:300px){.row.cell .rowBody{align-self:center}.row.cell .rowDot{align-self:center;margin:0}}
 @container(min-width:300px){.row.cell:has(.dueWords,.movedNote) .rowDot{align-self:flex-start;margin-top:7px}.row.cell:has(.dueWords,.movedNote) .rowBody{align-self:flex-start}}
 @container(min-width:300px){.row.cell[data-next]{align-items:center}}
+
+/* Proposal blocks: Accept and Dismiss side by side, centred in the row (2026-12-04).
+   On a narrow card the buttons drop below the title as a row, never stacked. */
+.block.proposal > .actions{max-width:none;flex-wrap:nowrap;align-items:center;align-self:center;flex-shrink:0}
+.block.proposal{flex-wrap:wrap}
+.block.proposal > .blockBody{min-width:160px}
+.block.proposal > .actions{margin-left:auto}
