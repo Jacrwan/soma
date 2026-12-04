@@ -464,3 +464,6 @@
 .calendarHint {
   min-height: calc(2 * 1.5em);
 }
+
+/* Dropdowns: a drawn arrow (2026-12-04). */
+.dialog .field select { appearance: none; background-image: var(--chevron-down); background-repeat: no-repeat; background-position: right 10px center; padding-right: 30px; }

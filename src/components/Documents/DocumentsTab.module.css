@@ -218,3 +218,6 @@
   .fileRow > button:last-child { grid-column: 3; grid-row: 1; }
   .fileRow > button:nth-last-child(2):not(.fileName) { grid-column: 1 / 3; grid-row: 3; justify-self: start; }
 }
+
+/* Dropdowns: a drawn arrow (2026-12-04). */
+.modalSelect { appearance: none; background-image: var(--chevron-down); background-repeat: no-repeat; background-position: right 10px center; padding-right: 30px; }

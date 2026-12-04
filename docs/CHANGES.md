@@ -9,6 +9,12 @@ still needed.
 
 ---
 
+## 2026-12-04 — Visual polish: nothing cut, one dropdown arrow (branch claude/project-thread-70774o)
+
+- Next 7 days as a list (narrow widget): today's grey box reached 6px past its text and was cut by the list's scroll edge. The list now has that room on each side (`DashboardV2.module.css`, container query at the end).
+- Dropdowns drew the browser's own arrow, flush against the right border and slanted on a Mac. Every native one now uses the drawn chevron the filter selects already had (`--chevron-down` in `index.css`), inset 10px: Task details (Course, Priority, steps), the block editor, Past sessions, Customize's size picker, Habits, Brain dump, Settings, Documents' modals, Grades.
+- Guard: tests/visual-polish.spec.ts.
+
 ## 2026-12-03 — Missed work goes back by itself, across days (branch simple-task-popup)
 
 - One queue by priority (`slide.ts`, `missedGoesNext`): missed work, from today or the last two weeks, takes the earliest time not held by something at least as urgent; what it takes time from slides down, never past its due date. Miss 1, 2, 3 and have 4, 5, 6: 1, 4, 2, 5, 3, 6. At most three a day with no due date (dated work may go over rather than be late), within study hours and "Most study in a day".

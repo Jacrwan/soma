@@ -1183,3 +1183,7 @@
 .section > .archivedEmpty + *, .section > p + .prefRow { margin-top: 12px; }
 .profileBlock > div:has(> .restoreBtn:last-child) { justify-content: space-between; }
 .profileName { font-weight: 500; }
+
+/* Dropdowns: a drawn arrow (2026-12-04). */
+.prefSelect,
+.siteImportCourse select { appearance: none; background-image: var(--chevron-down); background-repeat: no-repeat; background-position: right 10px center; padding-right: 30px; }

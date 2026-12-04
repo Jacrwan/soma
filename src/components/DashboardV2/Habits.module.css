@@ -35,3 +35,6 @@
 .habits .today.on:hover:not(:disabled) { background: var(--accent-fill); }
 .habits .add button { min-height: 0; border: 0; }
 .habits .add button:hover:not(:disabled) { background: var(--accent-fill); opacity: .88; }
+
+/* Dropdowns: a drawn arrow (2026-12-04). */
+.add select { appearance: none; background-image: var(--chevron-down); background-repeat: no-repeat; background-position: right 8px center; padding-right: 26px; }
