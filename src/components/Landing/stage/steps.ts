@@ -91,8 +91,8 @@ const FIRST = 'Pre-lab quiz 7', QUIZ = row('Psych Quizlet: Ch. 9'), PIN = '[aria
 const GOOGLE = '[class*="connectBtn"]', CALENDARS = '[class*="gcalCalendarPicker"]', SITE = '[aria-label="Course website address"]', READ = '[class*="siteImport"] [class*="restoreBtn"]', KEEP = '[class*="siteImportResults"] [class*="courseActions"] [class*="restoreBtn"]', ADDED = '[class*="importReceipt"]';
 const task = (name: string) => `[aria-label="Details: ${name}"]`, scheduleOf = (name: string) => `*:has(> ${task(name)}) [class*="_link_"], li:has(${task(name)}) [class*="_link_"]`;
 const A5 = 'Assignment 5: Graphs', LAB = 'Lab 11: Heaps';
-const DONE = `[aria-label="It’s done: ${FIRST}"]`, NEXT = '[aria-label="Next loose end"]', CATCH = '[aria-label^="Catch up on"]', ADD = '[class*="_primary_"]';
-const ASK = 'textarea', SEND = '[aria-label="Send to Soma"]', ACCEPT = '[class*="_proposal_"] [class*="_actions_"] > button:first-child', SLIPPED = '[class*="_card_"] [class*="_lead_"]', ALL = '[class*="acceptAll"]', SOMA = { x: 0.82, y: 0.82 };
+const DONE = `[aria-label="It’s done: ${FIRST}"]`, NEXT = '[aria-label="Next loose end"]', MOVE = '[class*="looseSuggest"]';
+const ASK = 'textarea', SEND = '[aria-label="Send to Soma"]', ACCEPT = '[class*="_proposal_"] [class*="_actions_"] > button:first-child', ALL = '[class*="acceptAll"]', SOMA = { x: 0.82, y: 0.82 };
 export const CLIPS: Step[] = [
   clip('build', {
     ms: 16000,
@@ -115,13 +115,13 @@ export const CLIPS: Step[] = [
     phone: { scenes: [[0, 'home']], press: [], scroll: [[0, 0], [0.2, row('Calc III written')], [1, row('Alberts')]], cursor: [[0, { x: 0.7, y: 0.6 }], [0.25, edit('Calc III written')], [0.5, edit('Orgo mechanisms')], [0.9, edit('Alberts')]], over: [{ on: edit('Calc III written'), from: 0.2, to: 0.36 }, { on: edit('Orgo mechanisms'), from: 0.44, to: 0.62 }] },
   }),
   clip('left', {
-    ms: 12500,
-    scenes: [[0, 'fold'], [0.18, 'loose'], [0.38, 'looseB'], [0.52, 'looseC'], [0.66, 'catch'], [0.84, 'caught']],
-    look: [[0, { zoom: 1 }], [0.13, { at: { x: PLAN, y: 0.38 }, zoom: 1.75 }], [0.65, { at: { x: PLAN, y: 0.38 }, zoom: 1.75 }], [0.66, { at: { x: PLAN, y: 0.5 }, zoom: 1.45 }], [0.83, { at: { x: PLAN, y: 0.5 }, zoom: 1.45 }], [0.84, { at: { x: PLAN, y: 0.6 }, zoom: 1.5 }], [1, { at: { x: PLAN, y: 0.6 }, zoom: 1.65 }]],
-    cursor: [[0, { x: 0.6, y: 0.8 }], [0.13, LOOSE], [0.179, LOOSE], [0.18, LOOSE], [0.32, DONE], [0.379, DONE], [0.38, { x: 0.3, y: 0.47 }], [0.47, NEXT], [0.519, NEXT], [0.52, NEXT], [0.61, CATCH], [0.659, CATCH], [0.66, { x: 0.4, y: 0.6 }], [0.79, ADD], [0.839, ADD], [0.84, { x: 0.3, y: 0.8 }], [1, edit('Myers Ch. 10')]],
-    press: [0.16, 0.36, 0.5, 0.645, 0.82], over: [{ on: DONE, from: 0.28, to: 0.38 }, { on: NEXT, from: 0.44, to: 0.52 }, { on: CATCH, from: 0.58, to: 0.66 }, { on: ADD, from: 0.76, to: 0.84 }, { on: edit('Myers Ch. 10'), from: 0.97, to: 1.1 }],
-    scroll: [[0, LOOSE], [0.659, LOOSE], [0.66, SLIPPED], [0.72, SLIPPED], [0.79, ADD], [0.839, ADD], [0.84, 0], [1, 0]],
-    phone: { scroll: [[0, LOOSE], [0.379, LOOSE], [0.38, LOOSE], [0.659, LOOSE], [0.66, ADD], [0.839, ADD], [0.84, edit('Myers Ch. 10')], [1, edit('Myers Ch. 10')]] },
+    ms: 11000,
+    scenes: [[0, 'fold'], [0.2, 'loose'], [0.44, 'looseB'], [0.6, 'looseC'], [0.8, 'caught']],
+    look: [[0, { zoom: 1 }], [0.15, { at: { x: PLAN, y: 0.38 }, zoom: 1.75 }], [0.79, { at: { x: PLAN, y: 0.38 }, zoom: 1.75 }], [0.8, { at: { x: PLAN, y: 0.6 }, zoom: 1.5 }], [1, { at: { x: PLAN, y: 0.6 }, zoom: 1.65 }]],
+    cursor: [[0, { x: 0.6, y: 0.8 }], [0.15, LOOSE], [0.199, LOOSE], [0.2, LOOSE], [0.37, DONE], [0.439, DONE], [0.44, { x: 0.3, y: 0.47 }], [0.54, NEXT], [0.599, NEXT], [0.6, NEXT], [0.73, MOVE], [0.799, MOVE], [0.8, { x: 0.3, y: 0.8 }], [1, edit('Myers Ch. 10')]],
+    press: [0.18, 0.42, 0.58, 0.78], over: [{ on: DONE, from: 0.33, to: 0.44 }, { on: NEXT, from: 0.5, to: 0.6 }, { on: MOVE, from: 0.7, to: 0.8 }, { on: edit('Myers Ch. 10'), from: 0.97, to: 1.1 }],
+    scroll: [[0, LOOSE], [0.799, LOOSE], [0.8, 0], [1, 0]],
+    phone: { scroll: [[0, LOOSE], [0.799, LOOSE], [0.8, edit('Myers Ch. 10')], [1, edit('Myers Ch. 10')]] },
   }),
   clip('moves', {
     ms: 12500,

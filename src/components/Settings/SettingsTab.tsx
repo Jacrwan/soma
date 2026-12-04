@@ -995,7 +995,7 @@ export default function SettingsTab() {
               <p className={styles.subsectionHint}>
                 {settings.invadePersonalTime
                   ? 'A missed study block can move into the evening, past your latest end.'
-                  : 'A missed study block stays inside these hours. What does not fit waits for tomorrow’s catch-up.'}
+                  : 'A missed study block stays inside these hours. What does not fit waits in loose ends.'}
               </p>
             )}
             {settings.studyWindow.off ? null : settings.studyWindow.end === settings.studyWindow.start ? (

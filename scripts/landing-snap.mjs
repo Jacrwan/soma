@@ -136,10 +136,10 @@ const scenes = mobile => [
     await f.click(); await p.getByRole('button', { name: 'It’s done' }).first().click(); await p.waitForTimeout(2500);
     const middle = () => p.locator('[class*=looseOne]').first().evaluate(e => e.scrollIntoView({ block: 'center' }));
     await middle(); await snap('looseB');
-    await p.getByRole('button', { name: /Next loose end/i }).click(); await p.waitForTimeout(400); await middle(); await snap('looseC');
-    await p.getByRole('button', { name: 'Catch up' }).click(); await p.getByRole('button', { name: 'Add to my plan' }).waitFor(); await p.waitForTimeout(900);
-    await p.getByRole('button', { name: 'Add to my plan' }).evaluate(e => e.scrollIntoView({ block: 'end' })); await snap('catch');
-    await p.getByRole('button', { name: 'Add to my plan' }).click(); await p.waitForTimeout(3000); const all = p.getByRole('button', { name: /^Accept all/ }).first(); if (await all.count()) { await all.click(); await p.waitForTimeout(6000); } await top(p); await snap('caught');
+    // To the one that was missed, then put it where Soma says.
+    for (let i = 0; i < 8 && !await p.getByRole('button', { name: /^Move Myers Ch. 10/ }).count(); i++) { await p.getByRole('button', { name: /Next loose end/i }).click(); await p.waitForTimeout(250); }
+    await middle(); await snap('looseC');
+    await p.getByRole('button', { name: /^Move Myers Ch. 10/ }).click(); await p.waitForTimeout(6000); await top(p); await snap('caught');
   }],
   ['gcalNo', async (p, snap) => {
     await p.addInitScript(() => localStorage.setItem('soma_demo_no_google', '1'));

@@ -9,6 +9,11 @@ still needed.
 
 ---
 
+## 2026-12-03 — No Catch up button (branch simple-task-popup)
+
+- Each thing that slipped, or is due soon with no time, is its own loose end with the time Soma picked: one press moves that one ("Move to 2:15 PM"), says what it moves aside, or check it off or leave it. The plan card, its Skip list and `?catchup` are gone. No more than three a day still (`usedOn`). Work due today with no time stays the loose end it was, not twice.
+- Guard: tests/catch-up-dashboard.spec.ts.
+
 ## 2026-12-03 — Add a task, shorter; high priority moves work up (branch simple-task-popup)
 
 - Task details shows Name, Course, Due and How long; priority, work days, steps and sittings are behind Advanced (open when the task uses them).

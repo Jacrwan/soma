@@ -159,3 +159,8 @@ test('a day at the student’s most study is full: what doesn’t fit goes to th
   expect(on(1)).toBeLessThanOrEqual(120);
   expect(plan.planned).toHaveLength(4);
 });
+
+test('days that already took a few of them are passed over', () => {
+  const plan = buildCatchUp({ snapshot: snap([block('s1', 't1', 'Work 1', -1)], [todo('t1', 'Work 1')]), assignments: [], settings, origin, now: morning, usedOn: [3, 3, 0, 0, 0] });
+  expect(plan.planned[0].day).toBe(2);
+});

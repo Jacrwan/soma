@@ -2,11 +2,9 @@ import { test, expect, type Page } from '@playwright/test';
 import { looseEnd } from './looseEnds';
 
 /**
- * Catch-Up and yesterday's leftovers on the live dashboard (2026-10-29): the
- * plan is shown, nothing is saved until the student accepts it, and accepting
- * moves the blocks that didn't happen instead of copying them. Since
- * 2026-12-02 Catch-Up is a button with the plan's buttons and yesterday is the
- * last row of today's plan; neither is a card above it.
+ * What slipped and yesterday's leftovers on the live dashboard: each is its own
+ * loose end (2026-12-03; it was a Catch up button with a whole plan behind it),
+ * and a press moves the block that didn't happen instead of copying it.
  */
 
 const account = { id: '11111111-1111-4111-8111-111111111111', email: 'student@example.com', aud: 'authenticated', role: 'authenticated', created_at: '2025-01-01T00:00:00Z', app_metadata: {}, user_metadata: {} };
@@ -44,62 +42,39 @@ const slipped = (id: string, text: string, offset: number) => ({
   session: { id: `${id}-slot`, user_id: account.id, todo_id: id, date: dateOf(offset), start_time: at(offset, '15:00'), end_time: at(offset, '16:00') },
 });
 
-test('Catch-Up opens a ready plan from its button, saves nothing until "Add to my plan", then moves the missed blocks forward', async ({ page }) => {
+test('each thing that slipped is its own loose end: one press moves that one, and nothing else is saved', async ({ page }) => {
   const work = [slipped('ps5', 'Problem set 5', -3), slipped('lab', 'Lab 7 report', -2), slipped('read', 'Reading 4.4', -1)];
   const state = await setup(page, { todos: work.map(w => w.todo), todo_sessions: work.map(w => w.session) });
   await page.goto('/dashboard');
-
-  const card = page.getByRole('region', { name: 'A few things slipped.' });
-  // Three slipped, but Problem set 5 isn't worth catching up on: the count is what the plan adds.
-  await looseEnd(page, page.getByRole('button', { name: 'Catch up on 2 things' }));
-  await expect(card).toHaveCount(0);
-  await (await looseEnd(page, page.getByRole('button', { name: 'Catch up on 2 things' }))).click();
-  await expect(card).toContainText('Soma made a plan to get you caught up today.');
-  await expect(page.getByRole('button', { name: 'Catch up on 2 things' })).toHaveCount(0);
-  await expect(card.getByText('Planned for Tuesday and didn’t happen.')).toBeVisible();
-  // Their own undated task from three days ago is left out, and can come back.
-  await expect(card.getByText('Your own task from Monday, with no due date.')).toBeVisible();
-  await expect(card.getByRole('button', { name: 'Do Problem set 5 anyway' })).toBeVisible();
+  // Two, not three: their own undated task from three days ago is let go.
+  await expect(page.getByRole('button', { name: /^2 loose ends/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Catch up/ })).toHaveCount(0);
+  const move = await looseEnd(page, page.getByRole('button', { name: /^Move Lab 7 report: today/ }));
+  await expect(page.getByRole('group', { name: 'Loose end' })).toContainText('Lab 7 report. Planned for Tuesday and didn’t happen.');
   const before = state.writes;
-  await card.getByRole('button', { name: 'Skip Reading 4.4' }).click();
-  await expect(card.getByText('You chose to skip this.')).toBeVisible();
+  await page.waitForTimeout(300);
   expect(state.writes).toBe(before);
-
-  await card.getByRole('button', { name: 'Add to my plan' }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'You’re on track to be caught up today.' })).toBeVisible();
-  await expect(page.getByRole('button', { name: /Catch up on/ })).toHaveCount(0);
+  await move.click();
+  await expect(page.getByRole('status').filter({ hasText: '“Lab 7 report” is today at' })).toBeVisible();
+  // Moved, not copied; the rest stay where they were, and one is left to answer.
   const sessions = state.tables.todo_sessions;
-  // Moved, not copied: the same row, now today; skipped ones stay where they were.
   expect(state.tables.todos).toHaveLength(3);
   expect(sessions).toHaveLength(3);
   expect(sessions.find(s => s.id === 'lab-slot')?.date).toBe(dateOf(0));
   expect(sessions.find(s => s.id === 'read-slot')?.date).toBe(dateOf(-1));
   expect(sessions.find(s => s.id === 'ps5-slot')?.date).toBe(dateOf(-3));
+  await expect(page.getByRole('button', { name: /^1 loose end/ })).toBeVisible();
 });
 
-test('Catch-Up never opens by itself: one missed block is only a loose end, and "Not now" closes the plan', async ({ page }) => {
-  const one = slipped('ps5', 'Problem set 5', -1);
-  await setup(page, { todos: [one.todo], todo_sessions: [one.session] });
+test('a missed block can be checked off, or left for the day, from its loose end', async ({ page }) => {
+  const work = [slipped('lab', 'Lab 7 report', -2), slipped('read', 'Reading 4.4', -1)];
+  await setup(page, { todos: work.map(w => w.todo), todo_sessions: work.map(w => w.session) });
   await page.goto('/dashboard');
-  await expect(page.getByLabel('Day progress')).toBeVisible();
-  const button = page.getByRole('button', { name: 'Catch up on 1 thing' });
-  await expect(button).toHaveCount(0);
-  await looseEnd(page, button);
-  await expect(page.getByRole('region', { name: /Welcome back|A few things slipped/ })).toHaveCount(0);
-  await button.click();
-  await page.getByRole('button', { name: 'Not now' }).click();
-  await expect(page.getByRole('region', { name: /Welcome back|A few things slipped/ })).toHaveCount(0);
-  await expect(button).toBeVisible();
-});
-
-test('Catch up is a loose end, with no "Plan my day" (2026-12-03), and opens inside the plan', async ({ page }) => {
-  const missed = slipped('lab', 'Lab 7 report', -1);
-  await setup(page, { todos: [missed.todo], todo_sessions: [missed.session] });
-  await page.goto('/dashboard');
-  await (await looseEnd(page, page.getByRole('button', { name: 'Catch up on 1 thing' }))).click();
-  await expect(page.getByRole('button', { name: 'Plan my day' })).toHaveCount(0);
-  await expect(page.getByRole('region', { name: 'A few things slipped.' })).toContainText('Lab 7 report');
-  await expect(page.getByRole('heading', { name: 'Today’s plan' })).toBeVisible();
+  await (await looseEnd(page, page.getByRole('button', { name: 'It’s done: Lab 7 report' }))).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Checked off “Lab 7 report”.' })).toBeVisible();
+  await looseEnd(page, page.getByRole('button', { name: /^Move Reading 4.4/ }));
+  await page.getByRole('button', { name: 'Leave it' }).click();
+  await expect(page.getByRole('button', { name: /loose end/ })).toHaveCount(0);
 });
 
 test('what was started yesterday and not checked off is planned again today, with nothing to answer', async ({ page }) => {
@@ -125,7 +100,7 @@ test('what was started yesterday and not checked off is planned again today, wit
 // 2026-11-20: a missed block went to Sunday because today was full of old
 // reviews. Now it goes back today and the review in its way moves aside; the
 // card lists the move, and "Add to my plan" saves both.
-test('Catch-Up moves lower-priority work aside for what was missed, and saves both', async ({ page }) => {
+test('moves lower-priority work aside for what was missed, and saves both', async ({ page }) => {
   const missed = slipped('read', 'Reading 4.4', -1);
   // Today is full from 9 AM to 11 PM with one-hour reviews; tomorrow is open.
   const old = Array.from({ length: 14 }, (_, i) => {
@@ -137,13 +112,10 @@ test('Catch-Up moves lower-priority work aside for what was missed, and saves bo
   });
   const state = await setup(page, { todos: [missed.todo, ...old.map(o => o.todo)], todo_sessions: [missed.session, ...old.map(o => o.session)] });
   await page.goto('/dashboard');
-  await (await looseEnd(page, page.getByRole('button', { name: 'Catch up on 1 thing' }))).click();
-  const card = page.getByRole('region', { name: 'A few things slipped.' });
-  await expect(card).toContainText('caught up today');
-  await expect(card.getByText('Moved to make room')).toBeVisible();
-  await expect(card.getByText(/Moves to make room for “Reading 4.4”, which goes first/)).toBeVisible();
-  await card.getByRole('button', { name: 'Add to my plan' }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'You’re on track to be caught up today.' })).toBeVisible();
+  const move = await looseEnd(page, page.getByRole('button', { name: /^Move Reading 4.4: today/ }));
+  await expect(page.getByRole('group', { name: 'Loose end' })).toContainText('That moves “Review: lecture from Tue 09-09” to');
+  await move.click();
+  await expect(page.getByRole('status').filter({ hasText: '“Reading 4.4” is today at' })).toBeVisible();
   const sessions = state.tables.todo_sessions;
   expect(sessions.find(s => s.id === 'read-slot')).toMatchObject({ date: dateOf(0), start_time: at(0, '09:00') });
   expect(sessions.find(s => s.id === 'old9-slot')?.date).toBe(dateOf(1));

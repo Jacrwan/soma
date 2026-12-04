@@ -46,6 +46,10 @@ export type CatchUpInput = {
   skipped?: Set<string>; restored?: Set<string>;
   /** How many things go on today; "Move one thing to tomorrow" lowers it. */
   todayCap?: number;
+  /** How many each day has taken already, from today. */
+  usedOn?: number[];
+  /** Open time only: nothing already planned moves. */
+  still?: boolean;
   /** Blocks whose time the student chose (pinnedBlocks keys): never moved without a yes. */
   pins?: Set<string>;
   /** Blocks of theirs the student said Catch-Up may move. */
@@ -180,7 +184,7 @@ type Board = { id: string | number; day: number; time: string };
  * and that one moves after it.
  */
 export function buildCatchUp(input: CatchUpInput): CatchUpPlan {
-  const { snapshot, settings, origin, now = new Date(), skipped = new Set(), restored = new Set(), todayCap = PER_DAY, pins = new Set(), movePinned = new Set() } = input;
+  const { snapshot, settings, origin, now = new Date(), skipped = new Set(), restored = new Set(), todayCap = PER_DAY, usedOn = [], still = false, pins = new Set(), movePinned = new Set() } = input;
   const items = snapshot.items ?? [];
   const all = candidates(input).sort(order);
   // Work that has to come first goes ahead of what it comes before.
@@ -258,7 +262,7 @@ export function buildCatchUp(input: CatchUpInput): CatchUpPlan {
     return null;
   };
 
-  const count = Array(DAYS).fill(0);
+  const count = Array.from({ length: DAYS }, (_, d) => usedOn[d] ?? 0);
   // The student's most study in a day, when they set one: what's planned (not what was missed) plus what this adds.
   const most = settings.schedule?.maxPerDay ?? 0;
   const minutesOn = Array.from({ length: DAYS }, (_, d) => snapshot.blocks.filter(b => b.day === d && !b.external && b.time && (d > 0 || b.day * 1440 + startOf(b.time) >= nowAt || (b.actualSeconds ?? 0) > 0)).reduce((n, b) => n + b.minutes, 0));
@@ -275,7 +279,7 @@ export function buildCatchUp(input: CatchUpInput): CatchUpPlan {
         if (count[day] >= (day === 0 ? todayCap : PER_DAY) || full(day, length)) continue;
         const slot = slotsOn(day).find(([a, z]) => z - a >= length);
         if (slot) { occupy(`cu:${c.key}`, day, slot[0], length); count[day]++; minutesOn[day] += length; return { day, time: span(slot[0], length) }; }
-        const made = urgent(c) ? bump(day, c, length, true) : null;
+        const made = urgent(c) && !still ? bump(day, c, length, true) : null;
         if (made) { count[day]++; minutesOn[day] += length; return made; }
       }
       return null;
@@ -291,7 +295,7 @@ export function buildCatchUp(input: CatchUpInput): CatchUpPlan {
   // Work that comes first goes before what it comes before (2026-11-20,
   // reworked 2026-11-22): a series trades slots, so a missed chapter 5 takes
   // chapter 6's slot and chapter 6 takes chapter 5's. No new times (series.ts).
-  {
+  if (!still) {
     const entries = board.flatMap(x => {
       const p = planned.find(q => `cu:${q.key}` === x.id);
       if (p) return [{ id: x.id, title: p.title, subjectId: p.subjectId, covers: p.from.covers, start: p.day! * 1440 + startOf(p.time!), end: p.day! * 1440 + startOf(p.time!) + p.minutes, movable: true }];
