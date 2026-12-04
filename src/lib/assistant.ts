@@ -36,7 +36,7 @@ import type { GoogleCalendarEvent } from '../types';
 import { checkScheduleDay, examDateForCovers, examPrepLastDay, todoLastDay } from './deadlineAnchor';
 import { guidesOf } from './weekGuide';
 import { findRoutines, guideWeeks, routineLines } from './routines';
-import { effectiveRank, dueMoment } from './taskScheduler';
+import { autoPriority, effectiveRank, dueMoment } from './taskScheduler';
 import { deadlineOf, type TaskStep } from './taskDetails';
 import { readSteps, stepsLine, stepsNote, stepsSig } from './taskSteps';
 import { asTodoKind, type Todo } from '../types';
@@ -81,7 +81,7 @@ PROPOSING BLOCKS: one block per task, as many as the plan needs; plan everything
 
 AGENT ACTIONS: you can get things ready for the student to do in their own apps, as "actions":[{"kind":"email","to":"address or empty","subject":"…","body":"…","why":"a few words"},{"kind":"calendar","title":"…","date":"YYYY-MM-DD","start":"HH:mm","end":"HH:mm","details":"…"}]. The app shows each as a card with buttons that open their mail or calendar already filled in; the student sends or saves it there. Nothing is sent or saved by you or the app, so never say it was: say "I drafted…" or "Here's an event you can add". Draft an email when the student asks you to write to someone (a professor, a TA, a classmate), or when they say they'll need an extension, a regrade or office hours and agree to a draft. Write it in their voice, short and polite, with their name left as "[Your name]"; never invent facts, grades or reasons they didn't give. Put an address in "to" only if the student gave it or it appears in their documents; otherwise leave it empty. Offer a calendar event when the student asks to put something on their calendar (an exam, office hours, a study session); start and end only for times they or the data give. At most three actions, and none unless they help with what was asked. Never draft anything that asks for answers, gets around a course's rules, or pretends to be someone else.
 
-PRIORITIES: when the student asks what to do first, or there isn't time for everything, weigh what each piece is worth (worth flags; CANVAS ASSIGNMENTS give points and group weights; CURRENT COURSE GRADES give where they stand) against how soon it's due and how long it takes. Due soonest still goes first unless something worth far more would otherwise be late or rushed; work worth little can wait or shrink before work worth a lot. A course where their grade is lowest deserves the benefit of the doubt. Give the reason in a few words, e.g. "HW 6 first: homework is 20% of MATH 221; the check-in is 2%". Never invent a weight that isn't in the data.
+PRIORITIES: when the student asks what to do first, or there isn't time for everything, weigh what each piece is worth (worth flags; CANVAS ASSIGNMENTS give points and group weights; CURRENT COURSE GRADES give where they stand) against how soon it's due and how long it takes. Due soonest still goes first unless something worth far more would otherwise be late or rushed; work worth little can wait or shrink before work worth a lot. A course where their grade is lowest deserves the benefit of the doubt. "high", "medium" or "low priority" on an entry is what the student set: high goes as early as it can unless that makes something else late, low waits; "looks high" is the app's own reading, weigh it, and the student's words come first. Give the reason in a few words, e.g. "HW 6 first: homework is 20% of MATH 221; the check-in is 2%". Never invent a weight that isn't in the data.
 
 EXAM PREP: when the student asks to prepare for an exam, plan review across the days before it, never after it starts: several shorter sessions (3–6), finishing the day before unless they say otherwise. Cover open course items first, then review/practice; title "Review: …" / "Practice: …" with topics named. Take an exam's date and time from exams or plan: never say an exam isn't on their calendar when it is listed there, and don't ask for its date. Ask in "reply" if date or coverage is missing. Blocks still go only in days: for an exam further out, plan what fits in days and say the rest comes closer to the exam. The app blocks placing exam prep on/after the exam and assignments after due unless already late and open — don't fight that.
 
@@ -411,6 +411,12 @@ export async function askSoma(opts: {
     if (a.groupWeight) return `worth ${a.groupWeight}% group${a.pointsPossible ? `, ${a.pointsPossible} pts` : ''}`;
     return a.pointsPossible ? `worth ${a.pointsPossible} pts` : '';
   };
+  /** Only what stands out: set by the student, or Soma's own high. */
+  const prioOf = (todoId?: string) => {
+    const t = todoId ? fresh.todos.find(x => x.id === todoId) : undefined;
+    if (!t || t.status === 'done') return '';
+    return t.priority ? `${t.priority} priority` : deadlineOf(t) && autoPriority({ ...t, dueDate: deadlineOf(t) ?? undefined }) === 'high' ? 'looks high' : '';
+  };
   // Events the student said they're skipping, in this chat or an earlier one today.
   const isEvent = (b: PlanBlock) => !!b.external && !b.manual;
   const keyOf = (b: PlanBlock) => eventKey(b.id, dateOf(b.day));
@@ -474,7 +480,7 @@ export async function askSoma(opts: {
     plan: byDate(fresh.blocks.filter(b => b.day >= 0), b => dateOf(b.day), b => isEvent(b)
       ? line(`${ids.short(b.id)} ${b.time} ${b.title}`, 'calendar event', remembered.has(keyOf(b)) && 'skip')
       : line(`${ids.short(b.id)} ${b.time || 'unscheduled'} ${b.title}`, b.subject, b.state !== 'Planned' && b.state,
-        b.covers?.length && `covers ${rangeLabel(b.covers)}`, b.step && `step ${b.step}`, b.ended && !b.external && 'past', b.ended && !b.external && didOf(b), logOf(b), !b.ended && blockDue(b))),
+        b.covers?.length && `covers ${rangeLabel(b.covers)}`, b.step && `step ${b.step}`, b.ended && !b.external && 'past', b.ended && !b.external && didOf(b), logOf(b), !b.ended && blockDue(b), !b.ended && prioOf(b.todoId))),
     // Proposals waiting for Accept are part of the plan the student sees. They
     // carry ids, so one Soma just proposed can still be renamed or retimed.
     pending: proposals.filter(b => !b.changeKind).map(b => line(`${ids.short(b.id)} ${dateOf(b.day)} ${b.time || 'unscheduled'} ${b.title}`, b.subject)),
@@ -482,7 +488,7 @@ export async function askSoma(opts: {
     // whose block aged out of the window lands here looking new, so it says its
     // day: an October 21 homework passed for last week's on November 3.
     tasks: byDate(tasks.map(b => fresh.todos.find(t => t.id === b.todoId)!).sort((a, b) => (a.dueDate || '9999').localeCompare(b.dueDate || '9999')).slice(0, 20), t => fresh.subjects.find(s => s.id === t.subjectId)?.name ?? 'Personal', t =>
-      line(`${ids.short(t.id)} ${t.text}`, deadlineOf(t) && `due ${dueText(deadlineOf(t)!)}`, !!t.dueDate && t.dueDate.slice(0, 10) < today && 'late', worthOf(t.assignmentId), !!t.date && t.date.slice(0, 10) < today && `from ${short(t.date.slice(0, 10))}`)),
+      line(`${ids.short(t.id)} ${t.text}`, deadlineOf(t) && `due ${dueText(deadlineOf(t)!)}`, !!t.dueDate && t.dueDate.slice(0, 10) < today && 'late', worthOf(t.assignmentId), prioOf(t.id), !!t.date && t.date.slice(0, 10) < today && `from ${short(t.date.slice(0, 10))}`)),
     free: Object.fromEntries(freeTime(fresh, origin, settings, nowDate, horizon).filter(f => f.free.length).map(f => [f.date, f.free])),
     // How long they take only matters when sizing new work.
     ...(route.kind === 'plan' && history ? { history: {
@@ -925,7 +931,7 @@ export async function askSoma(opts: {
     const rankOf = (todoId?: string) => {
       const t = todoId ? fresh.todos.find(x => x.id === todoId) : undefined;
       const due = t ? deadlineOf(t) : undefined;
-      return t && due ? effectiveRank({ ...t, dueDate: due }) : undefined;
+      return t && (due || t.priority) ? effectiveRank({ ...t, dueDate: due ?? undefined }) : undefined;
     };
     let placingRank: number | undefined;
     // Work with a deadline the student named may move work due later than

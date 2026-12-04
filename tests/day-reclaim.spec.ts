@@ -144,3 +144,12 @@ test('a block is only missed 15 minutes after it ends', () => {
   const after = reclaimDay(blocks, m('12:15'), m('21:00'));
   expect(after.blocks.find(b => b.id === 'a')!.time).toBe('12:15–13:15');
 });
+
+// 2026-12-03: a pinned block gives its spot to nothing; missed itself, it moves.
+test('a missed block doesn’t take a pinned one’s time, and a missed pinned block is moved', () => {
+  const at = (id: string, time: string, x: Record<string, unknown> = {}) => ({ id, title: id, time, minutes: 60, ...x });
+  const full = reclaimDay([at('missed', '09:00–10:00', { priority: 5 }), at('pinned', '11:00–12:00', { priority: 1, pinned: true })], 660 - 25, 720, []);
+  expect(full.blocks.find(b => b.id === 'pinned')!.time).toBe('11:00–12:00');
+  const own = reclaimDay([at('pinned', '09:00–10:00', { pinned: true })], 640, 1200, []);
+  expect(own.moved.map(m => m.id)).toEqual(['pinned']);
+});

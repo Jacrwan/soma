@@ -1,4 +1,5 @@
 import { rangeOf, spanMinutes, windowOf } from './clockRange';
+import { pinKey } from './pinnedBlocks';
 import { finishOverrun, reclaimDay, type DayBlock, type ReclaimResult } from './dayReclaim';
 import type { VersionBlock } from './dayVersions';
 import type { CourseItem } from './courseItems';
@@ -52,6 +53,7 @@ export function asDayBlocks(blocks: LiveDayBlock[], opts: ReclaimOpts): DayBlock
       minutes: b.minutes || (b.time ? spanMinutes(...b.time.split('–') as [string, string]) : 0),
       priority: b.priority ?? priorityOf(b.note),
       fixed: !!b.external || !!b.examPlanId || !!opts.stuck?.has(String(b.id)),
+      ...(b.todoId && b.time && opts.pins.has(pinKey(b.todoId, opts.date, b.time.split('–')[0])) ? { pinned: true } : {}),
       started,
       done,
       running,

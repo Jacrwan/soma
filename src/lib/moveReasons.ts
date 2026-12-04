@@ -39,6 +39,7 @@ export function leftWords(x: Left): string {
     case 'less': return 'Less of it is left to do';
     case 'done': return 'The rest of it is already planned or done';
     case 'steps': return 'Its steps changed';
+    case 'priority': return 'You made it high priority';
     case 'new': return 'It needed time before it’s due';
   }
 }

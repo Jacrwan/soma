@@ -22,12 +22,12 @@ export const REVIEWS: Review[] = [
   {
     quote: 'Stuck with a massive list every day if I didn’t do everything', app: 'Sunsama', stars: 1, date: 'November 2025', where: store(1475755747),
     complaint: 'It piles up', clip: 'left', title: 'What you missed, one at a time',
-    answer: 'Missed work waits under one line, loose ends. Answer it in a press, or press Catch up and Soma finds room for all of it.',
+    answer: 'Missed work waits under one line, loose ends. They come one at a time, each with a time Soma already found. One press and it’s back on your plan.',
   },
   {
     quote: 'Doesn’t keep any tasks where I move them and moved everything around constantly.', app: 'Motion', stars: 1, date: 'February 2026', where: store(1580440623),
     complaint: 'It keeps moving things', clip: 'moves', title: 'Pin it',
-    answer: 'Press the pin, and Soma’s chat won’t move that block unless you ask it to. Everything else can shift around it, after you accept.',
+    answer: 'Press the pin and that block keeps its spot. Other work goes around it, and Soma’s chat won’t move it unless you ask.',
   },
   {
     quote: 'Motion scheduled tasks directly on top of existing calendar events', app: 'Motion', stars: 1, date: 'June 2026', where: store(1580440623),

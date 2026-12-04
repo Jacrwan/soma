@@ -1,5 +1,5 @@
 import { browserLock, createRescheduleQueue, type Trigger, type TriggerKind } from './rescheduleQueue';
-import { runScheduler, type RescheduleResult } from './taskSchedule';
+import { raise, runScheduler, type RescheduleResult } from './taskSchedule';
 
 /**
  * `reschedule(trigger)`: the one way anything moves study blocks
@@ -58,6 +58,12 @@ export function reschedule<T>(trigger: Trigger<T>): Promise<T> {
 }
 
 /** The task scheduler, through the queue. */
+/** The student made it high priority: what's due keeps its time first, then its blocks move up. */
+export async function raiseTask(userId: string, todoId: string): Promise<void> {
+  await rescheduleTasks(userId, 'priority');
+  raise(todoId);
+  await rescheduleTasks(userId, 'priority-up');
+}
 export const rescheduleTasks = (userId: string, reason = 'plan') => reschedule({ kind: 'scheduler', userId, reason });
 
 /** What's running and waiting (the dashboard's reclaim waits while the scheduler is on). */

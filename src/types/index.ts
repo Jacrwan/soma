@@ -168,6 +168,8 @@ export interface Todo {
   rank?: number | null;
   /** What the student set; unset or null = automatic. */
   priority?: 'high' | 'medium' | 'low' | null;
+  /** What moves its automatic priority (lib/priorityContext.ts). Worked out on reading, never saved. */
+  auto?: { lead: number; why: string[] };
   /** true: Soma schedules its sittings; false: turned off; unset: the default for its kind. */
   autoSchedule?: boolean;
   /** Task details (lib/taskDetails.ts). null clears one when saving. */

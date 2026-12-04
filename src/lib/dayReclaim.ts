@@ -27,6 +27,8 @@ export type DayBlock = {
   priority?: number;
   /** Class or calendar event. Never moved. */
   fixed?: boolean;
+  /** Pinned: it gives its spot to nothing else. Missed itself, it moves. */
+  pinned?: boolean;
   /** Focus was pressed or minutes were logged. */
   started?: boolean;
   done?: boolean;
@@ -153,7 +155,7 @@ export function reclaimDay(blocks: DayBlock[], nowMin: number, windowEnd: number
   // later never-started study make room, by priority.
   let { times, unplaced } = placeAround([...missed].sort(byPriority));
   if (unplaced.length) {
-    const later = blocks.filter(b => movable(b) && rangeOf(b.time)[0] >= nowMin);
+    const later = blocks.filter(b => movable(b) && !b.pinned && rangeOf(b.time)[0] >= nowMin);
     const second = placeAround([...missed, ...later].sort(byPriority));
     // Later study makes room only when every one of them still has a place.
     if (!second.unplaced.some(id => later.some(l => l.id === id))) ({ times, unplaced } = second);
@@ -173,7 +175,7 @@ export function reclaimDay(blocks: DayBlock[], nowMin: number, windowEnd: number
  */
 function keepOrder(r: { blocks: DayBlock[]; moved: ReclaimMove[] }, nowMin: number, _limit: number, items: CourseItem[]): { blocks: DayBlock[]; moved: ReclaimMove[]; traded?: string[] } {
   if (!r.moved.some(m => m.to)) return r;
-  const swaps = reorderSeries(r.blocks.filter(b => b.time).map(b => ({ id: b.id, title: b.title, subjectId: b.subjectId, covers: b.covers, start: rangeOf(b.time)[0], end: rangeOf(b.time)[1], movable: movable(b) && rangeOf(b.time)[0] >= nowMin })), items);
+  const swaps = reorderSeries(r.blocks.filter(b => b.time).map(b => ({ id: b.id, title: b.title, subjectId: b.subjectId, covers: b.covers, start: rangeOf(b.time)[0], end: rangeOf(b.time)[1], movable: movable(b) && !b.pinned && rangeOf(b.time)[0] >= nowMin })), items);
   if (!swaps.length) return r;
   const moved = [...r.moved];
   const blocks = r.blocks.map(b => {

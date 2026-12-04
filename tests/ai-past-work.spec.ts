@@ -98,8 +98,8 @@ test('a chat carried past midnight reads yesterday as yesterday', async ({ page 
   // Checked-off work carries its id too, so it can be unchecked (2026-11-30).
   expect(ctx.lastWeek['Sat 2026-10-03'].some((l: string) => /^b[0-9a-z]{6} 14:00–15:00 CS 61A Missed Lectures Catch-up \(5 of 6\) · CS 61A · Completed · did 56m · log Sat 10-03 14:02–14:58 56m$/.test(l))).toBe(true);
 
-  // Late work says so; the dashboard shows Sunday.
-  expect(all(ctx.tasks).some(l => / Essay outline · due Thu 2026-10-01 · late$/.test(l))).toBe(true);
+  // Late work says so, and that it looks high priority (2026-12-03); the dashboard shows Sunday.
+  expect(all(ctx.tasks).some(l => / Essay outline · due Thu 2026-10-01 · late · looks high$/.test(l))).toBe(true);
   expect(all(ctx.tasks).some(l => / Physics HW 5 · due Tue 2026-10-06$/.test(l))).toBe(true);
   await expect(page.getByRole('heading', { name: /Sunday/ }).first()).toBeVisible();
 });

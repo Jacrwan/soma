@@ -147,3 +147,20 @@ test('yesterday card: blocks of the same work are one row, and nothing is left o
 test('what was worked on yesterday did happen', () => {
   expect([...workedYesterday(snap([block('a', 't1', 'HW', -1, { actualSeconds: 1800 }), block('b', 't2', 'Lab', -1), block('c', 't3', 'Quiz', 0, { actualSeconds: 1800 })]))]).toEqual(['t1']);
 });
+
+test('a day at the student’s most study is full: what doesn’t fit goes to the next', () => {
+  const missed = [1, 2, 3, 4].map(n => block(`s${n}`, `t${n}`, `Work ${n}`, -1));
+  const plan = buildCatchUp({
+    snapshot: snap([...missed, block('p', 'tp', 'Planned today', 0, { time: '18:00–19:00', minutes: 60 })], [...[1, 2, 3, 4].map(n => todo(`t${n}`, `Work ${n}`)), todo('tp', 'Planned today')]),
+    assignments: [], settings: { ...settings, schedule: { maxPerDay: 120 } } as SomaSettings, origin, now: morning,
+  });
+  const on = (d: number) => plan.planned.filter(p => p.day === d).reduce((n, p) => n + p.minutes, 0);
+  expect(on(0)).toBeLessThanOrEqual(60);
+  expect(on(1)).toBeLessThanOrEqual(120);
+  expect(plan.planned).toHaveLength(4);
+});
+
+test('days that already took a few of them are passed over', () => {
+  const plan = buildCatchUp({ snapshot: snap([block('s1', 't1', 'Work 1', -1)], [todo('t1', 'Work 1')]), assignments: [], settings, origin, now: morning, usedOn: [3, 3, 0, 0, 0] });
+  expect(plan.planned[0].day).toBe(2);
+});

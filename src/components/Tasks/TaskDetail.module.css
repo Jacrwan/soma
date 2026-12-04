@@ -333,3 +333,11 @@
   margin-right: auto;
   color: var(--danger);
 }
+
+/* The rest, behind one line. */
+.more { display: inline-flex; align-items: center; gap: 4px; margin-top: 18px; padding: 4px 6px 4px 0; border: 0; background: none; color: var(--text-secondary); font: inherit; font-size: var(--text-sm); font-weight: 500; cursor: pointer; }
+.more:hover { color: var(--text-primary); }
+.more svg { transition: transform .15s; }
+.more[aria-expanded='true'] svg { transform: rotate(90deg); }
+.advanced { display: grid; margin-top: -6px; }
+@media (prefers-reduced-motion: reduce) { .more svg { transition: none; } }

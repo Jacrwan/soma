@@ -19,6 +19,8 @@ import { checkMoveAt } from './placementRules';
 import { carriedTo, carryPlan, carryReason, chainOf, loggedPerBlock } from './carryOver';
 import { freeTime } from './aiPlanning';
 import { goesNext, type Held } from './goesNext';
+import { slideIn, type SlideBlock } from './slide';
+import { keptSince, MAX_SKIPS, skipsOf } from './skips';
 import { comesBefore, UNDATED } from './workOrder';
 import { activeWindow, windowOf } from './clockRange';
 import { loadKept } from './dayVersions';
@@ -302,6 +304,10 @@ async function readTodos(userId: string): Promise<Todo[]> {
   }
 }
 
+/** Tasks the student just made high priority: the next run moves each one's next block up. */
+const raised = new Set<string>();
+export const raise = (todoId: string) => { raised.add(todoId); };
+
 let last: RescheduleResult | null = null;
 /** Today's open minutes at the last run, to tell time opening up from time passing. */
 let openToday: { date: string; minutes: number } | null = null;
@@ -318,9 +324,11 @@ export const lastSchedule = () => last;
 export function firstOpen(userId: string, snapshot: Snapshot, origin: Date, minutes: number, due = Infinity, now = new Date()): { start: Date; end: Date } | null {
   const waiting = getProposals(userId).filter(p => p.time).map(p => ({ ...p, external: false }));
   const days = freeTime({ ...snapshot, blocks: [...snapshot.blocks, ...waiting] }, origin, storage.getSomaSettings(), now, 7, 15);
-  const { brk } = resolvePrefs(storage.getSomaSettings());
+  const { brk, maxPerDay } = resolvePrefs(storage.getSomaSettings());
+  // A day at the student's limit is full.
+  const planned = (day: number) => snapshot.blocks.filter(b => b.day === day && !b.external && b.time).reduce((n, b) => n + b.minutes, 0);
   const study = snapshot.blocks.filter(b => !b.external && b.time).map(b => { const [a, z] = rangeOf(b.time); return [b.day * 1440 + a, b.day * 1440 + z]; });
-  for (const [day, { free }] of days.entries()) for (const slot of free) {
+  for (const [day, { free }] of days.entries()) for (const slot of maxPerDay && planned(day) + minutes > maxPerDay ? [] : free) {
     // A break after the study before it, and before the study after.
     const [from, to] = rangeOf(slot), at = day * 1440;
     const a = study.reduce((m, [, z]) => z > at + m - brk && z <= at + m ? z + brk - at : m, from);
@@ -334,13 +342,13 @@ export function firstOpen(userId: string, snapshot: Snapshot, origin: Date, minu
 }
 
 /** How urgent a task is: by its deadline or the student's own order; work with neither comes after. */
-export const urgencyOf = (t?: Todo): number => { const due = t && deadlineOf(t); return !t ? UNDATED * 2 : due || t.rank != null || t.priority ? effectiveRank({ ...t, dueDate: due ?? undefined }) : UNDATED; };
+export const urgencyOf = (t?: Todo): number => { const due = t && deadlineOf(t); return !t ? UNDATED * 2 : due || t.rank != null || t.priority ? effectiveRank({ ...t, dueDate: due ?? undefined }) : UNDATED - (t.auto?.lead ?? 0); };
 
 type Next = { start: Date; end: Date; moves: { block: Snapshot['blocks'][number]; start: Date; end: Date }[] };
 /**
  * Its place by priority today (goesNext.ts): less urgent study in the way
  * moves to its own next open time, before its own deadline; what can't, stays.
- * Blocks the student placed move too: this is no AI (2026-12-03).
+ * A pinned block keeps its spot (owner, 2026-12-03).
  */
 function nextByPriority(userId: string, snapshot: Snapshot, origin: Date, now: Date, work: { todo: Todo; minutes: number; due: number; sessionId?: string }): Next | null {
   const settings = storage.getSomaSettings(), { brk } = resolvePrefs(settings), kept = loadKept(userId, localDate(origin));
@@ -351,10 +359,12 @@ function nextByPriority(userId: string, snapshot: Snapshot, origin: Date, now: D
   const mine = { subjectId: work.todo.subjectId, title: work.todo.text };
   const today = snapshot.blocks.filter(b => b.day === 0 && b.time && b.sessionId !== work.sessionId);
   const waiting = getProposals(userId).filter(p => p.time && p.day === 0);
+  const pins = pinnedKeys(userId);
+  const pinned = (b: { sessionId?: string; todoId?: string; time: string }) => (!!snapshot.sessions.find(s => s.id === b.sessionId)?.pinned || pins.has(pinKey(b.todoId ?? '', localDate(origin), b.time.split('–')[0])));
   const held: Held[] = [
     ...today.map(b => {
       const [start, end] = rangeOf(b.time);
-      const movable = !b.external && !!b.sessionId && !!b.todoId && b.state === 'Planned' && start >= nowMin && !(b.focusedSeconds ?? 0) && !b.examPlanId && !kept.has(b.sessionId)
+      const movable = !pinned(b) && !b.external && !!b.sessionId && !!b.todoId && b.state === 'Planned' && start >= nowMin && !(b.focusedSeconds ?? 0) && !b.examPlanId && !kept.has(b.sessionId)
         && b.todoId !== work.todo.id && !comesBefore({ subjectId: b.subjectId, title: b.title, covers: b.covers?.map(c => c.id) }, mine, snapshot.items);
       return { id: String(b.id), start, end, rank: urgencyOf(todoOf(b)), movable, study: !b.external && b.state !== 'Completed' && end > nowMin };
     }),
@@ -408,34 +418,126 @@ async function makeWay(userId: string, snapshot: Snapshot, origin: Date, next: N
   return out;
 }
 
+/** From when missed days are picked up by themselves: work missed before this stays where it was. */
+const SLIDE_SINCE = '2026-12-03', SLIDE_DAYS = 14, MISSED_A_DAY = 3;
 /**
- * Today's missed work that outranks what's in its way goes next (2026-12-03).
- * What an open gap takes as soon is left to the scheduler and the reclaim.
+ * Missed work goes back by priority (slide.ts, 2026-12-03): today's right
+ * after it's missed, and from earlier days too, so a day or a week off leaves
+ * a plan and not a pile. It takes the earliest time not held by something as
+ * urgent; what it takes time from slides down. At most three a day with no due
+ * date. Left to the scheduler and the reclaim: what an open gap today takes.
+ * Skipped three times, it waits for the student instead (a loose end).
  */
 async function missedGoesNext(userId: string, snapshot: Snapshot, origin: Date, now: Date, scheduled: Set<string>, live: ReturnType<typeof liveFocus>): Promise<number> {
-  const nowMin = Math.floor((+now - +origin) / 60_000), kept = loadKept(userId, localDate(origin));
+  const nowMin = Math.ceil((+now - +origin) / 60_000), today = localDate(origin), kept = loadKept(userId, today);
   const running = live && snapshot.blocks.find(b => b.day === 0 && b.time && b.subjectId === live.subjectId && b.title === live.task && b.state !== 'Completed');
   // Focus still on past its end holds the day, as for the reclaim.
   if (running && rangeOf(running.time)[1] <= nowMin) return 0;
-  const missed = snapshot.blocks.filter(b => b.day === 0 && b.time && !b.external && b.sessionId && b.todoId && b.state === 'Planned' && !(b.focusedSeconds ?? 0) && !b.examPlanId && !kept.has(b.sessionId)
+  const settings = storage.getSomaSettings(), { brk, maxPerDay } = resolvePrefs(settings);
+  const personal = new Set(snapshot.subjects.filter(s => s.name === 'Personal commitment').map(s => s.id));
+  const todoOf = (id?: string) => snapshot.todos.find(t => t.id === id);
+  const open = (t?: Todo): t is Todo => !!t && t.status !== 'done' && !personal.has(t.subjectId ?? '');
+  type Missed = { todo: Todo; sessionId: string; title: string; minutes: number; past: boolean };
+  const missedToday: Missed[] = snapshot.blocks.filter(b => b.day === 0 && b.time && !b.external && b.sessionId && b.todoId && b.state === 'Planned' && !(b.focusedSeconds ?? 0) && !b.examPlanId && !kept.has(b.sessionId)
     && rangeOf(b.time)[1] + (scheduled.has(b.todoId) ? 0 : GRACE_MIN) <= nowMin)
-    .map(b => ({ block: b, todo: snapshot.todos.find(t => t.id === b.todoId)! })).filter(x => x.todo && x.todo.status !== 'done')
-    .sort((a, b) => urgencyOf(a.todo) - urgencyOf(b.todo));
+    .flatMap(b => { const todo = todoOf(b.todoId); return open(todo) ? [{ todo, sessionId: b.sessionId!, title: b.title, minutes: b.minutes, past: false }] : []; });
+  const since = today >= SLIDE_SINCE ? SLIDE_SINCE : '', oldest = localDate(dateAt(origin, -SLIDE_DAYS));
+  const didOn = (t: Todo, date: string) => snapshot.history.filter(h => h.date === date && h.task_text === t.text && (!t.subjectId || h.subject_id === t.subjectId)).reduce((n, h) => n + Math.max(0, h.duration_seconds || 0), 0);
+  const ahead = new Set(snapshot.blocks.filter(b => b.day >= 0 && !b.external && b.todoId && !(b.day === 0 && b.time && rangeOf(b.time)[1] <= nowMin)).flatMap(b => [b.todoId!, `${b.subjectId}:${b.title.trim().toLowerCase()}`]));
+  const newest = new Map<string, TodoSession>();
+  for (const x of snapshot.sessions) {
+    const t = todoOf(x.todoId);
+    if (!open(t) || x.doneAt || !x.startTime || !x.endTime || x.date >= today || x.date < oldest || x.date < since || scheduled.has(t.id) || ahead.has(t.id) || ahead.has(`${t.subjectId}:${t.text.trim().toLowerCase()}`)) continue;
+    if (+new Date(x.endTime) > +now || didOn(t, x.date) >= 300 || carriedTo(x, snapshot.sessions.filter(y => y.todoId === t.id))) continue;
+    if ((newest.get(t.id)?.startTime ?? '') < x.startTime) newest.set(t.id, x);
+  }
+  const moves = newest.size ? await listMoves(userId) : [];
+  const missedBefore: Missed[] = [...newest.values()].flatMap(x => {
+    const todo = todoOf(x.todoId)!;
+    if (skipsOf(moves, todo.id, keptSince(userId, todo.id)) >= MAX_SKIPS) return [];
+    return [{ todo, sessionId: x.id, title: todo.text, minutes: Math.round((+new Date(x.endTime!) - +new Date(x.startTime!)) / 60_000), past: true }];
+  });
+  if (!missedToday.length && !missedBefore.length) return 0;
+
+  const abs = (d: Date) => Math.round((+d - +origin) / 60_000), time = (m: number) => { const d = new Date(origin); d.setMinutes(m); return d; };
+  const horizon = 7, prefs = resolvePrefs(settings);
+  const windows = Array.from({ length: horizon + 1 }, (_, i) => i - 1).flatMap(d => {
+    const w = prefs.windowFor(((origin.getDay() + d) % 7 + 7) % 7);
+    if (!w) return [];
+    // "Use personal time" lets today's missed work run past study hours.
+    const z = d === 0 && settings.invadePersonalTime ? Math.max(w[1], 1440) : w[1];
+    return d * 1440 + z > nowMin ? [[Math.max(d * 1440 + w[0], nowMin), d * 1440 + z] as [number, number]] : [];
+  });
+  // Pinned keeps its spot; missed itself, it moves like any other.
+  const pins = pinnedKeys(userId), pinnedAt = (b: Snapshot['blocks'][number]) => !!snapshot.sessions.find(x => x.id === b.sessionId)?.pinned || pins.has(pinKey(b.todoId ?? '', localDate(dateAt(origin, b.day)), b.time.split('–')[0]));
+  const board = (): SlideBlock[] => [
+    ...snapshot.blocks.filter(b => b.day >= 0 && b.day < horizon && b.time && b.state !== 'Completed' && !(missedToday.some(m => m.sessionId === b.sessionId))).map(b => {
+      const [s0, e0] = rangeOf(b.time), start = b.day * 1440 + s0, t = todoOf(b.todoId), d = t && deadlineOf(t);
+      return { id: String(b.id), start, end: b.day * 1440 + e0, rank: urgencyOf(t), study: !b.external && b.day * 1440 + e0 > nowMin, ...(d ? { due: abs(dueMoment(d)) } : {}),
+        movable: !pinnedAt(b) && !b.external && !!b.sessionId && !!b.todoId && b.state === 'Planned' && start >= nowMin && !(b.focusedSeconds ?? 0) && !b.examPlanId && !kept.has(b.sessionId) };
+    }),
+    ...getProposals(userId).filter(p => p.time && p.day >= 0).map(p => { const [x, y] = rangeOf(p.time); return { id: String(p.id), start: p.day * 1440 + x, end: p.day * 1440 + y, rank: -Infinity, movable: false, study: true }; }),
+  ];
+  // Missed work without a due date already put on each day from before it.
+  const came = new Map<number, number>();
+  for (const e of moves) if (e.status === 'moved' && e.from && e.to && e.trigger === 'reclaim' && localDate(new Date(e.from.start)) < localDate(new Date(e.at)) && e.to.start >= origin.toISOString()) {
+    const d = Math.floor(abs(new Date(e.to.start)) / 1440); came.set(d, (came.get(d) ?? 0) + 1);
+  }
   const entries: Omit<MoveEntry, 'id' | 'at'>[] = [];
-  for (const { block, todo } of missed) {
+  for (const m of [...missedToday, ...missedBefore].sort((x, y) => urgencyOf(x.todo) - urgencyOf(y.todo))) {
     // A step waits for the ones before it.
-    const step = snapshot.sessions.find(s => s.id === block.sessionId)?.stepId;
-    if (step && openSteps(todo, snapshot.sessions.filter(s => s.todoId === todo.id).map(s => ({ stepId: s.stepId, done: !!s.doneAt })))[0]?.id !== step) continue;
-    const d = deadlineOf(todo), due = d ? +dueMoment(d) : Infinity;
-    const next = nextByPriority(userId, snapshot, origin, now, { todo, minutes: block.minutes, due: due > +now ? due : Infinity, sessionId: block.sessionId });
-    if (!next) continue;
-    const names = next.moves.map(m => m.block.title);
-    entries.push(...await makeWay(userId, snapshot, origin, next, todo.text));
-    const { from } = await moveBlockTo(userId, snapshot, origin, block, next.start, next.end);
-    entries.push({ title: todo.text, todoId: todo.id, sessionId: block.sessionId, from, to: { start: next.start.toISOString(), end: next.end.toISOString() }, trigger: 'reclaim', status: 'moved', reason: reasonOf(leftWords({ code: 'missed' }), `More urgent than ${names.map(n => `“${n.slice(0, 60)}”`).slice(0, 2).join(' and ')}`) });
+    const step = snapshot.sessions.find(x => x.id === m.sessionId)?.stepId;
+    if (step && openSteps(m.todo, snapshot.sessions.filter(x => x.todoId === m.todo.id).map(x => ({ stepId: x.stepId, done: !!x.doneAt })))[0]?.id !== step) continue;
+    const d = deadlineOf(m.todo), due = d ? +dueMoment(d) : Infinity;
+    const mine = { subjectId: m.todo.subjectId, title: m.todo.text };
+    const before = (id: string) => { const b = snapshot.blocks.find(x => String(x.id) === id); return !!b && comesBefore({ subjectId: b.subjectId, title: b.title, covers: b.covers?.map(c => c.id) }, mine, snapshot.items); };
+    const rules = { now: nowMin, brk, windows, most: maxPerDay };
+    const work = { id: m.sessionId, len: m.minutes, rank: urgencyOf(m.todo), keep: before, ...(due > +now && due !== Infinity ? { due: abs(new Date(due)) } : {}) };
+    if (due <= +now && due !== Infinity) continue;   // past due: the student's call
+    const limited = m.past && due === Infinity;
+    // With a due date it may go over three a day, but only rather than be late.
+    const at = slideIn(board(), work, { ...rules, full: m.past ? day => (came.get(day) ?? 0) >= MISSED_A_DAY : undefined }) ?? (limited ? null : slideIn(board(), work, rules));
+    if (!at) continue;
+    const day = Math.floor(at.start / 1440);
+    // An open gap today: the scheduler and the reclaim take those for today's.
+    if (!m.past && !at.moves.length && (day === 0 || scheduled.has(m.todo.id))) continue;
+    const names = at.moves.flatMap(x => { const b = snapshot.blocks.find(y => String(y.id) === x.id); return b ? [b.title] : []; });
+    for (const x of at.moves) {
+      const b = snapshot.blocks.find(y => String(y.id) === x.id)!;
+      const { from } = await moveBlockTo(userId, snapshot, origin, b, time(x.start), time(x.end));
+      entries.push({ title: b.title, todoId: b.todoId, sessionId: b.sessionId, from, to: { start: time(x.start).toISOString(), end: time(x.end).toISOString() }, trigger: 'scheduler', status: 'moved', reason: reasonOf(leftWords({ code: 'bumped', for: m.title }), 'Next time by priority') });
+    }
+    const { from } = await moveBlockTo(userId, snapshot, origin, { sessionId: m.sessionId, todoId: m.todo.id, title: m.title }, time(at.start), time(at.end));
+    if (m.past) {
+      came.set(day, (came.get(day) ?? 0) + 1);
+      const hm = (x: Date) => `${String(x.getHours()).padStart(2, '0')}:${String(x.getMinutes()).padStart(2, '0')}`, subject = snapshot.subjects.find(x => x.id === m.todo.subjectId);
+      if (!snapshot.blocks.some(b => b.sessionId === m.sessionId)) snapshot.blocks.push({ id: m.sessionId, sessionId: m.sessionId, todoId: m.todo.id, subjectId: m.todo.subjectId, title: m.title, subject: subject?.name ?? 'Personal', color: 'blue', state: 'Planned', day, time: `${hm(time(at.start))}–${hm(time(at.end))}`, minutes: m.minutes } as Snapshot['blocks'][number]);
+    }
+    entries.push({ title: m.title, todoId: m.todo.id, sessionId: m.sessionId, from, to: { start: time(at.start).toISOString(), end: time(at.end).toISOString() }, trigger: 'reclaim', status: 'moved', reason: reasonOf(leftWords({ code: 'missed' }), names.length ? `More urgent than ${names.map(n => `“${n}”`).join(' and ')}` : 'Earliest time by priority') });
   }
   if (entries.length) await logMoves(userId, entries);
   return entries.length;
+}
+
+/**
+ * Just made high: its next block goes to the earliest time there is, today
+ * over less important work that still makes its own due date, else the first
+ * open time. Pinned blocks, its own and others', stay.
+ */
+async function moveUp(userId: string, snapshot: Snapshot, origin: Date, now: Date, todoId: string): Promise<number> {
+  const pins = pinnedKeys(userId), todo = snapshot.todos.find(t => t.id === todoId && t.status !== 'done');
+  const hm = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const next = todo && snapshot.sessions.filter(s => s.todoId === todoId && !s.doneAt && s.startTime && s.endTime && +new Date(s.startTime) > +now).sort((a, b) => a.startTime!.localeCompare(b.startTime!))[0];
+  if (!todo || !next || next.pinned || pins.has(pinKey(todoId, localDate(new Date(next.startTime!)), hm(new Date(next.startTime!))))) return 0;
+  const was = new Date(next.startTime!), minutes = Math.round((+new Date(next.endTime!) - +was) / 60_000), d = deadlineOf(todo);
+  const due = d ? +dueMoment(d) : Infinity;
+  const over = nextByPriority(userId, snapshot, origin, now, { todo, minutes, due, sessionId: next.id });
+  const at = over ?? firstOpen(userId, { ...snapshot, blocks: snapshot.blocks.filter(b => b.sessionId !== next.id) }, origin, minutes, due, now);
+  if (!at || +at.start >= +was) return 0;
+  if (over) await logMoves(userId, await makeWay(userId, snapshot, origin, over, todo.text));
+  const { from } = await moveBlockTo(userId, snapshot, origin, { sessionId: next.id, todoId, title: todo.text }, at.start, at.end);
+  await logMoves(userId, [{ title: todo.text, todoId, sessionId: next.id, from, to: { start: at.start.toISOString(), end: at.end.toISOString() }, trigger: 'scheduler', status: 'moved', reason: reasonOf(leftWords({ code: 'priority' }), over ? `Ahead of ${over.moves.map(m => `“${m.block.title}”`).join(' and ')}` : 'First open time') }]);
+  return 1;
 }
 
 /**
@@ -531,11 +633,16 @@ export async function runScheduler(userId: string): Promise<RescheduleResult> {
   // Half a calendar would read as open time and put work over classes.
   if (snapshot.calendarError) return managed.length ? { ...empty, skipped: snapshot.calendarError } : nothing();
 
+  // What moves their priority is worked out with the plan.
+  for (const t of todos) t.auto = snapshot.todos.find(x => x.id === t.id)?.auto;
   const ids = new Set(managed.map(t => t.id));
   const abs = (d: Date) => Math.round((+d - +origin) / 60000);
   const pins = pinnedKeys(userId);
   carried = await carryOver(userId, snapshot, origin, now, ids, liveFocus(userId));
   carried.added += await missedGoesNext(userId, snapshot, origin, now, ids, liveFocus(userId));
+  const up = new Set(raised);
+  raised.clear();
+  for (const id of up) carried.added += await moveUp(userId, snapshot, origin, now, id);
   const { clashes, remember } = calendarClashes(userId, snapshot, ids, origin, abs(now), pins);
   if (!managed.length && !clashes.length) { remember(); return nothing(); }
   const live = liveFocus(userId);
@@ -558,6 +665,7 @@ export async function runScheduler(userId: string): Promise<RescheduleResult> {
       sittings: sittings.map(s => ({ id: s.id, start: abs(s.start), end: abs(s.end), done: s.done, pinned: s.pinned, started: s.started, ...(isCarry(s.id) ? { soon: true } : {}), ...(s.stepId ? { stepId: s.stepId } : {}) })),
       ...(steps ? { steps } : {}),
       ...(t.sittingCount && !steps ? { count: t.sittingCount } : {}),
+      ...(t.priority === 'high' ? { high: true } : {}),
       ...(t.workFrom ? { from: dayStart(t.workFrom) } : {}),
       ...(t.workUntil ? { until: dayStart(t.workUntil) + 1440 } : {}),
     };
@@ -582,7 +690,15 @@ export async function runScheduler(userId: string): Promise<RescheduleResult> {
     sittings: [{ id: c.sessionId, start: c.start, end: c.end }],
   });
 
-  const result = schedule({ tasks, busy, prefs, now: abs(now), days, weekday0: origin.getDay() });
+  const runWith = (first?: 'take' | 'open') => schedule({ tasks: first ? tasks.map(t => up.has(t.id) ? { ...t, first } : t) : tasks, busy, prefs, now: abs(now), days, weekday0: origin.getDay() });
+  let result = runWith();
+  if (up.size) {
+    // High goes first unless that would leave anything else without time before it's due.
+    const before = result, shortOf = (r: typeof result, id: string) => r.atRisk.find(x => x.taskId === id)?.short ?? 0;
+    const late = (r: typeof result) => r.atRisk.some(x => !up.has(x.taskId) && x.short > shortOf(before, x.taskId)) || r.remove.some(x => !up.has(x.taskId) && !before.remove.some(y => y.id === x.id));
+    const tries = (['take', 'open'] as const).map(m => runWith(m)).find(r => !late(r));
+    if (tries) result = tries;
+  }
   const clash = (taskId: string) => taskId.startsWith(BLOCK) ? clashes.find(c => BLOCK + c.sessionId === taskId) : undefined;
   // A block under an event moves whole or not at all: never shortened, and
   // never dropped without a word. One that can't move is the student's call.

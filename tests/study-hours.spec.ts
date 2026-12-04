@@ -152,9 +152,10 @@ test('Scheduling has study hours, placing and sittings together, and one Save ke
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCount(1);
   // Block lengths are Soma's to pick (2026-12-03); the saved ones stay as they were.
   await expect(page.getByRole('heading', { name: 'Study blocks', exact: true })).toHaveCount(0);
+  await page.getByLabel('Most study in a day').selectOption('240');
   await page.getByRole('group', { name: 'Finish' }).getByRole('button', { name: '2 days early' }).click();
   await page.getByLabel('Study on Sunday').uncheck();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect.poll(() => saved.at(-1)).toMatchObject({ schedule: { finishEarly: 2, days: { 0: { off: true } } } });
+  await expect.poll(() => saved.at(-1)).toMatchObject({ schedule: { finishEarly: 2, maxPerDay: 240, days: { 0: { off: true } } } });
   expect((saved.at(-1) as { studyWindow?: unknown }).studyWindow).toBeTruthy();
 });

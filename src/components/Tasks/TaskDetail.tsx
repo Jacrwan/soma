@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Plus, X } from 'lucide-react';
+import { ChevronRight, Plus, X } from 'lucide-react';
 import { storage } from '../../lib/storage';
-import { rescheduleTasks } from '../../lib/reschedule';
-import { dueMoment } from '../../lib/taskScheduler';
+import { raiseTask, rescheduleTasks } from '../../lib/reschedule';
+import { autoPriority, dueMoment, priorityWhy, type Priority } from '../../lib/taskScheduler';
 import { parseLength, type TaskStep } from '../../lib/taskDetails';
 import { kindOf } from '../../lib/planIt';
 import { asTodoKind, type Todo, type TodoSession } from '../../types';
@@ -77,6 +77,9 @@ export default function TaskDetail({ userId, target, subjects, sessions, guess, 
   const [steps, setSteps] = useState<TaskStep[]>(() => (todo?.steps ?? []).map(s => ({
     ...s, done: s.done || sessions.some(x => x.todoId === todo?.id && x.stepId === s.id && !!x.doneAt) || undefined,
   })));
+  const [priority, setPriority] = useState<Priority | null>(todo?.priority ?? null);
+  // The rest, out of the way. Open when the task already uses some of it.
+  const [more, setMore] = useState(() => !!(todo?.workFrom || todo?.workUntil || todo?.sittingCount || todo?.steps?.length));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -127,7 +130,7 @@ export default function TaskDetail({ userId, target, subjects, sessions, guess, 
 
   async function save() {
     const why = problem();
-    if (why) { setError(why); return; }
+    if (why) { setError(why); if (/“|step/.test(why)) setMore(true); return; }
     setBusy(true); setError('');
     try {
       const due = `${dueDay}T${dueTime || '23:59'}`;
@@ -150,9 +153,13 @@ export default function TaskDetail({ userId, target, subjects, sessions, guess, 
         workUntil: until || null,
         steps: cleanSteps.length ? cleanSteps : null,
         autoSchedule: true,
+        // Sent only when there's one to set or clear.
+        ...(priority || todo?.priority ? { priority } : {}),
+        ...(priority !== (todo?.priority ?? null) && todo?.rank != null ? { rank: null } : {}),
       };
       await storage.saveTodo(next);
-      await rescheduleTasks(userId, 'task-details');
+      if (priority === 'high' && todo?.priority !== 'high') await raiseTask(userId, next.id);
+      else await rescheduleTasks(userId, 'task-details');
       window.dispatchEvent(new Event('soma_todos_changed'));
       close(true);
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not save. Please retry.'); }
@@ -187,6 +194,22 @@ export default function TaskDetail({ userId, target, subjects, sessions, guess, 
           {imported && postedAt && <p className={styles.hint}>{moved ? `Posted as due ${longDate(postedAt)}. Soma works to yours.` : `As posted: ${longDate(postedAt)}. Change it if it’s due sooner for you.`}</p>}
         </fieldset>
 
+        {steps.length
+          ? <p className={`${styles.field} ${styles.hint}`}>{hm(stepTotal)} in all, from its steps.</p>
+          : <label className={styles.field}><span>How long, in all</span>
+            <LengthInput label="How long, in all" value={minutes} onChange={setMinutes} />
+          </label>}
+
+        <button type="button" className={styles.more} aria-expanded={more} onClick={() => setMore(!more)}><ChevronRight size={15} aria-hidden="true" /> Advanced</button>
+        {more && <div className={styles.advanced}>
+        <label className={styles.field}><span>Priority</span>
+          <select aria-label="Priority" value={priority ?? 'auto'} onChange={e => setPriority(e.target.value === 'auto' ? null : e.target.value as Priority)}>
+            <option value="auto">Automatic{dueAt ? ` (${{ high: 'High', medium: 'Medium', low: 'Low' }[autoPriority({ text: title, kind: todo?.kind, auto: todo?.auto, dueDate: `${dueDay}T${dueTime || '23:59'}` })]})` : ''}</option>
+            <option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option>
+          </select>
+          <small className={styles.hint}>{priority === 'high' ? 'Goes as early as it can, unless something else would be late.' : priority ? '' : dueAt ? `Soma goes by ${priorityWhy({ text: title, kind: todo?.kind, auto: todo?.auto, dueDate: `${dueDay}T${dueTime || '23:59'}` })}.` : 'Soma goes by the due date, what it’s worth and your grade.'}</small>
+        </label>
+
         <fieldset className={styles.field}>
           <legend>Work on it</legend>
           <div className={styles.row}>
@@ -209,20 +232,15 @@ export default function TaskDetail({ userId, target, subjects, sessions, guess, 
             </li>)}
           </ol>}
           <button type="button" className={styles.addStep} onClick={addStep}><Plus size={14} /> Add a step</button>
-          <p className={styles.hint}>{steps.length ? `Each step gets its own time, in this order. ${hm(stepTotal)} in all.` : 'Optional. Name the parts and each gets its own time.'}</p>
+          <p className={styles.hint}>{steps.length ? 'Each step gets its own time, in this order.' : 'Name the parts and each gets its own time.'}</p>
         </fieldset>
 
-        {!steps.length && <div className={styles.pair}>
-          <label className={styles.field}><span>How long, in all</span>
-            <LengthInput label="How long, in all" value={minutes} onChange={setMinutes} />
-          </label>
-          <label className={styles.field}><span>Sittings</span>
-            <input type="number" aria-label="Sittings" min={1} max={20} step={1} inputMode="numeric" placeholder="Automatic" value={count}
-              onChange={e => { const n = Math.round(Number(e.target.value)); setCount(e.target.value && n >= 1 ? Math.min(20, n) : ''); }} />
-          </label>
-          <p className={`${styles.hint} ${styles.wide}`}>{count ? `${count} ${count === 1 ? 'sitting' : 'sittings'} of ${hm(Math.max(5, Math.round(minutes / count / 5) * 5))}.` : 'Leave blank and Soma splits it for you.'} Type a length like 45 min, 1h 30m or 1.5h.</p>
+        {!steps.length && <label className={styles.field}><span>Sittings</span>
+          <input type="number" aria-label="Sittings" min={1} max={20} step={1} inputMode="numeric" placeholder="Automatic" value={count}
+            onChange={e => { const n = Math.round(Number(e.target.value)); setCount(e.target.value && n >= 1 ? Math.min(20, n) : ''); }} />
+          <small className={styles.hint}>{count ? `${count} ${count === 1 ? 'sitting' : 'sittings'} of ${hm(Math.max(5, Math.round(minutes / count / 5) * 5))}.` : 'Leave blank and Soma splits it for you.'}</small>
+        </label>}
         </div>}
-
   </>;
 
   const heading = todo ? 'Task details' : seed?.title ? 'Make it a task' : 'Add a task';

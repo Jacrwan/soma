@@ -9,6 +9,28 @@ still needed.
 
 ---
 
+## 2026-12-03 — Missed work goes back by itself, across days (branch simple-task-popup)
+
+- One queue by priority (`slide.ts`, `missedGoesNext`): missed work, from today or the last two weeks, takes the earliest time not held by something at least as urgent; what it takes time from slides down, never past its due date. Miss 1, 2, 3 and have 4, 5, 6: 1, 4, 2, 5, 3, 6. At most three a day with no due date (dated work may go over rather than be late), within study hours and "Most study in a day".
+- Only work missed from 2026-12-03 on is picked up, so nobody's old misses flood their plan. Past its due date, it waits for the student. Skipped on three days (`skips.ts`, from the move log), it stops and asks "Keep it" or "Drop it" (off the plan, still on Tasks).
+- A pinned block gives its spot to nothing (slide, missed-goes-next, reclaim, carry-over, loose ends). It moves only when it was missed, or a calendar event or a block that ran long is on it.
+- Three or more at once say one line: "7 things from the 7 days you missed have new times, by priority."
+- Guard: tests/slide.spec.ts, catch-up-dashboard.spec.ts.
+
+## 2026-12-03 — No Catch up button (branch simple-task-popup)
+
+- Each thing that slipped, or is due soon with no time, is its own loose end with the time Soma picked: one press moves that one ("Move to 2:15 PM"), says what it moves aside, or check it off or leave it. The plan card, its Skip list and `?catchup` are gone. No more than three a day still (`usedOn`). Work due today with no time stays the loose end it was, not twice.
+- Guard: tests/catch-up-dashboard.spec.ts.
+
+## 2026-12-03 — Add a task, shorter; high priority moves work up (branch simple-task-popup)
+
+- Task details shows Name, Course, Due and How long; priority, work days, steps and sittings are behind Advanced (open when the task uses them).
+- Settings: "Most study in a day" is back, and missed work, moves to the first open time and Catch up keep to it too (before, only the task scheduler).
+- One priority for the scheduler, missed work, Catch up, loose ends and chat (`effectiveRank`). Automatic: due date, kind of work, plus up to four days for share of the grade, a low course grade, a lot of time left and having been missed (`priority.ts`, `priorityContext.ts`; worked out on reading, never saved). The Tasks page and popup say why.
+- Setting High reschedules all that task's blocks as early as they fit, one a day, over less important blocks (`raiseTask`, `first`/`high`, `moveUp`). Not if anything else would lose its time before it's due: then only open time, then nothing. Pinned and started blocks never move. Undated High counts as due in a week, then a month sooner. Only a priority the student sets moves things; automatic ones only decide order.
+- Chat sees priorities on plan and task lines ("high priority", "looks high").
+- Guard: tests/tasks-page.spec.ts, tests/priority.spec.ts.
+
 ## 2026-12-03 — Priority on the Tasks page (branch task-priority)
 
 - Every task shows High, Medium or Low: automatic (how soon it is due, bigger work sooner), or what the student picks. `todos.priority` (task_priority_migration.sql); `effectiveRank` counts a set one as due a month sooner or later; picking one clears a dragged `rank`, and dragging still wins.

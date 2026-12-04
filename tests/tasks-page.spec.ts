@@ -201,6 +201,7 @@ test('details: steps replace generic sittings, each named on the plan, in order'
   await page.goto('/tasks');
   await page.getByRole('button', { name: 'Details: HW 9.5' }).click();
   const dialog = page.getByRole('dialog', { name: 'Task details' });
+  await dialog.getByRole('button', { name: 'Advanced' }).click();
   await dialog.getByRole('button', { name: 'Add a step' }).click();
   await dialog.getByRole('textbox', { name: 'Step 1', exact: true }).fill('Problems 1–3');
   await dialog.getByRole('button', { name: 'Add a step' }).click();
@@ -258,8 +259,10 @@ test('details: work days and a sitting count bound and split the work', async ({
   await page.goto('/tasks');
   await page.getByRole('button', { name: 'Details: Essay' }).click();
   const dialog = page.getByRole('dialog', { name: 'Task details' });
+  await dialog.getByRole('button', { name: 'Advanced' }).click();
   await dialog.getByLabel('Earliest day to work on it').fill(dateOf(3));
   await dialog.getByLabel('Latest day to work on it').fill(dateOf(4));
+  if (!await dialog.getByRole('spinbutton', { name: 'Sittings' }).isVisible()) await dialog.getByRole('button', { name: 'Advanced' }).click();
   await dialog.getByRole('spinbutton', { name: 'Sittings' }).fill('2');
   await expect(dialog.getByText('2 sittings of 1h.', { exact: false })).toBeVisible();
   await dialog.getByRole('button', { name: 'Save' }).click();
@@ -366,6 +369,7 @@ test('details: setting 2 sittings replaces the four already on the plan', async 
   await page.goto('/tasks');
   await page.getByRole('button', { name: 'Details: Oral Presentations' }).click();
   const dialog = page.getByRole('dialog', { name: 'Task details' });
+  if (!await dialog.getByRole('spinbutton', { name: 'Sittings' }).isVisible()) await dialog.getByRole('button', { name: 'Advanced' }).click();
   await dialog.getByRole('spinbutton', { name: 'Sittings' }).fill('2');
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog).toHaveCount(0);
@@ -550,6 +554,8 @@ test('Tasks lists work with no due date, where each stands, with tags and a filt
       { id: 'f1', user_id: account.id, todo_id: 'flash', date: dateOf(1), start_time: at(1, '10:00'), end_time: at(1, '10:30') },
       { id: 'f2', user_id: account.id, todo_id: 'flash', date: dateOf(2), start_time: at(2, '10:00'), end_time: at(2, '10:30') },
     ],
+    // Skipped three times already, so it waits (2026-12-03); otherwise it would have a new time by itself.
+    block_moves: [-4, -3, -2].map(d => ({ id: `m${d}`, user_id: account.id, title: 'Reading: Chapter 5', todo_id: 'read', session_id: 'read-slot', from_start: at(d, '15:00'), from_end: at(d, '16:00'), to_start: at(d + 1, '15:00'), to_end: at(d + 1, '16:00'), trigger: 'reclaim', reason: 'You hadn’t started it. Earliest time by priority.', status: 'moved', created_at: at(d + 1, '09:00') })),
   });
   await page.goto('/tasks');
   const undated = page.getByRole('list', { name: 'Tasks with no due date' });
@@ -597,4 +603,68 @@ test('each task shows its priority, automatic until it is set; setting one moves
   await of('Worksheet later').selectOption('auto');
   await expect(list.getByRole('button', { name: /^Details:/ }).first()).toHaveText('Essay soon');
   expect(state.tables.todos.find(t => t.id === 'later')!.priority).toBe(null);
+});
+
+test('Add a task asks four things; the rest is behind Advanced, with the priority', async ({ page }) => {
+  const state = await setup(page);
+  await page.goto('/tasks');
+  await page.getByRole('button', { name: 'Add task' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add a task' });
+  await expect(dialog.getByLabel('How long, in all')).toBeVisible();
+  for (const hidden of ['Priority', 'Sittings', 'Earliest day to work on it']) await expect(dialog.getByLabel(hidden, { exact: true })).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Add a step' })).toHaveCount(0);
+  await dialog.getByRole('textbox', { name: 'Name' }).fill('Essay draft');
+  await dialog.getByLabel('Due day').fill(dateOf(10));
+  await dialog.getByRole('button', { name: 'Advanced' }).click();
+  await dialog.getByLabel('Priority', { exact: true }).selectOption('high');
+  await dialog.getByRole('button', { name: 'Schedule it' }).click();
+  await expect.poll(() => state.tables.todos[0]?.priority).toBe('high');
+});
+
+test('made high, a task’s next block moves up; what else is planned stays, and a pinned one too', async ({ page }) => {
+  const state = await setup(page, {
+    todos: [task('a', 'Worksheet A', dateOf(12), { auto_schedule: true, estimated_minutes: 60 }), task('b', 'Reading B', dateOf(12), { auto_schedule: true, estimated_minutes: 60 }), { ...task('c', 'Notes C', ''), due_date: null }],
+    todo_sessions: [
+      { id: 'sa', user_id: account.id, todo_id: 'a', date: dateOf(10), start_time: at(10, '10:00'), end_time: at(10, '11:00'), pinned: false },
+      { id: 'sb', user_id: account.id, todo_id: 'b', date: dateOf(10), start_time: at(10, '14:00'), end_time: at(10, '15:00'), pinned: false },
+      { id: 'sc', user_id: account.id, todo_id: 'c', date: dateOf(3), start_time: at(3, '10:00'), end_time: at(3, '11:00'), pinned: true },
+    ],
+  });
+  await page.goto('/tasks');
+  await expect(page.getByText('Worksheet A')).toBeVisible();
+  await page.waitForTimeout(800);   // the page's own run first
+  const start = (id: string) => String(state.tables.todo_sessions.find(r => r.id === id)?.start_time);
+  const was = { a: start('sa'), b: start('sb'), c: start('sc') };
+  await page.getByRole('combobox', { name: 'Priority of Worksheet A' }).selectOption('high');
+  await expect.poll(() => start('sa') < was.a).toBe(true);
+  expect(start('sb')).toBe(was.b);
+  await page.getByRole('combobox', { name: 'Priority of Notes C' }).selectOption('high');
+  await expect.poll(() => state.tables.todos.find(t => t.id === 'c')!.priority).toBe('high');
+  await page.waitForTimeout(800);
+  expect(start('sc')).toBe(was.c);
+});
+
+test('made high, work goes first, but never so that something due is late; undated work comes before other undated work', async ({ page }) => {
+  const state = await setup(page, {
+    todos: [task('lab', 'Lab due today', `${dateOf(0)}T11:00`, { auto_schedule: true, estimated_minutes: 60 }), task('essay', 'Essay later', dateOf(12), { auto_schedule: true, estimated_minutes: 60 }),
+      { ...task('read', 'Reading pages', ''), due_date: null }, { ...task('flowers', 'Get flowers', ''), due_date: null }],
+    todo_sessions: [
+      { id: 'sl', user_id: account.id, todo_id: 'lab', date: dateOf(0), start_time: at(0, '09:30'), end_time: at(0, '10:30'), pinned: false },
+      { id: 'se', user_id: account.id, todo_id: 'essay', date: dateOf(10), start_time: at(10, '10:00'), end_time: at(10, '11:00'), pinned: false },
+      { id: 'sr', user_id: account.id, todo_id: 'read', date: dateOf(0), start_time: at(0, '13:00'), end_time: at(0, '14:00'), pinned: false },
+      { id: 'sf', user_id: account.id, todo_id: 'flowers', date: dateOf(2), start_time: at(2, '15:00'), end_time: at(2, '15:30'), pinned: false },
+    ],
+  });
+  await page.goto('/tasks');
+  await expect(page.getByText('Essay later')).toBeVisible();
+  await page.waitForTimeout(800);
+  const row = (id: string) => state.tables.todo_sessions.find(r => r.id === id)!;
+  const wasEssay = String(row('se').start_time);
+  await page.getByRole('combobox', { name: 'Priority of Essay later' }).selectOption('high');
+  await expect.poll(() => String(row('se').start_time) < wasEssay).toBe(true);
+  await page.waitForTimeout(800);
+  expect(String(row('sl').end_time) <= at(0, '11:00')).toBe(true);
+  await page.getByRole('combobox', { name: 'Priority of Get flowers' }).selectOption('high');
+  await expect.poll(() => String(row('sf').start_time) < String(row('sr').start_time)).toBe(true);
+  expect(String(row('sl').end_time) <= at(0, '11:00')).toBe(true);
 });
