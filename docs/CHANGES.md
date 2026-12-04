@@ -9,6 +9,12 @@ still needed.
 
 ---
 
+## 2026-12-04 — A missing table is asked for once per page load (branch claude/project-thread-xxbkwb)
+
+- Before block_moves_migration.sql runs, `block_moves` and `user_marks` answer 404 (PGRST205). What changed, the plan preview, Catch up and the scheduler asked again on every refresh: dozens of 404s a minute on somastudy.app. Now the first "table not found" marks the table for the page load (`missingTable.ts`) and `moveLog.ts` / `userMarks.ts` stop asking; the browser copies work as before. A reload after the migration asks again.
+- block_moves_migration.sql is safe to run twice (DROP POLICY IF EXISTS) and reloads the API's schema at the end.
+- Guard: tests/missing-table.spec.ts.
+
 ## 2026-12-03 — Missed work goes back by itself, across days (branch simple-task-popup)
 
 - One queue by priority (`slide.ts`, `missedGoesNext`): missed work, from today or the last two weeks, takes the earliest time not held by something at least as urgent; what it takes time from slides down, never past its due date. Miss 1, 2, 3 and have 4, 5, 6: 1, 4, 2, 5, 3, 6. At most three a day with no due date (dated work may go over rather than be late), within study hours and "Most study in a day".

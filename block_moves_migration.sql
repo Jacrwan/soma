@@ -31,6 +31,8 @@ CREATE INDEX IF NOT EXISTS block_moves_user_idx ON block_moves (user_id, created
 
 ALTER TABLE block_moves ENABLE ROW LEVEL SECURITY;
 
+-- Safe to run again: the policy is replaced, not duplicated.
+DROP POLICY IF EXISTS "Users can manage own block moves" ON block_moves;
 CREATE POLICY "Users can manage own block moves"
   ON block_moves FOR ALL
   USING  (auth.uid() = user_id)
@@ -49,7 +51,11 @@ CREATE TABLE IF NOT EXISTS user_marks (
 
 ALTER TABLE user_marks ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "Users can manage own marks" ON user_marks;
 CREATE POLICY "Users can manage own marks"
   ON user_marks FOR ALL
   USING  (auth.uid() = user_id)
   WITH CHECK (auth.uid() = user_id);
+
+-- Tell the API about the new tables now, instead of within a few minutes.
+NOTIFY pgrst, 'reload schema';
