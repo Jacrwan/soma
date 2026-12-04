@@ -165,7 +165,9 @@ export interface Todo {
   notes?: string;
   order?: number;
   /** Place in the priority list, lower first; unset = Soma's guess (lib/taskScheduler.ts). */
-  rank?: number;
+  rank?: number | null;
+  /** What the student set; unset or null = automatic. */
+  priority?: 'high' | 'medium' | 'low' | null;
   /** true: Soma schedules its sittings; false: turned off; unset: the default for its kind. */
   autoSchedule?: boolean;
   /** Task details (lib/taskDetails.ts). null clears one when saving. */

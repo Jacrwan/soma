@@ -581,3 +581,20 @@ test('Schedule it puts work with no time in the first open slot', async ({ page 
   await expect.poll(() => state.tables.todo_sessions.find(s => s.todo_id === 'notes')?.start_time).toBe(at(0, '09:00'));
   await expect(page.getByRole('list', { name: 'Tasks with no due date' })).toContainText('Today');
 });
+
+test('each task shows its priority, automatic until it is set; setting one moves it and is saved', async ({ page }) => {
+  const state = await setup(page, { todos: [task('soon', 'Essay soon', dateOf(1)), task('later', 'Worksheet later', dateOf(12))] });
+  await page.goto('/tasks');
+  const list = page.getByRole('list', { name: 'Tasks, most important first' });
+  const of = (name: string) => page.getByRole('combobox', { name: `Priority of ${name}` });
+  await expect(of('Essay soon')).toHaveValue('auto');
+  await expect(of('Essay soon').locator('option').first()).toHaveText('Automatic (High)');
+  await expect(of('Worksheet later').locator('option').first()).toHaveText('Automatic (Low)');
+  await expect(list.getByRole('button', { name: /^Details:/ }).first()).toHaveText('Essay soon');
+  await of('Worksheet later').selectOption('high');
+  await expect(list.getByRole('button', { name: /^Details:/ }).first()).toHaveText('Worksheet later');
+  expect(state.tables.todos.find(t => t.id === 'later')!.priority).toBe('high');
+  await of('Worksheet later').selectOption('auto');
+  await expect(list.getByRole('button', { name: /^Details:/ }).first()).toHaveText('Essay soon');
+  expect(state.tables.todos.find(t => t.id === 'later')!.priority).toBe(null);
+});

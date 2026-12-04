@@ -733,6 +733,7 @@ export const storage = {
       ...(todo.autoSchedule !== undefined ? { auto_schedule: todo.autoSchedule } : {}),
       ...detailsToRow(todo),
     });
+    if (error && /priority/.test(error.message)) throw new Error('Run task_priority_migration.sql in Supabase to change a priority.');
     if (error && DETAILS_MISSING.test(error.message)) throw new Error(DETAILS_MESSAGE);
     if (error) throw new Error(/rank|auto_schedule/.test(error.message) ? 'Run task_scheduler_migration.sql in Supabase to save task priority and scheduling.' : error.message);
   },

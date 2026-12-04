@@ -1,4 +1,4 @@
-import { effectiveRank, guessRank } from './taskScheduler';
+import { effectiveRank, type Priority } from './taskScheduler';
 import type { CourseItem } from './courseItems';
 
 /**
@@ -18,7 +18,7 @@ import type { CourseItem } from './courseItems';
 
 export const UNDATED = 1e6;
 
-export type Ranked = { rank?: number; dueDate?: string; kind?: string; text: string };
+export type Ranked = { rank?: number | null; priority?: Priority | null; dueDate?: string; kind?: string; text: string };
 
 /**
  * `plannedDate` (YYYY-MM-DD) is the day it was planned for; `day` is that day
@@ -26,8 +26,8 @@ export type Ranked = { rank?: number; dueDate?: string; kind?: string; text: str
  */
 export function priorityOf(t: Ranked, opts: { missed?: boolean; plannedDate?: string; day?: number } = {}): number {
   if (t.dueDate) return effectiveRank(t);
-  if (opts.missed && opts.plannedDate) return guessRank({ ...t, dueDate: opts.plannedDate });
-  return UNDATED + (opts.day ?? 0);
+  if (opts.missed && opts.plannedDate) return effectiveRank({ ...t, rank: undefined, dueDate: opts.plannedDate });
+  return UNDATED + (opts.day ?? 0) + (t.priority === 'high' ? -30 : t.priority === 'low' ? 30 : 0);
 }
 
 export type Work = { subjectId?: string; title: string; covers?: string[] };

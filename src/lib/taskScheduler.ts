@@ -786,7 +786,17 @@ export function guessRank(t: { dueDate?: string; kind?: string; text: string }):
   const days = t.dueDate ? dueMoment(t.dueDate).getTime() / 86_400_000 : 1e6;
   return Math.round((days - (KIND_LEAD[kind ?? ''] ?? 0)) * 1000) / 1000;
 }
-export const effectiveRank = (t: { rank?: number; dueDate?: string; kind?: string; text: string }) => t.rank ?? guessRank(t);
+export type Priority = 'high' | 'medium' | 'low';
+/** A priority the student set counts as due a month sooner, or later. A place they dragged it to wins. */
+const PRIORITY_LEAD: Record<Priority, number> = { high: 30, medium: 0, low: -30 };
+export const effectiveRank = (t: { rank?: number | null; priority?: Priority | null; dueDate?: string; kind?: string; text: string }) =>
+  t.rank ?? guessRank(t) - (t.priority ? PRIORITY_LEAD[t.priority] : 0);
+/** What the Tasks page shows: the student's, else by how soon it is due (bigger work sooner). */
+export function autoPriority(t: { dueDate?: string; kind?: string; text: string }, now = new Date()): Priority {
+  if (!t.dueDate) return 'low';
+  const days = guessRank(t) - now.getTime() / 86_400_000;
+  return days <= 2 ? 'high' : days <= 7 ? 'medium' : 'low';
+}
 /** The rank that puts a task between two others in the list (either may be missing at the ends). */
 export function rankBetween(above?: number, below?: number): number {
   if (above !== undefined && below !== undefined) return (above + below) / 2;

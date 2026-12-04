@@ -334,7 +334,7 @@ export function firstOpen(userId: string, snapshot: Snapshot, origin: Date, minu
 }
 
 /** How urgent a task is: by its deadline or the student's own order; work with neither comes after. */
-export const urgencyOf = (t?: Todo): number => { const due = t && deadlineOf(t); return !t ? UNDATED * 2 : due || t.rank !== undefined ? effectiveRank({ ...t, dueDate: due ?? undefined }) : UNDATED; };
+export const urgencyOf = (t?: Todo): number => { const due = t && deadlineOf(t); return !t ? UNDATED * 2 : due || t.rank != null || t.priority ? effectiveRank({ ...t, dueDate: due ?? undefined }) : UNDATED; };
 
 type Next = { start: Date; end: Date; moves: { block: Snapshot['blocks'][number]; start: Date; end: Date }[] };
 /**
