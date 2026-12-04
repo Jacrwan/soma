@@ -925,6 +925,15 @@
 @container(min-width:300px){.row.cell:has(.dueWords,.movedNote) .rowDot{align-self:flex-start;margin-top:7px}.row.cell:has(.dueWords,.movedNote) .rowBody{align-self:flex-start}}
 @container(min-width:300px){.row.cell[data-next]{align-items:center}}
 
+/* ── 2026-12-04, polish ── */
+/* Next 7 days as a list: room for the day's box to reach past its text, as it does in columns, instead of being cut at the list's edge. */
+@container (max-width:940px){.weekDays{margin-inline:-6px;padding-inline:6px}}
+/* Dropdowns: a drawn arrow, inset like the text, not the browser's own. */
+.page :is(.editor,.earlier) select{appearance:none;background-image:var(--chevron-down);background-repeat:no-repeat;background-position:right 10px center;padding-right:30px}
+.page .widgetBar select{appearance:none;background-image:var(--chevron-down);background-repeat:no-repeat;background-position:right 7px center;padding-right:24px}
+/* Customize: the widget sits below its bar, so no line of it shows cut in half under the bar. */
+.customizing .widgetBody{padding-top:42px}
+
 /* Proposal blocks: Accept and Dismiss side by side, centred in the row (2026-12-04).
    On a narrow card the buttons drop below the title as a row, never stacked. */
 .block.proposal > .actions{max-width:none;flex-wrap:nowrap;align-items:center;align-self:center;flex-shrink:0}

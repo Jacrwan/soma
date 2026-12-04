@@ -1036,3 +1036,10 @@ label.secondary:focus-within {
 @media (prefers-reduced-motion: reduce) {
   .row, .chevron, .star, .foldChevron { transition: none; }
 }
+
+/* Dropdowns: a drawn arrow (2026-12-04). */
+select.select { appearance: none; background-image: var(--chevron-down); background-repeat: no-repeat; background-position: right 10px center; padding-right: 30px; }
+
+select.pick,
+select.pick:hover,
+select.pick:focus { appearance: none; background-image: var(--chevron-down); background-repeat: no-repeat; background-position: right 4px center; padding-right: 20px; }

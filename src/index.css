@@ -10,6 +10,8 @@
   /* One scale for the app (2026-12-03). Nothing smaller than 11px. */
   --text-xs: 11px; --text-sm: 12px; --text-base: 13px; --text-md: 14px;
   --text-lg: 16px; --text-xl: 18px; --text-2xl: 24px; --text-num: 32px;
+  /* A dropdown's arrow, drawn: the browser's own sits flush right and, on a Mac, slanted (2026-12-04). */
+  --chevron-down: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23808080' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   --r-xs: 4px; --r-sm: 6px; --r-md: 8px; --r-lg: 12px; --r-full: 999px;
   --accent-fill: oklch(55% 0.22 266);
   --on-accent: oklch(99% 0.003 265);
