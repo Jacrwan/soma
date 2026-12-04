@@ -9,6 +9,15 @@ still needed.
 
 ---
 
+## 2026-12-04 — Connecting Google shows your calendar without a hidden step (branch claude/project-thread-4s7m4q)
+
+- Why: the owner connected Google and saw nothing on the Calendar page or dashboard, because no calendar was ticked and the list was folded away. "users wont understand that you have to tick it; maybe dont make it collapse?"
+- Back from connecting, Settings opens on Integrations and ticks the account's primary calendar if it has none ticked (as onboarding already does). Only right after connecting, so a student who unticks everything later is not overridden.
+- Each account's calendars are always listed, no fold, with "Tick the calendars Soma should show on your calendar and dashboard."
+- Calendar page: an account connected with nothing ticked shows "Choose Google calendars" (to Settings → Integrations), not "Connect Google Calendar" (which sent them through Google again). "Manage calendars" opens Integrations too. `?section=integrations` opens that section.
+- Where: `src/components/Settings/SettingsTab.tsx` (`selectPrimaryIfNone`), `SettingsTab.module.css`, `src/components/Calendar/CalendarTab.tsx`.
+- Guard: tests/calendar-link.spec.ts › "just after connecting, Settings opens on Integrations and ticks the primary calendar", "an account's calendars are listed without opening it…", "connected with nothing ticked, the Calendar page sends the student to pick…".
+
 ## 2026-12-04 — Google routes share one server function (branch claude/project-thread-4s7m4q)
 
 - Why: the Vercel plan allows 12 server functions and all 12 were used, which blocked new server work (a mobile app's push notifications or App Store webhook). This frees 3 slots: api/ now has 9 functions.

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { isOwner } from '../../lib/widgetRequests';
 import { storage, SomaSettings } from '../../lib/storage';
@@ -52,7 +52,13 @@ export default function SettingsTab() {
   const [settings, setSettings] = useState<SomaSettings>(() => storage.getSomaSettings());
   const aiBudget = useAiBudget();
   // ?section=invite opens Subscription, where Invite friends is since 2026-12-03.
-  const [activeSection, setActiveSection] = useState<Section>(() => new URLSearchParams(window.location.search).get('section') === 'invite' ? 'subscription' : 'profile');
+  // ?section=integrations, or coming back from connecting Google, opens Integrations.
+  const [activeSection, setActiveSection] = useState<Section>(() => {
+    const q = new URLSearchParams(window.location.search);
+    if (q.get('section') === 'invite') return 'subscription';
+    if (q.get('section') === 'integrations' || q.has('gcal_connected') || q.has('gcal_error')) return 'integrations';
+    return 'profile';
+  });
   const subscription = useSubscription();
   const [subLoading, setSubLoading] = useState(false);
   const [subError, setSubError] = useState<string | null>(null);
@@ -235,23 +241,56 @@ export default function SettingsTab() {
   const [gcalConnections, setGcalConnections] = useState<GoogleCalendarConnection[]>([]);
   const [gcalConnectMsg, setGcalConnectMsg] = useState('');
   const [gcalActionError, setGcalActionError] = useState('');
-  const [expandedConnectionId, setExpandedConnectionId] = useState<string | null>(null);
   const [availableCalendars, setAvailableCalendars] = useState<Record<string, GoogleCalendarInfo[]>>({});
-  const [calendarsLoadingId, setCalendarsLoadingId] = useState<string | null>(null);
+  const calendarsRequested = useRef(new Set<string>());
 
   const gcalLimit = getGoogleCalendarLimit(subscription.status);
   const gcalAtLimit = gcalConnections.length >= gcalLimit;
 
   const loadGcalConnections = () => { void listConnections().then(setGcalConnections).catch(() => {}); };
 
+  // Students didn't know to open an account and tick calendars: just after
+  // connecting, an account with none ticked gets its primary calendar
+  // (as onboarding does), and every account's calendars stay listed.
+  async function selectPrimaryIfNone(connections: GoogleCalendarConnection[], email: string) {
+    const connection = connections.find(c => c.googleEmail === email && c.selectedCalendars.length === 0);
+    if (!connection) return;
+    calendarsRequested.current.add(connection.id);
+    try {
+      const calendars = await listCalendarsForConnection(connection.id);
+      setAvailableCalendars(prev => ({ ...prev, [connection.id]: calendars }));
+      const primary = calendars.filter(cal => cal.primary);
+      if (!primary.length) return;
+      await updateSelectedCalendars(connection.id, primary);
+      setGcalConnections(prev => prev.map(c => c.id === connection.id ? { ...c, selectedCalendars: primary } : c));
+      storage.setGoogleCacheTimestamp(0);
+      window.dispatchEvent(new CustomEvent('soma_gcal_updated'));
+    } catch { /* the list below still lets the student pick */ }
+  }
+
+  useEffect(() => {
+    for (const connection of gcalConnections) {
+      if (calendarsRequested.current.has(connection.id)) continue;
+      calendarsRequested.current.add(connection.id);
+      void listCalendarsForConnection(connection.id)
+        .then(calendars => setAvailableCalendars(prev => ({ ...prev, [connection.id]: calendars })))
+        .catch(() => {
+          setAvailableCalendars(prev => ({ ...prev, [connection.id]: [] }));
+          setGcalActionError('Could not load calendars for that account. Reconnect it and try again.');
+        });
+    }
+  }, [gcalConnections]);
+
   // On mount (including right after the OAuth redirect back from the connect
   // flow, which lands here via /api/google-calendar-oauth-callback), load
   // the current connections and surface any ?gcal_connected / ?gcal_error param.
   useEffect(() => {
-    loadGcalConnections();
-
     const params = new URLSearchParams(window.location.search);
     const connected = params.get('gcal_connected');
+    void listConnections().then(connections => {
+      setGcalConnections(connections);
+      if (connected) void selectPrimaryIfNone(connections, connected);
+    }).catch(() => {});
     const error = params.get('gcal_error');
     if (connected) setGcalConnectMsg(`Connected ${connected}`);
     if (error?.startsWith('limit_reached_')) {
@@ -267,26 +306,6 @@ export default function SettingsTab() {
       window.history.replaceState({}, '', url.toString());
     }
   }, []);
-
-  async function toggleExpandConnection(connection: GoogleCalendarConnection) {
-    if (expandedConnectionId === connection.id) {
-      setExpandedConnectionId(null);
-      return;
-    }
-    setExpandedConnectionId(connection.id);
-    if (!availableCalendars[connection.id]) {
-      setCalendarsLoadingId(connection.id);
-      setGcalActionError('');
-      try {
-        const calendars = await listCalendarsForConnection(connection.id);
-        setAvailableCalendars(prev => ({ ...prev, [connection.id]: calendars }));
-      } catch {
-        setGcalActionError('Could not load calendars for that account. Reconnect it and try again.');
-      } finally {
-        setCalendarsLoadingId(null);
-      }
-    }
-  }
 
   async function toggleCalendarSelected(connection: GoogleCalendarConnection, cal: GoogleCalendarInfo) {
     const isSelected = connection.selectedCalendars.some(c => c.id === cal.id);
@@ -1089,51 +1108,47 @@ export default function SettingsTab() {
                 {gcalActionError && <span className={styles.integrationErrorText}>{gcalActionError}</span>}
 
                 {gcalConnections.length > 0 && (
+                  <span className={styles.integrationHint}>Tick the calendars Soma should show on your calendar and dashboard.</span>
+                )}
+                {gcalConnections.length > 0 && (
                   <div className={styles.gcalConnectionList}>
                     {gcalConnections.map(connection => (
                       <div key={connection.id} className={styles.gcalConnectionItem}>
                         <div className={styles.gcalConnectionHeader}>
-                          <button
-                            type="button"
-                            className={styles.gcalConnectionToggle}
-                            onClick={() => void toggleExpandConnection(connection)}
-                          >
-                            <span className={styles.gcalConnectionCaret}>{expandedConnectionId === connection.id ? '▾' : '▸'}</span>
+                          <div className={styles.gcalConnectionToggle}>
                             {connection.googleEmail}
                             <span className={styles.gcalConnectionCount}>
                               {connection.selectedCalendars.length === 0
                                 ? 'No calendars synced'
                                 : `${connection.selectedCalendars.length} calendar${connection.selectedCalendars.length === 1 ? '' : 's'} synced`}
                             </span>
-                          </button>
+                          </div>
                           <button className={styles.disconnectBtn} onClick={() => void handleDisconnectGcal(connection)}>Disconnect</button>
                         </div>
-                        {expandedConnectionId === connection.id && (
-                          <div className={styles.gcalCalendarPicker}>
-                            {calendarsLoadingId === connection.id ? (
-                              <span className={styles.integrationHint}>Loading calendars…</span>
-                            ) : (availableCalendars[connection.id] ?? []).length === 0 ? (
-                              <span className={styles.integrationHint}>No calendars found on this account.</span>
-                            ) : (
-                              (availableCalendars[connection.id] ?? []).map(cal => {
-                                const checked = connection.selectedCalendars.some(c => c.id === cal.id);
-                                return (
-                                  <label key={cal.id} className={styles.gcalCalendarOption}>
-                                    <input
-                                      type="checkbox"
-                                      checked={checked}
-                                      onChange={() => void toggleCalendarSelected(connection, cal)}
-                                    />
-                                    {cal.backgroundColor && (
-                                      <span className={styles.gcalCalendarDot} style={{ background: cal.backgroundColor }} />
-                                    )}
-                                    {cal.summary}{cal.primary ? ' (primary)' : ''}
-                                  </label>
-                                );
-                              })
-                            )}
-                          </div>
-                        )}
+                        <div className={styles.gcalCalendarPicker} role="group" aria-label={`Calendars to show from ${connection.googleEmail}`}>
+                          {!availableCalendars[connection.id] ? (
+                            <span className={styles.integrationHint}>Loading calendars…</span>
+                          ) : (availableCalendars[connection.id] ?? []).length === 0 ? (
+                            <span className={styles.integrationHint}>No calendars found on this account.</span>
+                          ) : (
+                            (availableCalendars[connection.id] ?? []).map(cal => {
+                              const checked = connection.selectedCalendars.some(c => c.id === cal.id);
+                              return (
+                                <label key={cal.id} className={styles.gcalCalendarOption}>
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() => void toggleCalendarSelected(connection, cal)}
+                                  />
+                                  {cal.backgroundColor && (
+                                    <span className={styles.gcalCalendarDot} style={{ background: cal.backgroundColor }} />
+                                  )}
+                                  {cal.summary}{cal.primary ? ' (primary)' : ''}
+                                </label>
+                              );
+                            })
+                          )}
+                        </div>
                       </div>
                     ))}
                   </div>
