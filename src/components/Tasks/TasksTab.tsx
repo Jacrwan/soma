@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import TaskDetail from './TaskDetail';
 import { deadlineOf } from '../../lib/taskDetails';
 import { GripVertical, Pin, PinOff, ChevronDown, ChevronRight, Plus, Minus } from 'lucide-react';
@@ -7,6 +7,7 @@ import { dateAt, localDate, readPlan, setTaskStatus, type Snapshot } from '../Da
 import { clearFutureSittings, lastSchedule, setSittingPinned, tasksFrom, TASKS_CHANGED, type RescheduleResult, type TaskInfo } from '../../lib/taskSchedule';
 import { raiseTask, rescheduleTasks, RESCHEDULED_ELSEWHERE } from '../../lib/reschedule';
 import { estimate } from '../../lib/planIt';
+import { parseDuration } from '../../lib/duration';
 import { autoPriority, priorityWhy, rankBetween, type Priority } from '../../lib/taskScheduler';
 import { formatClock, useTimeFormat } from '../../lib/timeFormat';
 import type { Todo } from '../../types';
@@ -48,6 +49,22 @@ function whenLabel(d: Date, timeFormat: '12h' | '24h') {
 const LEVELS: Priority[] = ['high', 'medium', 'low'];
 /** Undated work by the priority it was given; the rest as it was. */
 const place = (t: Todo) => t.priority ? { high: 0, medium: 1, low: 3 }[t.priority] : 2;
+/** The length between − and +: press it to type one ("45m", "1h30", "1.5h"). Enter or leaving saves, Escape doesn't. */
+function TypeTime({ name, shown, minutes, title, busy, disabled, onSave }: { name: string; shown: string; minutes: number; title?: string; busy: boolean; disabled?: boolean; onSave: (minutes: number) => void }) {
+  const [text, setText] = useState<string | null>(null);
+  const done = useRef(false);
+  if (text === null) return <button type="button" className={styles.typeTime} disabled={busy || disabled} title={disabled ? title : `${title ? `${title}. ` : ''}Press to type a time`} onClick={() => { done.current = false; setText(minutes > 0 ? hours(minutes).replace(' min', 'm') : ''); }}>{shown}</button>;
+  const bad = parseDuration(text) === null;
+  const finish = (save: boolean) => {
+    if (done.current) return; done.current = true;
+    const m = parseDuration(text); setText(null);
+    if (save && m !== null && m !== minutes) onSave(m);
+  };
+  return <input className={styles.typeTime} aria-label={`How long for ${name}`} aria-invalid={bad || undefined} title="Like 45m, 1h30 or 1.5h" value={text} autoFocus onFocus={e => e.currentTarget.select()}
+    onChange={e => setText(e.target.value)} onBlur={() => finish(true)}
+    onKeyDown={e => { if (e.key === 'Enter' && !bad) { e.preventDefault(); finish(true); } if (e.key === 'Escape') { e.preventDefault(); finish(false); } }} />;
+}
+
 const LEVEL: Record<Priority, string> = { high: 'High', medium: 'Medium', low: 'Low' };
 /** How much it matters: Soma's reading until the student picks one. Lighter while it's automatic. */
 function SetPriority({ todo, busy, onSet }: { todo: Todo; busy: boolean; onSet: (p: Priority | null) => void }) {
@@ -255,7 +272,7 @@ export default function TasksTab({ userId }: { userId: string }) {
                   <SetPriority todo={t.todo} busy={busy} onSet={p => void setPriority(t.todo, p)} />
                   <div className={styles.left} role="group" aria-label={`Time for ${t.todo.text}`}>
                     <button type="button" disabled={busy || t.total <= 15 || !!t.todo.steps?.length} aria-label={`30 minutes less for ${t.todo.text}`} onClick={() => void setTotal(t, t.total - 30)}><Minus size={13}/></button>
-                    <span title={t.basis ? `Soma's guess: ${t.basis}` : `${hours(t.total)} in all`}>{t.left ? `${hours(t.left)} left` : 'Covered'}</span>
+                    <TypeTime name={t.todo.text} shown={t.left ? `${hours(t.left)} left` : 'Covered'} minutes={t.left} title={t.todo.steps?.length ? 'Set by its steps' : t.basis ? `Soma's guess: ${t.basis}` : `${hours(t.total)} in all`} busy={busy} disabled={!!t.todo.steps?.length} onSave={m => void setTotal(t, Math.max(t.logged, t.total - t.left) + m)} />
                     <button type="button" disabled={busy || !!t.todo.steps?.length} aria-label={`30 minutes more for ${t.todo.text}`} onClick={() => void setTotal(t, t.total + 30)}><Plus size={13}/></button>
                   </div>
                   <div className={styles.next}>
@@ -322,7 +339,7 @@ export default function TasksTab({ userId }: { userId: string }) {
                       });
                       return <div className={styles.left} role="group" aria-label={`Time for ${r.todo.text}`}>
                         <button type="button" disabled={busy || set <= 15} aria-label={`15 minutes less for ${r.todo.text}`} onClick={() => change(-15)}><Minus size={13}/></button>
-                        <span title={r.todo.estimatedMinutes ? undefined : 'Set by Soma'}>{hours(set)}</span>
+                        <TypeTime name={r.todo.text} shown={hours(set)} minutes={set} title={r.todo.estimatedMinutes ? undefined : 'Set by Soma'} busy={busy} onSave={m => change(m - set)} />
                         <button type="button" disabled={busy} aria-label={`15 minutes more for ${r.todo.text}`} onClick={() => change(15)}><Plus size={13}/></button>
                       </div>;
                     })()}

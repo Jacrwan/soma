@@ -9,6 +9,13 @@ still needed.
 
 ---
 
+## 2026-12-04 — Type a task's time on the Tasks page (branch claude/project-thread-euu54r)
+
+- The length between − and + is now a button: press it and type one ("45m", "1h30", "1:30", "1.5h", "2 hours"). Enter or clicking away saves; Escape, or something that isn't a length, keeps the old one. A bare number is hours up to 12 or with a decimal, else minutes. The − and + stepper is unchanged.
+- With a due date, the typed time is what's left ("2h left"), so the total becomes work done plus it (still 15 min to 20h). With no due date, it's the length (15 min to 10h), and a scheduled block's end moves with it, as the stepper does. Tasks with steps stay set by their steps.
+- Where: `src/lib/duration.ts` (`parseDuration`), `TypeTime` in `src/components/Tasks/TasksTab.tsx`, `.typeTime` in `TasksTab.module.css`.
+- Guard: tests/tasks-page.spec.ts ("a task's time can be typed…", "typed lengths…").
+
 ## 2026-12-03 — Missed work goes back by itself, across days (branch simple-task-popup)
 
 - One queue by priority (`slide.ts`, `missedGoesNext`): missed work, from today or the last two weeks, takes the earliest time not held by something at least as urgent; what it takes time from slides down, never past its due date. Miss 1, 2, 3 and have 4, 5, 6: 1, 4, 2, 5, 3, 6. At most three a day with no due date (dated work may go over rather than be late), within study hours and "Most study in a day".
