@@ -7,7 +7,7 @@ import { dateAt, localDate, readPlan, setTaskStatus, type Snapshot } from '../Da
 import { clearFutureSittings, lastSchedule, setSittingPinned, tasksFrom, TASKS_CHANGED, type RescheduleResult, type TaskInfo } from '../../lib/taskSchedule';
 import { rescheduleTasks, RESCHEDULED_ELSEWHERE } from '../../lib/reschedule';
 import { estimate } from '../../lib/planIt';
-import { rankBetween } from '../../lib/taskScheduler';
+import { autoPriority, rankBetween, type Priority } from '../../lib/taskScheduler';
 import { formatClock, useTimeFormat } from '../../lib/timeFormat';
 import type { Todo } from '../../types';
 import { SkeletonBlock, SkeletonPage } from '../UI/Skeleton';
@@ -20,8 +20,8 @@ import WhatChanged from '../DashboardV2/WhatChanged';
 
 /**
  * Tasks (2026-11-15): every open task with a due date, in priority order.
- * Soma schedules them (lib/taskScheduler.ts) without AI. Priority is silent:
- * there are no labels, only the order, and dragging a task changes it.
+ * Soma schedules them (lib/taskScheduler.ts) without AI. Each shows its
+ * priority, automatic until the student sets it (2026-12-03); dragging sets its place.
  * Adding a task places it right away; missed sittings move on their own.
  *
  * Since 2026-11-21 it is the whole to-do list (lib/taskList.ts): tasks with
@@ -43,6 +43,22 @@ function whenLabel(d: Date, timeFormat: '12h' | '24h') {
   const day = Math.round((+dateAt(d, 0) - +dateAt(new Date(), 0)) / 86_400_000);
   const name = day === 0 ? 'Today' : day === 1 ? 'Tomorrow' : d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
   return `${name} ${formatClock(hm(d), timeFormat)}`;
+}
+
+const LEVELS: Priority[] = ['high', 'medium', 'low'];
+/** Undated work by the priority it was given; the rest as it was. */
+const place = (t: Todo) => t.priority ? { high: 0, medium: 1, low: 3 }[t.priority] : 2;
+const LEVEL: Record<Priority, string> = { high: 'High', medium: 'Medium', low: 'Low' };
+/** How much it matters: Soma's reading until the student picks one. Lighter while it's automatic. */
+function SetPriority({ todo, busy, onSet }: { todo: Todo; busy: boolean; onSet: (p: Priority | null) => void }) {
+  const auto = autoPriority({ ...todo, dueDate: deadlineOf(todo) ?? undefined }), shown = todo.priority ?? auto;
+  return <label className={styles.priority} data-level={shown} data-auto={!todo.priority || undefined} title={todo.priority ? 'Set by you' : 'Set by Soma. Pick one to change it.'}>
+    <span className={styles.bars} aria-hidden="true"><i /><i /><i /></span><span aria-hidden="true">{LEVEL[shown]}</span>
+    <select aria-label={`Priority of ${todo.text}`} disabled={busy} value={todo.priority ?? 'auto'} onChange={e => onSet(e.target.value === 'auto' ? null : e.target.value as Priority)}>
+      <option value="auto">Automatic ({LEVEL[auto]})</option>
+      {LEVELS.map(l => <option key={l} value={l}>{LEVEL[l]}</option>)}
+    </select>
+  </label>;
 }
 
 /** When it's set for. Soma sets it; pressing it changes the day, the start or the length, and pins it there. */
@@ -116,7 +132,7 @@ export default function TasksTab({ userId }: { userId: string }) {
   const allTasks = tasksFrom(snapshot, userId).filter(t => t.managed || t.todo.dueDate!.slice(0, 10) >= today);
   const rowOf = (t: TaskInfo): ListRow => ({ todo: t.todo, status: statusOf(t.todo, snapshot.sessions, snapshot.history), tags: tagsOf(t.todo, snapshot.sessions) });
   const tasks = allTasks.filter(t => matches(rowOf(t), filter));
-  const undated = undatedRows(snapshot).filter(r => matches(r, filter));
+  const undated = undatedRows(snapshot).filter(r => matches(r, filter)).sort((a, b) => place(a.todo) - place(b.todo));
   const filtered = filter.course !== 'all' || filter.status !== 'all' || filter.type !== 'all' || filter.due !== 'all';
   const statusText = (r: ListRow) => r.status.kind === 'scheduled' ? `Scheduled ${whenLabel(r.status.at, timeFormat)}` : r.status.kind === 'missed' ? `Missed ${r.status.day.toLocaleDateString(undefined, { weekday: 'short' })}` : 'No time yet';
   const tagPills = (tags: ListTag[]) => tags.map(tag => <span key={tag} className={styles.tag}>{TAG_LABEL[tag]}</span>);
@@ -159,6 +175,8 @@ export default function TasksTab({ userId }: { userId: string }) {
   const setManaged = (t: TaskInfo, on: boolean) => act(() => storage.saveTodo({ ...t.todo, autoSchedule: on }), on ? `Soma is scheduling “${t.todo.text}”.` : `Soma stopped scheduling “${t.todo.text}”. Its sittings stay on your plan.`);
   const pin = (sessionId: string, pinned: boolean) => act(() => setSittingPinned(userId, sessionId, pinned));
 
+  /** Takes its new place in the list, so a spot it was dragged to before is let go. */
+  const setPriority = (todo: Todo, priority: Priority | null) => act(() => storage.saveTodo({ ...todo, priority, ...(todo.rank != null ? { rank: null } : {}) }), `“${todo.text}” is ${priority ? `${LEVEL[priority].toLowerCase()} priority` : 'back to automatic priority'}.`);
   /** The student's own time for it: saved, pinned, and everything else is placed around it. */
   const setWhen = (sessionId: string, name: string, start: Date, minutes: number) => act(async () => {
     await storage.updateTodoSession(sessionId, { startTime: start.toISOString(), endTime: new Date(+start + minutes * 60000).toISOString() });
@@ -167,7 +185,7 @@ export default function TasksTab({ userId }: { userId: string }) {
 
   return (
     <div className={frame.frame}>
-      <PageHeader title="Tasks" description="Soma fits these in before they’re due. Drag to change what goes first.">
+      <PageHeader title="Tasks" description="Soma fits these in before they’re due. Change a priority, or drag, to say what goes first.">
         <button type="button" className={ui.primary} data-tour="tasks" onClick={() => setAdding(true)}><Plus size={15} /> Add task</button>
       </PageHeader>
 
@@ -234,6 +252,7 @@ export default function TasksTab({ userId }: { userId: string }) {
                     <button type="button" className={styles.title} aria-label={`Details: ${t.todo.text}`} onClick={() => setDetails(t.todo)}>{t.todo.text}</button>
                     <span className={styles.meta}>{tagPills(rowOf(t).tags)}{subject?.name ?? 'Personal'} · {t.todo.myDue ? 'Due for you' : 'Due'} {dueLabel(deadlineOf(t.todo)!, timeFormat)}{t.todo.steps?.length ? ` · ${t.todo.steps.length} ${t.todo.steps.length === 1 ? 'step' : 'steps'}` : ''}</span>
                   </div>
+                  <SetPriority todo={t.todo} busy={busy} onSet={p => void setPriority(t.todo, p)} />
                   <div className={styles.left} role="group" aria-label={`Time for ${t.todo.text}`}>
                     <button type="button" disabled={busy || t.total <= 15 || !!t.todo.steps?.length} aria-label={`30 minutes less for ${t.todo.text}`} onClick={() => void setTotal(t, t.total - 30)}><Minus size={13}/></button>
                     <span title={t.basis ? `Soma's guess: ${t.basis}` : `${hours(t.total)} in all`}>{t.left ? `${hours(t.left)} left` : 'Covered'}</span>
@@ -291,6 +310,7 @@ export default function TasksTab({ userId }: { userId: string }) {
                       <button type="button" className={styles.title} aria-label={`Details: ${r.todo.text}`} onClick={() => setDetails(r.todo)}>{r.todo.text}</button>
                       <span className={styles.meta}>{tagPills(r.tags)}{subject?.name ?? 'Personal'}{r.status.kind !== 'scheduled' && <> · <span className={r.status.kind === 'missed' ? styles.risk : undefined}>{statusText(r)}</span></>}</span>
                     </div>
+                    <SetPriority todo={r.todo} busy={busy} onSet={p => void setPriority(r.todo, p)} />
                     {(() => {
                       // Its length: the student's, else the time it's set for, else Soma's guess.
                       const sn = r.status.kind === 'scheduled' ? snapshot.sessions.find(x => x.todoId === r.todo.id && x.startTime && x.endTime && +new Date(x.startTime) === +(r.status as { at: Date }).at) : undefined;

@@ -9,6 +9,11 @@ still needed.
 
 ---
 
+## 2026-12-03 — Priority on the Tasks page (branch task-priority)
+
+- Every task shows High, Medium or Low: automatic (how soon it is due, bigger work sooner), or what the student picks. `todos.priority` (task_priority_migration.sql); `effectiveRank` counts a set one as due a month sooner or later; picking one clears a dragged `rank`, and dragging still wins.
+- Guard: tests/tasks-page.spec.ts.
+
 ## 2026-12-03 — Live: dashboard pass, landing page, UI pass
 
 - daily-brief-widget, landing-page and ui-feedback merged to master with the owner's word. The update card's `since` is the merge.

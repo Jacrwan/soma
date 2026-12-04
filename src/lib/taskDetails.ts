@@ -17,7 +17,7 @@ const steps = (v: unknown): TaskStep[] | undefined => {
 };
 
 /** The details on a todos row; keys only for what's set, so saving an untouched todo never sends them. */
-export function detailsFromRow(r: Record<string, unknown>): Pick<Todo, 'myDue' | 'workFrom' | 'workUntil' | 'sittingCount' | 'steps'> {
+export function detailsFromRow(r: Record<string, unknown>): Pick<Todo, 'myDue' | 'workFrom' | 'workUntil' | 'sittingCount' | 'steps' | 'priority'> {
   const s = steps(r.steps);
   return {
     ...(typeof r.my_due === 'string' && r.my_due ? { myDue: r.my_due } : {}),
@@ -25,6 +25,7 @@ export function detailsFromRow(r: Record<string, unknown>): Pick<Todo, 'myDue' |
     ...(typeof r.work_until === 'string' && r.work_until ? { workUntil: r.work_until.slice(0, 10) } : {}),
     ...(typeof r.sitting_count === 'number' && r.sitting_count > 0 ? { sittingCount: r.sitting_count } : {}),
     ...(s ? { steps: s } : {}),
+    ...(r.priority === 'high' || r.priority === 'medium' || r.priority === 'low' ? { priority: r.priority } : {}),
   };
 }
 
@@ -36,6 +37,7 @@ export function detailsToRow(t: Todo): Record<string, unknown> {
   if ('workUntil' in t) out.work_until = t.workUntil ?? null;
   if ('sittingCount' in t) out.sitting_count = t.sittingCount ?? null;
   if ('steps' in t) out.steps = t.steps?.length ? t.steps : null;
+  if ('priority' in t) out.priority = t.priority ?? null;
   return out;
 }
 
