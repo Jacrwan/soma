@@ -302,6 +302,10 @@ async function readTodos(userId: string): Promise<Todo[]> {
   }
 }
 
+/** Tasks the student just made high priority: the next run moves each one's next block up. */
+const raised = new Set<string>();
+export const raise = (todoId: string) => { raised.add(todoId); };
+
 let last: RescheduleResult | null = null;
 /** Today's open minutes at the last run, to tell time opening up from time passing. */
 let openToday: { date: string; minutes: number } | null = null;
@@ -438,6 +442,20 @@ async function missedGoesNext(userId: string, snapshot: Snapshot, origin: Date, 
   return entries.length;
 }
 
+/** Work with no due date, just made high: its next block goes to the first open time, if that is sooner. A pinned one stays. */
+async function moveUp(userId: string, snapshot: Snapshot, origin: Date, now: Date, todoId: string): Promise<number> {
+  const pins = pinnedKeys(userId), todo = snapshot.todos.find(t => t.id === todoId && t.status !== 'done');
+  const hm = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const next = todo && snapshot.sessions.filter(s => s.todoId === todoId && !s.doneAt && s.startTime && s.endTime && +new Date(s.startTime) > +now).sort((a, b) => a.startTime!.localeCompare(b.startTime!))[0];
+  if (!todo || !next || next.pinned || pins.has(pinKey(todoId, localDate(new Date(next.startTime!)), hm(new Date(next.startTime!))))) return 0;
+  const was = new Date(next.startTime!), minutes = Math.round((+new Date(next.endTime!) - +was) / 60_000), d = deadlineOf(todo);
+  const at = firstOpen(userId, { ...snapshot, blocks: snapshot.blocks.filter(b => b.sessionId !== next.id) }, origin, minutes, d ? +dueMoment(d) : Infinity, now);
+  if (!at || +at.start >= +was) return 0;
+  const { from } = await moveBlockTo(userId, snapshot, origin, { sessionId: next.id, todoId, title: todo.text }, at.start, at.end);
+  await logMoves(userId, [{ title: todo.text, todoId, sessionId: next.id, from, to: { start: at.start.toISOString(), end: at.end.toISOString() }, trigger: 'scheduler', status: 'moved', reason: reasonOf(leftWords({ code: 'priority' }), 'First open time') }]);
+  return 1;
+}
+
 /**
  * Started, not checked off, and its time is over: what's left is planned again
  * (carryOver.ts). First in a run, so the scheduler sees the new block; the
@@ -536,6 +554,9 @@ export async function runScheduler(userId: string): Promise<RescheduleResult> {
   const pins = pinnedKeys(userId);
   carried = await carryOver(userId, snapshot, origin, now, ids, liveFocus(userId));
   carried.added += await missedGoesNext(userId, snapshot, origin, now, ids, liveFocus(userId));
+  const up = new Set(raised);
+  raised.clear();
+  for (const id of up) if (!ids.has(id)) carried.added += await moveUp(userId, snapshot, origin, now, id);
   const { clashes, remember } = calendarClashes(userId, snapshot, ids, origin, abs(now), pins);
   if (!managed.length && !clashes.length) { remember(); return nothing(); }
   const live = liveFocus(userId);
@@ -558,6 +579,8 @@ export async function runScheduler(userId: string): Promise<RescheduleResult> {
       sittings: sittings.map(s => ({ id: s.id, start: abs(s.start), end: abs(s.end), done: s.done, pinned: s.pinned, started: s.started, ...(isCarry(s.id) ? { soon: true } : {}), ...(s.stepId ? { stepId: s.stepId } : {}) })),
       ...(steps ? { steps } : {}),
       ...(t.sittingCount && !steps ? { count: t.sittingCount } : {}),
+      ...(t.priority === 'high' ? { high: true } : {}),
+      ...(up.has(t.id) ? { first: true } : {}),
       ...(t.workFrom ? { from: dayStart(t.workFrom) } : {}),
       ...(t.workUntil ? { until: dayStart(t.workUntil) + 1440 } : {}),
     };

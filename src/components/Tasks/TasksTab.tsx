@@ -4,7 +4,7 @@ import { deadlineOf } from '../../lib/taskDetails';
 import { GripVertical, Pin, PinOff, ChevronDown, ChevronRight, Plus, Minus } from 'lucide-react';
 import { storage } from '../../lib/storage';
 import { dateAt, localDate, readPlan, setTaskStatus, type Snapshot } from '../DashboardV2/liveData';
-import { clearFutureSittings, lastSchedule, setSittingPinned, tasksFrom, TASKS_CHANGED, type RescheduleResult, type TaskInfo } from '../../lib/taskSchedule';
+import { clearFutureSittings, lastSchedule, raise, setSittingPinned, tasksFrom, TASKS_CHANGED, type RescheduleResult, type TaskInfo } from '../../lib/taskSchedule';
 import { rescheduleTasks, RESCHEDULED_ELSEWHERE } from '../../lib/reschedule';
 import { estimate } from '../../lib/planIt';
 import { autoPriority, rankBetween, type Priority } from '../../lib/taskScheduler';
@@ -176,7 +176,7 @@ export default function TasksTab({ userId }: { userId: string }) {
   const pin = (sessionId: string, pinned: boolean) => act(() => setSittingPinned(userId, sessionId, pinned));
 
   /** Takes its new place in the list, so a spot it was dragged to before is let go. */
-  const setPriority = (todo: Todo, priority: Priority | null) => act(() => storage.saveTodo({ ...todo, priority, ...(todo.rank != null ? { rank: null } : {}) }), `“${todo.text}” is ${priority ? `${LEVEL[priority].toLowerCase()} priority` : 'back to automatic priority'}.`);
+  const setPriority = (todo: Todo, priority: Priority | null) => act(async () => { await storage.saveTodo({ ...todo, priority, ...(todo.rank != null ? { rank: null } : {}) }); if (priority === 'high') raise(todo.id); }, `“${todo.text}” is ${priority ? `${LEVEL[priority].toLowerCase()} priority` : 'back to automatic priority'}.`);
   /** The student's own time for it: saved, pinned, and everything else is placed around it. */
   const setWhen = (sessionId: string, name: string, start: Date, minutes: number) => act(async () => {
     await storage.updateTodoSession(sessionId, { startTime: start.toISOString(), endTime: new Date(+start + minutes * 60000).toISOString() });

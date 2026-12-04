@@ -123,10 +123,14 @@ export type SchedTask = {
   count?: number;
   from?: number;
   until?: number;
+  /** The student made it high priority: it needn't wait for its start window. */
+  high?: boolean;
+  /** Just made high: its next sitting goes to the earliest time there is. */
+  first?: boolean;
 };
 export type BusyBlock = { start: number; end: number; /** Counts toward the daily study limit. */ study?: boolean; /** Its name, for saying what a sitting gave way to. */ label?: string };
 /** Why a sitting left its time (words in moveReasons.ts). */
-export type Left = { code: 'missed' | 'blocked' | 'hours' | 'due' | 'early' | 'bumped' | 'order' | 'count' | 'joined' | 'less' | 'done' | 'steps' | 'new'; /** What's on its time now. */ on?: string[]; /** The task that needed its time. */ for?: string; /** The student set the start day. */ chosen?: boolean };
+export type Left = { code: 'missed' | 'blocked' | 'hours' | 'due' | 'early' | 'bumped' | 'order' | 'count' | 'joined' | 'less' | 'done' | 'steps' | 'new' | 'priority'; /** What's on its time now. */ on?: string[]; /** The task that needed its time. */ for?: string; /** The student set the start day. */ chosen?: boolean };
 /** Why it landed where it did. */
 export type Landed = { code: 'first' | 'open' | 'took' | 'joined' | 'shorter'; /** The task whose time it took. */ from?: string };
 export type ScheduleInput = {
@@ -285,7 +289,7 @@ export function schedule(input: ScheduleInput): ScheduleResult {
     // finish-a-day-early guide gives way to the real deadline.
     const dueT = task.until !== undefined ? lastT : Math.max(lastT, finishByOf(task.due, now, 0, prefs.shortest));
     const remaining = task.steps ? task.steps.reduce((n, x) => n + x.minutes, 0) : Math.max(0, task.total - Math.max(task.logged, doneMin));
-    const startT = task.from !== undefined ? Math.max(now, task.from) : Math.max(now, startDayOf(remaining, lastT, now, prefs, task.steps?.length || task.count) * DAY);
+    const startT = task.from !== undefined ? Math.max(now, task.from) : task.high ? now : Math.max(now, startDayOf(remaining, lastT, now, prefs, task.steps?.length || task.count) * DAY);
     return { task, order, lastT, dueT, startT, remaining, covered: 0, movable: [], pool: [], days: new Set(), stepEnd: new Map(), placedN: 0 };
   });
 
@@ -333,9 +337,19 @@ export function schedule(input: ScheduleInput): ScheduleResult {
   // 1. Keep what can stay. Higher tasks claim first where two overlap.
   for (const st of states) {
     const open = st.task.steps ? new Set(st.task.steps.map(x => x.id)) : null;
+    // Just made high: only its next sitting, and only if it's free to move.
+    let up = !!st.task.first;
     for (const s of joinPieces(st)) {
       if (s.done) continue;
       const len = s.end - s.start;
+      if (up && s.end > now) {
+        up = false;
+        if (s.start > now && !s.pinned && !s.started && (!open || (s.stepId && open.has(s.stepId)))) {
+          left.set(s.id, { code: 'priority' });
+          st.pool.push({ id: s.id, len, asap: true, removable: false, ...(open && s.stepId ? { stepId: s.stepId } : {}) });
+          continue;
+        }
+      }
       // With steps, a sitting stands for one open step; generic ones and extras go.
       const stepOk = !open || (!!s.stepId && open.has(s.stepId) && !st.stepEnd.has(s.stepId) && !st.pool.some(p => p.stepId === s.stepId));
       if (open && !stepOk && !s.pinned && !s.started) {

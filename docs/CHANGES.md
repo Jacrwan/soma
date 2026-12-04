@@ -9,6 +9,12 @@ still needed.
 
 ---
 
+## 2026-12-03 — Add a task, shorter; high priority moves work up (branch simple-task-popup)
+
+- Task details shows Name, Course, Due and How long; priority, work days, steps and sittings are behind Advanced (open when the task uses them).
+- Setting High moves the task's next block to the earliest time there is (it may take a less important task's time, and a pinned block stays); nothing else is redone. Undated work moves to the first open time. Medium and Low only change who wins when there isn't room. `raise()` in taskSchedule.ts, `first`/`high` in taskScheduler.ts, all through the reschedule queue.
+- Guard: tests/tasks-page.spec.ts.
+
 ## 2026-12-03 — Priority on the Tasks page (branch task-priority)
 
 - Every task shows High, Medium or Low: automatic (how soon it is due, bigger work sooner), or what the student picks. `todos.priority` (task_priority_migration.sql); `effectiveRank` counts a set one as due a month sooner or later; picking one clears a dragged `rank`, and dragging still wins.
