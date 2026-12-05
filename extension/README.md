@@ -65,9 +65,25 @@ Canvas tab ── canvas.js ──▶ chrome.storage.local ──▶ bridge.js �
   Canvas isn't on `*.instructure.com` (it asks Chrome for that one site only),
   turns grade syncing off, and removes synced data.
 
-What it never does: hold a Soma session, call Soma's servers, read or send a
-cookie, password or token, write to Canvas or Gradescope, or read a site the
-student hasn't synced themselves at least once.
+- **On Canvas assignment pages** (2026-12-05), `panel.js` adds a card under the title and due date (with Next sitting from Soma's plan, and a fold):
+  how long the work will take (`estimate.js`, the app's own rule from
+  `planIt.ts`, learning from the student's Focus history in that course),
+  **Add to Soma** (a task linked by assignment id, `auto_schedule` on, so
+  Soma plans sittings before it's due), and Soma's **Focus timer** (the same
+  `active_timer` row the app uses; open Soma tabs follow it within five
+  seconds; Stop saves to `timer_sessions` under the id the app would use).
+  Signed out, it shows a rough guess and **Connect Soma**, which opens
+  `somastudy.app/?ref=extension&extension=connect`.
+- **Its own Soma sign-in** (`soma-api.js`, background only): Connect in
+  Soma's Settings (or arriving with `?extension=connect`) asks
+  `/api/extension-session` for a one-time magic-link code for the signed-in
+  account, never emailed; `bridge.js` hands it to the worker, which exchanges
+  it with Supabase for a session of its own and refreshes it itself.
+  Content scripts never see a token. Sign out is in Settings → Integrations.
+
+What it never does: read or send a Canvas cookie, password or token, write
+to Canvas or Gradescope, read a site the student hasn't synced themselves at
+least once, or hand a Soma token to a web page.
 
 ## Try it locally
 

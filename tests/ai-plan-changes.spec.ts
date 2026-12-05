@@ -290,7 +290,8 @@ test('renaming one block of a task with two blocks renames only that block, with
 // block, sat on Deadlines as overdue CS 61A work. Renaming a deadline's only
 // block renamed the deadline itself, due date and kind included.
 const DUE = key(offset(3));
-const deadline = (db: Record<string, Row[]>) => Object.assign(db.todos.find(t => t.id === 't-cs')!, { due_date: DUE, kind: 'homework' });
+// Its one 2-hour block covers it (a set length, so the scheduler adds no sittings beside it).
+const deadline = (db: Record<string, Row[]>) => Object.assign(db.todos.find(t => t.id === 't-cs')!, { due_date: DUE, kind: 'homework', estimated_minutes: 120 });
 
 test('a deadline\'s study block renamed to other work becomes its own task; the deadline stays as it was', async ({ page }) => {
   const state = await setup(page, { reply: 'Renamed it.', blocks: [], changes: [{ action: 'update', id: 's-cs', title: 'Review: past midterm 3 missed problems' }] }, deadline);

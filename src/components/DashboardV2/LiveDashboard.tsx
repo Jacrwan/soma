@@ -33,6 +33,7 @@ import { focusEndMinutes, nowMinutes, overrunToday, planToday, reclaimWindowEnd,
 import { spanMinutes } from '../../lib/clockRange';
 import { useProposals, updateProposals, getProposals } from '../../lib/proposalStore';
 import { estimate as planEstimate, isSittingOf, kindOf, type PlanTarget } from '../../lib/planIt';
+import { groupOfTitle } from '../../lib/canvasDeepSync';
 import { freeTime } from '../../lib/aiPlanning';
 import { clockOf, rangeOf, windowOf } from '../../lib/clockRange';
 /** How many days the brain-dump calendar can step through. */
@@ -772,7 +773,7 @@ export default function LiveDashboard({userId}:{userId:string}) {
   return [...stuck,...slots.ends,...getAhead];
  },
  rangeStart,initialDay:picked?.day,onRange:setRangeStart,onPropose:propose,dump:<BrainDump userId={userId} onPlan={planDump} onMakeTask={(text,courseId)=>new Promise<boolean>(resolve=>{detailDone.current=resolve;setDetail({seed:{title:text,...(courseId ? {subjectId:courseId} : {})}});})}/>,habits:<Habits/>,layout,onLayout:saveLayout,due:dueCards,dueFor,initialPlan:planFromDeadlines ?? undefined,planIt:{
-  estimate:(target)=>planEstimate(target,snapshot.history),
+  estimate:(target)=>planEstimate(target,snapshot.history,groupOfTitle()),
   place:async(target,choice)=>{
    const subject=snapshot.subjects.find(s=>s.id===target.subjectId);
    if(!subject)throw new Error('Add this course as a subject before planning it.');

@@ -1,0 +1,682 @@
+// GENERATED from src/lib/taskScheduler.ts by extension/build-scheduler.mjs. Do not edit by hand.
+var somaScheduler = (() => {
+  var __defProp = Object.defineProperty;
+  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+  var __getOwnPropNames = Object.getOwnPropertyNames;
+  var __hasOwnProp = Object.prototype.hasOwnProperty;
+  var __export = (target, all) => {
+    for (var name in all)
+      __defProp(target, name, { get: all[name], enumerable: true });
+  };
+  var __copyProps = (to, from, except, desc) => {
+    if (from && typeof from === "object" || typeof from === "function") {
+      for (let key of __getOwnPropNames(from))
+        if (!__hasOwnProp.call(to, key) && key !== except)
+          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+    }
+    return to;
+  };
+  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+  // src/lib/taskScheduler.ts
+  var taskScheduler_exports = {};
+  __export(taskScheduler_exports, {
+    DEFAULT_SCHEDULE: () => DEFAULT_SCHEDULE,
+    autoPriority: () => autoPriority,
+    dueMoment: () => dueMoment,
+    effectiveRank: () => effectiveRank,
+    finishByOf: () => finishByOf,
+    guessRank: () => guessRank,
+    isManaged: () => isManaged,
+    plannedOn: () => plannedOn,
+    priorityWhy: () => priorityWhy,
+    rankBetween: () => rankBetween,
+    resolvePrefs: () => resolvePrefs,
+    schedule: () => schedule,
+    startDayOf: () => startDayOf
+  });
+
+  // src/lib/clockRange.ts
+  var clockMinutes = (s) => {
+    const [h, m] = s.split(":").map(Number);
+    return h * 60 + m;
+  };
+  function spanMinutes(start, end) {
+    const d = clockMinutes(end) - clockMinutes(start);
+    return d > 0 ? d : d < 0 ? d + 1440 : 0;
+  }
+  function windowOf(w) {
+    const open = clockMinutes(w.start);
+    return [open, open + (spanMinutes(w.start, w.end) || 1440)];
+  }
+
+  // src/lib/taskScheduler.ts
+  var DEFAULT_SCHEDULE = {
+    days: {},
+    maxPerDay: 0,
+    usual: 50,
+    longest: 120,
+    breakMinutes: 10,
+    finishEarly: 1,
+    spread: "even",
+    autoImported: true
+  };
+  function resolvePrefs(settings) {
+    const s = { ...DEFAULT_SCHEDULE, ...settings.schedule ?? {} };
+    const clamp = (n, lo, hi, d) => typeof n === "number" && Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : d;
+    const shortest = clamp(settings.chunks?.min, 15, 240, 30);
+    const longest = Math.max(shortest, clamp(s.longest, 30, 240, 120));
+    return {
+      windowFor: (weekday) => {
+        if (settings.studyWindow.off) return [0, 1440];
+        const w = s.days?.[String(weekday)] ?? settings.studyWindow;
+        if (w.off || w.start === w.end) return w.off ? null : windowOf(settings.studyWindow);
+        return windowOf(w);
+      },
+      shortest,
+      longest,
+      usual: Math.min(longest, Math.max(shortest, clamp(s.usual, 15, 240, 50))),
+      brk: clamp(s.breakMinutes, 0, 60, 10),
+      maxPerDay: clamp(s.maxPerDay, 0, 1440, 0),
+      finishEarly: clamp(s.finishEarly, 0, 2, 1),
+      spread: s.spread === "early" || s.spread === "late" ? s.spread : "even"
+    };
+  }
+  var DAY = 1440;
+  var ceil5 = (n) => Math.ceil(n / 5) * 5;
+  var round5 = (n) => Math.max(5, Math.round(n / 5) * 5);
+  var dayOf = (t) => Math.floor(t / DAY);
+  var MISSED_LOOKBACK = 14 * DAY;
+  function subtract(set, a, z) {
+    if (z <= a) return set;
+    const out = [];
+    for (const [x, y] of set) {
+      if (y <= a || x >= z) {
+        out.push([x, y]);
+        continue;
+      }
+      if (x < a) out.push([x, a]);
+      if (y > z) out.push([z, y]);
+    }
+    return out;
+  }
+  function union(set, a, z) {
+    if (z <= a) return set;
+    const all = [...set, [a, z]].sort((p, q) => p[0] - q[0]);
+    const out = [];
+    for (const [x, y] of all) {
+      const last = out[out.length - 1];
+      if (last && x <= last[1]) last[1] = Math.max(last[1], y);
+      else out.push([x, y]);
+    }
+    return out;
+  }
+  function finishByOf(due, now, finishEarly, shortest = 30) {
+    const deadline = due % DAY < 180 && due % DAY > 0 ? dayOf(due) * DAY : due;
+    if (deadline <= now) return (dayOf(now) + 2) * DAY;
+    if (!finishEarly) return deadline;
+    const early = (dayOf(deadline - 1) - finishEarly + 1) * DAY;
+    return early - now >= shortest ? early : deadline;
+  }
+  function startDayOf(remaining, lastT, now, prefs, count) {
+    const today = dayOf(now), lastDay = dayOf(lastT - 1);
+    if (prefs.spread === "early") return today;
+    const sittings = count ? count : remaining <= Math.max(60, prefs.usual) ? 1 : Math.ceil(remaining / prefs.usual);
+    const lead = prefs.spread === "late" ? sittings : Math.min(14, Math.max(2, sittings * 2));
+    return Math.max(today, lastDay - lead + 1);
+  }
+  function schedule(input) {
+    const { prefs, now: rawNow, days, weekday0 } = input;
+    const now = ceil5(rawNow);
+    const { brk } = prefs;
+    const left = /* @__PURE__ */ new Map();
+    const place = [], remove = [], atRisk = [];
+    const finishBy = {};
+    let free = [];
+    for (let d = Math.max(0, dayOf(now) - 1); d < days; d++) {
+      const w = prefs.windowFor(((weekday0 + d) % 7 + 7) % 7);
+      if (w) free = union(free, d * DAY + w[0], d * DAY + w[1]);
+    }
+    free = subtract(free, -Infinity, now);
+    free = subtract(free, days * DAY, Infinity);
+    const used = /* @__PURE__ */ new Map();
+    const use = (start, len) => used.set(dayOf(start), (used.get(dayOf(start)) ?? 0) + len);
+    for (const b of input.busy) {
+      free = subtract(free, b.start, ceil5(b.end + (b.study ? brk : 0)));
+      if (b.study) use(b.start, b.end - b.start);
+    }
+    free = free.map(([a, z]) => [ceil5(a), z]).filter(([a, z]) => z > a);
+    const reserve = (a, z) => {
+      free = subtract(free, a, z + brk);
+    };
+    const release = (a, z) => {
+      free = union(free, Math.max(a, now), z);
+    };
+    const isFree = (a, z) => free.some(([x, y]) => x <= a && y >= z);
+    const notFree = (a, z, own) => {
+      const on = input.busy.filter((b) => b.start < z && b.end > a).flatMap((b) => b.label ? [b.label] : []);
+      if (!on.length) {
+        for (const st of states) if (st.task.id !== own && st.task.label && (st.movable.some((x) => x.start < z && x.end > a) || st.task.sittings.some((x) => !x.done && (x.pinned || x.started) && x.start < z && x.end > a))) on.push(st.task.label);
+      }
+      if (on.length) return { code: "blocked", on };
+      if (input.busy.some((b) => b.start < z && b.end > a)) return { code: "blocked" };
+      const inHours = [dayOf(a) - 1, dayOf(a)].some((d) => {
+        const w = prefs.windowFor(((weekday0 + d) % 7 + 7) % 7);
+        return !!w && d * DAY + w[0] <= a && d * DAY + w[1] >= z;
+      });
+      return inHours ? { code: "blocked" } : { code: "hours" };
+    };
+    const capOk = (start, len) => !prefs.maxPerDay || (used.get(dayOf(start)) ?? 0) + len <= prefs.maxPerDay;
+    const states = [...input.tasks].sort((a, b) => a.rank - b.rank).map((task, order) => {
+      const doneMin = task.sittings.filter((s) => s.done).reduce((n, s) => n + s.end - s.start, 0);
+      const lastT = task.until !== void 0 ? Math.max(task.until, Math.min(now + prefs.shortest, task.due)) : finishByOf(task.due, now, prefs.finishEarly, prefs.shortest);
+      finishBy[task.id] = lastT;
+      const dueT = task.until !== void 0 ? lastT : Math.max(lastT, finishByOf(task.due, now, 0, prefs.shortest));
+      const remaining = task.steps ? task.steps.reduce((n, x) => n + x.minutes, 0) : Math.max(0, task.total - Math.max(task.logged, doneMin));
+      const startT = task.from !== void 0 ? Math.max(now, task.from) : task.high ? now : Math.max(now, startDayOf(remaining, lastT, now, prefs, task.steps?.length || task.count) * DAY);
+      return { task, order, lastT, dueT, startT, remaining, covered: 0, movable: [], pool: [], days: /* @__PURE__ */ new Set(), stepEnd: /* @__PURE__ */ new Map(), placedN: 0 };
+    });
+    const today = dayOf(now);
+    let todayRoom = input.tasks.flatMap((t) => t.sittings).filter((s) => !s.done && dayOf(s.start) === today).reduce((n, s) => n + s.end - s.start, 0);
+    const forcedToday = (st) => dayOf(st.lastT - 1) <= today;
+    const roomOn = (st, d) => d !== today || forcedToday(st) ? Infinity : Math.max(0, todayRoom);
+    const sittingsSettled = (st) => st.task.sittings.filter((s) => s.done || s.started || s.end > now && (s.pinned || s.start < now)).length + st.pool.filter((p) => p.asap).length;
+    const joined = /* @__PURE__ */ new Set();
+    const joinPieces = (st) => {
+      const list = st.task.sittings.map((x) => ({ ...x })).sort((a, b) => a.start - b.start || Number(!!b.soon) - Number(!!a.soon));
+      if (st.task.steps || st.task.count) return list;
+      const loose = (x) => !x.done && !x.pinned && !x.started && x.end > now;
+      const out = [];
+      let lastEnd = -Infinity;
+      for (const s of list) {
+        const prev = out[out.length - 1];
+        if (prev && loose(prev) && loose(s) && dayOf(prev.start) === dayOf(s.start) && s.start - lastEnd <= brk + 5 && prev.end - prev.start + s.end - s.start <= prefs.longest) {
+          prev.end += s.end - s.start;
+          joined.add(prev.id);
+          left.set(prev.id, { code: "joined" });
+          left.set(s.id, { code: "joined" });
+          remove.push({ taskId: st.task.id, id: s.id });
+        } else out.push(s);
+        lastEnd = s.end;
+      }
+      return out;
+    };
+    for (const st of states) {
+      const open = st.task.steps ? new Set(st.task.steps.map((x) => x.id)) : null;
+      let lastDay = -1;
+      const sooner = (s) => {
+        const len = s.end - s.start;
+        const held = input.tasks.flatMap((t) => t.sittings.filter((x) => !x.done && x.end > now && x.id !== s.id && (x.pinned || x.started || t !== st.task && st.task.first === "open")));
+        let open2 = free.map(([a, z]) => [Math.max(a, st.startT), z]);
+        for (const h of held) open2 = subtract(open2, h.start - brk, h.end + brk);
+        for (const [a0, z] of open2) for (let a = ceil5(a0); a + len <= Math.min(z, st.dueT); a += 5) {
+          if (a >= s.start) return void 0;
+          if (lastDay >= 0 && dayOf(a) <= lastDay) {
+            a = Math.max(a, (lastDay + 1) * DAY - 5);
+            continue;
+          }
+          if (capOk(a, len)) return a;
+        }
+        return void 0;
+      };
+      for (const s of joinPieces(st)) {
+        if (s.done) continue;
+        const len = s.end - s.start;
+        if (st.task.first && s.start > now && !s.pinned && !s.started && (!open || s.stepId && open.has(s.stepId))) {
+          const at = sooner(s);
+          if (at !== void 0) {
+            left.set(s.id, { code: "priority" });
+            place.push({ taskId: st.task.id, id: s.id, start: at, end: at + len, landed: { code: "first" }, ...s.stepId ? { stepId: s.stepId } : {} });
+            Object.assign(s, { start: at, end: at + len });
+          }
+          lastDay = dayOf(s.start);
+        }
+        const stepOk = !open || !!s.stepId && open.has(s.stepId) && !st.stepEnd.has(s.stepId) && !st.pool.some((p) => p.stepId === s.stepId);
+        if (open && !stepOk && !s.pinned && !s.started) {
+          if (s.end > now) {
+            left.set(s.id, { code: "steps" });
+            st.pool.push({ id: s.id, len, asap: false, removable: true });
+          }
+          continue;
+        }
+        if (s.end <= now) {
+          left.set(s.id, { code: "missed" });
+          if (!s.started && s.start >= now - MISSED_LOOKBACK) st.pool.push({ id: s.id, len, asap: true, removable: false, ...open && s.stepId ? { stepId: s.stepId } : {} });
+          else if (s.started && open && stepOk && s.stepId) st.stepEnd.set(s.stepId, s.end);
+          continue;
+        }
+        if (s.pinned || s.started) {
+          reserve(Math.max(s.start, now), s.end);
+          use(s.start, len);
+          if (dayOf(s.start) === today) todayRoom -= len;
+          st.covered += s.end - Math.max(s.start, now);
+          st.days.add(dayOf(s.start));
+          if (open && stepOk && s.stepId) st.stepEnd.set(s.stepId, s.end);
+          continue;
+        }
+        if (s.start < now) {
+          if (isFree(now, s.end)) {
+            reserve(now, s.end);
+            use(s.start, len);
+            if (dayOf(s.start) === today) todayRoom -= len;
+            st.covered += len;
+            st.days.add(dayOf(s.start));
+            if (open && stepOk && s.stepId) st.stepEnd.set(s.stepId, s.end);
+            if (joined.has(s.id)) place.push({ taskId: st.task.id, id: s.id, start: s.start, end: s.end, landed: { code: "joined" } });
+          } else {
+            left.set(s.id, notFree(now, s.end, st.task.id));
+            st.pool.push({ id: s.id, len, asap: false, removable: true, ...open && s.stepId ? { stepId: s.stepId } : {} });
+          }
+          continue;
+        }
+        if (s.end <= st.dueT && (s.soon || s.start >= dayOf(st.startT) * DAY) && isFree(s.start, s.end)) {
+          reserve(s.start, s.end);
+          use(s.start, len);
+          if (dayOf(s.start) === today) todayRoom -= len;
+          st.covered += len;
+          st.movable.push(s);
+          st.days.add(dayOf(s.start));
+          if (open && s.stepId) st.stepEnd.set(s.stepId, s.end);
+          if (joined.has(s.id)) place.push({ taskId: st.task.id, id: s.id, start: s.start, end: s.end, landed: { code: "joined" } });
+        } else {
+          left.set(s.id, s.end > st.dueT ? { code: "due" } : !isFree(s.start, s.end) ? notFree(s.start, s.end, st.task.id) : { code: "early", ...st.task.from !== void 0 ? { chosen: true } : {} });
+          st.pool.push({ id: s.id, len, asap: false, removable: true, ...open && s.stepId ? { stepId: s.stepId } : {} });
+        }
+      }
+      if (st.task.steps) {
+        let lastEnd = -Infinity;
+        for (const step of st.task.steps) {
+          const end = st.stepEnd.get(step.id);
+          if (end === void 0) continue;
+          const s = st.movable.find((x) => x.stepId === step.id);
+          if (s && s.start < lastEnd) {
+            st.movable = st.movable.filter((x) => x !== s);
+            st.covered -= s.end - s.start;
+            release(s.start, s.end);
+            use(s.start, -(s.end - s.start));
+            if (dayOf(s.start) === today) todayRoom += s.end - s.start;
+            st.stepEnd.delete(step.id);
+            left.set(s.id, { code: "order" });
+            st.pool.push({ id: s.id, len: s.end - s.start, asap: false, removable: true, stepId: step.id });
+            continue;
+          }
+          lastEnd = Math.max(lastEnd, end);
+        }
+        continue;
+      }
+      if (st.task.count) {
+        const settled = sittingsSettled(st);
+        if (st.movable.length && settled + st.movable.length > st.task.count) {
+          for (const s of st.movable) {
+            release(s.start, s.end);
+            use(s.start, -(s.end - s.start));
+            if (dayOf(s.start) === today) todayRoom += s.end - s.start;
+            st.covered -= s.end - s.start;
+            st.days.delete(dayOf(s.start));
+            left.set(s.id, { code: "count" });
+            st.pool.push({ id: s.id, len: s.end - s.start, asap: false, removable: true });
+          }
+          st.movable = [];
+          continue;
+        }
+      }
+      for (const s of [...st.movable].sort((a, b) => b.start - a.start)) {
+        const extra = st.covered - st.remaining;
+        if (extra <= 0) break;
+        const len = s.end - s.start;
+        if (extra >= len) {
+          st.movable = st.movable.filter((x) => x !== s);
+          st.covered -= len;
+          release(s.start, s.end);
+          use(s.start, -len);
+          left.set(s.id, { code: "done" });
+          remove.push({ taskId: st.task.id, id: s.id });
+        } else if (len - extra >= prefs.shortest && extra >= 5) {
+          const end = s.start + round5(len - extra);
+          release(end, s.end);
+          use(s.start, end - s.end);
+          st.covered -= s.end - end;
+          s.end = end;
+          left.set(s.id, { code: "less" });
+          place.push({ taskId: st.task.id, id: s.id, start: s.start, end, landed: { code: "shorter" } });
+          break;
+        } else break;
+      }
+    }
+    const settledOf = new Map(states.map((st) => [st, sittingsSettled(st)]));
+    const need = (st) => Math.max(0, st.remaining - st.covered);
+    const freeBefore = (t) => free.reduce((n, [a, z]) => n + Math.max(0, Math.min(z, t) - Math.max(a, now)), 0);
+    const safe = (st, a, z, bumped) => {
+      if (dayOf(st.dueT - 1) <= today) return true;
+      for (const low of states) {
+        if (low.order <= st.order) continue;
+        const bumpedLen = bumped?.owner === low ? bumped.s.end - bumped.s.start : 0;
+        const n = need(low) + bumpedLen;
+        if (!n) continue;
+        const regained = bumped && bumped.s.start < low.dueT ? Math.min(bumped.s.end, low.dueT) - bumped.s.start : 0;
+        const taken = Math.max(0, Math.min(z + brk, low.dueT) - a);
+        if (freeBefore(low.dueT) + regained - taken < n) return false;
+      }
+      return true;
+    };
+    const commit = (st, start, end, asap, stepId, landed = { code: asap ? "first" : "open" }) => {
+      reserve(start, end);
+      use(start, end - start);
+      if (dayOf(start) === today) todayRoom -= end - start;
+      st.covered += end - start;
+      st.days.add(dayOf(start));
+      st.placedN++;
+      const same = stepId ? st.pool.findIndex((p) => p.stepId === stepId) : -1;
+      const at = same >= 0 ? same : st.pool.findIndex((p) => p.asap === asap && (!stepId || !p.stepId));
+      const reuse = at >= 0 ? at : st.pool.findIndex((p) => !stepId || !p.stepId);
+      const id = reuse >= 0 ? st.pool.splice(reuse, 1)[0].id : void 0;
+      if (stepId) st.stepEnd.set(stepId, end);
+      place.push({ taskId: st.task.id, ...id ? { id } : {}, start, end, landed, ...stepId ? { stepId } : {} });
+    };
+    const segsOn = (d, lastT) => free.map(([a, z]) => [Math.max(a, now), Math.min(z, lastT)]).filter(([a, z]) => z > a && dayOf(a) === d);
+    const bumpable = (st) => states.filter((o) => o.order > st.order).flatMap((owner) => owner.movable.map((s) => ({ owner, s }))).filter(({ s }) => s.start >= now && s.end <= st.lastT).sort((p, q) => p.s.start - q.s.start);
+    const bump = (owner, s, by) => {
+      left.set(s.id, { code: "bumped", ...by.task.label ? { for: by.task.label } : {} });
+      owner.movable = owner.movable.filter((x) => x !== s);
+      owner.covered -= s.end - s.start;
+      use(s.start, -(s.end - s.start));
+      if (dayOf(s.start) === today) todayRoom += s.end - s.start;
+      release(s.start, s.end + brk);
+      owner.pool.push({ id: s.id, len: s.end - s.start, asap: false, removable: true });
+    };
+    const segAt = (t) => free.find(([a, z]) => a <= t && z > t);
+    function placeSteps(st) {
+      const saved = { free, used: new Map(used), todayRoom, place: place.length, covered: st.covered, days: new Set(st.days), stepEnd: new Map(st.stepEnd), pool: [...st.pool], movable: [...st.movable], placedN: st.placedN };
+      let short = trySteps(st);
+      const movableSteps = st.movable.filter((s) => s.stepId);
+      if (short >= 5 && movableSteps.length) {
+        free = saved.free;
+        used.clear();
+        saved.used.forEach((v, k) => used.set(k, v));
+        todayRoom = saved.todayRoom;
+        place.length = saved.place;
+        Object.assign(st, { covered: saved.covered, days: saved.days, stepEnd: saved.stepEnd, pool: saved.pool, movable: saved.movable, placedN: saved.placedN });
+        for (const s of st.movable.filter((x) => x.stepId)) {
+          const len = s.end - s.start;
+          release(s.start, s.end + brk);
+          use(s.start, -len);
+          if (dayOf(s.start) === today) todayRoom += len;
+          st.covered -= len;
+          st.stepEnd.delete(s.stepId);
+          left.set(s.id, { code: "order" });
+          st.pool.push({ id: s.id, len, asap: false, removable: true, stepId: s.stepId });
+        }
+        st.movable = st.movable.filter((x) => !x.stepId);
+        short = trySteps(st);
+      }
+      if (short >= 5) atRisk.push({ taskId: st.task.id, short });
+    }
+    function trySteps(st) {
+      const steps = st.task.steps, lastT = st.lastT;
+      const firstDay = dayOf(now), lastDay = dayOf(lastT - 1);
+      const startDay = Math.max(firstDay, dayOf(st.startT));
+      const span = Math.max(0, lastDay - startDay);
+      let after = st.startT;
+      let short = 0;
+      steps.forEach((step, i) => {
+        const kept = st.stepEnd.get(step.id);
+        if (kept !== void 0) {
+          after = Math.max(after, kept);
+          return;
+        }
+        const len = step.minutes;
+        const ok = (a) => capOk(a, len) && len <= roomOn(st, dayOf(a)) && safe(st, a, a + len);
+        const slotOn = (d) => segsOn(d, lastT).map(([a, z]) => [Math.max(a, after), z]).find(([a, z]) => z - a >= len && ok(a));
+        const asap = st.pool.some((p) => p.asap && p.stepId === step.id);
+        let at;
+        if (asap) at = free.map(([a, z]) => [Math.max(a, after, now), Math.min(z, lastT)]).find(([a, z]) => z - a >= len && ok(a))?.[0];
+        else {
+          const want = Math.max(dayOf(after), startDay + (steps.length === 1 ? 0 : Math.round(i * span / (steps.length - 1))));
+          const window = Array.from({ length: span + 1 }, (_, k) => startDay + k).filter((d) => d >= dayOf(after));
+          const order = prefs.spread === "late" ? [...window].reverse() : prefs.spread === "early" ? window : [...window.filter((d) => d >= want), ...window.filter((d) => d < want).reverse()];
+          const early = st.task.from !== void 0 ? [] : Array.from({ length: Math.max(0, startDay - Math.max(firstDay, dayOf(after))) }, (_, k) => startDay - 1 - k);
+          const ranked = [...order.filter((d) => !st.days.has(d)), ...order.filter((d) => st.days.has(d)), ...early];
+          for (const d of ranked) {
+            const seg = slotOn(d);
+            if (seg) {
+              at = seg[0];
+              break;
+            }
+          }
+        }
+        if (at === void 0) {
+          short += len;
+          return;
+        }
+        commit(st, at, at + len, asap, step.id);
+        after = at + len;
+      });
+      return short;
+    }
+    for (const st of states) {
+      const before = atRisk.length;
+      placeRest(st);
+      const mine = atRisk.findIndex((r, k) => k >= before && r.taskId === st.task.id);
+      if (mine < 0 || st.dueT <= st.lastT) continue;
+      atRisk.splice(mine, 1);
+      st.lastT = st.dueT;
+      placeRest(st);
+    }
+    function placeRest(st) {
+      const { lastT } = st;
+      const lastDay = dayOf(lastT - 1), firstDay = dayOf(now);
+      if (st.task.steps) {
+        placeSteps(st);
+        return;
+      }
+      let short = need(st);
+      if (!short) return;
+      const scrap = (n) => n < prefs.shortest && n < st.task.total;
+      const missedAny = st.pool.some((p) => p.asap);
+      if (scrap(short) && !missedAny) return;
+      const missedMin = st.pool.filter((p) => p.asap).reduce((n, p) => n + p.len, 0);
+      let asapLeft = missedMin && short - missedMin < prefs.shortest ? short : Math.min(short, missedMin);
+      while (asapLeft > 0) {
+        const piece = Math.min(asapLeft, prefs.longest);
+        const want = Math.min(piece, prefs.shortest);
+        const from = Math.max(now, st.startT);
+        const open = free.map(([a, z]) => [Math.max(a, from), Math.min(z, lastT)]).find(([a, z]) => z - a >= want && capOk(a, Math.min(piece, z - a)) && safe(st, a, a + Math.min(piece, z - a)));
+        const swap = bumpable(st).filter(({ s }) => s.start >= from).find(({ owner, s }) => capOk(s.start, Math.min(piece, s.end - s.start)) && safe(st, s.start, s.start + Math.min(piece, s.end - s.start), { owner, s }));
+        if (!open && !swap) break;
+        if (open && (!swap || open[0] <= swap.s.start)) {
+          const len = Math.min(piece, open[1] - open[0]);
+          commit(st, open[0], open[0] + len, true);
+          asapLeft -= len;
+          short -= len;
+        } else if (swap) {
+          bump(swap.owner, swap.s, st);
+          const seg = segAt(swap.s.start);
+          const len = Math.min(piece, (seg ? Math.min(seg[1], lastT) : swap.s.end) - swap.s.start);
+          if (len < Math.min(prefs.shortest, asapLeft)) break;
+          commit(st, swap.s.start, swap.s.start + len, true, void 0, { code: "took", ...swap.owner.task.label ? { from: swap.owner.task.label } : {} });
+          asapLeft -= len;
+          short -= len;
+        }
+      }
+      if (missedMin && asapLeft <= 0) {
+        for (const p of st.pool) if (p.asap) p.removable = true;
+      }
+      if (!short || scrap(short)) return;
+      const pieces = [];
+      const slots = st.task.count ? st.task.count - (settledOf.get(st) ?? 0) - st.movable.length - st.placedN : null;
+      if (slots !== null && slots <= 0) {
+        if (short >= 5) atRisk.push({ taskId: st.task.id, short });
+        return;
+      }
+      const setCount = slots ?? 0;
+      if (!setCount && short <= Math.max(60, prefs.usual) && short <= prefs.longest) pieces.push(short);
+      else {
+        const n = setCount || Math.ceil(short / prefs.usual), size = round5(short / n);
+        for (let i = 0; i < n; i++) pieces.push(i === n - 1 ? short - size * (n - 1) : size);
+        if (pieces[n - 1] <= 0) {
+          pieces.pop();
+          pieces[pieces.length - 1] += short - pieces.reduce((a, b) => a + b, 0);
+        }
+      }
+      const startDay = Math.max(firstDay, dayOf(st.startT));
+      const before = st.task.from !== void 0 ? [] : Array.from({ length: startDay - firstDay }, (_, k) => startDay - 1 - k);
+      const span = Math.max(0, lastDay - startDay);
+      const dayOrder = (i, n) => {
+        const all = Array.from({ length: span + 1 }, (_, k) => startDay + k);
+        if (prefs.spread === "early") return [...all, ...before];
+        if (prefs.spread === "late") return [...all].reverse().concat(before);
+        const want = startDay + (n === 1 ? 0 : Math.round(i * span / (n - 1)));
+        return [...all.filter((d) => d >= want), ...all.filter((d) => d < want).reverse(), ...before];
+      };
+      const leftovers = [];
+      pieces.forEach((size, i) => {
+        const order = dayOrder(i, pieces.length);
+        const inWindow = order.filter((d) => d >= startDay), early = order.filter((d) => d < startDay);
+        const ranked = [...inWindow.filter((d) => !st.days.has(d)), ...inWindow.filter((d) => st.days.has(d)), ...early.filter((d) => !st.days.has(d)), ...early.filter((d) => st.days.has(d))];
+        const fit = (d, oneADay) => {
+          if (oneADay && st.days.has(d)) return null;
+          if (!capOk(d * DAY, size) || size > roomOn(st, d)) return null;
+          const seg = segsOn(d, lastT).map(([a, z]) => [d === dayOf(st.startT) ? Math.max(a, st.startT) : a, z]).find(([a, z]) => z - a >= size && safe(st, a, a + size));
+          return seg ? seg[0] : null;
+        };
+        for (const group of [ranked.filter((d) => d >= startDay), ranked.filter((d) => d < startDay)]) {
+          for (const oneADay of [true, false]) {
+            for (const d of group) {
+              const at = fit(d, oneADay);
+              if (at !== null) {
+                commit(st, at, at + size, false);
+                return;
+              }
+            }
+          }
+        }
+        leftovers.push(size);
+      });
+      short = leftovers.reduce((a, b) => a + b, 0);
+      let picks = setCount ? leftovers.length : Infinity;
+      const cap = setCount ? Infinity : prefs.longest;
+      if (setCount) {
+        const windowDays = new Set(Array.from({ length: span + 1 }, (_, k) => startDay + k));
+        while (picks > 0 && short > 0 && !scrap(short)) {
+          const options = [...windowDays, ...before].flatMap((d) => segsOn(d, lastT).map(([a, z]) => {
+            const room = prefs.maxPerDay ? prefs.maxPerDay - (used.get(d) ?? 0) : Infinity;
+            return { a, len: Math.min(short, z - a, room, roomOn(st, d)), early: !windowDays.has(d) };
+          })).filter((o) => o.len >= Math.min(short, prefs.shortest) && o.len >= 5 && safe(st, o.a, o.a + o.len)).sort((x, y) => Number(x.early) - Number(y.early) || y.len - x.len || x.a - y.a);
+          if (!options.length) break;
+          const len = Math.floor(options[0].len / 5) * 5 || options[0].len;
+          commit(st, options[0].a, options[0].a + len, false);
+          short -= len;
+          picks--;
+        }
+      }
+      for (const d of setCount ? [] : [...Array.from({ length: span + 1 }, (_, k) => startDay + k), ...before]) {
+        if (short <= 0 || scrap(short)) break;
+        for (const [a, z] of segsOn(d, lastT)) {
+          if (short <= 0 || scrap(short)) break;
+          const room = prefs.maxPerDay ? prefs.maxPerDay - (used.get(d) ?? 0) : Infinity;
+          const len = Math.min(short, prefs.longest, z - a, room, roomOn(st, d));
+          if (len < Math.min(short, prefs.shortest) || len < 5 || !safe(st, a, a + len)) continue;
+          commit(st, a, a + len, false);
+          short -= len;
+        }
+      }
+      const swaps = bumpable(st);
+      for (const { owner, s } of [...swaps.filter((x) => x.s.start >= st.startT), ...st.task.from !== void 0 ? [] : swaps.filter((x) => x.s.start < st.startT).reverse()]) {
+        if (short <= 0 || picks <= 0 || scrap(short)) break;
+        const len0 = Math.min(short, cap, s.end - s.start, dayOf(s.start) === today ? roomOn(st, today) + (s.end - s.start) : Infinity);
+        if (len0 < Math.min(short, prefs.shortest) || !capOk(s.start, 0) || !safe(st, s.start, s.start + len0, { owner, s })) continue;
+        bump(owner, s, st);
+        const seg = segAt(s.start);
+        const len = Math.min(short, cap, (seg ? Math.min(seg[1], lastT) : s.end) - s.start, roomOn(st, dayOf(s.start)));
+        commit(st, s.start, s.start + len, false, void 0, { code: "took", ...owner.task.label ? { from: owner.task.label } : {} });
+        short -= len;
+        picks--;
+      }
+      if (short >= 5 && !scrap(short)) atRisk.push({ taskId: st.task.id, short });
+    }
+    for (const st of states) for (const p of st.pool) if (p.removable) remove.push({ taskId: st.task.id, id: p.id });
+    const original = new Map(input.tasks.flatMap((t) => t.sittings.map((s) => [s.id, s])));
+    const last = new Map(place.map((p, i) => [p.id ?? i, i]));
+    const placed = place.filter((p, i) => last.get(p.id ?? i) === i).filter((p) => {
+      const o = p.id ? original.get(p.id) : void 0;
+      return !o || o.start !== p.start || o.end !== p.end;
+    }).map((p) => ({ ...p, left: p.id ? left.get(p.id) : { code: "new" } }));
+    const todayOpen = segsOnDay(free, today, now).reduce((n, [a, z]) => n + z - a, 0);
+    let ahead;
+    const moved = new Map(place.filter((p) => p.id).map((p) => [p.id, p]));
+    for (const r of atRisk) {
+      const len = Math.min(r.short, prefs.longest);
+      const slot = segsOnDay(free, today, now).find(([a, z]) => z - a >= Math.min(len, prefs.shortest) && capOk(a, Math.min(len, z - a)));
+      if (slot) {
+        ahead = { taskId: r.taskId, start: slot[0], end: slot[0] + Math.min(len, slot[1] - slot[0]) };
+        break;
+      }
+    }
+    for (const st of ahead ? [] : states) {
+      const later = st.task.sittings.filter((s) => !s.done && !s.pinned && !s.started && !remove.some((r) => r.id === s.id)).map((s) => ({ id: s.id, ...moved.get(s.id) ?? s })).filter((s) => dayOf(s.start) > today).sort((a, b) => a.start - b.start)[0];
+      if (!later) continue;
+      const len = later.end - later.start;
+      const slot = segsOnDay(free, today, now).find(([a, z]) => z - a >= len && capOk(a, len));
+      if (slot) {
+        ahead = { taskId: st.task.id, id: later.id, from: later.start, start: slot[0], end: slot[0] + len };
+        break;
+      }
+    }
+    return { place: placed, remove: remove.map((r) => ({ ...r, left: left.get(r.id) })), atRisk, finishBy, todayOpen, ...ahead ? { ahead } : {} };
+  }
+  var segsOnDay = (free, d, now) => free.map(([a, z]) => [Math.max(a, now, d * DAY), Math.min(z, (d + 1) * DAY)]).filter(([a, z]) => z > a);
+  var KIND_LEAD = { exam: 5, project: 3, essay: 3, quiz: 1, homework: 0, lab: 0, reading: -1, discussion: -1 };
+  var TITLE_KINDS = [
+    ["exam", /\b(exam|examen|midterm|final|test)\b/i],
+    ["quiz", /\bquiz/i],
+    ["lab", /\blab\b/i],
+    ["project", /\bproject\b/i],
+    ["essay", /\b(essay|paper|draft)\b/i],
+    ["homework", /\b(homework|hw|problem set|pset|worksheet)\b/i],
+    ["reading", /\b(reading|chapter|ch\.)/i]
+  ];
+  var dueMoment = (due) => due.length <= 10 ? /* @__PURE__ */ new Date(`${due}T23:59:00`) : new Date(due);
+  function guessRank(t) {
+    const kind = t.kind && t.kind !== "other" ? t.kind : TITLE_KINDS.find(([, re]) => re.test(t.text))?.[0];
+    const days = t.dueDate ? dueMoment(t.dueDate).getTime() / 864e5 : 1e6;
+    return Math.round((days - (KIND_LEAD[kind ?? ""] ?? 0)) * 1e3) / 1e3;
+  }
+  var PRIORITY_LEAD = { high: 30, medium: 0, low: -30 };
+  var effectiveRank = (t, now = /* @__PURE__ */ new Date()) => {
+    if (t.rank != null) return t.rank;
+    const soon = !t.dueDate && t.priority && t.priority !== "low" ? now.getTime() / 864e5 + 7 : guessRank(t);
+    return soon - (t.auto?.lead ?? 0) - (t.priority ? PRIORITY_LEAD[t.priority] : 0);
+  };
+  function autoPriority(t, now = /* @__PURE__ */ new Date()) {
+    if (!t.dueDate) return t.auto?.why.includes("missed once already") ? "medium" : "low";
+    const days = guessRank(t) - (t.auto?.lead ?? 0) - now.getTime() / 864e5;
+    return days <= 2 ? "high" : days <= 7 ? "medium" : "low";
+  }
+  function priorityWhy(t, now = /* @__PURE__ */ new Date()) {
+    const parts = [];
+    if (t.dueDate) {
+      const d = dueMoment(t.dueDate), day = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / 864e5);
+      parts.push(day < 0 ? "overdue" : day === 0 ? "due today" : day === 1 ? "due tomorrow" : `due in ${day} days`);
+    } else parts.push("no due date");
+    if (KIND_LEAD[t.kind ?? ""] >= 3) parts.push(t.kind === "exam" ? "an exam" : "a big piece of work");
+    return [...parts, ...t.auto?.why ?? []].join(", ");
+  }
+  function rankBetween(above, below) {
+    if (above !== void 0 && below !== void 0) return (above + below) / 2;
+    if (above !== void 0) return above + 1;
+    if (below !== void 0) return below - 1;
+    return 0;
+  }
+  function isManaged(t, autoImported, today) {
+    if (t.status === "done" || !t.dueDate) return false;
+    if (t.autoSchedule !== void 0) return t.autoSchedule;
+    return autoImported && !!t.kind && t.dueDate.slice(0, 10) >= today;
+  }
+  var MISSED_LOOKBACK_MS = 14 * 864e5;
+  var plannedOn = (sittings, logged, now = Date.now()) => {
+    const minutes = (list) => list.reduce((n, s) => n + Math.round((+s.end - +s.start) / 6e4), 0);
+    const owed = sittings.filter((s) => !s.done && !s.started && (+s.end > now || +s.start >= now - MISSED_LOOKBACK_MS));
+    return Math.max(logged, minutes(sittings.filter((s) => s.done))) + minutes(owed);
+  };
+  return __toCommonJS(taskScheduler_exports);
+})();
