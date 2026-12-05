@@ -552,20 +552,14 @@ test('panel: worth X% of your grade and the score that keeps the letter; group n
   expect(sent.find(m => m.type === 'soma_info')?.groups).toMatchObject({ 'homework 2': 'Problem Sets', 'midterm': 'Exams' });
 });
 
-test('panel: the score you need can be turned off in Settings; the share of the grade stays', async ({ page }) => {
-  const groups = [
-    { id: 1, name: 'Exams', group_weight: 60, assignments: [graded(10, 100, 90, { name: 'Midterm' }), open(11, 100, { name: 'Final' })] },
-    { id: 2, name: 'Problem Sets', group_weight: 40, assignments: [graded(20, 40, 34, { name: 'Homework 2' }), open(900, 40, { name: 'Homework 3' })] },
-  ];
+test('panel: the card can be turned off in Settings (on by default)', async ({ page }) => {
   await canvasPage(page, {
     soma_account: { ok: true, account: { email: 'student@example.com' } },
     soma_info: { ok: true, subject: { id: 'cs', name: 'CS 61A' }, subjects: [], todo: null, estimate: { minutes: 90, basis: 'x' }, logged: 0 },
     timer_get: { ok: true, timer: null },
-  }, { course: { apply_assignment_group_weights: true }, groups, assignment: { points_possible: 40 }, settings: { gradeNeed: false } });
-  const facts = page.locator('#soma-panel').locator('#facts');
-  await expect(facts).toContainText('Worth 20% of your grade');
-  await expect(facts.getByRole('textbox', { name: 'Grade to aim for' })).toHaveCount(0);
-  await expect(facts).not.toContainText('you need');
+  }, { settings: { card: false } });
+  await expect(page.locator('#soma-panel')).toBeAttached();
+  await expect(page.locator('#soma-panel')).toBeHidden();
 });
 
 test('panel: once handed in, the time it took and the score, not an estimate or Focus', async ({ page }) => {

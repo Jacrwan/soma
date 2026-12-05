@@ -270,8 +270,6 @@
 
   // ── State ─────────────────────────────────────────────────────────────────
   let aim = '';
-  // Settings → "Score you need on assignment pages" (on unless turned off).
-  let showNeed = true;
   let assignment = null, course = null, groups = null, scale = null, info = null, timer = null, timerAt = 0;
   const handedIn = () => !!(assignment && facts && facts.isDone(assignment));
   // Done on Canvas, or checked off in Soma: either way there's nothing left to time.
@@ -292,7 +290,7 @@
     const weighted = !!(course && course.apply_assignment_group_weights);
     const share = facts && groups ? facts.worth(groups, assignmentId, weighted) : null;
     if (share) items.push([['Worth ', ''], [pct(share), 'b'], [' of your grade', '']]);
-    if (showNeed && !done() && facts && groups) {
+    if (!done() && facts && groups) {
       const t = facts.targets(groups, assignmentId, weighted, scale || undefined);
       if (t && t.letters.length) {
         // The next grade up by default (B to B+); the student can pick any grade above, or keeping this one.
@@ -556,7 +554,7 @@
 
   // Soma's timer can change elsewhere (the app, a phone): check while this tab is in view.
   async function poll() {
-    if (document.hidden || !info) return;
+    if (document.hidden || !info || host.style.display === 'none') return;
     const t = await send({ type: 'soma_timer', action: 'get' });
     if (t && t.ok) setTimer(t.timer);
     else if (t && t.signedOut) renderSignedOut();
@@ -582,14 +580,16 @@
         if (mine) scale = facts.scaleFrom(mine.grading_scheme);
       } catch { /* Canvas's default scale */ }
     }
+    try {
+      const { settings = {} } = await chrome.storage.local.get('settings');
+      // Settings → "Soma card on assignment pages": on unless turned off.
+      const show = on => { host.style.display = on ? '' : 'none'; };
+      show(settings.card !== false);
+      chrome.storage.onChanged.addListener((c, area) => { if (area === 'local' && c.settings) show((c.settings.newValue || {}).card !== false); });
+    } catch { /* reloaded */ }
     placeWhenReady();
     theme();
     try { const { panelCollapsed } = await chrome.storage.local.get('panelCollapsed'); fold(!!panelCollapsed); } catch { /* reloaded */ }
-    try {
-      const { settings = {} } = await chrome.storage.local.get('settings');
-      showNeed = settings.gradeNeed !== false;
-      chrome.storage.onChanged.addListener((c, area) => { if (area === 'local' && c.settings) { showNeed = (c.settings.newValue || {}).gradeNeed !== false; renderFacts(); } });
-    } catch { /* reloaded */ }
     await load();
     setInterval(tick, 1000);
     setInterval(() => void poll(), 5000);
