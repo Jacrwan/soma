@@ -66,13 +66,14 @@ Canvas tab ── canvas.js ──▶ chrome.storage.local ──▶ bridge.js �
   turns grade syncing off, and removes synced data.
 
 - **On Canvas assignment pages** (2026-12-05), `panel.js` adds a card under the title and due date (with Next sitting from Soma's plan, and a fold):
-  how long the work will take (`estimate.js`, the app's own rule from
-  `planIt.ts`, learning from the student's Focus history in that course),
+  how long the work will take as a range (`estimator.js`, bundled from the
+  app's `src/lib/estimator.ts` by `npm run build:extension-estimator`,
+  learning from the student's finished, timed work),
   **Add to Soma** (a task linked by assignment id, `auto_schedule` on, so
   Soma plans sittings before it's due), and Soma's **Focus timer** (the same
   `active_timer` row the app uses; open Soma tabs follow it within five
   seconds; Stop saves to `timer_sessions` under the id the app would use).
-  Signed out, it shows a rough guess and **Connect Soma**, which opens
+  Signed out, it shows no estimate, only **Connect Soma**, which opens
   `somastudy.app/?ref=extension&extension=connect`.
 - **Its own Soma sign-in** (`soma-api.js`, background only): Connect in
   Soma's Settings (or arriving with `?extension=connect`) asks

@@ -290,7 +290,7 @@ export default function BrainDump({ userId, onPlan, onMakeTask }: Props) {
               </div>
               <p className={`${styles.hint} ${styles.calendarHint}`}>
                 {[overlaps.length ? `Overlaps ${overlaps.join(', ')}` : '', outside ? 'Outside your usual study hours' : '', passed ? 'That time has passed' : ''].filter(Boolean).join(' · ')
-                  || `Drag it anywhere; drag its bottom edge for the length. Soma suggests ${hm(suggestion!.minutes)}, ${suggestion!.basis}.`}
+                  || `Drag it anywhere; drag its bottom edge for the length. Soma suggests ${hm(suggestion!.minutes)} (${suggestion!.basis}).`}
               </p>
             </>}
           </fieldset>}

@@ -62,7 +62,7 @@ export interface DashboardRuntime {
  dueFor?: (block: Block) => NonNullable<DashboardRuntime['due']>[number] | undefined;
  /** Schedule it: a due assignment becomes a task Soma schedules (src/lib/taskSchedule.ts). */
  planIt?: {
-  estimate: (target: PlanTarget) => { minutes: number; basis: string };
+  estimate: (target: PlanTarget) => { minutes: number; range: string; explanation: string };
   place: (target: PlanTarget, choice: { minutes: number }) => Promise<ScheduleOutcome>;
   log: (target: PlanTarget, date: string, minutes: number, start?: string) => Promise<void>;
  };

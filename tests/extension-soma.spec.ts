@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
-import { estimate as appEstimate } from '../src/lib/planIt';
 import { subjectForCourse as appSubjectForCourse } from '../src/lib/canvasDeepSync';
+import { METHOD_VERSION, estimateAssignment, formatRange, normalizeHistory } from '../src/lib/estimator';
 import { createExtensionSessionHandler } from '../api/_extensionSession';
 
 /**
@@ -19,41 +19,18 @@ const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf8');
 const SUPA = 'https://soma-regression.supabase.co';
 type Row = Record<string, unknown>;
 
-// ── The estimate matches the app's ──────────────────────────────────────────
+// ── Courses match the app's (the estimate itself: tests/estimator.spec.ts) ──
 
 function extensionEstimate() {
   const ctx: Record<string, unknown> = {};
   vm.runInNewContext(read('extension/estimate.js'), ctx);
   return ctx.somaEstimate as {
-    estimate: (t: { title: string; subject: string; subjectId: string | null; group?: string }, h: Row[], groupOf?: (t: string) => string | undefined) => { minutes: number; basis: string };
     subjectForCourse: (s: Row[], id: number, name: string) => Row | undefined;
   };
 }
 
-test('the extension estimates and matches courses exactly as the app does', () => {
+test('the extension matches courses exactly as the app does', () => {
   const ext = extensionEstimate();
-  const h = (task: string, minutes: number, subject = 'cs') => ({ subject_id: subject, task_text: task, duration_seconds: minutes * 60 });
-  const histories = [
-    [],
-    [h('Homework 1', 50), h('Homework 2', 70), h('Lab 1', 120)],
-    [h('Homework 1 · 1 of 2', 40), h('Homework 1 · 2 of 2', 45), h('Reading ch. 3', 30)],
-    [h('Essay draft', 200), h('Problem set 4', 5), h('Project proposal', 95), h('Midterm review', 60, 'bio')],
-  ];
-  for (const title of ['Homework 3', 'Lab 2', 'Quiz 5', 'Final exam', 'Week 4 reflection']) {
-    for (const history of histories) {
-      const target = { key: 'k', title, subject: 'CS 61A', subjectId: 'cs', color: '', due: '' };
-      expect(ext.estimate({ title, subject: 'CS 61A', subjectId: 'cs' }, history)).toEqual(appEstimate(target, history as never));
-    }
-  }
-  // With Canvas groups: same group first, the group's name as the kind.
-  const groups: Record<string, string> = { 'Homework 1': 'Problem Sets', 'Homework 3': 'Problem Sets', 'Interpreters': 'Projects', 'Ants': 'Projects', 'Lab 1': 'Labs' };
-  const groupOf = (t: string) => groups[t];
-  for (const title of ['Homework 3', 'Interpreters', 'Lab 2', 'Untitled']) {
-    for (const history of [[], [h('Homework 1', 80), h('Ants', 300), h('Lab 1', 120)]]) {
-      const target = { key: 'k', title, subject: 'CS 61A', subjectId: 'cs', color: '', due: '' };
-      expect(ext.estimate({ title, subject: 'CS 61A', subjectId: 'cs' }, history, groupOf)).toEqual(appEstimate(target, history as never, groupOf));
-    }
-  }
   const subjects = [
     { id: 'a', name: 'Physics 7A', canvas_course_id: null, archived: false },
     { id: 'b', name: 'My CS class', canvas_course_id: 61, archived: false },
@@ -125,7 +102,8 @@ async function worker(page: Page, db: Db, opts: { planner?: boolean; calendar?: 
     const table = url.pathname.split('/').pop() as keyof Db;
     const rows = db[table] as Row[];
     const eq = [...url.searchParams].filter(([, v]) => v.startsWith('eq.')).map(([k, v]) => [k, v.slice(3)]);
-    const match = (r: Row) => eq.every(([k, v]) => String(r[k]) === v);
+    const isNull = [...url.searchParams].filter(([, v]) => v === 'is.null').map(([k]) => k);
+    const match = (r: Row) => eq.every(([k, v]) => String(r[k]) === v) && isNull.every(k => r[k] == null);
     if (req.method() === 'GET') return route.fulfill({ json: rows.filter(match), headers });
     if (req.method() === 'DELETE') { db[table] = rows.filter(r => !match(r)) as never; return route.fulfill({ status: 204, body: '', headers }); }
     if (req.method() === 'PATCH') {
@@ -134,7 +112,7 @@ async function worker(page: Page, db: Db, opts: { planner?: boolean; calendar?: 
     }
     const body = req.postDataJSON() as Row;
     // Before estimation_foundations_migration.sql: PostgREST refuses unknown columns.
-    const added = ['todo_id', 'canvas_host', 'canvas_course_id', 'canvas_assignment_id'].find(k => k in body);
+    const added = ['todo_id', 'canvas_host', 'canvas_course_id', 'canvas_assignment_id', 'original_estimate_planning_minutes'].find(k => k in body);
     if (db.noLinkColumns && added) return route.fulfill({ status: 400, json: { code: 'PGRST204', message: `Could not find the '${added}' column of '${table}' in the schema cache` }, headers });
     const conflict = url.searchParams.get('on_conflict');
     const at = conflict ? rows.findIndex(r => r[conflict] === body[conflict]) : -1;
@@ -159,7 +137,7 @@ async function worker(page: Page, db: Db, opts: { planner?: boolean; calendar?: 
     return route.fulfill({ json: { events: opts.calendar ?? [] }, headers });
   });
   await page.goto('https://ext.test/');
-  await page.addScriptTag({ content: read('extension/estimate.js') });
+  for (const f of ['estimate.js', 'estimator.js', 'entitlements.js']) await page.addScriptTag({ content: read(`extension/${f}`) });
   await page.addScriptTag({ content: read('extension/soma-api.js') });
   if (opts.planner) for (const f of ['scheduler.js', 'schedule.js']) await page.addScriptTag({ content: read(`extension/${f}`) });
 }
@@ -181,18 +159,27 @@ test('connect: a good code from Soma signs the extension in; a bad one or a stra
 test('estimate and Add to Soma: history in the course, a linked task, scheduled before it’s due', async ({ page }) => {
   const db = emptyDb();
   db.subjects = [{ id: 'cs', user_id: 'u1', name: 'CS 61A', color: '#000', canvas_course_id: 61, archived: false }];
-  db.timer_sessions = [
-    { user_id: 'u1', subject_id: 'cs', task_text: 'Homework 1', duration_seconds: 80 * 60 },
-    { user_id: 'u1', subject_id: 'cs', task_text: 'Homework 2', duration_seconds: 100 * 60 },
-  ];
+  // Three finished homework tasks (a 4th, unfinished, doesn't count).
+  db.todos = [['h0', 'Homework 0', 90, 'done'], ['h1', 'Homework 1', 80, 'done'], ['h2', 'Homework 2', 100, 'done'], ['h9', 'Homework 9', 300, 'in_progress']].map(([id, text]) => ({ id, user_id: 'u1', text, subject_id: 'cs', status: id === 'h9' ? 'in_progress' : 'done' }));
+  db.timer_sessions = [['Homework 0', 90, 3], ['Homework 1', 80, 4], ['Homework 2', 100, 5], ['Homework 9', 300, 6]].map(([task_text, m, d]) => ({ id: `s-${task_text}`, user_id: 'u1', subject_id: 'cs', task_text, duration_seconds: Number(m) * 60, date: `2026-11-0${d}` }));
   await worker(page, db);
   await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
   const info = await api(page, { type: 'soma_info', assignmentId: 900, courseId: 61, courseName: 'COMPSCI 61A', title: 'Homework 3' });
-  expect(info).toMatchObject({ ok: true, subject: { id: 'cs', name: 'CS 61A' }, todo: null, estimate: { minutes: 90, basis: 'your last 2 homeworks in CS 61A took about that' } });
+  // The shared estimator's answer, as the app would give it for these rows.
+  const expected = estimateAssignment({ title: 'Homework 3', subjectId: 'cs', subjectName: 'CS 61A' }, normalizeHistory(db.timer_sessions as never, db.todos.map(t => ({ id: String(t.id), text: String(t.text), status: String(t.status), subjectId: 'cs' }))));
+  expect(expected).toMatchObject({ source: 'course-type', sampleSize: 3 });
+  expect(info).toMatchObject({ ok: true, subject: { id: 'cs', name: 'CS 61A' }, todo: null, estimate: {
+    minutes: expected.planningMinutes, lower: expected.lowerMinutes, upper: expected.upperMinutes, range: formatRange(expected),
+    explanation: 'Based on your last 3 homework assignments in CS 61A', source: 'course-type', sampleSize: 3,
+  } });
 
   expect(await api(page, { type: 'soma_add', assignmentId: 900, title: 'Homework 3', dueAt: '2026-12-09T07:59:00Z', subjectId: 'cs' })).toMatchObject({ ok: true, already: false });
+  db.todos = db.todos.filter(t => !String(t.id).startsWith('h'));
   expect(db.todos).toHaveLength(1);
   expect(db.todos[0]).toMatchObject({ user_id: 'u1', text: 'Homework 3', subject_id: 'cs', assignment_id: 900, due_date: '2026-12-09T07:59:00Z', kind: 'homework', status: 'nothing', auto_schedule: true });
+  // The estimate the card showed is kept as its first prediction; no length is set for the student.
+  expect(db.todos[0]).toMatchObject({ original_estimate_low_minutes: expected.lowerMinutes, original_estimate_high_minutes: expected.upperMinutes, original_estimate_planning_minutes: expected.planningMinutes, estimate_method: `${METHOD_VERSION}:course-type` });
+  expect(db.todos[0].estimated_minutes).toBeUndefined();
   // Pressed twice (two tabs): still one task.
   expect(await api(page, { type: 'soma_add', assignmentId: 900, title: 'Homework 3', dueAt: '2026-12-09T07:59:00Z', subjectId: 'cs' })).toMatchObject({ ok: true, already: true });
   expect(db.todos).toHaveLength(1);
@@ -201,6 +188,68 @@ test('estimate and Add to Soma: history in the course, a linked task, scheduled 
   db.todo_sessions.push({ user_id: 'u1', todo_id: db.todos[0].id, start_time: '2026-12-07T23:00:00+00:00' });
   expect(await api(page, { type: 'soma_info', assignmentId: 900, courseId: 61, courseName: 'COMPSCI 61A', title: 'Homework 3' })).toMatchObject({ nextAt: '2026-12-07T23:00:00+00:00' });
   expect(db.calls.some(c => c.includes('todo_sessions') && c.includes('done_at=is.null') && c.includes('order=start_time.asc'))).toBe(true);
+});
+
+test('estimates: signed out, nothing is estimated and no history is read (fixture E)', async ({ page }) => {
+  const db = emptyDb();
+  db.subjects = [{ id: 'cs', user_id: 'u1', name: 'CS 61A', color: '#000', canvas_course_id: 61, archived: false }];
+  await worker(page, db);
+  expect(await api(page, { type: 'soma_info', assignmentId: 900, courseId: 61, courseName: 'COMPSCI 61A', title: 'Homework 3' })).toMatchObject({ ok: false, signedOut: true });
+  expect(db.calls.filter(c => /timer_sessions|todos|subjects/.test(c))).toEqual([]);
+});
+
+test('estimates: history is read once per account, read again after Focus stops, and dropped on sign-out', async ({ page }) => {
+  const db = emptyDb();
+  db.subjects = [{ id: 'cs', user_id: 'u1', name: 'CS 61A', color: '#000', canvas_course_id: 61, archived: false }];
+  await worker(page, db);
+  await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
+  const reads = () => db.calls.filter(c => c.startsWith('GET /rest/v1/timer_sessions')).length;
+  const info = () => api(page, { type: 'soma_info', assignmentId: 900, courseId: 61, courseName: 'COMPSCI 61A', title: 'Homework 3' });
+  // A free account (no subscription row) gets estimates: a range, never a single number.
+  expect(await info()).toMatchObject({ ok: true, estimate: { range: '1–2h', explanation: 'Typical for homework; Soma learns your pace', minutes: 105 } });
+  await info();
+  expect(reads()).toBe(1);
+  await api(page, { type: 'soma_timer', action: 'start', subjectId: 'cs', subject: 'CS 61A', task: 'Homework 3' });
+  await api(page, { type: 'soma_timer', action: 'stop' });
+  await info();
+  expect(reads()).toBe(2);
+  const cached = () => page.evaluate(() => (self as unknown as { somaApi: { internals: { historyCache: () => unknown } } }).somaApi.internals.historyCache());
+  expect(await cached()).toMatchObject({ userId: 'u1' });
+  // Signed out (or another account signs in): nothing of the old account is kept.
+  await api(page, { type: 'soma_disconnect' });
+  expect(await cached()).toBeNull();
+  await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
+  await info();
+  expect(reads()).toBe(3);
+});
+
+test('estimates: a task added elsewhere gets its first estimate once, on the card; never when started or done', async ({ page }) => {
+  const db = emptyDb();
+  db.subjects = [{ id: 'cs', user_id: 'u1', name: 'CS 61A', color: '#000', canvas_course_id: 61, archived: false }];
+  const cols = { original_estimate_low_minutes: null, original_estimate_high_minutes: null, original_estimate_planning_minutes: null, estimate_method: null, estimated_at: null };
+  db.todos = [
+    { id: 't1', user_id: 'u1', text: 'Homework 3', status: 'nothing', subject_id: 'cs', assignment_id: 900, ...cols },
+    { id: 't2', user_id: 'u1', text: 'Homework 4', status: 'nothing', subject_id: 'cs', assignment_id: 901, ...cols },
+    { id: 't3', user_id: 'u1', text: 'Homework 5', status: 'done', subject_id: 'cs', assignment_id: 902, ...cols },
+  ];
+  db.timer_sessions = [{ id: 's1', user_id: 'u1', subject_id: 'cs', task_text: 'Homework 4', todo_id: 't2', duration_seconds: 1200, date: '2026-12-01' }];
+  await worker(page, db);
+  await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
+  const view = (assignmentId: number, title: string) => api(page, { type: 'soma_info', assignmentId, courseId: 61, courseName: 'COMPSCI 61A', title });
+  const patches = () => db.calls.filter(c => c.startsWith('PATCH /rest/v1/todos'));
+  await view(900, 'Homework 3');
+  await expect.poll(() => db.todos[0].original_estimate_planning_minutes).toBe(105);
+  expect(db.todos[0]).toMatchObject({ original_estimate_low_minutes: 60, original_estimate_high_minutes: 120, estimate_method: `${METHOD_VERSION}:typical` });
+  expect(patches()).toHaveLength(1);
+  expect(patches()[0]).toContain('original_estimate_planning_minutes=is.null');
+  // Shown again: no second write.
+  await view(900, 'Homework 3'); await view(900, 'Homework 3');
+  expect(patches()).toHaveLength(1);
+  // Already started (time logged) or done: no prediction made after the fact.
+  await view(901, 'Homework 4'); await view(902, 'Homework 5');
+  expect(patches()).toHaveLength(1);
+  expect(db.todos[1].original_estimate_planning_minutes).toBeNull();
+  expect(db.todos[2].original_estimate_planning_minutes).toBeNull();
 });
 
 test('Focus: start, pause and stop share Soma’s timer row and save the sitting under Soma’s own id', async ({ page }) => {
@@ -544,19 +593,19 @@ test('panel signed out: only Connect Soma, no estimate and no Canvas reads; Not 
 test('panel: signing out elsewhere clears the card to Connect, with nothing personal left', async ({ page }) => {
   await canvasPage(page, {
     soma_account: { ok: true, account: { email: 'student@example.com' } },
-    soma_info: { ok: true, subject: { id: 'cs', name: 'CS 61A' }, subjects: [], todo: null, estimate: { minutes: 90, basis: 'your last 2 homeworks took about that' }, logged: 0 },
+    soma_info: { ok: true, subject: { id: 'cs', name: 'CS 61A' }, subjects: [], todo: null, estimate: { minutes: 115, lower: 90, upper: 120, range: '1h 30m–2h', explanation: 'Based on your last 5 homework assignments', source: 'type', sampleSize: 5 }, logged: 0 },
     timer_get: { ok: true, timer: null },
   });
   const card = page.locator('#soma-panel');
-  await expect(card.getByText('1h 30m', { exact: true })).toBeVisible();
+  await expect(card.getByText('1h 30m–2h', { exact: true })).toBeVisible();
   await page.evaluate(() => { for (const f of (window as unknown as { __ls: ((c: unknown, a: string) => void)[] }).__ls) f({ somaSignedIn: { oldValue: { gen: 'x' } } }, 'local'); });
   await expect(card.getByRole('link', { name: 'Connect Soma' })).toBeVisible();
-  await expect(card.getByText('1h 30m', { exact: true })).toBeHidden();
+  await expect(card.getByText('1h 30m–2h', { exact: true })).toBeHidden();
   await expect(card.getByText('CS 61A')).toBeHidden();
 });
 
 test('panel signed in: estimate from history, Add to Soma, and Start focus for this assignment', async ({ page }) => {
-  const info = { ok: true, subject: { id: 'cs', name: 'CS 61A' }, subjects: [{ id: 'cs', name: 'CS 61A' }], todo: null, estimate: { minutes: 90, basis: 'your last 2 homeworks in CS 61A took about that' }, logged: 0 };
+  const info = { ok: true, subject: { id: 'cs', name: 'CS 61A' }, subjects: [{ id: 'cs', name: 'CS 61A' }], todo: null, estimate: { minutes: 115, lower: 90, upper: 120, range: '1h 30m–2h', explanation: 'Based on your last 5 homework assignments in CS 61A', source: 'course-type', sampleSize: 5 }, logged: 0 };
   const sent = await canvasPage(page, {
     soma_account: { ok: true, account: { email: 'student@example.com' } },
     soma_info: info,
@@ -564,8 +613,9 @@ test('panel signed in: estimate from history, Add to Soma, and Start focus for t
     soma_add: { ok: true, id: 't1', already: false },
     timer_start: { ok: true, timer: { subjectId: 'cs', subject: 'CS 61A', task: 'Homework 3 <img src=x onerror=alert(1)>', paused: false, elapsed: 0 } },
   });
-  await expect(page.getByText('1h 30m', { exact: true })).toBeVisible();
-  await expect(page.getByText('Your last 2 homeworks in CS 61A took about that.')).toBeVisible();
+  // The range and explanation as the background formatted them: the card works nothing out.
+  await expect(page.getByText('1h 30m–2h', { exact: true })).toBeVisible();
+  await expect(page.getByText('Based on your last 5 homework assignments in CS 61A.')).toBeVisible();
   await expect(page.getByText('Not planned yet')).toBeVisible();
   await page.getByRole('button', { name: 'Add to Soma schedule' }).click();
   await expect.poll(() => sent.find(m => m.type === 'soma_add')).toMatchObject({ assignmentId: 900, subjectId: 'cs', dueAt: '2026-12-09T07:59:00Z' });
@@ -580,11 +630,11 @@ test('panel signed in: estimate from history, Add to Soma, and Start focus for t
 test('panel: Focus running on something else shows it and can stop it, not pause it', async ({ page }) => {
   await canvasPage(page, {
     soma_account: { ok: true, account: { email: 'student@example.com' } },
-    soma_info: { ok: true, subject: { id: 'cs', name: 'CS 61A' }, subjects: [], todo: { id: 't1', text: 'Homework 3 <img src=x onerror=alert(1)>', done: false }, estimate: { minutes: 60, basis: 'a guess: no history for this course yet' }, logged: 20, nextAt: new Date(new Date().setHours(23, 0, 0, 0)).toISOString() },
+    soma_info: { ok: true, subject: { id: 'cs', name: 'CS 61A' }, subjects: [], todo: { id: 't1', text: 'Homework 3 <img src=x onerror=alert(1)>', done: false }, estimate: { minutes: 70, lower: 45, upper: 75, range: '45m–1h 15m', explanation: 'General estimate; Soma learns your pace', source: 'generic', sampleSize: 0 }, logged: 20, nextAt: new Date(new Date().setHours(23, 0, 0, 0)).toISOString() },
     timer_get: { ok: true, timer: { subjectId: 'bio', subject: 'Biology', task: 'Read chapter 4', paused: false, elapsed: 600 } },
   });
   await expect(page.getByText('In your Soma schedule')).toBeVisible();
-  await expect(page.getByText('A guess: no history for this course yet. 20 min focused so far.')).toBeVisible();
+  await expect(page.getByText('General estimate; Soma learns your pace. 20 min focused so far.')).toBeVisible();
   // The next sitting Soma planned for it.
   await expect(page.getByText(/^Today, 11/)).toBeVisible();
   await expect(page.getByText('Running on Read chapter 4')).toBeVisible();
@@ -657,7 +707,7 @@ test('panel: worth X% of your grade and the score that keeps the letter; group n
   ];
   const sent = await canvasPage(page, {
     soma_account: { ok: true, account: { email: 'student@example.com' } },
-    soma_info: { ok: true, subject: { id: 'cs', name: 'CS 61A' }, subjects: [], todo: null, estimate: { minutes: 90, basis: 'typical for homework; Soma learns your pace as you focus' }, logged: 0 },
+    soma_info: { ok: true, subject: { id: 'cs', name: 'CS 61A' }, subjects: [], todo: null, estimate: { minutes: 105, lower: 60, upper: 120, range: '1–2h', explanation: 'Typical for homework; Soma learns your pace', source: 'typical', sampleSize: 0 }, logged: 0 },
     timer_get: { ok: true, timer: null },
   }, { course: { apply_assignment_group_weights: true }, groups, assignment: { points_possible: 40 } });
   const facts = page.locator('#soma-panel').locator('#facts');
@@ -687,7 +737,7 @@ test('panel: worth X% of your grade and the score that keeps the letter; group n
 test('panel: the card can be turned off in Settings (on by default)', async ({ page }) => {
   await canvasPage(page, {
     soma_account: { ok: true, account: { email: 'student@example.com' } },
-    soma_info: { ok: true, subject: { id: 'cs', name: 'CS 61A' }, subjects: [], todo: null, estimate: { minutes: 90, basis: 'x' }, logged: 0 },
+    soma_info: { ok: true, subject: { id: 'cs', name: 'CS 61A' }, subjects: [], todo: null, estimate: { minutes: 105, lower: 60, upper: 120, range: '1–2h', explanation: 'x', source: 'typical', sampleSize: 0 }, logged: 0 },
     timer_get: { ok: true, timer: null },
   }, { settings: { card: false } });
   await expect(page.locator('#soma-panel')).toBeAttached();
@@ -697,7 +747,7 @@ test('panel: the card can be turned off in Settings (on by default)', async ({ p
 test('panel: once handed in, the time it took and the score, not an estimate or Focus', async ({ page }) => {
   await canvasPage(page, {
     soma_account: { ok: true, account: { email: 'student@example.com' } },
-    soma_info: { ok: true, subject: { id: 'cs', name: 'CS 61A' }, subjects: [], todo: { id: 't1', text: 'Homework 3 <img src=x onerror=alert(1)>', done: true }, estimate: { minutes: 90, basis: 'x' }, logged: 100 },
+    soma_info: { ok: true, subject: { id: 'cs', name: 'CS 61A' }, subjects: [], todo: { id: 't1', text: 'Homework 3 <img src=x onerror=alert(1)>', done: true }, estimate: { minutes: 105, lower: 60, upper: 120, range: '1–2h', explanation: 'x', source: 'typical', sampleSize: 0 }, logged: 100 },
     timer_get: { ok: true, timer: null },
   }, { assignment: { submission: { submitted_at: '2026-12-01T00:00:00Z', workflow_state: 'graded', score: 9.5 } } });
   const card = page.locator('#soma-panel');
@@ -722,7 +772,7 @@ test('panel: fits before it’s due, where Soma would start, and Pick a time sho
   const { at, schedule } = pickWorld();
   const sent = await canvasPage(page, {
     soma_account: { ok: true, account: { email: 'student@example.com' } },
-    soma_info: { ok: true, subject: { id: 'cs', name: 'CS 61A' }, subjects: [], todo: null, estimate: { minutes: 90, basis: 'typical for homework; Soma learns your pace as you focus' }, logged: 0, nextAt: null, schedule },
+    soma_info: { ok: true, subject: { id: 'cs', name: 'CS 61A' }, subjects: [], todo: null, estimate: { minutes: 105, lower: 60, upper: 120, range: '1–2h', explanation: 'Typical for homework; Soma learns your pace', source: 'typical', sampleSize: 0 }, logged: 0, nextAt: null, schedule },
     timer_get: { ok: true, timer: null },
     soma_sessions: { ok: true, id: 't1', saved: 1, nextAt: at(1, 17) },
   });
@@ -761,7 +811,7 @@ test('panel: split into sessions, placed one at a time with the earlier ones hig
   const { at, schedule } = pickWorld();
   const sent = await canvasPage(page, {
     soma_account: { ok: true, account: { email: 'student@example.com' } },
-    soma_info: { ok: true, subject: { id: 'cs', name: 'CS 61A' }, subjects: [], todo: null, estimate: { minutes: 90, basis: 'x' }, logged: 0, nextAt: null, schedule },
+    soma_info: { ok: true, subject: { id: 'cs', name: 'CS 61A' }, subjects: [], todo: null, estimate: { minutes: 105, lower: 60, upper: 120, range: '1–2h', explanation: 'x', source: 'typical', sampleSize: 0 }, logged: 0, nextAt: null, schedule },
     timer_get: { ok: true, timer: null },
     soma_sessions: { ok: true, id: 't1', saved: 3, nextAt: at(1, 16) },
   });
@@ -790,7 +840,7 @@ test('panel: split into sessions, placed one at a time with the earlier ones hig
 test('panel: no Soma course for this Canvas course: asks which, never files it under the first one', async ({ page }) => {
   const sent = await canvasPage(page, {
     soma_account: { ok: true, account: { email: 'student@example.com' } },
-    soma_info: { ok: true, subject: null, subjects: [{ id: 'comlit', name: 'COMLIT R1A' }, { id: 'cs', name: 'CS 61A' }], todo: null, estimate: { minutes: 90, basis: 'x' }, logged: 0, nextAt: null },
+    soma_info: { ok: true, subject: null, subjects: [{ id: 'comlit', name: 'COMLIT R1A' }, { id: 'cs', name: 'CS 61A' }], todo: null, estimate: { minutes: 105, lower: 60, upper: 120, range: '1–2h', explanation: 'x', source: 'typical', sampleSize: 0 }, logged: 0, nextAt: null },
     timer_get: { ok: true, timer: null },
     soma_course: { ok: true, id: 'new1', name: 'COMPSCI 61A' },
     soma_add: { ok: true, id: 't1', already: false },
@@ -822,7 +872,7 @@ test('panel: on Canvas’s newer assignment view, the card sits under the title 
   });
   const replies: Record<string, unknown> = {
     soma_account: { ok: true, account: { email: 'student@example.com' } },
-    soma_info: { ok: true, subject: { id: 'sp', name: 'Spanish' }, subjects: [], todo: null, estimate: { minutes: 60, basis: 'x' }, logged: 0 },
+    soma_info: { ok: true, subject: { id: 'sp', name: 'Spanish' }, subjects: [], todo: null, estimate: { minutes: 60, range: '45m–1h 15m', explanation: 'x' }, logged: 0 },
     soma_timer: { ok: true, timer: null },
   };
   await page.exposeFunction('__reply', (m: Row) => replies[String(m.type)] ?? { ok: false });
@@ -837,7 +887,7 @@ test('panel: on Canvas’s newer assignment view, the card sits under the title 
 test('panel: says plainly how much won’t fit before it’s due', async ({ page }) => {
   await canvasPage(page, {
     soma_account: { ok: true, account: { email: 'student@example.com' } },
-    soma_info: { ok: true, subject: { id: 'cs', name: 'CS 61A' }, subjects: [], todo: { id: 't1', text: 'Homework 3 <img src=x onerror=alert(1)>', done: false }, estimate: { minutes: 300, basis: 'x' }, logged: 0, nextAt: null, schedule: { planned: true, short: 150, nextAt: null, sittings: [], days: null } },
+    soma_info: { ok: true, subject: { id: 'cs', name: 'CS 61A' }, subjects: [], todo: { id: 't1', text: 'Homework 3 <img src=x onerror=alert(1)>', done: false }, estimate: { minutes: 300, range: '4–5h', explanation: 'x' }, logged: 0, nextAt: null, schedule: { planned: true, short: 150, nextAt: null, sittings: [], days: null } },
     timer_get: { ok: true, timer: null },
   });
   await expect(page.locator('#soma-panel').getByText('2h 30m won’t fit in your study hours before it’s due')).toBeVisible();
@@ -846,7 +896,7 @@ test('panel: says plainly how much won’t fit before it’s due', async ({ page
 test('panel: checked off in Soma but not handed in: done, with no Focus', async ({ page }) => {
   await canvasPage(page, {
     soma_account: { ok: true, account: { email: 'student@example.com' } },
-    soma_info: { ok: true, subject: { id: 'cs', name: 'CS 61A' }, subjects: [], todo: { id: 't1', text: 'Homework 3 <img src=x onerror=alert(1)>', done: true }, estimate: { minutes: 70, basis: 'the length you set in Soma' }, logged: 12 },
+    soma_info: { ok: true, subject: { id: 'cs', name: 'CS 61A' }, subjects: [], todo: { id: 't1', text: 'Homework 3 <img src=x onerror=alert(1)>', done: true }, estimate: { minutes: 70, range: '1h 10m', explanation: 'The length you set in Soma' }, logged: 12 },
     timer_get: { ok: true, timer: null },
   }, { assignment: { submission: { workflow_state: 'unsubmitted' } } });
   const card = page.locator('#soma-panel');

@@ -32,7 +32,9 @@ import { GRACE_MIN } from '../../lib/dayReclaim';
 import { focusEndMinutes, nowMinutes, overrunToday, planToday, reclaimWindowEnd, toVersionBlocks } from '../../lib/reclaimToday';
 import { spanMinutes } from '../../lib/clockRange';
 import { useProposals, updateProposals, getProposals } from '../../lib/proposalStore';
-import { estimate as planEstimate, isSittingOf, kindOf, type PlanTarget } from '../../lib/planIt';
+import { isSittingOf, kindOf, type PlanTarget } from '../../lib/planIt';
+import { estimateFor, originalFor } from '../../lib/estimates';
+import { formatRange } from '../../lib/estimator';
 import { groupOfTitle } from '../../lib/canvasDeepSync';
 import { freeTime } from '../../lib/aiPlanning';
 import { clockOf, rangeOf, windowOf } from '../../lib/clockRange';
@@ -41,7 +43,7 @@ const DUMP_DAYS = 14;
 import { dashboardDayFor } from '../../lib/calendarView';
 import { coveredBy, finishThrough, rangeLabel, renameLoggedTime, retitle } from '../../lib/courseItems';
 import { supabase } from '../../lib/supabase';
-import { acceptAhead, clearFutureSittings, declineAhead, firstOpen, setSittingDone, setSittingPinned, urgencyOf, type AheadOffer, type RescheduleResult } from '../../lib/taskSchedule';
+import { acceptAhead, clearFutureSittings, declineAhead, firstOpen, loggedOn, setSittingDone, setSittingPinned, urgencyOf, type AheadOffer, type RescheduleResult } from '../../lib/taskSchedule';
 import { reschedule, rescheduleState, rescheduleTasks, RESCHEDULED, RESCHEDULED_ELSEWHERE } from '../../lib/reschedule';
 import { checkMoveAt } from '../../lib/placementRules';
 import { dueMoment, effectiveRank, isManaged } from '../../lib/taskScheduler';
@@ -605,8 +607,9 @@ export default function LiveDashboard({userId}:{userId:string}) {
    estimate:courseId=>{
     const s=live.find(x=>x.id===courseId);
     if(!s || !kindOf(text))return {minutes:30,basis:'a guess for a quick task'};
-    const e=planEstimate({key:text,title:text,subject:s.name,subjectId:s.id,color:'',due:''},history);
-    return e.minutes>120 ? {minutes:120,basis:`${e.basis}; one sitting is up to 2 hours`} : e;
+    const e=estimateFor({title:text,subjectId:s.id,subjectName:s.name},{history,todos:snapshot.todos},groupOfTitle());
+    const basis=`work like this takes ${formatRange(e)}: ${e.explanation}`;
+    return e.planningMinutes>120 ? {minutes:120,basis:`${basis}; one sitting is up to 2 hours`} : {minutes:e.planningMinutes,basis};
    },
    // The coming days as a calendar: what's already on each, and its open study
    // time. Both are a guide; the student can put it anywhere (2026-11-16).
@@ -698,7 +701,9 @@ export default function LiveDashboard({userId}:{userId:string}) {
  const alsoDue=snapshot.blocks.filter(b=>b.day===0 && !b.time && !b.external && b.state!=='Completed' && !dueFor(b)).flatMap(b=>{const t=snapshot.todos.find(x=>x.id===b.todoId),d=t && deadlineOf(t);return d && localDate(dueMoment(d))===localDate(origin) ? [{id:String(b.id),title:b.title,subject:b.subject,dueAt:dueMoment(d).toISOString()}] : [];});
  // Tasks past due in the last week (Canvas's own come with the due cards).
  const taskOverdue=snapshot.todos.flatMap(t=>{if(t.status==='done' || t.assignmentId!=null || !t.dueDate)return [];const at=dueMoment(deadlineOf(t)!),away=Math.round((new Date(at.getFullYear(),at.getMonth(),at.getDate()).getTime()-dateAt(origin,0).getTime())/86_400_000);const sb=snapshot.subjects.find(x=>x.id===t.subjectId);return away<0 && away>=-7 && !sb?.archived ? [{id:t.id,title:t.text,subject:sb?.name??'Personal',dueAt:at.toISOString()}] : [];});
- const guessLength=(text:string,subjectId?:string)=>{const sb=snapshot.subjects.find(x=>x.id===subjectId);return sb ? planEstimate({key:'detail',title:text,subject:sb.name,subjectId:sb.id,color:'',due:''},snapshot.history).minutes : 60;};
+ /** Plan it's estimate for a due assignment (shared estimator); its own task, if any, never counts. */
+ const planItEstimate=(target:PlanTarget)=>{const todo=snapshot.todos.find(t=>target.key.startsWith('canvas-') ? t.assignmentId===Number(target.key.slice(7)) : t.subjectId===target.subjectId && t.text===target.title);return estimateFor({taskId:todo?.id,title:target.title,subjectId:target.subjectId,subjectName:target.subject,group:target.group},snapshot,groupOfTitle());};
+ const guessLength=(text:string,subjectId?:string)=>{const sb=snapshot.subjects.find(x=>x.id===subjectId);return sb ? estimateFor({title:text,subjectId:sb.id,subjectName:sb.name},snapshot,groupOfTitle()).planningMinutes : 60;};
  const pulseDays=Array.from({length:7},(_,i)=>snapshot.history.filter(h=>h.date===localDate(dateAt(origin,i-6))).reduce((n,h)=>n+Math.max(0,h.duration_seconds||0),0));
  const todayChanges=changesToday(changed,new Date());
  // Moved on from something not checked off: asked once, in the Focus card.
@@ -773,7 +778,7 @@ export default function LiveDashboard({userId}:{userId:string}) {
   return [...stuck,...slots.ends,...getAhead];
  },
  rangeStart,initialDay:picked?.day,onRange:setRangeStart,onPropose:propose,dump:<BrainDump userId={userId} onPlan={planDump} onMakeTask={(text,courseId)=>new Promise<boolean>(resolve=>{detailDone.current=resolve;setDetail({seed:{title:text,...(courseId ? {subjectId:courseId} : {})}});})}/>,habits:<Habits/>,layout,onLayout:saveLayout,due:dueCards,dueFor,initialPlan:planFromDeadlines ?? undefined,planIt:{
-  estimate:(target)=>planEstimate(target,snapshot.history,groupOfTitle()),
+  estimate:(target)=>{const e=planItEstimate(target);return {minutes:e.planningMinutes,range:formatRange(e),explanation:e.explanation};},
   place:async(target,choice)=>{
    const subject=snapshot.subjects.find(s=>s.id===target.subjectId);
    if(!subject)throw new Error('Add this course as a subject before planning it.');
@@ -784,6 +789,8 @@ export default function LiveDashboard({userId}:{userId:string}) {
    const todo=existing ? {...existing,estimatedMinutes:choice.minutes,dueDate:existing.dueDate ?? target.due,autoSchedule:true}
     : {id:crypto.randomUUID(),text:target.title,status:'nothing' as const,subjectId:subject.id,dueDate:target.due,estimatedMinutes:choice.minutes,autoSchedule:true,date:localDate(origin),kind:asTodoKind(kindOf(target.title)) ?? 'homework',...(assignmentId ? {assignmentId} : {})};
    await storage.saveTodo(todo);
+   // Its first estimate, kept once (the length chosen here is the student's own, kept as estimatedMinutes).
+   if(!existing?.originalEstimate && !loggedOn(todo,snapshot.history))void storage.recordOriginalEstimate(todo.id,originalFor(planItEstimate(target))).catch(()=>{});
    // Older Plan it suggestions for this assignment are replaced by the task's own sittings.
    updateProposals(userId,items=>items.filter(p=>!(p.note?.startsWith('Plan it') && isSittingOf(p.title,target.title))));
    const result=await rescheduleTasks(userId,'plan-it');

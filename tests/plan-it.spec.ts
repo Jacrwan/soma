@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { defaultFinishBy, defaultSittings, estimate, isPartSitting, isSittingOf, placeSittings, sittingTitle, type PlanTarget } from '../src/lib/planIt';
+import { defaultFinishBy, defaultSittings, isPartSitting, isSittingOf, placeSittings, sittingTitle, type PlanTarget } from '../src/lib/planIt';
 import type { Snapshot } from '../src/components/DashboardV2/liveData';
 import type { SomaSettings } from '../src/lib/storage';
 
@@ -56,19 +56,7 @@ test('defaults: finish the day before; due today or 12:30 AM tonight means today
   expect([30, 60, 90, 165, 600].map(defaultSittings)).toEqual([1, 1, 2, 4, 6]);
 });
 
-test('the estimate comes from the same Canvas group, then the same kind, then what that kind usually takes; never the course average', () => {
-  const h = (task_text: string, minutes: number, subject_id = 'bio') => ({ id: task_text + minutes, subject_id, task_text, duration_seconds: minutes * 60, date: '2026-10-01' });
-  expect(estimate(target, [h('Paper Summary 1', 150), h('Paper Summary 1', 30), h('Lab 3', 60)])).toMatchObject({ minutes: 180 });
-  // A chapter and a lab say nothing about a problem set: typical homework, not their average.
-  expect(estimate({ ...target, title: 'Problem set 4' }, [h('Lab 3', 60), h('Chapter 2 reading', 30)])).toMatchObject({ minutes: 90, basis: 'typical for homework; Soma learns your pace as you focus' });
-  expect(estimate(target, [h('Paper Summary 1', 150, 'chem')]).basis).toMatch(/^typical for an essay/);
-  expect(estimate({ ...target, title: 'Week 3 check-in' }, [h('Lab 3', 60), h('Lab 4', 90)])).toMatchObject({ minutes: 60, basis: 'a guess: Soma learns your pace as you focus' });
-  // Same Canvas group first, even when the titles share no kind word.
-  const groupOf = (t: string) => ({ 'Interpreters': 'Projects', 'Ants': 'Projects', 'Lab 3': 'Labs' } as Record<string, string>)[t];
-  expect(estimate({ ...target, title: 'Interpreters' }, [h('Ants', 300), h('Lab 3', 60)], groupOf)).toMatchObject({ minutes: 300, basis: 'your last one in Projects took about that' });
-  // The group's name gives the kind when the title doesn't.
-  expect(estimate({ ...target, title: 'Interpreters' }, [], groupOf)).toMatchObject({ minutes: 240, basis: /typical for a project/ });
-});
+// The estimate itself: tests/estimator.spec.ts (Stage 1, shared estimator).
 
 test('a sitting is known by its name; one of several doesn\'t finish the assignment', () => {
   expect(sittingTitle('Lab 8', 2, 3)).toBe('Lab 8 · 2 of 3');

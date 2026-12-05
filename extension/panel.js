@@ -402,8 +402,9 @@
     $('tag').textContent = info.subject ? info.subject.name : 'Study planner';
     if (done()) { renderDone(); renderTimer(); return; }
     working();
-    $('est').textContent = label(info.estimate.minutes);
-    $('basis').textContent = info.estimate.basis.charAt(0).toUpperCase() + info.estimate.basis.slice(1) + (info.logged ? `. ${label(info.logged)} focused so far.` : '.');
+    // Formatted by the shared estimator in the background; shown as given, never worked out here.
+    $('est').textContent = info.estimate.range || label(info.estimate.minutes);
+    $('basis').textContent = (info.estimate.explanation || '') + (info.logged ? `. ${label(info.logged)} focused so far.` : '.');
     $('next').classList.toggle('muted', !info.nextAt);
     $('next').textContent = info.nextAt ? whenLabel(info.nextAt) : info.todo ? (info.todo.done ? 'Done' : 'Planned when Soma opens') : 'Not planned yet';
     renderFit();

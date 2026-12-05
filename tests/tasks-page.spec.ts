@@ -399,13 +399,14 @@ test('dashboard: a finished assignment stays on its day, checked, and the check 
 });
 
 test('dashboard: Focus through a sitting, then ticking it, finishes a task with a guessed length', async ({ page }) => {
-  // No length set: Soma guesses 1h 30m (typical homework). It was focused, then ticked.
+  // No length set: Soma plans 1h 45m (typical homework, 1–2h, planning length
+  // since Stage 1; was 1h 30m). It was focused, then ticked.
   // Logged time and the ticked sitting were added together (2026-11-15), so
-  // the task read as two hours, stayed open and got another sitting.
+  // the task read as double, stayed open and got another sitting.
   const state = await setup(page, {
     todos: [task('hw', 'Homework 7', dateOf(3), { estimated_minutes: null, kind: 'homework' })],
-    todo_sessions: [{ id: 's1', user_id: account.id, todo_id: 'hw', date: dateOf(0), start_time: at(0, '07:00'), end_time: at(0, '08:30'), pinned: true }],
-    timer_sessions: [{ id: 'f1', user_id: account.id, subject_id: 'hist', task_text: 'Homework 7', date: dateOf(0), start_time: at(0, '07:00'), end_time: at(0, '08:30'), duration_seconds: 5400 }],
+    todo_sessions: [{ id: 's1', user_id: account.id, todo_id: 'hw', date: dateOf(0), start_time: at(0, '07:00'), end_time: at(0, '08:45'), pinned: true }],
+    timer_sessions: [{ id: 'f1', user_id: account.id, subject_id: 'hist', task_text: 'Homework 7', date: dateOf(0), start_time: at(0, '07:00'), end_time: at(0, '08:45'), duration_seconds: 6300 }],
   });
   await page.goto('/dashboard');
   const block = page.locator('article').filter({ hasText: 'Homework 7' }).first();

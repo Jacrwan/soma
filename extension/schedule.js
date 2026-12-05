@@ -20,7 +20,7 @@
 (() => {
   if (self.somaPlanner || !self.somaApi || !self.somaScheduler) return;
   const S = self.somaScheduler;
-  const { rest, uid, session, estimate, subjectForCourse } = self.somaApi.internals;
+  const { rest, uid, session, estimateFor, subjectForCourse } = self.somaApi.internals;
   const DAY = 86400000, MAX_DAYS = 60, SOMA = 'https://somastudy.app';
   const enc = encodeURIComponent;
   const localDate = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -107,7 +107,7 @@
   function totalOf(ctx, todo, subject, sittings, guessed) {
     const logged = Math.round(ctx.history.filter(h => h.task_text === todo.text).reduce((n, h) => n + Math.max(0, h.duration_seconds || 0), 0) / 60);
     if (todo.estimated_minutes) return { total: todo.estimated_minutes, logged };
-    const guess = guessed || (subject ? estimate({ title: todo.text, subject: subject.name, subjectId: subject.id }, ctx.history).minutes : 60);
+    const guess = guessed || 60;
     return { total: Math.max(guess, S.plannedOn(sittings, logged)), logged };
   }
 
@@ -125,6 +125,8 @@
     const abs = absOf(ctx.origin);
     const moment = m => new Date(+ctx.origin + m * 60000);
     const sittings = todo.id ? sittingsOf(ctx, todo) : [];
+    // No length set and none passed in: the shared estimator's planning length.
+    if (!guess && !todo.estimated_minutes) guess = (await estimateFor({ taskId: todo.id, title: todo.text, subjectId: subject ? subject.id : todo.subject_id, subjectName: subject ? subject.name : '' }).catch(() => null) || {}).planningMinutes;
     const { total, logged } = totalOf(ctx, todo, subject, sittings, guess);
     const steps = Array.isArray(todo.steps) && todo.steps.length ? todo.steps : null;
     // Work in steps is the app's to place (each step its own sitting, in order).

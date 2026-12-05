@@ -6,7 +6,7 @@ import { storage } from '../../lib/storage';
 import { dateAt, localDate, readPlan, setTaskStatus, type Snapshot } from '../DashboardV2/liveData';
 import { clearFutureSittings, lastSchedule, setSittingPinned, tasksFrom, TASKS_CHANGED, type RescheduleResult, type TaskInfo } from '../../lib/taskSchedule';
 import { raiseTask, rescheduleTasks, RESCHEDULED_ELSEWHERE } from '../../lib/reschedule';
-import { estimate } from '../../lib/planIt';
+import { estimateFor } from '../../lib/estimates';
 import { groupOfTitle } from '../../lib/canvasDeepSync';
 import { parseDuration } from '../../lib/duration';
 import { autoPriority, priorityWhy, rankBetween, type Priority } from '../../lib/taskScheduler';
@@ -155,7 +155,7 @@ export default function TasksTab({ userId }: { userId: string }) {
   const statusText = (r: ListRow) => r.status.kind === 'scheduled' ? `Scheduled ${whenLabel(r.status.at, timeFormat)}` : r.status.kind === 'missed' ? `Missed ${r.status.day.toLocaleDateString(undefined, { weekday: 'short' })}` : 'No time yet';
   const tagPills = (tags: ListTag[]) => tags.map(tag => <span key={tag} className={styles.tag}>{TAG_LABEL[tag]}</span>);
   const subjectOf = (t: TaskInfo) => snapshot.subjects.find(s => s.id === t.todo.subjectId);
-  const lengthGuess = (text: string, subjectId?: string) => { const sb = subjects.find(x => x.id === subjectId); return sb && text.trim() ? estimate({ key: 'detail', title: text, subject: sb.name, subjectId: sb.id, color: '', due: '' }, snapshot.history, groupOfTitle()).minutes : 60; };
+  const lengthGuess = (text: string, subjectId?: string) => { const sb = subjects.find(x => x.id === subjectId); return sb && text.trim() ? estimateFor({ title: text, subjectId: sb.id, subjectName: sb.name }, snapshot, groupOfTitle()).planningMinutes : 60; };
 
   async function act(work: () => Promise<void>, message?: string) {
     if (busy) return;

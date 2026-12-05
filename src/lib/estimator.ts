@@ -1,0 +1,396 @@
+// Kept free of runtime imports so extension/build-estimator.mjs can bundle it
+// into extension/estimator.js, and tests can load it on its own.
+
+/**
+ * Soma's assignment estimator (Stage 1, 2026-12-05). No AI: the same inputs
+ * always give the same answer, and every answer says where it came from.
+ *
+ * One implementation for the app and the Chrome extension (bundled into
+ * extension/estimator.js by `npm run build:extension-estimator`, like the
+ * scheduler). It never reads a database, the network, sign-in state or
+ * browser storage: callers gather the rows (data acquisition) and pass them in.
+ *
+ *   normalizeHistory  timer sessions + tasks → one observation per finished task
+ *   estimateAssignment  target + observations → AssignmentEstimate (pure numbers)
+ *   formatRange / estimateLine  AssignmentEstimate → what the student reads
+ *
+ * Method (METHOD_VERSION 'range-v1'):
+ * 1. Sessions shorter than 5 minutes, or with no valid length, are left out.
+ *    Each remaining session belongs to exactly one task: its saved todo_id,
+ *    else its Canvas site + assignment id, else (sessions from before
+ *    2026-12-05) the one task in the same course with the same title. A
+ *    session that fits no task, or more than one, is left out. Sessions add
+ *    up per task: three 30-minute sittings are one 90-minute observation.
+ * 2. Only tasks marked done count: unfinished work isn't a finished length.
+ * 3. Which past work: the same course and Canvas assignment group, else the
+ *    same kind of work (homework, essay, lab…) in the course, else that kind
+ *    in any course. Each level needs 3 finished tasks after outliers go.
+ *    Below that: the typical range for the kind, else a general range.
+ * 4. The 8 most recent, by when their last session ended. A task longer
+ *    than 3× the plain median of those is an outlier and left out.
+ * 5. Weights: the newest gets 1, each older one RECENCY_DECAY (0.85) times
+ *    the one after it (1, .85, .72, … .32 for the eighth). Gentle on purpose:
+ *    with 3 to 8 points, a steep decay would let one assignment decide.
+ * 6. Weighted percentiles, each point at the middle of its weight
+ *    ((cumulative − w/2) / total), straight lines between points, flat
+ *    beyond the ends. With equal weights this is the usual Hazen percentile.
+ *    The range is the 25th to 75th; the 50th is the weighted median.
+ * 7. Rounded outward to 15 minutes (lower down, upper up), at least 15
+ *    minutes wide and at least 15 minutes long, at most 10 hours.
+ * 8. Planning length (what the scheduler uses): lower + 0.75 × width, up to
+ *    the next 5 minutes (the scheduler's step), inside the range.
+ */
+
+export const METHOD_VERSION = 'range-v1';
+
+/** Every tunable number, in one place. */
+export const ESTIMATOR_CONFIG = {
+  minSessionMinutes: 5,
+  maxSample: 8,
+  minSample: 3,
+  outlierFactor: 3,
+  recencyDecay: 0.85,
+  lowerPercentile: 0.25,
+  upperPercentile: 0.75,
+  displayStep: 15,
+  planningStep: 5,
+  planningPosition: 0.75,
+  shortest: 15,
+  longest: 600,
+} as const;
+export type EstimatorConfig = typeof ESTIMATOR_CONFIG;
+
+// ── Classification (unchanged from planIt.ts, 2026-12-05) ───────────────────
+
+const KINDS: [string, RegExp][] = [
+  // Plurals too: Canvas group names ("Projects", "Labs") give the kind when a title doesn't.
+  ['exam', /\b(exam|examen|midterm|final|test)s?\b/i], ['quiz', /\bquiz/i], ['lab', /\blabs?\b/i],
+  ['project', /\bprojects?\b/i], ['discussion', /\b(discussion|forum)s?\b/i],
+  ['essay', /\b(essay|paper|draft|reflection|response|report|write-?up)s?\b/i],
+  ['homework', /\b(homework|hw|problem sets?|psets?|worksheets?)\b/i], ['reading', /\b(reading|chapter|ch\.)/i],
+];
+/** The kind of work a title names ("homework", "essay"…), if any. */
+export const kindOf = (title: string): string | undefined => KINDS.find(([, re]) => re.test(title))?.[0];
+
+/**
+ * What a kind of work usually takes before Soma knows the student's pace, in
+ * minutes, as a range. Fixed numbers, not learned. The old single guesses
+ * (exam 3h, lab 2h, homework 1h 30m…) sit inside each range.
+ */
+export const TYPICAL_RANGES: Record<string, [number, number]> = {
+  exam: [120, 210], quiz: [30, 60], lab: [90, 150], project: [180, 300],
+  discussion: [15, 45], essay: [120, 240], homework: [60, 120], reading: [30, 60],
+};
+/** No kind to go on. */
+export const GENERIC_RANGE: [number, number] = [45, 75];
+
+const SITTING = / · \d+ of \d+$/;
+const baseTitle = (t: string) => t.replace(SITTING, '').trim();
+
+// ── Contract ────────────────────────────────────────────────────────────────
+
+/** A timer_sessions row, as stored (snake_case). */
+export type SessionRow = {
+  id?: string | number;
+  todo_id?: string | null;
+  subject_id?: string | null;
+  task_text?: string | null;
+  duration_seconds?: number | null;
+  date?: string | null;
+  start_time?: string | null;
+  end_time?: string | null;
+  canvas_host?: string | null;
+  canvas_course_id?: number | null;
+  canvas_assignment_id?: number | null;
+};
+
+/** A task (todo) the sessions may belong to. */
+export type TaskRow = {
+  id: string;
+  text: string;
+  status?: string | null;
+  subjectId?: string | null;
+  assignmentId?: number | null;
+  canvasHost?: string | null;
+  canvasCourseId?: number | null;
+};
+
+/** One finished task's total time: what the estimator learns from. */
+export type Observation = {
+  taskId: string;
+  subjectId: string | null;
+  title: string;
+  kind?: string;
+  group?: string;
+  minutes: number;
+  sessions: number;
+  /** When its last session ended, ms since 1970 (UTC). Newer = more weight. */
+  lastAt: number;
+};
+
+/** What is being estimated. */
+export type EstimateTarget = {
+  /** Its Soma task, if added: never learns from itself. */
+  taskId?: string | null;
+  title: string;
+  subjectId?: string | null;
+  subjectName?: string;
+  /** Its Canvas assignment group ("Problem Sets"), when known. */
+  group?: string;
+};
+
+export type EstimateSource = 'course-group' | 'course-type' | 'type' | 'typical' | 'generic';
+export type EstimateConfidence = 'high' | 'medium' | 'low';
+
+export type AssignmentEstimate = {
+  lowerMinutes: number;
+  upperMinutes: number;
+  /** The one length the scheduler plans with. Inside the range. */
+  planningMinutes: number;
+  /** The weighted median, unrounded (history only). */
+  medianMinutes?: number;
+  source: EstimateSource;
+  /** Distinct finished tasks used, never sessions. 0 for typical/generic. */
+  sampleSize: number;
+  confidence: EstimateConfidence;
+  /** "Based on your last 5 in Problem Sets". */
+  explanation: string;
+  kind?: string;
+  methodologyVersion: string;
+};
+
+// ── Normalization ───────────────────────────────────────────────────────────
+
+/** Session times are saved without a zone in UTC; dates are local days. */
+function endOf(s: SessionRow): number {
+  for (const t of [s.end_time, s.start_time]) {
+    if (!t) continue;
+    const ms = Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(t) ? t : `${t}Z`);
+    if (Number.isFinite(ms)) return ms;
+  }
+  const d = s.date ? Date.parse(`${s.date}T12:00:00Z`) : NaN;
+  return Number.isFinite(d) ? d : 0;
+}
+
+/**
+ * One observation per task that has finished, from its sessions. Raw rows
+ * are not changed. `groupOf` names a title's Canvas assignment group.
+ */
+export function normalizeHistory(
+  sessions: SessionRow[], tasks: TaskRow[],
+  groupOf?: (title: string) => string | undefined,
+  config: EstimatorConfig = ESTIMATOR_CONFIG,
+): Observation[] {
+  const byId = new Map(tasks.map(t => [t.id, t]));
+  const byCanvas = new Map<string, TaskRow[]>();
+  const byTitle = new Map<string, TaskRow[]>();
+  for (const t of tasks) {
+    if (t.assignmentId && t.canvasHost) {
+      const k = `${t.canvasHost}|${t.assignmentId}`;
+      byCanvas.set(k, [...(byCanvas.get(k) ?? []), t]);
+    }
+    const k = `${t.subjectId ?? ''}|${baseTitle(t.text)}`;
+    byTitle.set(k, [...(byTitle.get(k) ?? []), t]);
+  }
+  const taskFor = (s: SessionRow): TaskRow | undefined => {
+    if (s.todo_id) return byId.get(s.todo_id);
+    if (s.canvas_host && s.canvas_assignment_id) {
+      const hits = (byCanvas.get(`${s.canvas_host}|${s.canvas_assignment_id}`) ?? [])
+        .filter(t => !s.canvas_course_id || !t.canvasCourseId || t.canvasCourseId === s.canvas_course_id);
+      return hits.length === 1 ? hits[0] : undefined;
+    }
+    // Before 2026-12-05: the one task in this course with this title.
+    if (!s.task_text || !s.subject_id) return undefined;
+    const hits = byTitle.get(`${s.subject_id}|${baseTitle(s.task_text)}`) ?? [];
+    return hits.length === 1 ? hits[0] : undefined;
+  };
+
+  const seen = new Set<string>();
+  const sums = new Map<string, { task: TaskRow; minutes: number; sessions: number; lastAt: number }>();
+  for (const s of sessions) {
+    const minutes = Number(s.duration_seconds) / 60;
+    if (!Number.isFinite(minutes) || minutes < config.minSessionMinutes) continue;
+    // The same row twice (paged reads, a retry) counts once.
+    if (s.id !== undefined && s.id !== null) {
+      const key = String(s.id);
+      if (seen.has(key)) continue;
+      seen.add(key);
+    }
+    const task = taskFor(s);
+    if (!task) continue;
+    const at = endOf(s);
+    const cur = sums.get(task.id);
+    if (cur) { cur.minutes += minutes; cur.sessions += 1; cur.lastAt = Math.max(cur.lastAt, at); }
+    else sums.set(task.id, { task, minutes, sessions: 1, lastAt: at });
+  }
+
+  const out: Observation[] = [];
+  for (const { task, minutes, sessions: n, lastAt } of sums.values()) {
+    if (task.status !== 'done') continue;
+    const title = baseTitle(task.text);
+    const group = groupOf?.(title);
+    out.push({
+      taskId: task.id, subjectId: task.subjectId ?? null, title,
+      kind: kindOf(title) ?? (group ? kindOf(group) : undefined),
+      ...(group ? { group } : {}),
+      minutes, sessions: n, lastAt,
+    });
+  }
+  return out.sort(byRecency);
+}
+
+/** Newest first; ties by task id so the order never depends on input order. */
+const byRecency = (a: Observation, b: Observation) => b.lastAt - a.lastAt || (a.taskId < b.taskId ? -1 : a.taskId > b.taskId ? 1 : 0);
+
+// ── Statistics (pure) ───────────────────────────────────────────────────────
+
+/** Plain median. */
+export function median(xs: number[]): number {
+  const s = [...xs].sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
+/**
+ * Weighted percentile `p` (0–1): points sorted by value sit at
+ * (cumulative weight − own weight / 2) / total; linear between them, the
+ * end values beyond the first and last point.
+ */
+export function weightedPercentile(values: number[], weights: number[], p: number): number {
+  const pts = values.map((v, i) => [v, weights[i]] as const).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const total = pts.reduce((n, [, w]) => n + w, 0);
+  let cum = 0;
+  const pos = pts.map(([v, w]) => { cum += w; return [(cum - w / 2) / total, v] as const; });
+  if (p <= pos[0][0]) return pos[0][1];
+  for (let i = 1; i < pos.length; i++) {
+    const [p1, v1] = pos[i];
+    if (p <= p1) {
+      const [p0, v0] = pos[i - 1];
+      return p1 === p0 ? v1 : v0 + (v1 - v0) * (p - p0) / (p1 - p0);
+    }
+  }
+  return pos[pos.length - 1][1];
+}
+
+/** Weights for newest-first observations: 1, d, d², … */
+export const recencyWeights = (n: number, decay: number = ESTIMATOR_CONFIG.recencyDecay) => Array.from({ length: n }, (_, i) => decay ** i);
+
+/** A range in minutes, rounded outward, made a whole range, with its planning length. */
+export function shapeRange(low: number, high: number, config: EstimatorConfig = ESTIMATOR_CONFIG): { lowerMinutes: number; upperMinutes: number; planningMinutes: number } {
+  const step = config.displayStep;
+  let lower = Math.floor(low / step + 1e-9) * step;
+  let upper = Math.ceil(high / step - 1e-9) * step;
+  lower = Math.min(config.longest - step, Math.max(config.shortest, lower));
+  upper = Math.min(config.longest, Math.max(lower + step, upper));
+  const raw = lower + config.planningPosition * (upper - lower);
+  const planning = Math.min(upper, Math.max(lower, Math.ceil(raw / config.planningStep - 1e-9) * config.planningStep));
+  return { lowerMinutes: lower, upperMinutes: upper, planningMinutes: planning };
+}
+
+/**
+ * The 8 most recent, outliers (over 3× their plain median) out. Null when
+ * fewer than 3 are left.
+ */
+export function usableSample(obs: Observation[], config: EstimatorConfig = ESTIMATOR_CONFIG): Observation[] | null {
+  const recent = [...obs].sort(byRecency).slice(0, config.maxSample);
+  if (recent.length < config.minSample) return null;
+  const m = median(recent.map(o => o.minutes));
+  const kept = recent.filter(o => o.minutes <= config.outlierFactor * m);
+  return kept.length >= config.minSample ? kept : null;
+}
+
+/**
+ * How much to trust it, from the evidence only: how many tasks, how close
+ * they are to the target, how much they vary (IQR / median). Not a probability.
+ */
+function confidenceOf(source: EstimateSource, n: number, spread: number): EstimateConfidence {
+  if (source === 'typical' || source === 'generic') return 'low';
+  if (n >= 5 && spread <= 0.5 && source !== 'type') return 'high';
+  if (spread <= 1) return 'medium';
+  return 'low';
+}
+
+// ── Explanations ────────────────────────────────────────────────────────────
+
+const PLURAL: Record<string, string> = {
+  exam: 'exams', quiz: 'quizzes', lab: 'labs', project: 'projects', discussion: 'discussions',
+  essay: 'essays', homework: 'homework assignments', reading: 'readings',
+};
+const article = (kind: string) => kind === 'homework' ? 'homework' : `${/^[aeiou]/.test(kind) ? 'an' : 'a'} ${kind}`;
+
+function explain(source: EstimateSource, n: number, target: EstimateTarget, kind?: string, group?: string): string {
+  switch (source) {
+    case 'course-group': return `Based on your last ${n} in ${group}`;
+    case 'course-type': return `Based on your last ${n} ${PLURAL[kind!] ?? 'assignments'}${target.subjectName ? ` in ${target.subjectName}` : ''}`;
+    case 'type': return `Based on your last ${n} ${PLURAL[kind!] ?? 'assignments'} across your courses`;
+    case 'typical': return `Typical for ${article(kind!)}; Soma learns your pace`;
+    default: return 'General estimate; Soma learns your pace';
+  }
+}
+
+// ── The estimate ────────────────────────────────────────────────────────────
+
+/**
+ * How long the target will take, as a range. `history` is normalizeHistory's
+ * output (or any observations). Deterministic: no clock, no randomness.
+ */
+export function estimateAssignment(target: EstimateTarget, history: Observation[], config: EstimatorConfig = ESTIMATOR_CONFIG): AssignmentEstimate {
+  const group = target.group || undefined;
+  const kind = kindOf(target.title) ?? (group ? kindOf(group) : undefined);
+  const pool = history.filter(o => o.taskId !== target.taskId && Number.isFinite(o.minutes) && o.minutes > 0);
+  const inCourse = target.subjectId ? pool.filter(o => o.subjectId === target.subjectId) : [];
+
+  const levels: [EstimateSource, Observation[]][] = [];
+  if (group && target.subjectId) levels.push(['course-group', inCourse.filter(o => o.group === group)]);
+  if (kind) {
+    if (target.subjectId) levels.push(['course-type', inCourse.filter(o => o.kind === kind)]);
+    levels.push(['type', pool.filter(o => o.kind === kind)]);
+  }
+  for (const [source, obs] of levels) {
+    const sample = usableSample(obs, config);
+    if (!sample) continue;
+    const values = sample.map(o => o.minutes);
+    const weights = recencyWeights(sample.length, config.recencyDecay);
+    const p25 = weightedPercentile(values, weights, config.lowerPercentile);
+    const p50 = weightedPercentile(values, weights, 0.5);
+    const p75 = weightedPercentile(values, weights, config.upperPercentile);
+    const shaped = shapeRange(p25, p75, config);
+    return {
+      ...shaped, medianMinutes: p50, source, sampleSize: sample.length,
+      confidence: confidenceOf(source, sample.length, p50 > 0 ? (p75 - p25) / p50 : Infinity),
+      explanation: explain(source, sample.length, target, kind, group),
+      ...(kind ? { kind } : {}), methodologyVersion: METHOD_VERSION,
+    };
+  }
+  const [lo, hi] = kind ? TYPICAL_RANGES[kind] : GENERIC_RANGE;
+  const source: EstimateSource = kind ? 'typical' : 'generic';
+  return {
+    ...shapeRange(lo, hi, config), source, sampleSize: 0, confidence: 'low',
+    explanation: explain(source, 0, target, kind, group),
+    ...(kind ? { kind } : {}), methodologyVersion: METHOD_VERSION,
+  };
+}
+
+/** Several targets against one history (Stage 2's Canvas lists). Same answers as one at a time. */
+export const estimateMany = (targets: EstimateTarget[], history: Observation[], config: EstimatorConfig = ESTIMATOR_CONFIG) =>
+  targets.map(t => estimateAssignment(t, history, config));
+
+// ── Presentation (formatting only: never works out a length) ───────────────
+
+/** "1h 30m", "45m", "2h". */
+export const minutesLabel = (m: number) => m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ''}` : `${m}m`;
+
+/** "1h 30m–2h", "45m–1h 15m", "1–2h". */
+export function formatRange(e: Pick<AssignmentEstimate, 'lowerMinutes' | 'upperMinutes'>): string {
+  const { lowerMinutes: lo, upperMinutes: hi } = e;
+  if (lo % 60 === 0 && hi % 60 === 0) return `${lo / 60}–${hi / 60}h`;
+  return `${minutesLabel(lo)}–${minutesLabel(hi)}`;
+}
+
+/** "1h 30m–2h · Based on your last 5 in Problem Sets". */
+export const estimateLine = (e: AssignmentEstimate) => `${formatRange(e)} · ${e.explanation}`;
+
+/** The columns of a first (original) estimate for a todo row. */
+export const originalEstimateOf = (e: AssignmentEstimate, at: string) => ({
+  low: e.lowerMinutes, high: e.upperMinutes, planning: e.planningMinutes, method: `${e.methodologyVersion}:${e.source}`, at,
+});

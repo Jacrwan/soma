@@ -3,7 +3,8 @@ import { supabase } from './supabase';
 import { storage } from './storage';
 import { readPlan, dateAt, localDate, utcIso, type History, type Snapshot } from '../components/DashboardV2/liveData';
 import { getProposals } from './proposalStore';
-import { estimate, kindOf } from './planIt';
+import { kindOf } from './planIt';
+import { estimateFor, planningAndLine } from './estimates';
 import { rangeOf } from './clockRange';
 import { placeInSeries, reorderSeries } from './series';
 import { heldOn, pinBlock, pinKey, pinnedKeys } from './pinnedBlocks';
@@ -84,17 +85,18 @@ export const loggedOn = (todo: Todo, history: History[]) =>
  * With no length set, time already planned on it counts: blocks the student
  * accepted earlier (often 2h where the guess says 1h) are never trimmed to a guess.
  */
-export function totalFor(todo: Todo, snapshot: Pick<Snapshot, 'subjects' | 'history'>, planned = 0): { minutes: number; basis?: string } {
+export function totalFor(todo: Todo, snapshot: Pick<Snapshot, 'subjects' | 'history'> & { todos?: Todo[] }, planned = 0): { minutes: number; basis?: string } {
   if (todo.estimatedMinutes) return { minutes: todo.estimatedMinutes };
   const g = guessFor(todo, snapshot);
   return planned > g.minutes ? { minutes: planned, basis: 'the time already planned for it' } : g;
 }
-function guessFor(todo: Todo, snapshot: Pick<Snapshot, 'subjects' | 'history'>): { minutes: number; basis?: string } {
+function guessFor(todo: Todo, snapshot: Pick<Snapshot, 'subjects' | 'history'> & { todos?: Todo[] }): { minutes: number; basis?: string } {
   const subject = snapshot.subjects.find(s => s.id === todo.subjectId);
   if (!subject) return { minutes: 60, basis: 'a guess' };
-  const e = estimate({ key: todo.id, title: todo.text, subject: subject.name, subjectId: subject.id, color: '', due: todo.dueDate ?? '' }, snapshot.history, groupOfTitle());
-  return { minutes: e.minutes, basis: e.basis };
+  // The shared estimator's planning length; the basis is its range and explanation.
+  return planningAndLine(estimateFor({ taskId: todo.id, title: todo.text, subjectId: subject.id, subjectName: subject.name }, { history: snapshot.history, todos: snapshot.todos ?? EMPTY }, groupOfTitle()));
 }
+const EMPTY: Todo[] = [];
 
 /**
  * The Focus timer running now, if it's this student's: its course, task and

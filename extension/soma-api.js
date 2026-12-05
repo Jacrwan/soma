@@ -13,7 +13,10 @@
 
 (() => {
   if (self.somaApi) return;
-  const { estimate, kindOf, subjectForCourse } = self.somaEstimate;
+  const { subjectForCourse } = self.somaEstimate;
+  // The app's estimator, bundled (src/lib/estimator.ts → estimator.js): one algorithm for both.
+  const E = self.somaEstimator;
+  const { kindOf } = E;
   const KEY = 'somaAuth';
   const SUPABASE = /^https:\/\/[a-z0-9-]+\.supabase\.co$/;
   const TODO_KINDS = ['homework', 'lab', 'project', 'exam', 'quiz', 'reading', 'discussion', 'other'];
@@ -61,10 +64,12 @@
   async function writeAuth(auth, fresh) {
     await vault.set(KEY, auth);
     if (fresh && self.somaPlanner && self.somaPlanner.reset) self.somaPlanner.reset();
+    if (fresh) dropHistory();
     if (fresh) await chrome.storage.local.set({ [MARK]: { gen: crypto.randomUUID() } });
   }
   async function clearAuth() {
     if (self.somaPlanner && self.somaPlanner.reset) self.somaPlanner.reset();
+    dropHistory();
     await vault.del(KEY);
     await chrome.storage.local.remove([KEY, MARK]);
   }
@@ -156,22 +161,72 @@
 
   const localDate = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
+  // ── Estimates (Stage 1, src/lib/estimator.ts) ──────────────────────────
+  // Data acquisition only: the rows the estimator learns from, read under
+  // the student's own session (RLS). Kept a short while per account so a
+  // page and its schedule don't read them twice; dropped on sign-out or a
+  // new account (clearAuth → reset), when Focus stops or a task is added,
+  // and when the estimator's method changes.
+  const HISTORY_TTL = 2 * 60 * 1000;
+  let historyCache = null; // { userId, method, at, sessions, tasks }
+  const dropHistory = () => { historyCache = null; lastEstimate.clear(); };
+  const lastEstimate = new Map(); // `${userId}|${assignmentId}` → the estimate the card showed
+
+  async function historyRows(userId) {
+    const c = historyCache;
+    if (c && c.userId === userId && c.method === E.METHOD_VERSION && Date.now() - c.at < HISTORY_TTL) return c;
+    // select=* : the link columns exist only after the migration.
+    const [sessions, todos] = await Promise.all([
+      rest(`timer_sessions?select=*&user_id=eq.${userId}&order=date.desc&limit=3000`),
+      rest(`todos?select=*&user_id=eq.${userId}&limit=5000`),
+    ]);
+    const tasks = todos.map(t => ({ id: t.id, text: t.text || '', status: t.status, subjectId: t.subject_id || null, assignmentId: t.assignment_id || null, canvasHost: t.canvas_host || null, canvasCourseId: t.canvas_course_id || null }));
+    historyCache = { userId, method: E.METHOD_VERSION, at: Date.now(), sessions, tasks };
+    return historyCache;
+  }
+
+  /** The shared estimator on this student's history. Signed in only (entitlements: 'estimates'). */
+  async function estimateFor(target, groupOf) {
+    const userId = await uid();
+    if (self.somaEntitlements && self.somaEntitlements.decide('estimates', { signedIn: true }) !== 'ok') return null;
+    const { sessions, tasks } = await historyRows(userId);
+    return E.estimateAssignment(target, E.normalizeHistory(sessions, tasks, groupOf));
+  }
+
+  /** The card's view of an estimate: range and explanation as text, planning length for the scheduler. */
+  const estimateView = e => ({
+    lower: e.lowerMinutes, upper: e.upperMinutes, minutes: e.planningMinutes,
+    range: E.formatRange(e), explanation: e.explanation, source: e.source,
+    sampleSize: e.sampleSize, confidence: e.confidence,
+  });
+
   /** What a Canvas assignment page needs: its Soma course, task (if added), and an estimate. */
   async function assignmentInfo({ assignmentId, courseId, courseName, title, groups, dueAt }) {
     const id = await uid();
     const [subjects, linked] = await Promise.all([
       rest(`subjects?select=id,name,color,canvas_course_id,archived&user_id=eq.${id}`),
-      rest(`todos?select=id,text,status,subject_id,estimated_minutes&user_id=eq.${id}&assignment_id=eq.${enc(assignmentId)}&limit=1`),
+      rest(`todos?select=*&user_id=eq.${id}&assignment_id=eq.${enc(assignmentId)}&limit=1`),
     ]);
     const todo = linked[0] || null;
     const subject = (todo && subjects.find(s => s.id === todo.subject_id)) || subjectForCourse(subjects, courseId, courseName) || null;
-    const history = subject ? await rest(`timer_sessions?select=subject_id,task_text,duration_seconds&user_id=eq.${id}&subject_id=eq.${enc(subject.id)}&limit=2000`) : [];
     const task = (todo && todo.text) || title;
     // groups: the course's assignment names (lowercased) → Canvas group name, read by the page.
     const byName = groups && typeof groups === 'object' ? groups : {};
     const groupOf = t => byName[String(t).replace(/ · \d+ of \d+$/, '').trim().toLowerCase()];
-    const guess = subject ? estimate({ title: task, subject: subject.name, subjectId: subject.id, group: groupOf(title) }, history, groupOf) : estimate({ title: task, subject: '', subjectId: null, group: groupOf(title) }, [], groupOf);
-    const est = todo && todo.estimated_minutes ? { minutes: todo.estimated_minutes, basis: 'the length you set in Soma' } : guess;
+    const engine = await estimateFor({ taskId: todo ? todo.id : null, title: task, subjectId: subject ? subject.id : null, subjectName: subject ? subject.name : '', group: groupOf(title) }, groupOf);
+    lastEstimate.set(`${id}|${assignmentId}`, engine);
+    // A length the student set wins over any estimate, and is shown as theirs.
+    const est = todo && todo.estimated_minutes
+      ? { minutes: todo.estimated_minutes, range: E.minutesLabel(todo.estimated_minutes), explanation: 'The length you set in Soma', source: 'set', sampleSize: 0 }
+      : estimateView(engine);
+    // First estimate for a task added elsewhere, kept once: not started, not done, none kept yet.
+    const { sessions: hist } = await historyRows(id);
+    const mine = hist.filter(h => (todo && h.todo_id === todo.id) || (subject && h.subject_id === subject.id && h.task_text === task));
+    const logged = Math.round(mine.reduce((n, h) => n + Math.max(0, h.duration_seconds || 0), 0) / 60);
+    if (todo && todo.status !== 'done' && !logged && todo.original_estimate_planning_minutes == null && 'original_estimate_planning_minutes' in todo) {
+      keepOriginal(todo.id, engine).catch(() => {});
+      todo.original_estimate_planning_minutes = engine.planningMinutes;
+    }
     // Its schedule (extension/schedule.js, the app's rules): an added task's
     // missed sittings move before it's due; one not added yet is a preview.
     const planner = self.somaPlanner;
@@ -180,7 +235,6 @@
     else if (planner && !todo && typeof dueAt === 'string' && dueAt) schedule = await planner.preview({ title, dueAt, subject, minutes: est.minutes }).catch(() => null);
     // Without one (the calendar couldn't be read), the next sitting already planned.
     const next = todo && !(schedule && schedule.planned) ? (await rest(`todo_sessions?select=start_time&user_id=eq.${id}&todo_id=eq.${enc(todo.id)}&done_at=is.null&end_time=gt.${enc(new Date().toISOString())}&order=start_time.asc&limit=1`).catch(() => []))[0] : null;
-    const logged = Math.round(history.filter(h => h.task_text === task).reduce((n, h) => n + Math.max(0, h.duration_seconds || 0), 0) / 60);
     return {
       subject: subject ? { id: subject.id, name: subject.name } : null,
       subjects: subjects.filter(s => !s.archived).map(s => ({ id: s.id, name: s.name })),
@@ -191,15 +245,27 @@
     };
   }
 
+  /** The first estimate for a task, written once (never over one already kept). */
+  const originalColumns = e => ({
+    original_estimate_low_minutes: e.lowerMinutes, original_estimate_high_minutes: e.upperMinutes,
+    original_estimate_planning_minutes: e.planningMinutes, estimate_method: `${e.methodologyVersion}:${e.source}`,
+    estimated_at: new Date().toISOString(),
+  });
+  async function keepOriginal(todoId, e) {
+    if (!e || linkColumns === false) return;
+    const userId = await uid();
+    await rest(`todos?id=eq.${enc(todoId)}&user_id=eq.${userId}&original_estimate_planning_minutes=is.null`, { method: 'PATCH', body: originalColumns(e), prefer: 'return=minimal' });
+  }
+
   /** Add the assignment as a Soma task that Soma schedules before it's due. */
   // ── Stable links (estimation_foundations_migration.sql) ──────────────────
   // A focus session records its Soma task and Canvas assignment (site +
   // course + id: Canvas ids repeat across schools' sites), by the same rules
   // as the app (src/lib/estimationRecords.ts). Before the migration runs the
   // columns aren't there: write without them, once noticed, for this run.
-  const LINK_COLS = ['todo_id', 'canvas_host', 'canvas_course_id', 'canvas_assignment_id'];
+  const LINK_COLS = ['todo_id', 'canvas_host', 'canvas_course_id', 'canvas_assignment_id', 'original_estimate_low_minutes', 'original_estimate_high_minutes', 'original_estimate_planning_minutes', 'estimate_method', 'estimated_at'];
   let linkColumns = true;
-  const missingColumn = err => /column|schema cache/i.test(err && err.message || '') && /todo_id|canvas_host|canvas_course_id|canvas_assignment_id/.test(err && err.message || '');
+  const missingColumn = err => /column|schema cache/i.test(err && err.message || '') && /todo_id|canvas_host|canvas_course_id|canvas_assignment_id|original_estimate|estimate_method|estimated_at/.test(err && err.message || '');
   const strip = body => Object.fromEntries(Object.entries(body).filter(([k]) => !LINK_COLS.includes(k)));
   async function write(path, init) {
     const body = linkColumns ? init.body : strip(init.body);
@@ -244,8 +310,11 @@
       date: localDate(), auto_schedule: !!dueAt,
       // Which Canvas site and course (ids repeat across sites).
       ...(site ? { canvas_host: site, ...(Number(courseId) > 0 ? { canvas_course_id: Number(courseId) } : {}) } : {}),
+      // The estimate the card showed, kept as the task's first prediction.
+      ...(lastEstimate.get(`${id}|${assignmentId}`) ? originalColumns(lastEstimate.get(`${id}|${assignmentId}`)) : {}),
     };
     await write('todos', { method: 'POST', body: row, prefer: 'return=minimal' });
+    dropHistory();
     // Its sittings now, by the app's rules, so it's on the plan without opening Soma.
     const placed = plan && dueAt && self.somaPlanner ? await self.somaPlanner.refresh(row.id, null, { force: true, guess: Number(minutes) || undefined }).catch(() => null) : null;
     return { id: row.id, already: false, nextAt: placed && placed.planned ? placed.nextAt : null, short: placed ? placed.short || 0 : 0 };
@@ -358,6 +427,7 @@
         });
       }
       await rest(`active_timer?user_id=eq.${id}`, { method: 'DELETE', prefer: 'return=minimal' });
+      dropHistory();
       return null;
     }
     return timerView(row);
@@ -390,5 +460,5 @@
     }
   }
 
-  self.somaApi = { connect, disconnect, account, handle, elapsedOf, internals: { rest, uid, session, estimate, subjectForCourse, readAuth, writeAuth } };
+  self.somaApi = { connect, disconnect, account, handle, elapsedOf, internals: { rest, uid, session, estimateFor, subjectForCourse, readAuth, writeAuth, dropHistory, historyCache: () => historyCache } };
 })();
