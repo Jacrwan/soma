@@ -20,6 +20,12 @@ still needed.
 - Guard: tests/signup-source.spec.ts (the three in-app tests fail without the `App.tsx` hook).
 - Setup: run signup_attribution_migration.sql in the Supabase SQL editor. Read the breakdown with signup_sources.sql (read-only).
 
+## 2026-12-05 — One dashboard chat per day on the AI page (branch claude/project-thread-ce5clo)
+
+- Asked: every dashboard page load that got a message made its own chat on the AI page, so the list filled up. Now the dashboard saves into one chat per day (`dashboard-<user>-<date>`, `dashboardChatMemory.ts`); each page load adds its messages to it (`mirrorToChatSession` reads the saved chat and keeps what earlier page loads or the AI tab added). The conversation note (`_notes.ts`) follows the same id, so it is one per day too.
+- Unchanged: the model still starts fresh on each page load (it doesn't get earlier page loads' turns), chats started with New chat in the AI tab stay separate, and a page left open past midnight keeps the day it was opened on until reload. Older per-load chats stay as they are.
+- Guard: tests/live-dashboard.spec.ts, "dashboard chats from every page load that day go into one chat on the AI page" (fails without the change).
+
 ## 2026-12-05 — Pinned only when you say when; Soma says when something is pinned (branch claude/soma-pins)
 
 - Reported: after "one more cs video before physics", Soma pushed Physics 13 and 14 to Saturday 1–3 PM, then refused to move them back: "stays at 1:00 PM–2:00 PM: you put it there", even after "move the two readings back to today". It also said "I'm rolling back" and sent nothing.

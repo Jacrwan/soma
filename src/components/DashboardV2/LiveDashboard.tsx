@@ -52,10 +52,14 @@ import styles from './DashboardV2.module.css';
 import { dashboardChatFor, type DashboardChatMemory } from '../../lib/dashboardChatMemory';
 import { eventKey, skippedKeys, SKIPS_CHANGED } from '../../lib/skippedEvents';
 
+/** Adds this page load's messages to today's dashboard chat, keeping what earlier page loads (or the AI tab) saved there. */
 async function mirrorToChatSession(memory:DashboardChatMemory) {
  if(!memory.display.length)return;
- const firstUser=memory.display.find(m=>m.role==='user')?.content??'Dashboard chat';
- await storage.upsertChatSession({id:memory.id,date:localDate(new Date(memory.createdAt)),title:firstUser.slice(0,60),messages:memory.display.map((m,i)=>({id:`${memory.id}-${i}`,role:m.role,content:m.content,...(m.at ? {at:m.at} : {}),...(m.actions?.length ? {actions:m.actions} : {})})),createdAt:memory.createdAt},memory.userId);
+ const mine=memory.display.map((m,i)=>({id:`${memory.loadId}-${i}`,role:m.role,content:m.content,...(m.at ? {at:m.at} : {}),...(m.actions?.length ? {actions:m.actions} : {})}));
+ const saved=await storage.fetchChatSession(memory.id);
+ const messages=[...(saved?.messages??[]).filter(m=>!m.id.startsWith(`${memory.loadId}-`)),...mine];
+ const firstUser=messages.find(m=>m.role==='user')?.content??'Dashboard chat';
+ await storage.upsertChatSession({id:memory.id,date:memory.date,title:saved?.title || firstUser.slice(0,60),messages,createdAt:saved?.createdAt ?? memory.createdAt,...(saved?.subjectKey ? {subjectKey:saved.subjectKey} : {})},memory.userId);
 }
 
 /**
