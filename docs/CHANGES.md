@@ -9,6 +9,18 @@ still needed.
 
 ---
 
+## 2026-12-05 — Soma on Canvas assignment pages: estimate, Add to Soma, Focus (branch claude/project-thread-9djtfl)
+
+- Asked: make the extension the way students find Soma. A time estimate and Add to Soma on Canvas pages, and a Focus timer there that syncs with Soma's. Owner chose for the extension to sign in to Soma itself, through a Soma tab.
+- `extension/panel.js` (new, runs on `/courses/:id/assignments/:id`): a small panel with the estimate, Add to Soma, and Start/Pause/Stop focus. It reads the assignment from Canvas's API on that site and asks the background worker for the rest. Canvas text is shown as text only. Signed out, it shows a rough guess and a Connect Soma link to `somastudy.app/?ref=extension&extension=connect`.
+- `extension/estimate.js` (new): a copy of `planIt.estimate` and `subjectForCourse` (the extension has no build step). Change both together.
+- `extension/soma-api.js` (new, background only): the extension's own Supabase session, which it refreshes itself. If a refresh is refused, the extension signs out. It talks to Supabase REST under RLS. Add to Soma inserts a todo linked by `assignment_id`, with `auto_schedule` on when there's a due date, and does nothing if one already exists. Focus writes the shared `active_timer` row (TimerContext follows it every 5 s). Stop saves `timer_sessions` with TimerContext's deterministic id, so a stop in both places can't save the sitting twice.
+- Sign-in: `api/_extensionSession.ts` (served by `api/memory.ts` via the `/api/extension-session` rewrite, so there's no new function) mints a one-time magic-link `hashed_token` for the caller's verified account only. It refuses connected-app tokens and is limited to 5 a minute. `bridge.js` carries it to the worker, and only from Soma origins (`fromSoma` in background.js). The worker verifies it with Supabase. No token ever goes back to a page.
+- App: Settings → Integrations → Canvas extension shows "On Canvas assignments" with Connect or Sign out (`CanvasDeepSyncRow.tsx`, `canvasExtension.ts`). `?extension=connect` is remembered for a day (`captureExtensionConnect`, App.tsx). Once signed in with the extension present, Soma connects it once and opens Settings.
+- Store: version 1.0.0, a new listing from the owner's own developer account. STORE_LISTING.md has the new description and data-usage answers (authentication info, user activity), README and privacy policy updated. No new Chrome permissions.
+- Guard: tests/extension-soma.spec.ts covers estimate and course matching identical to the app's, sign-in code only for the caller's own account, connect, Add to Soma, Focus start/pause/stop with Soma's id, refresh and sign-out, the panel signed in and out, and Connect in Settings and from the panel's link.
+- Setup: none in Supabase (no schema change). Publish `npm run build:extension` from the new developer account, then put the new store URL in `EXTENSION_STORE_URL`. Not checked against a real Canvas page or a real Supabase magic-link exchange yet.
+
 ## 2026-12-05 — See which channel sign-ups come from (branch claude/project-thread-lj4rkg)
 
 - Why: the owner shares links like somastudy.app/?ref=reddit and ?ref=ig and wants sign-ups and activation broken down by channel.

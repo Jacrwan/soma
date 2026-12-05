@@ -36,7 +36,7 @@ const manifest = JSON.parse(readFileSync(path.join(here, 'manifest.json'), 'utf8
 const OTHER_SITES = ['www.gradescope.com', 'www.webassign.net'];
 const OTHER_READERS = ['gradescope.js', 'webassign.js'];
 if (!ALL) {
-  manifest.description = "Keeps Soma up to date with your Canvas work: what's due, what's handed in, and what changed.";
+  manifest.description = "Soma on your Canvas assignments: time estimates, add to your plan, and a Focus timer. Keeps Soma up to date with what's due.";
   manifest.host_permissions = manifest.host_permissions.filter(h => !OTHER_SITES.some(d => h.includes(d)));
   manifest.content_scripts = manifest.content_scripts.filter(c => !c.js.some(f => OTHER_READERS.includes(f)));
 }

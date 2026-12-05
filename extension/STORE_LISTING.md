@@ -21,6 +21,10 @@ Screenshots are in `extension/store/` (regenerate with
 - [ ] Decide the publisher account. The developer name is shown on the
       listing, so a Soma account is better than a personal one.
 - [ ] Bump `version` in `manifest.json` for every upload after the first.
+- [ ] 2026-12-05: published as a new item from Juwan's own developer account
+      (the first listing belonged to a former co-developer). Once live, put the
+      new store address in `EXTENSION_STORE_URL` (src/lib/canvasExtension.ts).
+- [ ] New screenshot of the assignment panel (estimate, Add to Soma, Focus).
 
 ---
 
@@ -41,13 +45,18 @@ English
 **Description**
 
 ```
-Never lose track of what's due in Canvas.
+Soma, right on your Canvas assignments.
 
-Soma for Canvas keeps your Soma study planner in sync with your Canvas
+Open any assignment and Soma shows how long it will take you, adds it to
+your study plan in one click, and runs a Focus timer that syncs with the
+Soma app on your phone and laptop. It also keeps your Soma study planner in sync with your Canvas
 courses, so your deadlines, plan and AI study help reflect what's really
 assigned and what you've already handed in.
 
 WHAT IT DOES
+• On every Canvas assignment: a time estimate that learns from how long your
+  own work takes, Add to Soma (Soma plans time for it before it's due), and
+  a Focus timer you can start, pause and stop without leaving Canvas.
 • Brings your Canvas assignments into Soma, with descriptions, points, and
   how much each part of your grade is worth.
 • Knows what you've handed in, so finished work drops off your list.
@@ -60,7 +69,9 @@ WHAT IT DOES
 
 PRIVATE BY DESIGN
 • It reads Canvas in your own browser, with the sign-in you already have. Your passwords, cookies and tokens never leave your browser.
-• It only reads. It never submits, changes or posts anything.
+• It only reads Canvas. It never submits, changes or posts anything there.
+• Signing in is done from Soma: press Connect, and only your own Soma account
+  is used. Sign out from Soma's Settings any time.
 • It only reads Canvas sites you've visited yourself, and only your own work:
   never classmates' information.
 • Turn off grades, reminders or background syncing any time, and remove
@@ -96,8 +107,8 @@ https://somastudy.app/contact
 **Single purpose**
 
 ```
-Sync the signed-in student's own Canvas coursework into their Soma study
-planner, and remind them before it is due.
+Bring the signed-in student's own Canvas coursework into their Soma study
+planner, and let them plan and time it from the assignment page.
 ```
 
 **Permission justifications**
@@ -112,7 +123,8 @@ planner, and remind them before it is due.
 | `activeTab` | When the student opens the popup on a site that isn't recognised, it checks whether that tab is a Canvas site, so it can offer "Use Soma on this site". Nothing is read until the student agrees. |
 | Host: `https://*.instructure.com/*` | Canvas sites hosted by Instructure. The extension reads the student's own courses, assignments, submission status, grades and announcements from Canvas's API on that site, with the student's existing sign-in. Read-only. |
 | Optional host: `https://*/*` | Many schools run Canvas on their own domain (canvas.emory.edu, bruinlearn.ucla.edu). Access is requested for one site at a time, only when the student clicks "Use Soma on this site" in the popup, and only for a page that is a Canvas site. It's never requested in bulk and never for anything else. |
-| Content script on `somastudy.app` | Hands the synced coursework to the student's open Soma tab with window.postMessage, where Soma saves it to their account. The extension itself never holds a Soma session or calls Soma's servers. |
+| Content script on `somastudy.app` | Hands the synced coursework to the student's open Soma tab with window.postMessage, where Soma saves it to their account. When the student presses Connect in Soma, it also carries a one-time sign-in code from that tab to the extension. |
+| Requests to Soma's database (`*.supabase.co`) | With the student's own Soma sign-in (from Connect), the Canvas assignment panel reads their courses, task and Focus history to estimate time, adds the assignment as a task, and starts/pauses/stops their Focus timer. Row-level security limits it to the student's own data. No new permission: Supabase allows these requests from any origin. |
 
 **Remote code**
 No, I am not using remote code. (All JavaScript is in the package; nothing is
@@ -126,8 +138,11 @@ fetched and run.)
   text) from the student's courses.
 - **Personally identifiable information**: yes. Grades and scores are
   education records tied to the student's account. They can be turned off.
-- Health, Financial and payment, Authentication information, Location, Web
-  history, User activity: **no**.
+- **Authentication information**: yes. The extension keeps the student's
+  own Soma session (from Connect) in extension storage, to act for them on
+  Canvas pages. It is sent only to Soma's database.
+- **User activity**: yes. Focus time the student records from the panel.
+- Health, Financial and payment, Location, Web history: **no**.
 
 Certify all three:
 - I do not sell or transfer user data to third parties, outside of the

@@ -1,0 +1,237 @@
+// The extension's own Soma sign-in, and the few things it does with it from a
+// Canvas page: estimate an assignment, add it to Soma, and run Soma's Focus
+// timer. Loaded by background.js; only the background worker ever holds the
+// tokens. Content scripts ask it by message and get answers, never tokens.
+//
+// Signing in: the student presses Connect in a signed-in Soma tab. Soma asks
+// its server (api/_extensionSession.ts) for a one-time sign-in code for that
+// same account and hands it to bridge.js, which passes it here. The code is
+// exchanged with Supabase for a session of the extension's own (it refreshes
+// on its own and never shares the Soma tab's tokens). Everything after that
+// goes straight to Supabase with that session, so row-level security keeps it
+// to the student's own rows, exactly as in the app.
+
+(() => {
+  if (self.somaApi) return;
+  const { estimate, kindOf, subjectForCourse } = self.somaEstimate;
+  const KEY = 'somaAuth';
+  const SUPABASE = /^https:\/\/[a-z0-9-]+\.supabase\.co$/;
+  const TODO_KINDS = ['homework', 'lab', 'project', 'exam', 'quiz', 'reading', 'discussion', 'other'];
+
+  const authErr = (message, status = 401) => Object.assign(new Error(message), { status });
+
+  async function call(url, init = {}) {
+    const res = await fetch(url, { ...init, signal: AbortSignal.timeout(10000) });
+    const text = await res.text();
+    let body = null;
+    try { body = text ? JSON.parse(text) : null; } catch { body = null; }
+    if (!res.ok) throw Object.assign(new Error((body && (body.msg || body.message || body.error_description)) || `Soma answered ${res.status}`), { status: res.status });
+    return body;
+  }
+
+  const sessionFrom = (auth, s) => ({
+    url: auth.url, anonKey: auth.anonKey,
+    accessToken: s.access_token, refreshToken: s.refresh_token,
+    expiresAt: s.expires_at ? s.expires_at * 1000 : Date.now() + (s.expires_in || 3600) * 1000,
+    user: { id: s.user && s.user.id, email: s.user && s.user.email },
+  });
+
+  /** Exchange Soma's one-time code for the extension's own session. */
+  async function connect({ tokenHash, supabaseUrl, anonKey }) {
+    if (typeof tokenHash !== 'string' || !/^[A-Za-z0-9_-]{10,200}$/.test(tokenHash)) throw authErr('bad code', 400);
+    if (typeof supabaseUrl !== 'string' || !SUPABASE.test(supabaseUrl)) throw authErr('bad address', 400);
+    if (typeof anonKey !== 'string' || anonKey.length < 10 || anonKey.length > 1000) throw authErr('bad key', 400);
+    const headers = { apikey: anonKey, 'Content-Type': 'application/json' };
+    let s;
+    // Newer Supabase calls a magic-link code "email"; older ones "magiclink".
+    try { s = await call(`${supabaseUrl}/auth/v1/verify`, { method: 'POST', headers, body: JSON.stringify({ type: 'email', token_hash: tokenHash }) }); }
+    catch { s = await call(`${supabaseUrl}/auth/v1/verify`, { method: 'POST', headers, body: JSON.stringify({ type: 'magiclink', token_hash: tokenHash }) }); }
+    if (!s || !s.access_token || !s.refresh_token || !s.user || !s.user.id) throw authErr('no session');
+    const auth = sessionFrom({ url: supabaseUrl, anonKey }, s);
+    await chrome.storage.local.set({ [KEY]: auth });
+    return { email: auth.user.email || null };
+  }
+
+  async function disconnect() {
+    const { [KEY]: auth } = await chrome.storage.local.get(KEY);
+    await chrome.storage.local.remove(KEY);
+    if (auth) {
+      // Ends this session on Supabase too. Soma's own tab keeps its own.
+      await call(`${auth.url}/auth/v1/logout?scope=local`, { method: 'POST', headers: { apikey: auth.anonKey, Authorization: `Bearer ${auth.accessToken}` } }).catch(() => {});
+    }
+  }
+
+  async function account() {
+    const { [KEY]: auth } = await chrome.storage.local.get(KEY);
+    return auth ? { email: auth.user.email || null } : null;
+  }
+
+  let refreshing = null;
+  /** A session good for at least another minute, refreshed if needed. Signed out → throws 401. */
+  async function session() {
+    const { [KEY]: auth } = await chrome.storage.local.get(KEY);
+    if (!auth) throw authErr('signed out');
+    if (auth.expiresAt - Date.now() > 60000) return auth;
+    refreshing = refreshing || (async () => {
+      try {
+        const s = await call(`${auth.url}/auth/v1/token?grant_type=refresh_token`, {
+          method: 'POST', headers: { apikey: auth.anonKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: auth.refreshToken }),
+        });
+        const next = sessionFrom(auth, s);
+        await chrome.storage.local.set({ [KEY]: next });
+        return next;
+      } catch (err) {
+        // Refused (signed out elsewhere, password changed): sign the extension out.
+        if (err.status === 400 || err.status === 401) { await chrome.storage.local.remove(KEY); throw authErr('signed out'); }
+        throw err;
+      }
+    })().finally(() => { refreshing = null; });
+    return refreshing;
+  }
+
+  /** A request to Supabase's REST API as the student. */
+  async function rest(path, { method = 'GET', body, prefer } = {}) {
+    const auth = await session();
+    const headers = { apikey: auth.anonKey, Authorization: `Bearer ${auth.accessToken}`, Accept: 'application/json' };
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    if (prefer) headers.Prefer = prefer;
+    try {
+      return await call(`${auth.url}/rest/v1/${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    } catch (err) {
+      if (err.status === 401) { await chrome.storage.local.remove(KEY); throw authErr('signed out'); }
+      throw err;
+    }
+  }
+  const uid = async () => (await session()).user.id;
+  const enc = encodeURIComponent;
+
+  const localDate = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+  /** What a Canvas assignment page needs: its Soma course, task (if added), and an estimate. */
+  async function assignmentInfo({ assignmentId, courseId, courseName, title }) {
+    const id = await uid();
+    const [subjects, linked] = await Promise.all([
+      rest(`subjects?select=id,name,color,canvas_course_id,archived&user_id=eq.${id}`),
+      rest(`todos?select=id,text,status,subject_id,estimated_minutes&user_id=eq.${id}&assignment_id=eq.${enc(assignmentId)}&limit=1`),
+    ]);
+    const todo = linked[0] || null;
+    const subject = (todo && subjects.find(s => s.id === todo.subject_id)) || subjectForCourse(subjects, courseId, courseName) || null;
+    const history = subject ? await rest(`timer_sessions?select=subject_id,task_text,duration_seconds&user_id=eq.${id}&subject_id=eq.${enc(subject.id)}&limit=2000`) : [];
+    const task = (todo && todo.text) || title;
+    const guess = subject ? estimate({ title: task, subject: subject.name, subjectId: subject.id }, history) : estimate({ title: task, subject: '', subjectId: null }, []);
+    const est = todo && todo.estimated_minutes ? { minutes: todo.estimated_minutes, basis: 'the length you set in Soma' } : guess;
+    const logged = Math.round(history.filter(h => h.task_text === task).reduce((n, h) => n + Math.max(0, h.duration_seconds || 0), 0) / 60);
+    return {
+      subject: subject ? { id: subject.id, name: subject.name } : null,
+      subjects: subjects.filter(s => !s.archived).map(s => ({ id: s.id, name: s.name })),
+      todo: todo ? { id: todo.id, text: todo.text, done: todo.status === 'done' } : null,
+      estimate: est, logged,
+    };
+  }
+
+  /** Add the assignment as a Soma task that Soma schedules before it's due. */
+  async function addTask({ assignmentId, title, dueAt, subjectId }) {
+    const id = await uid();
+    const existing = await rest(`todos?select=id&user_id=eq.${id}&assignment_id=eq.${enc(assignmentId)}&limit=1`);
+    if (existing.length) return { id: existing[0].id, already: true };
+    const kind = kindOf(title);
+    const row = {
+      id: crypto.randomUUID(), user_id: id, text: title, status: 'nothing',
+      subject_id: subjectId || null, assignment_id: assignmentId,
+      due_date: dueAt || null, kind: TODO_KINDS.includes(kind) ? kind : 'homework',
+      date: localDate(), auto_schedule: !!dueAt,
+    };
+    await rest('todos', { method: 'POST', body: row, prefer: 'return=minimal' });
+    return { id: row.id, already: false };
+  }
+
+  // ── Focus timer ───────────────────────────────────────────────────────────
+  // The same shared row Soma's own timer uses (active_timer, one per student).
+  // Soma's open tabs check it every few seconds, so a start, pause or stop
+  // here shows there, and the other way round. Stopping saves the sitting to
+  // timer_sessions under the id Soma would give it, so a stop in both places
+  // can't save it twice.
+
+  const TIMER_COLS = 'subject_id,subject_name,task_text,session_start_time,start_time,accumulated_seconds,is_paused';
+
+  async function timerRow() {
+    const id = await uid();
+    const rows = await rest(`active_timer?select=${TIMER_COLS}&user_id=eq.${id}&limit=1`);
+    return rows[0] || null;
+  }
+  const elapsedOf = (row, now = Date.now()) => row.is_paused ? row.accumulated_seconds
+    : row.accumulated_seconds + Math.max(0, Math.floor((now - Date.parse(row.start_time)) / 1000));
+  const timerView = row => row ? { subjectId: row.subject_id, subject: row.subject_name, task: row.task_text || '', paused: row.is_paused, elapsed: elapsedOf(row), sessionStart: row.session_start_time } : null;
+
+  async function writeTimer(row) {
+    const id = await uid();
+    await rest('active_timer?on_conflict=user_id', { method: 'POST', body: { user_id: id, ...row, updated_at: new Date().toISOString() }, prefer: 'resolution=merge-duplicates,return=minimal' });
+  }
+
+  async function timer(action, args = {}) {
+    const row = await timerRow();
+    const now = new Date();
+    if (action === 'get') return timerView(row);
+    if (action === 'start') {
+      if (row) return timerView(row);
+      if (typeof args.subjectId !== 'string' || !args.subjectId) throw authErr('pick a course', 400);
+      const next = {
+        subject_id: args.subjectId, subject_name: String(args.subjectName || '').slice(0, 200) || null,
+        task_text: String(args.task || '').slice(0, 500) || null,
+        session_start_time: now.toISOString(), start_time: now.toISOString(), accumulated_seconds: 0, is_paused: false,
+      };
+      await writeTimer(next);
+      return timerView(next);
+    }
+    if (!row) return null;
+    if (action === 'pause' && !row.is_paused) {
+      const next = { ...row, accumulated_seconds: elapsedOf(row), is_paused: true, start_time: now.toISOString() };
+      await writeTimer(next);
+      return timerView(next);
+    }
+    if (action === 'resume' && row.is_paused) {
+      const next = { ...row, is_paused: false, start_time: now.toISOString() };
+      await writeTimer(next);
+      return timerView(next);
+    }
+    if (action === 'stop') {
+      const id = await uid();
+      const seconds = elapsedOf(row);
+      const start = new Date(row.session_start_time);
+      // As TimerContext's finishSession: hold the row paused, save the sitting, then clear the row.
+      await writeTimer({ ...row, accumulated_seconds: seconds, is_paused: true, start_time: now.toISOString() });
+      if (seconds > 0) {
+        const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${row.subject_id}:${start.toISOString()}`)));
+        const hex = Array.from(digest.slice(0, 16), b => b.toString(16).padStart(2, '0')).join('');
+        await rest('timer_sessions?on_conflict=id', {
+          method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal',
+          body: {
+            id: `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`,
+            user_id: id, subject_id: row.subject_id, subject_name: row.subject_name, task_text: row.task_text || null,
+            start_time: start.toISOString(), end_time: now.toISOString(), duration_seconds: Math.min(seconds, 86400),
+            date: localDate(start),
+          },
+        });
+      }
+      await rest(`active_timer?user_id=eq.${id}`, { method: 'DELETE', prefer: 'return=minimal' });
+      return null;
+    }
+    return timerView(row);
+  }
+
+  /** One entry point for messages from content scripts and the popup. */
+  async function handle(msg) {
+    try {
+      if (msg.type === 'soma_account') return { ok: true, account: await account() };
+      if (msg.type === 'soma_info') return { ok: true, ...(await assignmentInfo(msg)) };
+      if (msg.type === 'soma_add') return { ok: true, ...(await addTask(msg)) };
+      if (msg.type === 'soma_timer') return { ok: true, timer: await timer(msg.action, msg) };
+      if (msg.type === 'soma_disconnect') { await disconnect(); return { ok: true }; }
+      return { ok: false, error: 'unknown' };
+    } catch (err) {
+      return { ok: false, signedOut: err.status === 401, error: err.status === 401 ? 'signed out' : 'Soma didn’t answer. Try again in a minute.' };
+    }
+  }
+
+  self.somaApi = { connect, disconnect, account, handle, elapsedOf };
+})();

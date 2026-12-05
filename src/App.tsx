@@ -20,7 +20,7 @@ import { localDate } from './components/DashboardV2/liveData';
 import { useSubscription, refreshSubscription, hasAIAccess } from './lib/subscription';
 import { TimerProvider } from './contexts/TimerContext';
 import { clearMirror } from './lib/activeTimerMirror';
-import { startCanvasBridge } from './lib/canvasExtension';
+import { EXTENSION_CONNECTED, captureExtensionConnect, startCanvasBridge } from './lib/canvasExtension';
 import { checkCourseSites } from './lib/courseSites';
 import TimerOverlay from './components/Timer/TimerOverlay';
 import LandingPage from './components/Landing/LandingPage';
@@ -397,6 +397,8 @@ export default function App() {
     captureRef();
     // Where this visit came from, kept for a sign-up (signupSource.ts).
     captureSignupSource();
+    // Opened from the Canvas panel's Connect: connect the extension after sign-in (canvasExtension.ts).
+    captureExtensionConnect();
   }, []);
 
   // The free trial is offered once, during sign-up (OnboardingFlow), not on
@@ -476,8 +478,12 @@ export default function App() {
   // The Soma for Canvas extension hands its sync to whichever Soma tab is open.
   useEffect(() => {
     if (!userId) return;
-    return startCanvasBridge(userId);
-  }, [userId]);
+    // Connected from the Canvas panel's Connect: Settings shows who the extension signed in as.
+    const connected = () => navigate('/settings');
+    window.addEventListener(EXTENSION_CONNECTED, connected);
+    const stop = startCanvasBridge(userId);
+    return () => { window.removeEventListener(EXTENSION_CONNECTED, connected); stop(); };
+  }, [userId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Course websites imported by address are reread every couple of hours
   // while Soma is open, the way the Canvas feed stays current (courseSites.ts).

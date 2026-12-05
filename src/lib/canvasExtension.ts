@@ -22,15 +22,26 @@ import {
  * this, signing up for a second account in the same browser filled it with
  * the first account's Canvas.
  *
+ * Since 2026-12-05 the extension can also sign in to Soma on its own, for the
+ * panel it shows on Canvas assignment pages (estimate, Add to Soma, Focus).
+ * Connect asks the server for a one-time code for this account
+ * (/api/extension-session) and hands it over; the extension exchanges it for
+ * a session of its own (extension/soma-api.js). Nothing comes back but the
+ * email it signed in as.
+ *
  * Messages carry `source` so the two sides ignore everything else posted on
  * the page:
- *   extension → app  { source: 'soma-extension', type: 'present', version }
+ *   extension → app  { source: 'soma-extension', type: 'present', version, account: { email } | null }
+ *                    { source: 'soma-extension', type: 'account', account }
+ *                    { source: 'soma-extension', type: 'connected', ok, account, error }
  *                    { source: 'soma-extension', type: 'canvas_snapshot', snapshot }
  *                    { source: 'soma-extension', type: 'sync_done', results }
  *   app → extension  { source: 'soma-app', type: 'hello' }          ask for what it has
  *                    { source: 'soma-app', type: 'sync_request' }   re-read every site now
  *                    { source: 'soma-app', type: 'snapshot_saved', host, syncedAt }
  *                    { source: 'soma-app', type: 'forget' }         the student removed synced data
+ *                    { source: 'soma-app', type: 'connect', tokenHash, supabaseUrl, anonKey }
+ *                    { source: 'soma-app', type: 'disconnect' }     sign the extension out
  */
 
 export const CANVAS_CHANGED = 'soma_canvas_changed';
@@ -111,10 +122,14 @@ export function startCanvasBridge(userId: string): () => void {
     if (event.source !== window || event.origin !== window.location.origin) return;
     const msg = event.data as { source?: unknown; type?: unknown; snapshot?: unknown; version?: unknown };
     if (!msg || msg.source !== 'soma-extension') return;
+    if (msg.type === 'account') { setAccount((msg as { account?: unknown }).account); return; }
     if (msg.type === 'present') {
       const first = extensionVersion === null;
       extensionVersion = typeof msg.version === 'string' ? msg.version.slice(0, 20) : 'unknown';
+      // Older versions don't say: undefined means "can't sign in".
+      if ('account' in msg) setAccount((msg as { account?: unknown }).account);
       window.dispatchEvent(new Event(CANVAS_CHANGED));
+      if (first) void connectIfAsked();
       // Say hello once, to get the saved snapshots. The extension answers every
       // hello with "present", so answering each of those would never end.
       if (first) post({ type: 'hello' });
@@ -221,4 +236,68 @@ export async function forgetDeepSync(): Promise<void> {
   pending.clear();
   post({ type: 'forget' });
   window.dispatchEvent(new Event(CANVAS_CHANGED));
+}
+
+// ── The extension's own Soma sign-in ───────────────────────────────────────
+
+/** Who the extension is signed in to Soma as; null signed out; undefined when it can't (older version) or hasn't said. */
+let account: { email: string | null } | null | undefined;
+export const extensionAccount = () => account;
+
+function setAccount(raw: unknown) {
+  account = raw && typeof raw === 'object'
+    ? { email: typeof (raw as { email?: unknown }).email === 'string' ? (raw as { email: string }).email.slice(0, 320) : null }
+    : null;
+  window.dispatchEvent(new Event(CANVAS_CHANGED));
+}
+
+/** Set when Soma was opened from the Canvas panel's Connect: connect once the student is signed in. */
+const CONNECT_FLAG = 'soma_extension_connect';
+const CONNECT_KEEP_MS = 86_400_000;
+export const EXTENSION_CONNECTED = 'soma_extension_connected';
+
+export function captureExtensionConnect(search = window.location.search) {
+  try { if (new URLSearchParams(search).get('extension') === 'connect') localStorage.setItem(CONNECT_FLAG, String(Date.now())); } catch { /* storage blocked */ }
+}
+
+async function connectIfAsked() {
+  let at = 0;
+  try { at = Number(localStorage.getItem(CONNECT_FLAG)) || 0; } catch { return; }
+  if (!at) return;
+  try { localStorage.removeItem(CONNECT_FLAG); } catch { /* storage blocked */ }
+  if (Date.now() - at > CONNECT_KEEP_MS || account === undefined) return;
+  const { data: { session } } = await supabase.auth.getSession();
+  if (account && account.email && account.email === session?.user.email) { window.dispatchEvent(new Event(EXTENSION_CONNECTED)); return; }
+  try { await connectExtension(); window.dispatchEvent(new Event(EXTENSION_CONNECTED)); }
+  catch (err) { console.error('[canvasExtension] connect:', err instanceof Error ? err.message : err); }
+}
+
+/** Sign the extension in as the student signed in here. Resolves with the email it signed in as. */
+export async function connectExtension(timeoutMs = 20_000): Promise<{ email: string | null }> {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) throw new Error('Sign in to Soma first.');
+  const res = await fetch('/api/extension-session', { method: 'POST', headers: { Authorization: `Bearer ${session.access_token}` }, signal: AbortSignal.timeout(15_000) })
+    .catch(() => { throw new Error('Could not reach Soma. Please retry.'); });
+  if (!res.ok) throw new Error(res.status === 429 ? 'Too many tries. Wait a minute, then retry.' : 'Could not connect the extension. Please retry.');
+  const body = await res.json().catch(() => null) as { tokenHash?: unknown } | null;
+  if (!body || typeof body.tokenHash !== 'string') throw new Error('Could not connect the extension. Please retry.');
+  return new Promise((resolve, reject) => {
+    const done = (fn: () => void) => { window.removeEventListener('message', onMessage); clearTimeout(timer); fn(); };
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== window || event.origin !== window.location.origin) return;
+      const msg = event.data as { source?: unknown; type?: unknown; ok?: unknown; account?: unknown; error?: unknown };
+      if (msg?.source !== 'soma-extension' || msg.type !== 'connected') return;
+      setAccount(msg.ok === true ? msg.account : account);
+      done(() => msg.ok === true ? resolve(account ?? { email: null }) : reject(new Error(typeof msg.error === 'string' ? msg.error.slice(0, 200) : 'The extension couldn’t sign in. Please retry.')));
+    };
+    const timer = setTimeout(() => done(() => reject(new Error('The extension didn’t answer. Make sure it’s turned on in Chrome.'))), timeoutMs);
+    window.addEventListener('message', onMessage);
+    post({ type: 'connect', tokenHash: body.tokenHash, supabaseUrl: import.meta.env.VITE_SUPABASE_URL, anonKey: import.meta.env.VITE_SUPABASE_ANON_KEY });
+  });
+}
+
+/** Sign the extension out of Soma. Soma here stays signed in. */
+export function disconnectExtension() {
+  post({ type: 'disconnect' });
+  setAccount(null);
 }
