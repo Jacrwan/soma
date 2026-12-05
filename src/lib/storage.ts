@@ -1,8 +1,9 @@
 import { DETAILS_MESSAGE, DETAILS_MISSING, detailsFromRow, detailsToRow } from './taskDetails';
 import { supabase } from './supabase';
 import { Subject, TimeBlock, TimerSession, CanvasAssignment, CanvasCourse, Todo, TodoSession, GoogleCalendarEvent, ChatMessage, ChatSession, asTodoKind } from '../types';
-import { mergeDeepSync, clearLocalSnapshots, subjectForCourse } from './canvasDeepSync';
+import { mergeDeepSync, clearLocalSnapshots, subjectForCourse, canvasOriginOf } from './canvasDeepSync';
 import { clearCachedGradeBooks } from './gradeBooks';
+import { linkForSession, missingNewColumns, originalEstimateColumns, sessionLinkColumns, validOriginalEstimate, originalEstimateFromRow, type OriginalEstimate } from './estimationRecords';
 
 const SOMA_TODOS_KEY = 'soma_todos';
 const SOMA_BLOCKS_KEY = 'soma_blocks';
@@ -202,6 +203,9 @@ function todoFromRow(r: Record<string, unknown>): Todo {
     rank: (r.rank as number | null) ?? undefined,
     autoSchedule: (r.auto_schedule as boolean | null) ?? undefined,
     ...detailsFromRow(r),
+    ...(typeof r.canvas_host === 'string' ? { canvasHost: r.canvas_host } : {}),
+    ...(typeof r.canvas_course_id === 'number' ? { canvasCourseId: r.canvas_course_id } : {}),
+    ...((e => e ? { originalEstimate: e } : {})(originalEstimateFromRow(r))),
   };
 }
 
@@ -229,6 +233,17 @@ export function inferSubjectId(
 
 /** Whether timer_sessions has the pauses column (timer_sessions_pauses_migration.sql). */
 let pausesColumn = true;
+// estimation_foundations_migration.sql's columns; false once the database says they aren't there yet.
+let newColumns = true;
+
+/** The task (and Canvas assignment) a focus session was for: this browser's tasks first, else the database. Never a guess. */
+async function sessionLinkFor(session: TimerSession) {
+  const local = linkForSession(storage.getTodos(), session.subjectId, session.task, session.todoId);
+  if (local.todoId || !session.task) return local;
+  const { data, error } = await supabase.from('todos').select('*').eq('subject_id', session.subjectId).eq('text', session.task).limit(2);
+  if (error || !data) return {};
+  return linkForSession((data as Record<string, unknown>[]).map(todoFromRow), session.subjectId, session.task);
+}
 const missingPauses = (e: { message?: string; code?: string }) => e.code === '42703' || e.code === 'PGRST204' || /pauses/.test(e.message ?? '');
 
 export const storage = {
@@ -735,7 +750,9 @@ export const storage = {
 
   async saveTodo(todo: Todo): Promise<void> {
     const id = await uid();
-    const { error } = await supabase.from('todos').upsert({
+    // A Canvas assignment's site and course: as set (the extension knows its page), else from the synced snapshots when only one site has it.
+    const origin = todo.canvasHost ? { host: todo.canvasHost, courseId: todo.canvasCourseId } : todo.assignmentId ? canvasOriginOf(todo.assignmentId) : undefined;
+    const row = {
       id: todo.id,
       user_id: id,
       text: todo.text,
@@ -753,7 +770,16 @@ export const storage = {
       ...(todo.rank !== undefined ? { rank: todo.rank } : {}),
       ...(todo.autoSchedule !== undefined ? { auto_schedule: todo.autoSchedule } : {}),
       ...detailsToRow(todo),
-    });
+      // Only when known, so saving works before estimation_foundations_migration.sql.
+      ...(origin && newColumns ? { canvas_host: origin.host, ...(origin.courseId ? { canvas_course_id: origin.courseId } : {}) } : {}),
+    };
+    let { error } = await supabase.from('todos').upsert(row);
+    if (error && missingNewColumns(error) && 'canvas_host' in row) {
+      newColumns = false;
+      const { canvas_host: _h, canvas_course_id: _c, ...rest } = row as Record<string, unknown>;
+      void _h; void _c;
+      ({ error } = await supabase.from('todos').upsert(rest));
+    }
     if (error && /priority/.test(error.message)) throw new Error('Run task_priority_migration.sql in Supabase to change a priority.');
     if (error && DETAILS_MISSING.test(error.message)) throw new Error(DETAILS_MESSAGE);
     if (error) throw new Error(/rank|auto_schedule/.test(error.message) ? 'Run task_scheduler_migration.sql in Supabase to save task priority and scheduling.' : error.message);
@@ -1035,6 +1061,22 @@ export const storage = {
     return rows;
   },
 
+  /**
+   * The estimate first made for a task, written once: a task that already has
+   * one keeps it (estimationRecords.ts). estimated_minutes stays the live
+   * planning length. Returns whether it was written. Before
+   * estimation_foundations_migration.sql there is nowhere to keep it: false.
+   */
+  async recordOriginalEstimate(todoId: string, estimate: OriginalEstimate): Promise<boolean> {
+    if (!validOriginalEstimate(estimate) || !newColumns) return false;
+    const id = await uid();
+    const { data, error } = await supabase.from('todos').update(originalEstimateColumns(estimate))
+      .eq('id', todoId).eq('user_id', id).is('original_estimate_planning_minutes', null).select('id');
+    if (error && missingNewColumns(error)) { newColumns = false; return false; }
+    if (error) throw new Error(error.message);
+    return !!data?.length;
+  },
+
   async saveTimerSession(session: TimerSession, subjectName: string): Promise<void> {
     const id = await uid();
     const row = {
@@ -1047,11 +1089,19 @@ export const storage = {
       end_time: new Date(session.endTime).toISOString(),
       duration_seconds: session.durationSeconds,
       date: (() => { const d = new Date(session.startTime); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; })(),
+      // Which task and Canvas assignment (estimationRecords.ts). Older rows have none.
+      ...(newColumns ? sessionLinkColumns(await sessionLinkFor(session)) : {}),
     };
     // Pauses are extra: a session is never lost because the column isn't there yet.
     const withPauses = pausesColumn && session.pauses?.length ? { ...row, pauses: session.pauses } : row;
     let { error } = await supabase.from('timer_sessions').upsert(withPauses);
     if (error && withPauses !== row && missingPauses(error)) { pausesColumn = false; ({ error } = await supabase.from('timer_sessions').upsert(row)); }
+    if (error && missingNewColumns(error)) {
+      newColumns = false;
+      const { todo_id: _t, canvas_host: _h, canvas_course_id: _c, canvas_assignment_id: _a, ...bare } = row as Record<string, unknown>;
+      void _t; void _h; void _c; void _a;
+      ({ error } = await supabase.from('timer_sessions').upsert(pausesColumn && session.pauses?.length ? { ...bare, pauses: session.pauses } : bare));
+    }
     if (error) throw new Error(error.message);
     window.dispatchEvent(new Event('soma_insights_changed'));
   },

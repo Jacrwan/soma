@@ -69,7 +69,7 @@
 
   // A sync that finishes while Soma is open arrives without a reload.
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && changes.somaAuth && alive()) account().then(a => post({ type: 'account', account: a })).catch(() => {});
+    if (area === 'local' && changes.somaSignedIn && alive()) account().then(a => post({ type: 'account', account: a })).catch(() => {});
     if (area !== 'local' || !changes.snapshots) return;
     const before = changes.snapshots.oldValue || {}, after = changes.snapshots.newValue || {};
     const changed = Object.keys(after).filter(h => !before[h] || before[h].syncedAt !== after[h].syncedAt);

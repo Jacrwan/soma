@@ -298,6 +298,16 @@ export function getLocalSnapshots(): Record<string, SourceSnapshot> {
 export const canvasSnapshots = (all = getLocalSnapshots()) =>
   Object.values(all).filter((s): s is CanvasSnapshot => s.kind === 'canvas');
 
+/**
+ * Which Canvas site and course an assignment id belongs to, from the synced
+ * snapshots: only when exactly one site has it (ids repeat across schools'
+ * sites). Undefined otherwise; never a guess (estimationRecords.ts).
+ */
+export function canvasOriginOf(assignmentId: number, all = getLocalSnapshots()): { host: string; courseId: number } | undefined {
+  const hits = canvasSnapshots(all).flatMap(s => s.assignments.filter(a => a.id === assignmentId).map(a => ({ host: s.host, courseId: a.courseId })));
+  return hits.length === 1 ? hits[0] : undefined;
+}
+
 export function setLocalSnapshot(snapshot: SourceSnapshot) {
   try { localStorage.setItem(LOCAL_KEY, JSON.stringify({ ...getLocalSnapshots(), [snapshot.host]: snapshot })); } catch { /* full or blocked: the server copy remains */ }
 }

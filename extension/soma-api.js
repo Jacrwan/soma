@@ -20,6 +20,55 @@
 
   const authErr = (message, status = 401) => Object.assign(new Error(message), { status });
 
+  // ── Where the session is kept ─────────────────────────────────────────────
+  // In the extension's own IndexedDB, which only extension pages and this
+  // worker can open; content scripts run in the Canvas page's origin and
+  // can't. chrome.storage.local is readable by content scripts, so it holds
+  // only a non-secret marker, `somaSignedIn` = { gen }: a random id per
+  // sign-in, so the Canvas card can tell signed out or a different account
+  // and drop what it showed. (Until 2026-12-05 the whole session sat in
+  // storage.local under `somaAuth`; it is moved on first read.)
+  const MARK = 'somaSignedIn';
+  const vault = (() => {
+    const open = () => new Promise((resolve, reject) => {
+      const r = indexedDB.open('soma-auth', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('kv');
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
+    });
+    const run = async (mode, fn) => {
+      const db = await open();
+      return new Promise((resolve, reject) => {
+        const t = db.transaction('kv', mode);
+        const req = fn(t.objectStore('kv'));
+        t.oncomplete = () => { db.close(); resolve(req.result); };
+        t.onerror = () => { db.close(); reject(t.error); };
+      });
+    };
+    return { get: k => run('readonly', st => st.get(k)), set: (k, v) => run('readwrite', st => st.put(v, k)), del: k => run('readwrite', st => st.delete(k)) };
+  })();
+  async function readAuth() {
+    const kept = await vault.get(KEY);
+    if (kept) return kept;
+    const { [KEY]: legacy } = await chrome.storage.local.get(KEY);
+    if (!legacy) return null;
+    await vault.set(KEY, legacy);
+    await chrome.storage.local.remove(KEY);
+    await chrome.storage.local.set({ [MARK]: { gen: crypto.randomUUID() } });
+    return legacy;
+  }
+  /** `fresh`: a new sign-in (a new marker); a refresh keeps the marker. */
+  async function writeAuth(auth, fresh) {
+    await vault.set(KEY, auth);
+    if (fresh && self.somaPlanner && self.somaPlanner.reset) self.somaPlanner.reset();
+    if (fresh) await chrome.storage.local.set({ [MARK]: { gen: crypto.randomUUID() } });
+  }
+  async function clearAuth() {
+    if (self.somaPlanner && self.somaPlanner.reset) self.somaPlanner.reset();
+    await vault.del(KEY);
+    await chrome.storage.local.remove([KEY, MARK]);
+  }
+
   async function call(url, init = {}) {
     const res = await fetch(url, { ...init, signal: AbortSignal.timeout(10000) });
     const text = await res.text();
@@ -48,13 +97,13 @@
     catch { s = await call(`${supabaseUrl}/auth/v1/verify`, { method: 'POST', headers, body: JSON.stringify({ type: 'magiclink', token_hash: tokenHash }) }); }
     if (!s || !s.access_token || !s.refresh_token || !s.user || !s.user.id) throw authErr('no session');
     const auth = sessionFrom({ url: supabaseUrl, anonKey }, s);
-    await chrome.storage.local.set({ [KEY]: auth });
+    await writeAuth(auth, true);
     return { email: auth.user.email || null };
   }
 
   async function disconnect() {
-    const { [KEY]: auth } = await chrome.storage.local.get(KEY);
-    await chrome.storage.local.remove(KEY);
+    const auth = await readAuth();
+    await clearAuth();
     if (auth) {
       // Ends this session on Supabase too. Soma's own tab keeps its own.
       await call(`${auth.url}/auth/v1/logout?scope=local`, { method: 'POST', headers: { apikey: auth.anonKey, Authorization: `Bearer ${auth.accessToken}` } }).catch(() => {});
@@ -62,14 +111,14 @@
   }
 
   async function account() {
-    const { [KEY]: auth } = await chrome.storage.local.get(KEY);
+    const auth = await readAuth();
     return auth ? { email: auth.user.email || null } : null;
   }
 
   let refreshing = null;
   /** A session good for at least another minute, refreshed if needed. Signed out → throws 401. */
   async function session() {
-    const { [KEY]: auth } = await chrome.storage.local.get(KEY);
+    const auth = await readAuth();
     if (!auth) throw authErr('signed out');
     if (auth.expiresAt - Date.now() > 60000) return auth;
     refreshing = refreshing || (async () => {
@@ -78,11 +127,11 @@
           method: 'POST', headers: { apikey: auth.anonKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: auth.refreshToken }),
         });
         const next = sessionFrom(auth, s);
-        await chrome.storage.local.set({ [KEY]: next });
+        await writeAuth(next, false);
         return next;
       } catch (err) {
         // Refused (signed out elsewhere, password changed): sign the extension out.
-        if (err.status === 400 || err.status === 401) { await chrome.storage.local.remove(KEY); throw authErr('signed out'); }
+        if (err.status === 400 || err.status === 401) { await clearAuth(); throw authErr('signed out'); }
         throw err;
       }
     })().finally(() => { refreshing = null; });
@@ -98,7 +147,7 @@
     try {
       return await call(`${auth.url}/rest/v1/${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
     } catch (err) {
-      if (err.status === 401) { await chrome.storage.local.remove(KEY); throw authErr('signed out'); }
+      if (err.status === 401) { await clearAuth(); throw authErr('signed out'); }
       throw err;
     }
   }
@@ -143,7 +192,47 @@
   }
 
   /** Add the assignment as a Soma task that Soma schedules before it's due. */
-  async function addTask({ assignmentId, title, dueAt, subjectId, minutes, plan = true }) {
+  // ── Stable links (estimation_foundations_migration.sql) ──────────────────
+  // A focus session records its Soma task and Canvas assignment (site +
+  // course + id: Canvas ids repeat across schools' sites), by the same rules
+  // as the app (src/lib/estimationRecords.ts). Before the migration runs the
+  // columns aren't there: write without them, once noticed, for this run.
+  const LINK_COLS = ['todo_id', 'canvas_host', 'canvas_course_id', 'canvas_assignment_id'];
+  let linkColumns = true;
+  const missingColumn = err => /column|schema cache/i.test(err && err.message || '') && /todo_id|canvas_host|canvas_course_id|canvas_assignment_id/.test(err && err.message || '');
+  const strip = body => Object.fromEntries(Object.entries(body).filter(([k]) => !LINK_COLS.includes(k)));
+  async function write(path, init) {
+    const body = linkColumns ? init.body : strip(init.body);
+    try { return await rest(path, { ...init, body }); }
+    catch (err) {
+      if (!linkColumns || !missingColumn(err)) throw err;
+      linkColumns = false;
+      return rest(path, { ...init, body: strip(init.body) });
+    }
+  }
+  /** The page's Canvas site, from the browser's own record of the sender (not anything the page says). */
+  function siteOf(sender) {
+    try {
+      const host = new URL((sender && sender.tab && sender.tab.url) || (sender && sender.url) || '').host;
+      return /^[a-z0-9.-]+\.[a-z]{2,}(:\d+)?$/i.test(host) ? host.toLowerCase() : null;
+    } catch { return null; }
+  }
+  /** The task a session was for (the one with this course and title, unless the timer knew it) and its Canvas assignment. */
+  async function sessionLink(userId, row) {
+    let todo = null;
+    if (row.todo_id) todo = (await rest(`todos?select=*&user_id=eq.${userId}&id=eq.${enc(row.todo_id)}&limit=1`).catch(() => []))[0] || { id: row.todo_id };
+    else if (row.task_text) {
+      const same = await rest(`todos?select=*&user_id=eq.${userId}&subject_id=eq.${enc(row.subject_id)}&text=eq.${enc(row.task_text)}&limit=2`).catch(() => []);
+      if (same.length === 1) todo = same[0];
+    }
+    if (!todo) return {};
+    return {
+      todo_id: todo.id,
+      ...(todo.assignment_id && todo.canvas_host ? { canvas_host: todo.canvas_host, canvas_assignment_id: todo.assignment_id, ...(todo.canvas_course_id ? { canvas_course_id: todo.canvas_course_id } : {}) } : {}),
+    };
+  }
+
+  async function addTask({ assignmentId, courseId, title, dueAt, subjectId, minutes, plan = true }, site = null) {
     const id = await uid();
     const existing = await rest(`todos?select=id&user_id=eq.${id}&assignment_id=eq.${enc(assignmentId)}&limit=1`);
     if (existing.length) return { id: existing[0].id, already: true };
@@ -153,8 +242,10 @@
       subject_id: subjectId || null, assignment_id: assignmentId,
       due_date: dueAt || null, kind: TODO_KINDS.includes(kind) ? kind : 'homework',
       date: localDate(), auto_schedule: !!dueAt,
+      // Which Canvas site and course (ids repeat across sites).
+      ...(site ? { canvas_host: site, ...(Number(courseId) > 0 ? { canvas_course_id: Number(courseId) } : {}) } : {}),
     };
-    await rest('todos', { method: 'POST', body: row, prefer: 'return=minimal' });
+    await write('todos', { method: 'POST', body: row, prefer: 'return=minimal' });
     // Its sittings now, by the app's rules, so it's on the plan without opening Soma.
     const placed = plan && dueAt && self.somaPlanner ? await self.somaPlanner.refresh(row.id, null, { force: true, guess: Number(minutes) || undefined }).catch(() => null) : null;
     return { id: row.id, already: false, nextAt: placed && placed.planned ? placed.nextAt : null, short: placed ? placed.short || 0 : 0 };
@@ -190,16 +281,31 @@
 
   async function timerRow() {
     const id = await uid();
-    const rows = await rest(`active_timer?select=${TIMER_COLS}&user_id=eq.${id}&limit=1`);
-    return rows[0] || null;
+    // All columns: todo_id only exists after the migration.
+    const rows = await rest(`active_timer?select=*&user_id=eq.${id}&limit=1`);
+    if (!rows[0]) return null;
+    const keep = [...TIMER_COLS.split(','), 'todo_id', 'updated_at'];
+    return Object.fromEntries(Object.entries(rows[0]).filter(([k]) => keep.includes(k)));
   }
   const elapsedOf = (row, now = Date.now()) => row.is_paused ? row.accumulated_seconds
     : row.accumulated_seconds + Math.max(0, Math.floor((now - Date.parse(row.start_time)) / 1000));
   const timerView = row => row ? { subjectId: row.subject_id, subject: row.subject_name, task: row.task_text || '', paused: row.is_paused, elapsed: elapsedOf(row), sessionStart: row.session_start_time } : null;
 
-  async function writeTimer(row) {
+  /**
+   * Changes the running timer only if nobody else did since it was read
+   * (2026-12-05): the app, a phone and this extension all write the same row,
+   * and a plain overwrite let the last writer silently undo the others. On a
+   * clash it writes nothing and returns null; the caller shows what's there now.
+   */
+  async function swapTimer(row, next) {
     const id = await uid();
-    await rest('active_timer?on_conflict=user_id', { method: 'POST', body: { user_id: id, ...row, updated_at: new Date().toISOString() }, prefer: 'resolution=merge-duplicates,return=minimal' });
+    const body = { ...next, updated_at: new Date().toISOString() };
+    if (!row.updated_at) {
+      await write('active_timer?on_conflict=user_id', { method: 'POST', body: { user_id: id, ...body }, prefer: 'resolution=merge-duplicates,return=minimal' });
+      return body;
+    }
+    const changed = await write(`active_timer?user_id=eq.${id}&updated_at=eq.${enc(row.updated_at)}`, { method: 'PATCH', body, prefer: 'return=representation' });
+    return Array.isArray(changed) && changed.length ? body : null;
   }
 
   async function timer(action, args = {}) {
@@ -213,37 +319,41 @@
         subject_id: args.subjectId, subject_name: String(args.subjectName || '').slice(0, 200) || null,
         task_text: String(args.task || '').slice(0, 500) || null,
         session_start_time: now.toISOString(), start_time: now.toISOString(), accumulated_seconds: 0, is_paused: false,
+        ...(typeof args.todoId === 'string' && /^[0-9a-f-]{36}$/i.test(args.todoId) ? { todo_id: args.todoId } : {}),
       };
-      await writeTimer(next);
-      return timerView(next);
+      // Only if none is running by now (one started elsewhere meanwhile wins, and is shown).
+      const id = await uid();
+      await write('active_timer?on_conflict=user_id', { method: 'POST', body: { user_id: id, ...next, updated_at: now.toISOString() }, prefer: 'resolution=ignore-duplicates,return=minimal' });
+      return timerView(await timerRow());
     }
     if (!row) return null;
     if (action === 'pause' && !row.is_paused) {
       const next = { ...row, accumulated_seconds: elapsedOf(row), is_paused: true, start_time: now.toISOString() };
-      await writeTimer(next);
-      return timerView(next);
+      return timerView((await swapTimer(row, next)) || (await timerRow()));
     }
     if (action === 'resume' && row.is_paused) {
       const next = { ...row, is_paused: false, start_time: now.toISOString() };
-      await writeTimer(next);
-      return timerView(next);
+      return timerView((await swapTimer(row, next)) || (await timerRow()));
     }
     if (action === 'stop') {
       const id = await uid();
       const seconds = elapsedOf(row);
       const start = new Date(row.session_start_time);
       // As TimerContext's finishSession: hold the row paused, save the sitting, then clear the row.
-      await writeTimer({ ...row, accumulated_seconds: seconds, is_paused: true, start_time: now.toISOString() });
+      // Changed elsewhere since it was read (stopped, or another session): leave it, show it.
+      if (!(await swapTimer(row, { ...row, accumulated_seconds: seconds, is_paused: true, start_time: now.toISOString() }))) return timerView(await timerRow());
       if (seconds > 0) {
         const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${row.subject_id}:${start.toISOString()}`)));
         const hex = Array.from(digest.slice(0, 16), b => b.toString(16).padStart(2, '0')).join('');
-        await rest('timer_sessions?on_conflict=id', {
+        const link = linkColumns ? await sessionLink(id, row) : {};
+        await write('timer_sessions?on_conflict=id', {
           method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal',
           body: {
             id: `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`,
             user_id: id, subject_id: row.subject_id, subject_name: row.subject_name, task_text: row.task_text || null,
             start_time: start.toISOString(), end_time: now.toISOString(), duration_seconds: Math.min(seconds, 86400),
             date: localDate(start),
+            ...link,
           },
         });
       }
@@ -254,15 +364,15 @@
   }
 
   /** One entry point for messages from content scripts and the popup. */
-  async function handle(msg) {
+  async function handle(msg, sender) {
     try {
       if (msg.type === 'soma_account') return { ok: true, account: await account() };
       if (msg.type === 'soma_info') return { ok: true, ...(await assignmentInfo(msg)) };
-      if (msg.type === 'soma_add') return { ok: true, ...(await addTask(msg)) };
+      if (msg.type === 'soma_add') return { ok: true, ...(await addTask(msg, siteOf(sender))) };
       if (msg.type === 'soma_timer') return { ok: true, timer: await timer(msg.action, msg) };
       if (msg.type === 'soma_sessions' && self.somaPlanner) {
         // Placed by hand in Pick a time: adds the assignment first if it isn't in Soma yet.
-        const task = await addTask({ ...msg, plan: false });
+        const task = await addTask({ ...msg, plan: false }, siteOf(sender));
         const r = await self.somaPlanner.saveSessions({ todoId: task.id, sessions: msg.sessions, split: !!msg.split });
         return { ok: true, id: task.id, saved: r.saved, nextAt: r.after && r.after.planned ? r.after.nextAt : null };
       }
@@ -270,7 +380,7 @@
       if (msg.type === 'soma_disconnect') { await disconnect(); return { ok: true }; }
       if (msg.type === 'soma_pick' && self.somaPlanner) {
         // Picking a time adds the assignment first if it isn't in Soma yet (planned around the pick, not before it).
-        const task = await addTask({ ...msg, plan: false });
+        const task = await addTask({ ...msg, plan: false }, siteOf(sender));
         const r = await self.somaPlanner.pick({ todoId: task.id, start: msg.start, minutes: msg.minutes, subject: null, guess: Number(msg.guess) || undefined });
         return { ok: true, id: task.id, nextAt: r.after && r.after.planned ? r.after.nextAt : null };
       }
@@ -280,5 +390,5 @@
     }
   }
 
-  self.somaApi = { connect, disconnect, account, handle, elapsedOf, internals: { rest, uid, session, estimate, subjectForCourse } };
+  self.somaApi = { connect, disconnect, account, handle, elapsedOf, internals: { rest, uid, session, estimate, subjectForCourse, readAuth, writeAuth } };
 })();

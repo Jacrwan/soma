@@ -24,7 +24,7 @@ async function setup(page:Page){
   if(req.method()==='GET'){
    if(state.failReads && table==='todo_sessions')return route.fulfill({status:500,json:{message:'Unavailable'}});
    let rows=state.tables[table]??[];
-   for(const key of ['id','todo_id','date']){const filter=url.searchParams.get(key);if(filter?.startsWith('eq.'))rows=rows.filter(r=>String(r[key])===filter.slice(3));}
+   for(const key of ['id','todo_id','date','subject_id','text']){const filter=url.searchParams.get(key);if(filter?.startsWith('eq.'))rows=rows.filter(r=>String(r[key])===filter.slice(3));}
    return route.fulfill({json:req.headers().accept?.includes('vnd.pgrst.object') ? rows[0]??null : rows});
   }
   // Counts writes to the user's plan only. The dashboard also mirrors the
@@ -214,4 +214,17 @@ test('dashboard chats from every page load that day go into one chat on the AI p
  expect(chats[0].id).toBe(`dashboard-${account.id}-${date}`);
  expect(chats[0].messages.filter((m:{role:string})=>m.role==='user').map((m:{content:string})=>m.content)).toEqual(['Schedule biology revision','Add one more session']);
  expect(chats[0].title).toBe('Schedule biology revision');
+});
+
+test('a focus session saves the task it was for (estimation foundations, 2026-12-05)',async({page})=>{
+ const state=await setup(page);await page.goto('/dashboard');
+ await page.getByRole('button',{name:'Start focus: Cell review',exact:true}).first().click();
+ await expect(page.getByLabel('Focus timer')).toContainText('Cell review');
+ await page.clock.runFor(5*60_000);
+ await page.getByRole('button',{name:'Stop & save',exact:true}).click();
+ await expect(page.getByLabel('Focus timer')).toContainText('Ready when you are');
+ expect(state.tables.timer_sessions).toHaveLength(1);
+ expect(state.tables.timer_sessions[0]).toMatchObject({task_text:'Cell review',todo_id:'review'});
+ // Not a Canvas assignment: no Canvas link.
+ expect(state.tables.timer_sessions[0].canvas_assignment_id).toBeUndefined();
 });

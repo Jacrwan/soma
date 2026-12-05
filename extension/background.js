@@ -1,4 +1,4 @@
-importScripts('common.js', 'due.js', 'estimate.js', 'soma-api.js', 'scheduler.js', 'schedule.js');
+importScripts('common.js', 'due.js', 'estimate.js', 'entitlements.js', 'soma-api.js', 'scheduler.js', 'schedule.js');
 
 // The extension's background worker. Two jobs:
 //
@@ -126,7 +126,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     return true;
   }
   // Estimate, add, Focus timer, account: from the Canvas panel and the popup (soma-api.js).
-  if (typeof msg.type === 'string' && msg.type.startsWith('soma_')) { self.somaApi.handle(msg).then(reply); return true; }
+  if (typeof msg.type === 'string' && msg.type.startsWith('soma_')) { self.somaApi.handle(msg, _sender).then(reply); return true; }
   return false;
 });
 

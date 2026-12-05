@@ -331,5 +331,8 @@
     return { saved: list.length, after: await refresh(todoId, null, { force: true }).catch(() => null) };
   }
 
-  self.somaPlanner = { plan, refresh, preview, pick, saveSessions, subjectForCourse };
+  /** Signed out or another account: nothing kept from the last one. */
+  const reset = () => lastRun.clear();
+
+  self.somaPlanner = { plan, refresh, preview, pick, saveSessions, subjectForCourse, reset };
 })();

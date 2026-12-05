@@ -29,7 +29,6 @@
   const send = msg => { try { return chrome.runtime.sendMessage(msg).catch(() => null); } catch { return Promise.resolve(null); } };
   const label = mins => mins >= 60 ? `${Math.floor(mins / 60)}h${mins % 60 ? ` ${mins % 60}m` : ''}` : `${mins} min`;
   const clock = s => { const h = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60), ss = s % 60; return `${h ? `${h}:` : ''}${String(mm).padStart(h ? 2 : 1, '0')}:${String(ss).padStart(2, '0')}`; };
-  const roughGuess = title => { const e = self.somaEstimate; return e ? e.estimate({ title, subject: '', subjectId: null }, []).minutes : 60; };
   const facts = self.somaFacts;
   const pct = share => share < 0.01 ? 'under 1%' : share < 0.095 ? `${Math.round(share * 1000) / 10}%` : `${Math.round(share * 100)}%`;
   const asset = p => { try { return chrome.runtime.getURL(p); } catch { return ''; } };
@@ -122,6 +121,8 @@
       .course { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 13.5px; color: var(--t1); font-weight: 500; }
       .head + .body > .course:first-child { padding-bottom: 0; }
       .course[hidden] + .sec { border-top: 0; }
+      .out { border-top: 1px solid var(--border); padding: 12px 0 16px; }
+      .out p { margin: 0 0 12px; color: var(--t2); }
       .facts { list-style: none; margin: 0; display: grid; gap: 4px; font-size: 13.5px; color: var(--t2); }
       .facts li { display: flex; align-items: center; flex-wrap: wrap; gap: 0 4px; }
       .facts .aim { font: inherit; font-weight: 600; width: 3.4em; text-align: center; padding: 2px 4px; margin: 0 2px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--t1); }
@@ -157,7 +158,11 @@
         <span class="brand"><img alt="" id="logo">soma</span>
         <span class="tag"><span id="tag">Study planner</span><button class="icon-btn" id="fold" aria-expanded="true" aria-label="Collapse Soma">${ICON.chevron}</button></span>
       </div>
-      <div class="body">
+      <div class="out" id="out" hidden>
+        <p>Plan this with your own study time: estimates from how long your work takes, a focus timer and your schedule.</p>
+        <div class="row" id="outActions"></div>
+      </div>
+      <div class="body" id="body">
         <div class="sec course" id="courseRow" hidden>
           <label for="pick">Which Soma course is this?</label>
           <select id="pick"></select>
@@ -198,7 +203,8 @@
     if (classic) return { el: classic, where: 'afterend' };
     const scope = document.querySelector('#content') || document.querySelector('main') || document.querySelector('#application');
     if (!scope) return null;
-    const name = (assignment && assignment.name || '').trim().toLowerCase();
+    // Signed out the assignment isn't read from Canvas: the tab's title starts with its name.
+    const name = (assignment && assignment.name || document.title.split(/:\s/)[0] || '').trim().toLowerCase();
     const heading = [...scope.querySelectorAll('h1, h2, [data-testid="title"]')].find(h => h.textContent.trim().toLowerCase() === name)
       || [...scope.querySelectorAll('h1, h2')].find(h => name && h.textContent.trim().toLowerCase().startsWith(name.slice(0, 30)));
     if (heading) {
@@ -212,6 +218,7 @@
     return document.querySelector('#assignment_show') ? { el: document.querySelector('#assignment_show'), where: 'afterbegin' } : null;
   }
 
+  let gone = false;   // put away (Not now, or nothing to prepare): stays out
   function place() {
     const a = anchorFor();
     if (!a) return false;
@@ -223,15 +230,18 @@
   /** The newer view draws itself after load: wait for it, and come back if it redraws over the card. */
   function placeWhenReady() {
     if (place()) { keepPlaced(); return; }
-    const started = Date.now();
+    const t0 = Date.now();
     const obs = new MutationObserver(() => {
       if (place()) { obs.disconnect(); keepPlaced(); }
-      else if (Date.now() - started > 10000) { obs.disconnect(); host.classList.add('floating'); document.documentElement.appendChild(host); }
+      else if (Date.now() - t0 > 10000) { obs.disconnect(); if (info) { host.classList.add('floating'); document.documentElement.appendChild(host); } }
     });
     obs.observe(document.body, { childList: true, subtree: true });
   }
+  let kept = false;
   function keepPlaced() {
-    new MutationObserver(() => { if (!host.isConnected) place(); }).observe(document.body, { childList: true, subtree: true });
+    if (kept) return;
+    kept = true;
+    new MutationObserver(() => { if (!host.isConnected && !gone) place(); }).observe(document.body, { childList: true, subtree: true });
   }
 
   /** Dark if the page around it is dark (Canvas's dark themes, Dark Reader). */
@@ -343,6 +353,7 @@
 
   /** Handed in: the time it took (Soma's Focus) and the score, no estimate or Focus. */
   function renderDone() {
+    showBody();
     $('estK').textContent = 'Time taken';
     const logged = info ? info.logged : 0;
     $('est').textContent = info ? (logged ? label(logged) : 'Not timed') : '—';
@@ -365,25 +376,29 @@
   const subjectName = () => (info && info.subject && info.subject.name) || ($('pick').selectedOptions[0] || {}).textContent || '';
   const taskText = () => (info && info.todo && info.todo.text) || (assignment && assignment.name) || '';
 
+  /**
+   * Signed out (2026-12-05 rule): no estimates, forecasts or grade facts, and
+   * no Canvas reads for them; one small Connect strip, which "Not now" puts
+   * away for two weeks on every page, so it never nags across Canvas.
+   */
+  const SNOOZE = 'somaConnectSnoozedUntil';
   function renderSignedOut() {
-    info = null;
+    info = null; aim = '';
     $('tag').textContent = 'Study planner';
-    if (done()) { renderDone(); say(''); return; }
-    working();
-    $('est').textContent = label(roughGuess(assignment ? assignment.name : ''));
-    $('next').textContent = 'Connect to plan';
-    $('next').classList.add('muted');
-    $('basis').textContent = 'A rough guess. Connect Soma and it learns from how long your own work takes.';
-    $('clock').textContent = '0:00'; $('clock').classList.add('idle');
-    $('focusSub').textContent = 'Plan and time this in Soma without leaving Canvas';
-    $('pick').hidden = true;
-    $('focusActions').replaceChildren(linkTo('', 'Connect Soma', CONNECT_URL, 'b primary'));
-    $('plan').replaceChildren();
-    renderFacts();
-    say('');
+    $('body').hidden = true;
+    $('out').hidden = false;
+    $('outActions').replaceChildren(
+      linkTo('', 'Connect Soma', CONNECT_URL, 'b primary'),
+      btn('', 'Not now', async () => {
+        try { await chrome.storage.local.set({ [SNOOZE]: Date.now() + 14 * 86400000 }); } catch { /* reloaded */ }
+        gone = true; host.remove();
+      }, 'text'),
+    );
   }
+  function showBody() { $('out').hidden = true; $('body').hidden = false; }
 
   function renderInfo() {
+    showBody();
     $('tag').textContent = info.subject ? info.subject.name : 'Study planner';
     if (done()) { renderDone(); renderTimer(); return; }
     working();
@@ -459,7 +474,7 @@
   async function add() {
     if (!assignment || needCourse()) return;
     say('Adding…');
-    const r = await send({ type: 'soma_add', assignmentId, title: assignment.name, dueAt: assignment.due_at || null, subjectId: subjectId() || null, minutes: info ? info.estimate.minutes : null });
+    const r = await send({ type: 'soma_add', assignmentId, courseId, title: assignment.name, dueAt: assignment.due_at || null, subjectId: subjectId() || null, minutes: info ? info.estimate.minutes : null });
     if (!r || !r.ok) return failed(r);
     say(r.nextAt ? `Added. First sitting ${whenLabel(r.nextAt)}.` : assignment.due_at ? 'Added. Soma plans time for it before it’s due.' : 'Added to your Soma tasks.');
     await load();
@@ -508,7 +523,7 @@
       dark: root.querySelector('.card').classList.contains('dark'),
       onCancel: () => { $('picker').hidden = true; },
       onSave: async (sessions, { split }) => {
-        const r = await send({ type: 'soma_sessions', assignmentId, title: assignment.name, dueAt: assignment.due_at || null, subjectId: subjectId() || null, sessions, split });
+        const r = await send({ type: 'soma_sessions', assignmentId, courseId, title: assignment.name, dueAt: assignment.due_at || null, subjectId: subjectId() || null, sessions, split });
         if (!r || !r.ok) throw new Error((r && r.error) || 'Soma didn’t answer. Try again in a minute.');
         $('picker').hidden = true;
         say(sessions.length > 1 ? `${sessions.length} sessions set. First ${whenLabel(sessions[0].start)}.` : `Set for ${whenLabel(sessions[0].start)}.`);
@@ -518,7 +533,7 @@
   }
 
   async function timerDo(action) {
-    const r = await send({ type: 'soma_timer', action, subjectId: subjectId(), subjectName: subjectName(), task: taskText() });
+    const r = await send({ type: 'soma_timer', action, subjectId: subjectId(), subjectName: subjectName(), task: taskText(), ...(info && info.todo ? { todoId: info.todo.id } : {}) });
     if (!r || !r.ok) return failed(r);
     if (action === 'start' && r.timer && r.timer.task !== taskText()) say('Another Focus session is already running.');
     else if (action === 'stop') say('Saved to Soma.');
@@ -543,7 +558,7 @@
 
   async function load() {
     const acct = await send({ type: 'soma_account' });
-    if (!acct || !acct.ok || !acct.account) return renderSignedOut();
+    if (!acct || !acct.ok || !acct.account) { forget(); return renderSignedOut(); }
     const r = await send({ type: 'soma_info', assignmentId, courseId, courseName: course ? course.name : '', title: assignment.name, groups: groupNames(), dueAt: assignment.due_at || null });
     if (!r || !r.ok) return failed(r);
     info = r;
@@ -557,20 +572,24 @@
     if (document.hidden || !info || host.style.display === 'none') return;
     const t = await send({ type: 'soma_timer', action: 'get' });
     if (t && t.ok) setTimer(t.timer);
-    else if (t && t.signedOut) renderSignedOut();
+    else if (t && t.signedOut) { forget(); renderSignedOut(); }
   }
 
-  (async () => {
+  /** Signed in: read the assignment and course from Canvas, and fill the card. */
+  let started = false;
+  async function start() {
+    if (started) return;
+    started = true;
     try {
       [assignment, course, groups] = await Promise.all([
         canvas(`/api/v1/courses/${courseId}/assignments/${assignmentId}?include[]=submission`),
         canvas(`/api/v1/courses/${courseId}`).catch(() => null),
         canvas(`/api/v1/courses/${courseId}/assignment_groups?include[]=assignments&include[]=submission&per_page=100`).catch(() => null),
       ]);
-    } catch { return; }
+    } catch { started = false; return; }
     if (!assignment || !assignment.name) return;
     // Nothing to prepare (participation, attendance): no card.
-    if (facts && facts.noPrep(assignment)) return;
+    if (facts && facts.noPrep(assignment)) { gone = true; host.remove(); return; }
     if (!Array.isArray(groups)) groups = null;
     // The course's own letter scale, if Canvas shares it with students.
     if (facts && course && course.grading_standard_id) {
@@ -580,6 +599,21 @@
         if (mine) scale = facts.scaleFrom(mine.grading_scheme);
       } catch { /* Canvas's default scale */ }
     }
+    if (!host.isConnected) placeWhenReady();
+    await load();
+  }
+
+  /** Signed out, or another account: drop everything the card held for the last one. */
+  function forget() {
+    started = false;
+    assignment = null; course = null; groups = null; scale = null; info = null; timer = null;
+    $('pick').replaceChildren();
+    $('picker').hidden = true; $('picker').replaceChildren();
+    $('facts').replaceChildren();
+    say('');
+  }
+
+  (async () => {
     try {
       const { settings = {} } = await chrome.storage.local.get('settings');
       // Settings → "Soma card on assignment pages": on unless turned off.
@@ -587,14 +621,28 @@
       show(settings.card !== false);
       chrome.storage.onChanged.addListener((c, area) => { if (area === 'local' && c.settings) show((c.settings.newValue || {}).card !== false); });
     } catch { /* reloaded */ }
-    placeWhenReady();
     theme();
     try { const { panelCollapsed } = await chrome.storage.local.get('panelCollapsed'); fold(!!panelCollapsed); } catch { /* reloaded */ }
-    await load();
+    const acct = await send({ type: 'soma_account' });
+    if (acct && acct.ok && acct.account) await start();
+    else {
+      let snoozed = false;
+      try { snoozed = ((await chrome.storage.local.get(SNOOZE))[SNOOZE] || 0) > Date.now(); } catch { /* reloaded */ }
+      if (!snoozed) { renderSignedOut(); placeWhenReady(); }
+    }
     setInterval(tick, 1000);
     setInterval(() => void poll(), 5000);
     document.addEventListener('visibilitychange', () => void poll());
-    // Signed in from another tab (Connect in Soma): pick it up without a reload.
-    try { chrome.storage.onChanged.addListener((c, area) => { if (area === 'local' && c.somaAuth) void load(); }); } catch { /* reloaded */ }
+    // Signed in from another tab (Connect in Soma), signed out, or a different
+    // account: the marker changes (soma-api.js keeps the session itself out of
+    // reach of this script).
+    try {
+      chrome.storage.onChanged.addListener((c, area) => {
+        if (area !== 'local' || !c.somaSignedIn) return;
+        forget();
+        if (c.somaSignedIn.newValue) { gone = false; void start(); }
+        else { renderSignedOut(); if (!host.isConnected) placeWhenReady(); }
+      });
+    } catch { /* reloaded */ }
   })();
 })();

@@ -53,6 +53,8 @@ export interface TimerSession {
   /** When the timer was paused, as [from, to] seconds after startTime. The
    *  calendar draws these faint: inside the session, but not counted. */
   pauses?: [number, number][];
+  /** The Soma task it was for, when the timer knew it (else matched on save by subject + title). */
+  todoId?: string;
 }
 
 export interface TodoSession {
@@ -178,6 +180,11 @@ export interface Todo {
   workUntil?: string | null;
   sittingCount?: number | null;
   steps?: import('../lib/taskDetails').TaskStep[] | null;
+  /** Canvas site of assignmentId ("school.instructure.com"): ids repeat across sites. */
+  canvasHost?: string;
+  canvasCourseId?: number;
+  /** The estimate first made for it, kept apart from estimatedMinutes (lib/estimationRecords.ts). Read-only here. */
+  originalEstimate?: import('../lib/estimationRecords').OriginalEstimate;
 }
 
 export interface GoogleCalendarEvent {
