@@ -2,8 +2,8 @@
 --
 -- Run in the Supabase SQL editor once:
 -- Dashboard → SQL Editor → New query → paste → Run
--- Run it on a development project first, then PART 2 of
--- estimation_foundations_check.sql to verify. Undo: estimation_foundations_rollback.sql.
+-- Run it on a development project first: estimation_foundations_check_before.sql,
+-- then this, then estimation_foundations_check_after.sql. Undo: estimation_foundations_rollback.sql.
 --
 -- What it adds (nullable columns and indexes only; no existing row changes,
 -- nothing is backfilled or guessed):
