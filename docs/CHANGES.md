@@ -9,6 +9,14 @@ still needed.
 
 ---
 
+## 2026-12-05 — Soma's own picks are no longer pinned (branch claude/project-thread-al14rt)
+
+- Reported: "it looks like theres some automatic pinning going on". CS 61A lecture reviews Soma's chat scheduled showed filled pins the student never set. The rule (2026-11 "make room", `pinnedBlocks.ts`) is that only a time the student set pins a block; Soma's own picks don't.
+- Two chat paths in `assistant.ts` broke it: a move of an existing block pinned whenever its time changed (`explicitTime || retime`), and an open entry Soma reused or split (same title, "same work", `splitFrom`) pinned whenever it had a time (`explicitTime || time`). Accepting the card then pinned the block on the account. Both now pin only when the student gave the time (`explicitTime`: a typed time, "right after X", a stated window). New blocks already worked that way.
+- Starting Focus doesn't pin; reclaim and slide moves only keep a pin the block already had.
+- Blocks pinned this way before the fix stay pinned (nothing records who set a pin); tap the pin to take it off.
+- Guard: tests/ai-follow-your-words.spec.ts, "a move to a time Soma picked is not pinned" and "an existing entry Soma reuses at a time it picked is not pinned" (both fail without the fix), and "a move to a time the student typed is still pinned".
+
 ## 2026-12-04 — A missing table is asked for once per page load (branch claude/project-thread-xxbkwb)
 
 - Before block_moves_migration.sql runs, `block_moves` and `user_marks` answer 404 (PGRST205). What changed, the plan preview, Catch up and the scheduler asked again on every refresh: dozens of 404s a minute on somastudy.app. Now the first "table not found" marks the table for the page load (`missingTable.ts`) and `moveLog.ts` / `userMarks.ts` stop asking; the browser copies work as before. A reload after the migration asks again.
