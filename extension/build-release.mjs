@@ -75,8 +75,6 @@ function rewrite(file, from, to) {
 if (!ALL) {
   rewrite('offscreen.html', '<script src="gradescope.js"></script>\n<script src="webassign.js"></script>\n', '');
   rewrite('offscreen.html', "(for reading Gradescope's pages)", '(for reading Canvas pages)');
-  rewrite('popup.html', 'Open Canvas, Gradescope or WebAssign once', 'Open Canvas once');
-  rewrite('popup.html', 'Canvas, Gradescope and WebAssign are read in this browser', 'Canvas is read in this browser');
   rewrite('background.js', 'Read the Canvas and Gradescope pages the student', 'Read the Canvas pages the student');
   rewrite('background.js', 'them visiting Canvas or Gradescope.', 'them visiting Canvas.');
   rewrite('background.js', " && o !== 'https://www.gradescope.com/*' && o !== 'https://www.webassign.net/*'", '');

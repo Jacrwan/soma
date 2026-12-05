@@ -92,7 +92,7 @@ test('the sign-in code is only for the caller’s own verified account', async (
 
 // ── soma-api.js in the background worker ────────────────────────────────────
 
-type Db = { todos: Row[]; subjects: Row[]; timer_sessions: Row[]; active_timer: Row[]; calls: string[]; refreshes: number; revoked: boolean };
+type Db = { todos: Row[]; todo_sessions: Row[]; subjects: Row[]; timer_sessions: Row[]; active_timer: Row[]; calls: string[]; refreshes: number; revoked: boolean };
 
 /** A page standing in for the service worker: chrome.storage stubbed, Supabase routed to an in-memory db. */
 async function worker(page: Page, db: Db) {
@@ -140,7 +140,7 @@ async function worker(page: Page, db: Db) {
 }
 const api = (page: Page, msg: Row) => page.evaluate(m => (self as unknown as { somaApi: { handle: (m: unknown) => Promise<Row> } }).somaApi.handle(m), msg);
 const connect = (page: Page, args: Row) => page.evaluate(a => (self as unknown as { somaApi: { connect: (a: unknown) => Promise<Row> } }).somaApi.connect(a).then(r => ({ ok: true, r }), e => ({ ok: false, e: String(e) })), args);
-const emptyDb = (): Db => ({ todos: [], subjects: [], timer_sessions: [], active_timer: [], calls: [], refreshes: 0, revoked: false });
+const emptyDb = (): Db => ({ todos: [], todo_sessions: [], subjects: [], timer_sessions: [], active_timer: [], calls: [], refreshes: 0, revoked: false });
 
 test('connect: a good code from Soma signs the extension in; a bad one or a strange address does not', async ({ page }) => {
   const db = emptyDb();
@@ -171,7 +171,11 @@ test('estimate and Add to Soma: history in the course, a linked task, scheduled 
   // Pressed twice (two tabs): still one task.
   expect(await api(page, { type: 'soma_add', assignmentId: 900, title: 'Homework 3', dueAt: '2026-12-09T07:59:00Z', subjectId: 'cs' })).toMatchObject({ ok: true, already: true });
   expect(db.todos).toHaveLength(1);
-  expect(await api(page, { type: 'soma_info', assignmentId: 900, courseId: 61, courseName: 'COMPSCI 61A', title: 'Homework 3' })).toMatchObject({ todo: { text: 'Homework 3', done: false } });
+  expect(await api(page, { type: 'soma_info', assignmentId: 900, courseId: 61, courseName: 'COMPSCI 61A', title: 'Homework 3' })).toMatchObject({ todo: { text: 'Homework 3', done: false }, nextAt: null });
+  // Once Soma has planned a sitting, the panel shows when.
+  db.todo_sessions.push({ user_id: 'u1', todo_id: db.todos[0].id, start_time: '2026-12-07T23:00:00+00:00' });
+  expect(await api(page, { type: 'soma_info', assignmentId: 900, courseId: 61, courseName: 'COMPSCI 61A', title: 'Homework 3' })).toMatchObject({ nextAt: '2026-12-07T23:00:00+00:00' });
+  expect(db.calls.some(c => c.includes('todo_sessions') && c.includes('done_at=is.null') && c.includes('order=start_time.asc'))).toBe(true);
 });
 
 test('Focus: start, pause and stop share Soma’s timer row and save the sitting under Soma’s own id', async ({ page }) => {
@@ -227,7 +231,7 @@ async function canvasPage(page: Page, replies: Record<string, unknown>) {
     const p = new URL(route.request().url()).pathname;
     if (p === '/api/v1/courses/61/assignments/900') return route.fulfill({ contentType: 'application/json', body: 'while(1);' + JSON.stringify({ id: 900, name: 'Homework 3 <img src=x onerror=alert(1)>', due_at: '2026-12-09T07:59:00Z' }) });
     if (p === '/api/v1/courses/61') return route.fulfill({ json: { id: 61, name: 'COMPSCI 61A' } });
-    return route.fulfill({ contentType: 'text/html', body: '<html><body><div id="application" class="ic-app"></div></body></html>' });
+    return route.fulfill({ contentType: 'text/html', body: '<html><body><div id="application" class="ic-app"><div id="assignment_show"><h1 class="assignment-title">Homework 3</h1><ul class="student-assignment-overview"><li>Due Dec 9</li></ul><div class="description">Do it.</div></div></div></body></html>' });
   });
   await page.exposeFunction('__reply', (msg: Row) => { sent.push(msg); return replies[msg.type === 'soma_timer' ? `timer_${msg.action}` : String(msg.type)] ?? { ok: false }; });
   await page.addInitScript(() => {
@@ -243,7 +247,9 @@ async function canvasPage(page: Page, replies: Record<string, unknown>) {
 
 test('panel signed out: a rough estimate and Connect Soma, which opens Soma to connect', async ({ page }) => {
   await canvasPage(page, { soma_account: { ok: true, account: null } });
-  await expect(page.getByText('About 1h')).toBeVisible();
+  await expect(page.locator('#soma-panel').getByText('1h', { exact: true })).toBeVisible();
+  // In the page, under the title and due date, not floating over it.
+  expect(await page.evaluate(() => document.querySelector('.student-assignment-overview')?.nextElementSibling?.id)).toBe('soma-panel');
   const link = page.getByRole('link', { name: 'Connect Soma' });
   await expect(link).toHaveAttribute('href', 'https://somastudy.app/?ref=extension&extension=connect');
 });
@@ -257,13 +263,14 @@ test('panel signed in: estimate from history, Add to Soma, and Start focus for t
     soma_add: { ok: true, id: 't1', already: false },
     timer_start: { ok: true, timer: { subjectId: 'cs', subject: 'CS 61A', task: 'Homework 3 <img src=x onerror=alert(1)>', paused: false, elapsed: 0 } },
   });
-  await expect(page.getByText('About 1h 30m')).toBeVisible();
+  await expect(page.getByText('1h 30m', { exact: true })).toBeVisible();
   await expect(page.getByText('Your last 2 homeworks in CS 61A took about that.')).toBeVisible();
-  await page.getByRole('button', { name: 'Add to Soma' }).click();
+  await expect(page.getByText('Not planned yet')).toBeVisible();
+  await page.getByRole('button', { name: 'Add to Soma schedule' }).click();
   await expect.poll(() => sent.find(m => m.type === 'soma_add')).toMatchObject({ assignmentId: 900, subjectId: 'cs', dueAt: '2026-12-09T07:59:00Z' });
-  await page.getByRole('button', { name: 'Start focus' }).click();
+  await page.getByRole('button', { name: 'Start focusing' }).click();
   await expect.poll(() => sent.find(m => m.type === 'soma_timer' && m.action === 'start')).toMatchObject({ subjectId: 'cs', subjectName: 'CS 61A' });
-  await expect(page.getByText('Focusing')).toBeVisible();
+  await expect(page.getByText('Focusing · syncs with Soma')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
   // Canvas's title is text, never HTML.
   expect(await page.locator('img[src="x"]').count()).toBe(0);
@@ -272,12 +279,14 @@ test('panel signed in: estimate from history, Add to Soma, and Start focus for t
 test('panel: Focus running on something else shows it and can stop it, not pause it', async ({ page }) => {
   await canvasPage(page, {
     soma_account: { ok: true, account: { email: 'student@example.com' } },
-    soma_info: { ok: true, subject: { id: 'cs', name: 'CS 61A' }, subjects: [], todo: { id: 't1', text: 'Homework 3 <img src=x onerror=alert(1)>', done: false }, estimate: { minutes: 60, basis: 'a guess: no history for this course yet' }, logged: 20 },
+    soma_info: { ok: true, subject: { id: 'cs', name: 'CS 61A' }, subjects: [], todo: { id: 't1', text: 'Homework 3 <img src=x onerror=alert(1)>', done: false }, estimate: { minutes: 60, basis: 'a guess: no history for this course yet' }, logged: 20, nextAt: new Date(new Date().setHours(23, 0, 0, 0)).toISOString() },
     timer_get: { ok: true, timer: { subjectId: 'bio', subject: 'Biology', task: 'Read chapter 4', paused: false, elapsed: 600 } },
   });
-  await expect(page.getByText('✓ In your Soma plan')).toBeVisible();
-  await expect(page.getByText('20m focused on it so far.')).toBeVisible();
-  await expect(page.getByText('On: Read chapter 4')).toBeVisible();
+  await expect(page.getByText('In your Soma schedule')).toBeVisible();
+  await expect(page.getByText('A guess: no history for this course yet. 20 min focused so far.')).toBeVisible();
+  // The next sitting Soma planned for it.
+  await expect(page.getByText(/^Today, 11/)).toBeVisible();
+  await expect(page.getByText('Running on Read chapter 4')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Stop and save' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Pause' })).toHaveCount(0);
 });

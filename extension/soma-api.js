@@ -120,12 +120,14 @@
     const task = (todo && todo.text) || title;
     const guess = subject ? estimate({ title: task, subject: subject.name, subjectId: subject.id }, history) : estimate({ title: task, subject: '', subjectId: null }, []);
     const est = todo && todo.estimated_minutes ? { minutes: todo.estimated_minutes, basis: 'the length you set in Soma' } : guess;
+    // The next sitting Soma planned for it, if any (todo_sessions, placed by the app's scheduler).
+    const next = todo ? (await rest(`todo_sessions?select=start_time&user_id=eq.${id}&todo_id=eq.${enc(todo.id)}&done_at=is.null&end_time=gt.${enc(new Date().toISOString())}&order=start_time.asc&limit=1`).catch(() => []))[0] : null;
     const logged = Math.round(history.filter(h => h.task_text === task).reduce((n, h) => n + Math.max(0, h.duration_seconds || 0), 0) / 60);
     return {
       subject: subject ? { id: subject.id, name: subject.name } : null,
       subjects: subjects.filter(s => !s.archived).map(s => ({ id: s.id, name: s.name })),
       todo: todo ? { id: todo.id, text: todo.text, done: todo.status === 'done' } : null,
-      estimate: est, logged,
+      estimate: est, logged, nextAt: next && next.start_time ? next.start_time : null,
     };
   }
 

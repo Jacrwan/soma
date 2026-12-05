@@ -65,7 +65,7 @@ Canvas tab ── canvas.js ──▶ chrome.storage.local ──▶ bridge.js �
   Canvas isn't on `*.instructure.com` (it asks Chrome for that one site only),
   turns grade syncing off, and removes synced data.
 
-- **On Canvas assignment pages** (2026-12-05), `panel.js` shows a small panel:
+- **On Canvas assignment pages** (2026-12-05), `panel.js` adds a card under the title and due date (with Next sitting from Soma's plan, and a fold):
   how long the work will take (`estimate.js`, the app's own rule from
   `planIt.ts`, learning from the student's Focus history in that course),
   **Add to Soma** (a task linked by assignment id, `auto_schedule` on, so

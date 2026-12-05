@@ -1,8 +1,9 @@
-// Soma on a Canvas assignment page: a small panel with how long the work
-// will take, Add to Soma, and Soma's Focus timer, so the student doesn't have
-// to leave Canvas. It reads the assignment from Canvas's own API on this
-// site (same as canvas.js) and asks the background worker for everything
-// Soma (soma-api.js); it never sees a Soma token.
+// Soma on a Canvas assignment page: a card in the page, under the
+// assignment's title and due date, with how long the work will take, the next
+// sitting Soma planned for it, Soma's Focus timer, and Add to Soma schedule,
+// so the student doesn't have to leave Canvas. It reads the assignment from
+// Canvas's own API on this site (same as canvas.js) and asks the background
+// worker for everything Soma (soma-api.js); it never sees a Soma token.
 //
 // Signed out of Soma, it still shows a rough estimate, and Connect opens Soma
 // to sign up or sign in and connect the extension (?extension=connect).
@@ -11,7 +12,7 @@
 
 (() => {
   if (location.protocol !== 'https:' || window.top !== window || window.__somaPanel) return;
-  const m = /^\/courses\/(\d+)\/assignments\/(\d+)(?:\/?$|\?)/.exec(location.pathname);
+  const m = /^\/courses\/(\d+)\/assignments\/(\d+)\/?$/.exec(location.pathname);
   if (!m) return;
   if (!document.querySelector('#application.ic-app, .ic-app, #application')) return;
   window.__somaPanel = true;
@@ -21,9 +22,20 @@
   const CONNECT_URL = `${SOMA}/?ref=extension&extension=connect`;
 
   const send = msg => { try { return chrome.runtime.sendMessage(msg).catch(() => null); } catch { return Promise.resolve(null); } };
-  const label = mins => mins >= 60 ? `${Math.floor(mins / 60)}h${mins % 60 ? ` ${mins % 60}m` : ''}` : `${mins}m`;
+  const label = mins => mins >= 60 ? `${Math.floor(mins / 60)}h${mins % 60 ? ` ${mins % 60}m` : ''}` : `${mins} min`;
   const clock = s => { const h = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60), ss = s % 60; return `${h ? `${h}:` : ''}${String(mm).padStart(h ? 2 : 1, '0')}:${String(ss).padStart(2, '0')}`; };
   const roughGuess = title => /\b(exam|examen|midterm|final|test)\b/i.test(title) ? 180 : 60;
+  const asset = p => { try { return chrome.runtime.getURL(p); } catch { return ''; } };
+
+  /** "Today, 4 PM", "Tomorrow, 9:30 AM", "Wed, 2 PM". */
+  function whenLabel(iso) {
+    const d = new Date(iso), now = new Date();
+    const day = new Date(d.getFullYear(), d.getMonth(), d.getDate()), today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const diff = Math.round((day - today) / 86400000);
+    const time = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: d.getMinutes() ? '2-digit' : undefined });
+    const name = diff === 0 ? 'Today' : diff === 1 ? 'Tomorrow' : diff > 1 && diff < 7 ? d.toLocaleDateString(undefined, { weekday: 'short' }) : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    return `${name}, ${time}`;
+  }
 
   async function canvas(path) {
     const res = await fetch(location.origin + path, { credentials: 'include', headers: { Accept: 'application/json' } });
@@ -31,67 +43,152 @@
     return JSON.parse((await res.text()).replace(/^while\(1\);/, ''));
   }
 
-  // ── The panel ─────────────────────────────────────────────────────────────
+  // Soma's font, from the extension (Canvas doesn't load it). Fonts added to
+  // the document are usable inside the panel's shadow root.
+  try {
+    const url = asset('fonts/dm-sans.woff2');
+    if (url) {
+      const face = new FontFace('Soma DM Sans', `url(${url}) format('woff2')`, { weight: '400 700' });
+      document.fonts.add(face);
+      face.load().catch(() => {});
+    }
+  } catch { /* system font instead */ }
+
+  // ── The card ──────────────────────────────────────────────────────────────
+  // Fixed icons only; never built from page or Soma data.
+  const ICON = {
+    play: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m10 8 6 4-6 4z" fill="currentColor"/></svg>',
+    cal: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M12 14v4M10 16h4"/></svg>',
+    check: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
+    chevron: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
+  };
+
   const host = document.createElement('div');
   host.id = 'soma-panel';
   const root = host.attachShadow({ mode: 'open' });
   root.innerHTML = `
     <style>
-      :host { all: initial; }
-      .card { position: fixed; right: 16px; bottom: 16px; z-index: 2147483000; width: 280px; box-sizing: border-box;
-        font: 13px/1.4 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif; color: #1f2328;
-        background: #fff; border: 1px solid #d8dbe0; border-radius: 10px; box-shadow: 0 4px 16px rgba(0,0,0,.12); padding: 12px; }
-      .head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
-      .brand { font-weight: 600; font-size: 12px; letter-spacing: .02em; color: #3b47c4; }
-      .x { border: 0; background: none; color: #59606b; cursor: pointer; font-size: 16px; line-height: 1; padding: 2px 4px; border-radius: 4px; }
-      .x:hover { background: #f1f2f4; }
-      .est { font-size: 15px; font-weight: 600; margin: 0; }
-      .basis, .note { color: #59606b; margin: 2px 0 0; font-size: 12px; }
-      .row { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; align-items: center; }
-      button.b, a.b { font: inherit; font-weight: 500; border-radius: 6px; padding: 6px 10px; cursor: pointer; text-decoration: none;
-        border: 1px solid #d8dbe0; background: #fff; color: #1f2328; }
-      button.b:hover, a.b:hover { background: #f6f7f8; }
-      .primary { background: #3b47c4 !important; border-color: #3b47c4 !important; color: #fff !important; }
-      .primary:hover { background: #323ca8 !important; }
-      button:disabled { opacity: .6; cursor: default; }
-      button:focus-visible, a:focus-visible, select:focus-visible { outline: 2px solid #3b47c4; outline-offset: 2px; }
-      .timer { font-variant-numeric: tabular-nums; font-weight: 600; font-size: 15px; }
-      .done { color: #1a7f37; font-weight: 500; }
-      select { font: inherit; padding: 5px; border-radius: 6px; border: 1px solid #d8dbe0; max-width: 100%; }
-      .pill { position: fixed; right: 16px; bottom: 16px; z-index: 2147483000; font: 600 12px 'DM Sans', system-ui, sans-serif;
-        background: #3b47c4; color: #fff; border: 0; border-radius: 999px; padding: 8px 12px; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
+      :host { all: initial; display: block; margin: 16px 0 20px; }
+      :host(.floating) { position: fixed; right: 16px; bottom: 16px; z-index: 2147483000; width: 340px; margin: 0; }
+      .card {
+        --bg: oklch(99% .003 265); --bg2: oklch(97.5% .004 265); --bg3: oklch(93% .005 265); --border: oklch(91% .006 265);
+        --t1: oklch(22% .008 265); --t2: oklch(43% .008 265); --t3: oklch(50% .006 265);
+        --accent: oklch(55% .22 266); --accent-hover: oklch(50% .22 266); --on-accent: #fff; --success: oklch(50% .16 145);
+        font: 14px/1.45 'Soma DM Sans', 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif; color: var(--t1);
+        background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; box-sizing: border-box;
+        max-width: 720px;
+      }
+      :host(.floating) .card { box-shadow: 0 8px 28px oklch(15% .01 265 / .16); }
+      .card.dark {
+        --bg: oklch(27% .008 265); --bg2: oklch(23% .008 265); --bg3: oklch(33% .01 265); --border: oklch(38% .011 265);
+        --t1: oklch(95% .004 265); --t2: oklch(78% .008 265); --t3: oklch(68% .008 265);
+        --accent: oklch(68% .16 266); --accent-hover: oklch(73% .16 266); --on-accent: oklch(18% .01 265); --success: oklch(72% .15 145);
+      }
+      * { box-sizing: border-box; }
+      .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+      .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 17px; letter-spacing: -.6px; }
+      .brand img { width: 18px; height: 18px; border-radius: 4px; }
+      .tag { color: var(--t3); font-size: 12.5px; display: flex; align-items: center; gap: 6px; }
+      .icon-btn { border: 0; background: none; color: var(--t3); padding: 4px; border-radius: 6px; cursor: pointer; display: grid; place-items: center; }
+      .icon-btn:hover { background: var(--bg3); color: var(--t1); }
+      .collapsed .icon-btn svg { transform: rotate(-90deg); }
+      .collapsed .body { display: none; }
+      .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 14px; }
+      .k { color: var(--t3); font-size: 12.5px; }
+      .v { font-size: 26px; font-weight: 600; letter-spacing: -.5px; line-height: 1.2; margin-top: 2px; font-variant-numeric: tabular-nums; }
+      .v.small { font-size: 18px; letter-spacing: -.2px; margin-top: 7px; }
+      .v.muted { color: var(--t3); font-weight: 500; }
+      .basis { color: var(--t2); font-size: 13px; margin: 10px 0 0; }
+      .focus { margin-top: 14px; background: var(--bg2); border: 1px solid var(--border); border-radius: 10px; padding: 16px; text-align: center; }
+      .clock { font-size: 34px; font-weight: 600; letter-spacing: -.5px; font-variant-numeric: tabular-nums; line-height: 1.1; }
+      .clock.idle { color: var(--t3); }
+      .sub { color: var(--t2); font-size: 13px; margin: 6px 0 12px; }
+      .row { display: flex; gap: 8px; }
+      .row > * { flex: 1; }
+      button.b, a.b { font: inherit; font-weight: 500; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+        border-radius: 8px; padding: 10px 14px; cursor: pointer; text-decoration: none; border: 1px solid var(--border); background: var(--bg); color: var(--t1); width: 100%; }
+      button.b:hover, a.b:hover { background: var(--bg3); }
+      .primary { background: var(--accent) !important; border-color: var(--accent) !important; color: var(--on-accent) !important; }
+      .primary:hover { background: var(--accent-hover) !important; }
+      .link { margin-top: 12px; display: flex; justify-content: center; align-items: center; gap: 4px; }
+      button.text, a.text { font: inherit; font-size: 13.5px; font-weight: 500; border: 0; background: none; color: var(--t2); cursor: pointer; display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; text-decoration: none; }
+      button.text:hover, a.text:hover { background: var(--bg3); color: var(--t1); }
+      .done { color: var(--success); display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 500; }
+      .msg { color: var(--t2); font-size: 12.5px; margin: 8px 0 0; text-align: center; }
+      .msg:empty { display: none; }
+      select { font: inherit; font-size: 13px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--t1); margin: 0 0 12px; width: 100%; }
+      button:disabled { opacity: .55; cursor: default; }
+      button:focus-visible, a:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
       [hidden] { display: none !important; }
+      @media (prefers-reduced-motion: no-preference) { .icon-btn svg { transition: transform .15s; } }
     </style>
     <section class="card" aria-label="Soma">
-      <div class="head"><span class="brand">Soma</span><button class="x" id="hide" aria-label="Hide Soma panel" title="Hide">×</button></div>
-      <p class="est" id="est">Estimating…</p>
-      <p class="basis" id="basis"></p>
-      <p class="note" id="logged" hidden></p>
-      <div class="row" id="pickRow" hidden><label class="note" for="pick">Course</label><select id="pick"></select></div>
-      <div class="row" id="actions"></div>
-      <div class="row" id="timerRow" hidden><span class="timer" id="clock" aria-label="Focus time"></span><span class="note" id="timerFor"></span></div>
-      <div class="row" id="timerActions" hidden></div>
-      <p class="note" id="msg" role="status" aria-live="polite"></p>
-    </section>
-    <button class="pill" id="show" hidden aria-label="Show Soma panel">Soma</button>`;
+      <div class="head">
+        <span class="brand"><img alt="" id="logo">soma</span>
+        <span class="tag"><span id="tag">Study planner</span><button class="icon-btn" id="fold" aria-expanded="true" aria-label="Collapse Soma">${ICON.chevron}</button></span>
+      </div>
+      <div class="body">
+        <div class="stats">
+          <div><div class="k">Estimated time</div><div class="v" id="est">…</div></div>
+          <div><div class="k">Next sitting</div><div class="v small" id="next">…</div></div>
+        </div>
+        <p class="basis" id="basis"></p>
+        <div class="focus" id="focus">
+          <div class="clock idle" id="clock" aria-label="Focus time">0:00</div>
+          <p class="sub" id="focusSub">Focus session</p>
+          <select id="pick" aria-label="Soma course for this focus session" hidden></select>
+          <div class="row" id="focusActions"></div>
+        </div>
+        <div class="link" id="plan"></div>
+        <p class="msg" id="msg" role="status" aria-live="polite"></p>
+      </div>
+    </section>`;
   const $ = id => root.getElementById(id);
-  document.documentElement.appendChild(host);
+  const logo = asset('icons/icon-32.png');
+  if (logo) $('logo').src = logo; else $('logo').hidden = true;
 
-  $('hide').addEventListener('click', () => { $('show').hidden = false; root.querySelector('.card').hidden = true; });
-  $('show').addEventListener('click', () => { $('show').hidden = true; root.querySelector('.card').hidden = false; });
+  /** Under the title and due date; floating bottom-right if this Canvas lays the page out differently. */
+  function place() {
+    const anchor = document.querySelector('#assignment_show .student-assignment-overview')
+      || document.querySelector('#assignment_show .assignment-title');
+    if (anchor) anchor.insertAdjacentElement('afterend', host);
+    else if (document.querySelector('#assignment_show')) document.querySelector('#assignment_show').prepend(host);
+    else { host.classList.add('floating'); document.documentElement.appendChild(host); }
+  }
 
-  const button = (text, onClick, primary = false) => {
+  /** Dark if the page around it is dark (Canvas's dark themes, Dark Reader). */
+  function theme() {
+    const rgb = (getComputedStyle(document.body).backgroundColor.match(/[\d.]+/g) || []).map(Number);
+    const dark = rgb.length >= 3 && (rgb[3] === undefined || rgb[3] > 0) && (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) < 110;
+    root.querySelector('.card').classList.toggle('dark', dark);
+  }
+
+  const fold = collapsed => {
+    root.querySelector('.card').classList.toggle('collapsed', collapsed);
+    $('fold').setAttribute('aria-expanded', String(!collapsed));
+    $('fold').setAttribute('aria-label', collapsed ? 'Expand Soma' : 'Collapse Soma');
+  };
+  $('fold').addEventListener('click', () => {
+    const collapsed = !root.querySelector('.card').classList.contains('collapsed');
+    fold(collapsed);
+    try { chrome.storage.local.set({ panelCollapsed: collapsed }); } catch { /* reloaded */ }
+  });
+
+  const text = t => { const s = document.createElement('span'); s.textContent = t; return s; };
+  const withIcon = (icon, t) => {
+    const f = document.createDocumentFragment();
+    if (icon) { const i = document.createElement('span'); i.innerHTML = icon; i.style.display = 'contents'; f.append(i); }
+    f.append(text(t));
+    return f;
+  };
+  const btn = (icon, t, onClick, cls = 'b') => {
     const b = document.createElement('button');
-    b.className = `b${primary ? ' primary' : ''}`; b.type = 'button'; b.textContent = text;
+    b.className = cls; b.type = 'button'; b.append(withIcon(icon, t));
     b.addEventListener('click', onClick);
     return b;
   };
-  const link = (text, href, primary = false) => {
-    const a = document.createElement('a');
-    a.className = `b${primary ? ' primary' : ''}`; a.textContent = text; a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer';
-    return a;
-  };
-  const say = text => { $('msg').textContent = text; };
+  const linkTo = (icon, t, href, cls) => { const a = document.createElement('a'); a.className = cls; a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.append(withIcon(icon, t)); return a; };
+  const say = t => { $('msg').textContent = t; };
 
   // ── State ─────────────────────────────────────────────────────────────────
   let assignment = null, course = null, info = null, timer = null, timerAt = 0;
@@ -101,53 +198,60 @@
   const taskText = () => (info && info.todo && info.todo.text) || (assignment && assignment.name) || '';
 
   function renderSignedOut() {
-    const mins = roughGuess(assignment ? assignment.name : '');
-    $('est').textContent = `About ${label(mins)}`;
+    info = null;
+    $('tag').textContent = 'Study planner';
+    $('est').textContent = label(roughGuess(assignment ? assignment.name : ''));
+    $('next').textContent = 'Connect to plan';
+    $('next').classList.add('muted');
     $('basis').textContent = 'A rough guess. Connect Soma and it learns from how long your own work takes.';
-    $('logged').hidden = true; $('pickRow').hidden = true; $('timerRow').hidden = true; $('timerActions').hidden = true;
-    $('actions').replaceChildren(link('Connect Soma', CONNECT_URL, true));
-    say('Add this to your plan and time it from here.');
+    $('clock').textContent = '0:00'; $('clock').classList.add('idle');
+    $('focusSub').textContent = 'Plan and time this in Soma without leaving Canvas';
+    $('pick').hidden = true;
+    $('focusActions').replaceChildren(linkTo('', 'Connect Soma', CONNECT_URL, 'b primary'));
+    $('plan').replaceChildren();
+    say('');
   }
 
   function renderInfo() {
-    $('est').textContent = `About ${label(info.estimate.minutes)}`;
-    $('basis').textContent = info.estimate.basis.charAt(0).toUpperCase() + info.estimate.basis.slice(1) + '.';
-    $('logged').hidden = !info.logged;
-    $('logged').textContent = info.logged ? `${label(info.logged)} focused on it so far.` : '';
+    $('tag').textContent = info.subject ? info.subject.name : 'Study planner';
+    $('est').textContent = label(info.estimate.minutes);
+    $('basis').textContent = info.estimate.basis.charAt(0).toUpperCase() + info.estimate.basis.slice(1) + (info.logged ? `. ${label(info.logged)} focused so far.` : '.');
+    $('next').classList.toggle('muted', !info.nextAt);
+    $('next').textContent = info.nextAt ? whenLabel(info.nextAt) : info.todo ? (info.todo.done ? 'Done' : 'Planned when Soma opens') : 'Not planned yet';
     // No Soma course for this Canvas course yet: let the student pick one.
-    const needPick = !info.subject && info.subjects.length > 0;
-    $('pickRow').hidden = !needPick;
-    if (needPick && !$('pick').options.length) {
+    if (!info.subject && info.subjects.length && !$('pick').options.length) {
       for (const s of info.subjects) { const o = document.createElement('option'); o.value = s.id; o.textContent = s.name; $('pick').appendChild(o); }
     }
-    const actions = [];
     if (info.todo) {
       const done = document.createElement('span');
-      done.className = 'done'; done.textContent = info.todo.done ? '✓ Done in Soma' : '✓ In your Soma plan';
-      actions.push(done, link('Open Soma', `${SOMA}/dashboard`));
+      done.className = 'done'; done.append(withIcon(ICON.check, info.todo.done ? 'Done in Soma' : 'In your Soma schedule'));
+      $('plan').replaceChildren(done, linkTo('', 'Open Soma', `${SOMA}/dashboard`, 'text'));
     } else {
-      actions.push(button('Add to Soma', add, true));
+      $('plan').replaceChildren(btn(ICON.cal, 'Add to Soma schedule', add, 'text'));
     }
-    $('actions').replaceChildren(...actions);
     renderTimer();
   }
 
   function renderTimer() {
+    if (!info) return;
     const mine = timer && timer.task === taskText();
-    $('timerRow').hidden = !timer;
-    $('timerActions').hidden = false;
     if (!timer) {
-      const canStart = !!subjectId();
-      $('timerActions').replaceChildren(button('Start focus', () => void timerDo('start'), !!(info && info.todo)));
-      if (!canStart) $('timerActions').firstChild.disabled = true;
-      if (!canStart) say('Add a course in Soma to time this.');
+      $('clock').textContent = '0:00'; $('clock').classList.add('idle');
+      $('focusSub').textContent = 'Focus session · syncs with Soma';
+      $('pick').hidden = !!(info.subject || !info.subjects.length);
+      const start = btn(ICON.play, 'Start focusing', () => void timerDo('start'), 'b primary');
+      start.disabled = !subjectId();
+      $('focusActions').replaceChildren(start);
+      if (!subjectId()) say('Add a course in Soma to time this.');
       return;
     }
+    $('pick').hidden = true;
+    $('clock').classList.remove('idle');
     tick();
-    $('timerFor').textContent = mine ? (timer.paused ? 'Paused' : 'Focusing') : `On: ${timer.task || timer.subject || 'another task'}`;
-    $('timerActions').replaceChildren(
-      ...(mine ? [timer.paused ? button('Resume', () => void timerDo('resume'), true) : button('Pause', () => void timerDo('pause'))] : []),
-      button('Stop and save', () => void timerDo('stop')),
+    $('focusSub').textContent = mine ? (timer.paused ? 'Paused' : 'Focusing · syncs with Soma') : `Running on ${timer.task || timer.subject || 'another task'}`;
+    $('focusActions').replaceChildren(
+      ...(mine ? [timer.paused ? btn(ICON.play, 'Resume', () => void timerDo('resume'), 'b primary') : btn('', 'Pause', () => void timerDo('pause'))] : []),
+      btn('', 'Stop and save', () => void timerDo('stop')),
     );
   }
 
@@ -206,8 +310,11 @@
   (async () => {
     try {
       [assignment, course] = await Promise.all([canvas(`/api/v1/courses/${courseId}/assignments/${assignmentId}`), canvas(`/api/v1/courses/${courseId}`).catch(() => null)]);
-    } catch { host.remove(); return; }
-    if (!assignment || !assignment.name) { host.remove(); return; }
+    } catch { return; }
+    if (!assignment || !assignment.name) return;
+    place();
+    theme();
+    try { const { panelCollapsed } = await chrome.storage.local.get('panelCollapsed'); fold(!!panelCollapsed); } catch { /* reloaded */ }
     await load();
     setInterval(tick, 1000);
     setInterval(() => void poll(), 5000);
