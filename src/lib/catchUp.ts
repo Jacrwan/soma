@@ -6,7 +6,7 @@ import { clockOf, rangeOf } from './clockRange';
 import { estimate, isSittingOf, kindOf } from './planIt';
 import { sectionsIn } from './weekGuide';
 import { deadlineOf } from './taskDetails';
-import { pinKey } from './pinnedBlocks';
+import { heldOn } from './pinnedBlocks';
 import { comesBefore, priorityOf, UNDATED } from './workOrder';
 import { placeInSeries, reorderSeries } from './series';
 
@@ -219,7 +219,7 @@ export function buildCatchUp(input: CatchUpInput): CatchUpPlan {
       block: b,
       prio: t ? priorityOf({ ...t, dueDate: due }, { day: b.day }) : UNDATED + b.day,
       last: Math.min(HORIZON - 1, dueD !== undefined ? Math.max(b.day, dueD) : HORIZON - 1),
-      pinned: pins.has(pinKey(b.todoId, localDay(origin, b.day), b.time.split('–')[0])) && !movePinned.has(String(b.id)),
+      pinned: heldOn(pins, b.todoId, localDay(origin, b.day), b.time.split('–')[0]) && !movePinned.has(String(b.id)),
     });
   }
   const moves = new Map<string | number, CatchUpMove>();

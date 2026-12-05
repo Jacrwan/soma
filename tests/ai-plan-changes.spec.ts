@@ -522,8 +522,8 @@ test('the AI leaves a block the student placed when rearranging, and moves it wh
     db.todo_sessions.push({ id: 's-cs3', user_id: account.id, todo_id: 't-cs3', date: TOMORROW, start_time: at(1, '20:00'), end_time: at(1, '21:00') });
   });
   await ask(page, 'rearrange my evening tomorrow');
-  await expect(page.getByRole('log')).toContainText('Hog project review stays at');
-  await expect(page.getByRole('log')).toContainText('you put it there');
+  // Said plainly since 2026-12-05 (owner): it's pinned, so it can't move.
+  await expect(page.getByRole('log')).toContainText("Hog project review is pinned at 5:30 PM–7:30 PM, so I can't move it");
   await expect(page.getByRole('button', { name: /Accept all \(1\)/ })).toBeVisible();
   await ask(page, 'move hog and flashcards to earlier tomorrow');
   await expect(page.getByRole('button', { name: /Accept all \(2\)/ })).toBeVisible();
