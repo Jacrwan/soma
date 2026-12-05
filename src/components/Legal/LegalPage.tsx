@@ -15,7 +15,7 @@ export type LegalType =
 
 // Per page, so an edit to one policy doesn't restamp the others. The static
 // /privacy.html and /terms.html carry the same dates.
-const UPDATED: Partial<Record<LegalType, string>> = { privacy: 'November 15, 2026', 'data-deletion': 'November 15, 2026', ai: 'November 15, 2026', terms: 'November 15, 2026' };
+const UPDATED: Partial<Record<LegalType, string>> = { privacy: 'December 5, 2026', 'data-deletion': 'December 5, 2026', ai: 'November 15, 2026', terms: 'November 15, 2026' };
 const UPDATED_DEFAULT = 'September 24, 2026';
 
 function Privacy() {
@@ -119,6 +119,13 @@ function Privacy() {
             It records the page's path (never the rest of the address), the referring site, and your
             browser, operating system, device type, and country. It sets no cookies and does not
             identify you or link visits to your account.
+          </li>
+          <li>
+            <strong>How you found Soma</strong> — when you create an account, Soma saves the tag of
+            the link that brought you (such as <code>?ref=</code> or <code>utm_source</code>), the
+            name of the site you came from (not the full address), the first page you opened, and
+            when. It is kept with your account so we can see which channels bring students, and is
+            deleted with it.
           </li>
           <li>
             <strong>Payment data</strong> — handled by Stripe. Starting a free trial requires a
@@ -884,6 +891,7 @@ function DataDeletion() {
           <li>Canvas details synced by the Soma for Canvas extension</li>
           <li>App settings and preferences stored on our servers</li>
           <li>Your invite link, the friends who joined with it, free weeks earned, and messages you sent the developer</li>
+          <li>How you found Soma (the link tag and referring site recorded at sign-up)</li>
         </ul>
         <p>
           If you have an active subscription or free trial, it is cancelled first, so you are not

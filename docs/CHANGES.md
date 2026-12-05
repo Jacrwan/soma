@@ -9,6 +9,17 @@ still needed.
 
 ---
 
+## 2026-12-05 — See which channel sign-ups come from (branch claude/project-thread-lj4rkg)
+
+- Why: the owner shares links like somastudy.app/?ref=reddit and ?ref=ig and wants sign-ups and activation broken down by channel.
+- The first visit on a browser keeps its `?ref=`, `utm_source` / `utm_medium` / `utm_campaign` (lowercase `a-z0-9._-`, max 64, else dropped), the referring site's host (never the full address; its own pages, Google sign-in, Supabase and Stripe ignored) and the landing path, for 30 days (`src/lib/signupSource.ts`, localStorage `soma_signup_source`). A tagged visit replaces an untagged one; a tagged one is never replaced (first touch).
+- On sign-in, an account under 7 days old saves it once to its own `signup_attribution` row (RLS: insert/read own, no update, so the first write stands). After any sign-in the browser copy becomes `{"done":true}` and that browser stops capturing (later visits aren't new sign-ups). Before the migration runs (PGRST205) it stays for the next sign-in. Hooked beside the invite claim in `App.tsx`.
+- `?ref=` still carries invite codes too (`referrals.ts`): both read it. A 6–16 character tag like `reddit` is also tried as an invite code and answered "unknown", which is harmless. signup_sources.sql counts invite sign-ups as `invite` from the referrals table.
+- Not caught: a sign-up finished on another browser or device than the landing visit (e.g. confirmation email opened on a phone) shows as "before tracking".
+- Privacy policy (How you found Soma, in-app and public/privacy.html) and Data Deletion list updated; `signup_attribution` added to `USER_TABLES` (it also cascades from auth.users).
+- Guard: tests/signup-source.spec.ts (the three in-app tests fail without the `App.tsx` hook).
+- Setup: run signup_attribution_migration.sql in the Supabase SQL editor. Read the breakdown with signup_sources.sql (read-only).
+
 ## 2026-12-05 — One dashboard chat per day on the AI page (branch claude/project-thread-ce5clo)
 
 - Asked: every dashboard page load that got a message made its own chat on the AI page, so the list filled up. Now the dashboard saves into one chat per day (`dashboard-<user>-<date>`, `dashboardChatMemory.ts`); each page load adds its messages to it (`mirrorToChatSession` reads the saved chat and keeps what earlier page loads or the AI tab added). The conversation note (`_notes.ts`) follows the same id, so it is one per day too.

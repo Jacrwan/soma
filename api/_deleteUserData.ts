@@ -30,6 +30,7 @@ export const USER_TABLES = [
   'subscriptions',
   'referral_codes',
   'referral_rewards',
+  'signup_attribution',
   // referrals and support_messages cascade from auth.users (other key names).
   // Older tables that may no longer exist; a missing table is just logged.
   'schedule_blocks',
