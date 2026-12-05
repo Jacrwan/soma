@@ -172,7 +172,7 @@ async function init() {
   const { settings = {} } = await chrome.storage.local.get('settings');
   $('grades').checked = settings.grades !== false;
   $('background').checked = settings.background !== false;
-  for (const id of ['changes', 'reminders', 'badge', 'card']) {
+  for (const id of ['changes', 'reminders', 'badge', 'card', 'chips']) {
     $(id).checked = settings[id] !== false;
     $(id).onchange = async e => {
       const { settings: current = {} } = await chrome.storage.local.get('settings');

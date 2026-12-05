@@ -322,20 +322,6 @@ export function clearLocalSnapshots() {
   try { localStorage.removeItem(LOCAL_KEY); } catch { /* nothing to clear */ }
 }
 
-/**
- * The Canvas assignment group ("Essays", "Problem Sets") of a task, by its
- * title, from this browser's synced Canvas sites. Plan it's estimate compares
- * work in the same group first.
- */
-export function groupOfTitle(all = getLocalSnapshots()): (title: string) => string | undefined {
-  const byName = new Map<string, string>();
-  for (const s of canvasSnapshots(all)) for (const a of s.assignments) {
-    const g = s.groups.find(x => x.id === a.groupId);
-    if (g?.name) byName.set(a.name.trim().toLowerCase(), g.name);
-  }
-  return title => byName.get(title.replace(/ · \d+ of \d+$/, '').trim().toLowerCase());
-}
-
 // ── Merging into the feed's assignments ─────────────────────────────────────
 
 /** Handed in, graded or excused: the work is done whatever the plan says. */

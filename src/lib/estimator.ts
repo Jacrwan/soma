@@ -14,7 +14,7 @@
  *   estimateAssignment  target + observations → AssignmentEstimate (pure numbers)
  *   formatRange / estimateLine  AssignmentEstimate → what the student reads
  *
- * Method (METHOD_VERSION 'range-v1'):
+ * Method (METHOD_VERSION 'range-v2'; v2 = Canvas groups by id, not title):
  * 1. Sessions shorter than 5 minutes, or with no valid length, are left out.
  *    Each remaining session belongs to exactly one task: its saved todo_id,
  *    else its Canvas site + assignment id, else (sessions from before
@@ -22,7 +22,8 @@
  *    session that fits no task, or more than one, is left out. Sessions add
  *    up per task: three 30-minute sittings are one 90-minute observation.
  * 2. Only tasks marked done count: unfinished work isn't a finished length.
- * 3. Which past work: the same course and Canvas assignment group, else the
+ * 3. Which past work: the same course and Canvas assignment group (by the
+ *    group's id on its own Canvas site, never its name or a title), else the
  *    same kind of work (homework, essay, lab…) in the course, else that kind
  *    in any course. Each level needs 3 finished tasks after outliers go.
  *    Below that: the typical range for the kind, else a general range.
@@ -41,7 +42,7 @@
  *    the next 5 minutes (the scheduler's step), inside the range.
  */
 
-export const METHOD_VERSION = 'range-v1';
+export const METHOD_VERSION = 'range-v2';
 
 /** Every tunable number, in one place. */
 export const ESTIMATOR_CONFIG = {
@@ -121,7 +122,9 @@ export type Observation = {
   subjectId: string | null;
   title: string;
   kind?: string;
+  /** Its Canvas assignment group's name (for explanations) and identity (site|course|group id). */
   group?: string;
+  groupKey?: string;
   minutes: number;
   sessions: number;
   /** When its last session ended, ms since 1970 (UTC). Newer = more weight. */
@@ -135,8 +138,9 @@ export type EstimateTarget = {
   title: string;
   subjectId?: string | null;
   subjectName?: string;
-  /** Its Canvas assignment group ("Problem Sets"), when known. */
+  /** Its Canvas assignment group: name ("Problem Sets") and identity (site|course|group id). */
   group?: string;
+  groupKey?: string;
 };
 
 export type EstimateSource = 'course-group' | 'course-type' | 'type' | 'typical' | 'generic';
@@ -174,11 +178,12 @@ function endOf(s: SessionRow): number {
 
 /**
  * One observation per task that has finished, from its sessions. Raw rows
- * are not changed. `groupOf` names a title's Canvas assignment group.
+ * are not changed. `groupOf` gives a task's Canvas assignment group (see
+ * canvasDirectory); without one, the task has no group (never guessed).
  */
 export function normalizeHistory(
   sessions: SessionRow[], tasks: TaskRow[],
-  groupOf?: (title: string) => string | undefined,
+  groupOf?: (task: TaskRow) => CanvasGroup | undefined,
   config: EstimatorConfig = ESTIMATOR_CONFIG,
 ): Observation[] {
   const byId = new Map(tasks.map(t => [t.id, t]));
@@ -228,11 +233,11 @@ export function normalizeHistory(
   for (const { task, minutes, sessions: n, lastAt } of sums.values()) {
     if (task.status !== 'done') continue;
     const title = baseTitle(task.text);
-    const group = groupOf?.(title);
+    const group = groupOf?.(task);
     out.push({
       taskId: task.id, subjectId: task.subjectId ?? null, title,
-      kind: kindOf(title) ?? (group ? kindOf(group) : undefined),
-      ...(group ? { group } : {}),
+      kind: kindOf(title) ?? (group ? kindOf(group.name) : undefined),
+      ...(group ? { group: group.name, groupKey: group.key } : {}),
       minutes, sessions: n, lastAt,
     });
   }
@@ -335,13 +340,13 @@ function explain(source: EstimateSource, n: number, target: EstimateTarget, kind
  * output (or any observations). Deterministic: no clock, no randomness.
  */
 export function estimateAssignment(target: EstimateTarget, history: Observation[], config: EstimatorConfig = ESTIMATOR_CONFIG): AssignmentEstimate {
-  const group = target.group || undefined;
-  const kind = kindOf(target.title) ?? (group ? kindOf(group) : undefined);
+  const group = target.groupKey ? target.group || undefined : undefined;
+  const kind = kindOf(target.title) ?? (target.group ? kindOf(target.group) : undefined);
   const pool = history.filter(o => o.taskId !== target.taskId && Number.isFinite(o.minutes) && o.minutes > 0);
   const inCourse = target.subjectId ? pool.filter(o => o.subjectId === target.subjectId) : [];
 
   const levels: [EstimateSource, Observation[]][] = [];
-  if (group && target.subjectId) levels.push(['course-group', inCourse.filter(o => o.group === group)]);
+  if (group && target.subjectId) levels.push(['course-group', inCourse.filter(o => o.groupKey === target.groupKey)]);
   if (kind) {
     if (target.subjectId) levels.push(['course-type', inCourse.filter(o => o.kind === kind)]);
     levels.push(['type', pool.filter(o => o.kind === kind)]);
@@ -374,6 +379,130 @@ export function estimateAssignment(target: EstimateTarget, history: Observation[
 /** Several targets against one history (Stage 2's Canvas lists). Same answers as one at a time. */
 export const estimateMany = (targets: EstimateTarget[], history: Observation[], config: EstimatorConfig = ESTIMATOR_CONFIG) =>
   targets.map(t => estimateAssignment(t, history, config));
+
+// ── Canonical Canvas assignment metadata (Stage 2) ──────────────────────────
+
+/** A Canvas assignment group, by identity (site|course|group id) and name. */
+export type CanvasGroup = { key: string; name: string };
+export const groupKeyOf = (host: string, courseId: number, groupId: number) => `${host.toLowerCase()}|${courseId}|${groupId}`;
+
+/**
+ * One Canvas assignment, as every estimate path sees it: the card, the
+ * Canvas-wide chips, the extension's scheduler and the app. Identity is
+ * site + course + assignment id (ids repeat across schools' sites); names
+ * are for display only. Fields Canvas didn't give stay undefined.
+ */
+export type AssignmentMeta = {
+  host: string;
+  courseId: number;
+  assignmentId: number;
+  title: string;
+  courseName?: string;
+  groupId?: number;
+  groupName?: string;
+  dueAt?: string | null;
+  /** Late work still accepted until this moment (Canvas lock_at). */
+  lockAt?: string | null;
+  published?: boolean;
+  /** From the student's own submission. Missing = not known, never "done". */
+  submission?: { state?: string; submittedAt?: string | null; excused?: boolean; missing?: boolean; redo?: boolean };
+  /** How it's handed in ("online_upload", "on_paper", "none"…). */
+  submissionTypes?: string[];
+  /** Soma's side, when the student added it. */
+  todoId?: string;
+  todoDone?: boolean;
+  /** A length the student set in Soma: shown as theirs, never replaced by an estimate. */
+  overrideMinutes?: number;
+};
+
+/** Stable identity: "host|course|assignment". */
+export const assignmentKey = (m: Pick<AssignmentMeta, 'host' | 'courseId' | 'assignmentId'>) => `${m.host.toLowerCase()}|${m.courseId}|${m.assignmentId}`;
+
+/** The estimator's target for an assignment, in a Soma course (subject) if known. */
+export function targetOf(m: AssignmentMeta, subject?: { id: string; name: string } | null): EstimateTarget {
+  return {
+    taskId: m.todoId ?? null, title: m.title,
+    subjectId: subject?.id ?? null, subjectName: subject?.name ?? '',
+    ...(m.groupName ? { group: m.groupName } : {}),
+    ...(m.groupId ? { groupKey: groupKeyOf(m.host, m.courseId, m.groupId) } : {}),
+  };
+}
+
+/** The Canvas data synced into Soma (canvas.js snapshots: one per site). */
+export type CanvasSnapshotLike = {
+  kind?: string; host: string;
+  groups?: { id: number; courseId: number; name: string }[];
+  assignments?: { id: number; courseId: number; name?: string; groupId: number | null }[];
+};
+
+/**
+ * Which Canvas group a task's assignment is in, from the synced snapshots.
+ * A task's site is its own (canvasHost); without one, the assignment id must
+ * be on exactly one site (as canvasOriginOf). Tasks with no assignment get
+ * no group: a title never decides it.
+ */
+export function canvasDirectory(snapshots: CanvasSnapshotLike[]) {
+  const byId = new Map<number, { host: string; courseId: number; groupId: number | null }[]>();
+  const names = new Map<string, string>();
+  for (const s of snapshots) {
+    if (s.kind && s.kind !== 'canvas') continue;
+    const host = s.host.toLowerCase();
+    for (const g of s.groups ?? []) names.set(groupKeyOf(host, g.courseId, g.id), g.name ?? '');
+    for (const a of s.assignments ?? []) byId.set(a.id, [...(byId.get(a.id) ?? []), { host, courseId: a.courseId, groupId: a.groupId }]);
+  }
+  const groupOf = (host: string | null | undefined, assignmentId: number | null | undefined): CanvasGroup | undefined => {
+    if (!assignmentId) return undefined;
+    const hits = (byId.get(assignmentId) ?? []).filter(h => !host || h.host === host.toLowerCase());
+    if (hits.length !== 1 || !hits[0].groupId) return undefined;
+    const key = groupKeyOf(hits[0].host, hits[0].courseId, hits[0].groupId);
+    return { key, name: names.get(key) ?? '' };
+  };
+  return { groupOf, groupOfTask: (t: TaskRow) => groupOf(t.canvasHost, t.assignmentId) };
+}
+
+/**
+ * Whether an assignment is still work to do (one rule for every Canvas
+ * surface and the totals). Not: excused; handed in or graded (unless Canvas
+ * asked for a redo); done in Soma; unpublished; closed (its lock date
+ * passed, so Canvas no longer takes it); or handed in offline and past due.
+ * Overdue but still open counts.
+ * Unknown submission state counts as not done.
+ */
+export function isOutstanding(m: AssignmentMeta, now: number): boolean {
+  if (m.published === false) return false;
+  if (m.todoDone) return false;
+  const s = m.submission ?? {};
+  if (s.excused) return false;
+  const handedIn = !!s.submittedAt || s.state === 'submitted' || s.state === 'graded' || s.state === 'pending_review';
+  if (handedIn && !s.redo) return false;
+  if (m.lockAt && Date.parse(m.lockAt) < now) return false;
+  // Handed in on paper or not at all: Canvas never shows it handed in, so once
+  // it's past due there's nothing left to tell; it isn't counted as work ahead.
+  const offline = !!m.submissionTypes?.length && m.submissionTypes.every(t => OFFLINE.has(t));
+  if (offline && m.dueAt && Date.parse(m.dueAt) < now) return false;
+  return true;
+}
+const OFFLINE = new Set(['none', 'on_paper', 'not_graded']);
+
+/** One assignment's range, as totals need it. */
+export type RangeItem = { key: string; lowerMinutes: number; upperMinutes: number; dueAt?: string | null; outstanding: boolean };
+
+/**
+ * Estimated work for a set of assignments: lower bounds added, upper bounds
+ * added. Each assignment once; only outstanding ones with a due date (and
+ * `within` it, if given). Assignment workload, not study time.
+ */
+export function workloadTotal(items: RangeItem[], within?: (dueAt: string) => boolean): { lowerMinutes: number; upperMinutes: number; count: number } {
+  const seen = new Set<string>();
+  let lower = 0, upper = 0, count = 0;
+  for (const i of items) {
+    if (seen.has(i.key) || !i.outstanding || !i.dueAt || (within && !within(i.dueAt))) continue;
+    if (!Number.isFinite(i.lowerMinutes) || !Number.isFinite(i.upperMinutes)) continue;
+    seen.add(i.key);
+    lower += i.lowerMinutes; upper += i.upperMinutes; count++;
+  }
+  return { lowerMinutes: lower, upperMinutes: upper, count };
+}
 
 // ── Presentation (formatting only: never works out a length) ───────────────
 

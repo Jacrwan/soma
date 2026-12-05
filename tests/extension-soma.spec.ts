@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { subjectForCourse as appSubjectForCourse } from '../src/lib/canvasDeepSync';
 import { METHOD_VERSION, estimateAssignment, formatRange, normalizeHistory } from '../src/lib/estimator';
+import { estimateFor } from '../src/lib/estimates';
 import { createExtensionSessionHandler } from '../api/_extensionSession';
 
 /**
@@ -81,7 +82,7 @@ test('the sign-in code is only for the caller’s own verified account', async (
 type Db = { todos: Row[]; todo_sessions: Row[]; subjects: Row[]; timer_sessions: Row[]; active_timer: Row[]; settings?: Row[]; calls: string[]; refreshes: number; revoked: boolean; noLinkColumns?: boolean };
 
 /** A page standing in for the service worker: chrome.storage stubbed, Supabase routed to an in-memory db. */
-async function worker(page: Page, db: Db, opts: { planner?: boolean; calendar?: Row[] | 'fail' } = {}) {
+async function worker(page: Page, db: Db, opts: { planner?: boolean; calendar?: Row[] | 'fail'; beforeApi?: string } = {}) {
   await page.route('https://ext.test/**', r => r.fulfill({ contentType: 'text/html', body: '<html><body></body></html>' }));
   await page.route(`${SUPA}/**`, async route => {
     const req = route.request(), url = new URL(req.url());
@@ -138,6 +139,7 @@ async function worker(page: Page, db: Db, opts: { planner?: boolean; calendar?: 
   });
   await page.goto('https://ext.test/');
   for (const f of ['estimate.js', 'estimator.js', 'entitlements.js']) await page.addScriptTag({ content: read(`extension/${f}`) });
+  if (opts.beforeApi) await page.addScriptTag({ content: opts.beforeApi });
   await page.addScriptTag({ content: read('extension/soma-api.js') });
   if (opts.planner) for (const f of ['scheduler.js', 'schedule.js']) await page.addScriptTag({ content: read(`extension/${f}`) });
 }
@@ -252,6 +254,146 @@ test('estimates: a task added elsewhere gets its first estimate once, on the car
   expect(db.todos[2].original_estimate_planning_minutes).toBeNull();
 });
 
+// ── Canvas-wide estimates (Stage 2): the batch service ─────────────────────
+
+const CANVAS = { tab: { id: 1, url: 'https://school.instructure.com/' }, url: 'https://school.instructure.com/' };
+const batch = (page: Page, items: unknown, sender: Row | null = CANVAS) => api(page, { type: 'soma_estimates', items }, sender ?? undefined);
+const item = (assignmentId: number, title: string, more: Row = {}) => ({ courseId: 61, assignmentId, title, courseName: 'COMPSCI 61A', dueAt: '2026-12-09T07:59:00Z', ...more });
+const historyReads = (db: Db) => db.calls.filter(c => c.startsWith('GET /rest/v1/timer_sessions')).length;
+const setSnapshots = (page: Page, snapshots: unknown) => page.evaluate(s => { (window as unknown as { __store: Record<string, unknown> }).__store.snapshots = s; }, snapshots);
+
+test('batch: twenty assignments, one history read; each once, keyed by course + assignment; same titles in two courses stay apart', async ({ page }) => {
+  const db = emptyDb();
+  db.subjects = [{ id: 'cs', user_id: 'u1', name: 'CS 61A', color: '#000', canvas_course_id: 61, archived: false }];
+  await worker(page, db);
+  await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
+  const items = Array.from({ length: 20 }, (_, i) => item(900 + i, i % 2 ? `Lab ${i}` : `Homework ${i}`));
+  items.push(item(900, 'Homework 0'));                                          // the same one twice
+  items.push(item(900, 'Homework 0', { courseId: 62, courseName: 'BIO 1A' }));  // same id and title, another course
+  const r = await batch(page, items) as { ok: boolean; results: Record<string, Row> };
+  expect(r.ok).toBe(true);
+  expect(historyReads(db)).toBe(1);
+  expect(Object.keys(r.results)).toHaveLength(21);
+  expect(r.results['61:900']).toMatchObject({ kind: 'estimate', range: '1–2h', lower: 60, upper: 120, source: 'typical' });
+  expect(r.results['61:901']).toMatchObject({ kind: 'estimate', source: 'typical', explanation: 'Typical for a lab; Soma learns your pace' });
+  expect(r.results['62:900']).toMatchObject({ kind: 'estimate' });
+  // Only what a chip needs: no planning length, no history, no account details.
+  expect(Object.keys(r.results['61:900']).sort()).toEqual(['confidence', 'explanation', 'kind', 'lower', 'range', 'sampleSize', 'source', 'upper']);
+  // Nothing written by showing estimates.
+  expect(db.calls.filter(c => c.includes('/rest/v1/') && !c.startsWith('GET'))).toEqual([]);
+});
+
+test('batch: only from a Canvas tab; a school’s own domain only once allowed; the site is the tab’s, never the message’s', async ({ page }) => {
+  const db = emptyDb();
+  await worker(page, db);
+  await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
+  expect(await batch(page, [item(1, 'Homework 1')], null)).toMatchObject({ ok: false, error: 'not from Canvas' });
+  expect(await batch(page, [item(1, 'Homework 1')], { url: 'https://school.instructure.com/' })).toMatchObject({ ok: false });  // no tab: not a content script
+  expect(await batch(page, [item(1, 'Homework 1')], { tab: { id: 1, url: 'https://evil.example/' } })).toMatchObject({ ok: false, error: 'not from Canvas' });
+  const bcourses = { tab: { id: 2, url: 'https://bcourses.berkeley.edu/courses/1' } };
+  expect(await batch(page, [item(1, 'Homework 1')], bcourses)).toMatchObject({ ok: false, error: 'not from Canvas' });
+  await page.evaluate(() => { (window as unknown as { chrome: Record<string, unknown> }).chrome.permissions = { contains: async (p: { origins: string[] }) => p.origins[0] === 'https://bcourses.berkeley.edu/*' }; });
+  expect(await batch(page, [item(1, 'Homework 1', { host: 'evil.example' })], bcourses)).toMatchObject({ ok: true, results: { '61:1': { kind: 'estimate' } } });
+  // Malformed: not a list, bad ids, no title → refused or skipped, never a crash.
+  expect(await batch(page, 'everything', CANVAS)).toMatchObject({ ok: false, error: 'bad request' });
+  expect(await batch(page, [{ courseId: -1, assignmentId: 2, title: 'x' }, { courseId: 61, assignmentId: 'x', title: 'y' }, { courseId: 61, assignmentId: 3 }, null], CANVAS)).toEqual({ ok: true, results: {}, method: METHOD_VERSION });
+});
+
+test('batch: signed out, nothing is read or estimated', async ({ page }) => {
+  const db = emptyDb();
+  await worker(page, db);
+  expect(await batch(page, [item(1, 'Homework 1')])).toMatchObject({ ok: false, signedOut: true });
+  expect(db.calls.filter(c => c.includes('/rest/v1/'))).toEqual([]);
+});
+
+test('batch: one assignment failing doesn’t lose the others', async ({ page }) => {
+  const db = emptyDb();
+  // The estimator throws on one assignment (a stand-in for any per-item failure).
+  await worker(page, db, { beforeApi: `{ const real = self.somaEstimator; self.somaEstimator = { ...real, estimateAssignment: (t, h) => { if (t.title === 'Broken') throw new Error('x'); return real.estimateAssignment(t, h); } }; }` });
+  await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
+  const r = await batch(page, [item(1, 'Homework 1'), item(2, 'Broken'), item(3, 'Lab 3')]) as { results: Record<string, Row> };
+  expect(r.results['61:2']).toEqual({ kind: 'error' });
+  expect(r.results['61:1']).toMatchObject({ kind: 'estimate' });
+  expect(r.results['61:3']).toMatchObject({ kind: 'estimate' });
+});
+
+test('batch cache: reused across renders; read again after Focus stops, a set length, new Canvas data or a new method; dropped on sign-out', async ({ page }) => {
+  const db = emptyDb();
+  db.subjects = [{ id: 'cs', user_id: 'u1', name: 'CS 61A', color: '#000', canvas_course_id: 61, archived: false }];
+  db.todos = [{ id: 't1', user_id: 'u1', text: 'Homework 1', status: 'nothing', subject_id: 'cs', assignment_id: 1, canvas_host: 'school.instructure.com' }];
+  await worker(page, db);
+  await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
+  const one = async () => ((await batch(page, [item(1, 'Homework 1')])) as { results: Record<string, Row> }).results['61:1'];
+  const rev = () => page.evaluate(() => (window as unknown as { __store: Record<string, unknown> }).__store.somaEstimatesRev);
+  expect(await one()).toMatchObject({ kind: 'estimate' });
+  await one(); await one();
+  expect(historyReads(db)).toBe(1);
+  // Focus stops: history is read again, and chips on screen are told (a counter, nothing personal).
+  const before = await rev();
+  await api(page, { type: 'soma_timer', action: 'start', subjectId: 'cs', subject: 'CS 61A', task: 'Homework 1' });
+  await api(page, { type: 'soma_timer', action: 'stop' });
+  expect(await rev()).not.toBe(before);
+  await one();
+  expect(historyReads(db)).toBe(2);
+  // A length set in Soma (seen on the next read): shown as theirs.
+  db.todos[0].estimated_minutes = 80;
+  await page.evaluate(() => (self as unknown as { somaApi: { internals: { dropHistory: () => void } } }).somaApi.internals.dropHistory());
+  expect(await one()).toMatchObject({ kind: 'set', range: '1h 20m', explanation: 'The length you set in Soma' });
+  // Done in Soma: no estimate.
+  db.todos[0].status = 'done';
+  await page.evaluate(() => (self as unknown as { somaApi: { internals: { dropHistory: () => void } } }).somaApi.internals.dropHistory());
+  expect(await one()).toEqual({ kind: 'done' });
+  // Changed on Canvas (renamed into a lab): estimated again, not served from the cache.
+  db.todos = [];
+  await page.evaluate(() => (self as unknown as { somaApi: { internals: { dropHistory: () => void } } }).somaApi.internals.dropHistory());
+  const reads = historyReads(db);
+  expect(await one()).toMatchObject({ source: 'typical', explanation: /homework/ });
+  expect(((await batch(page, [item(1, 'Lab 1')])) as { results: Record<string, Row> }).results['61:1']).toMatchObject({ explanation: /lab/ });
+  expect(historyReads(db)).toBe(reads + 1);
+  // A new estimator method: the cached history is not reused.
+  await page.evaluate(() => { const c = (self as unknown as { somaApi: { internals: { historyCache: () => { method: string } } } }).somaApi.internals.historyCache(); c.method = 'range-v0'; });
+  await one();
+  expect(historyReads(db)).toBe(reads + 2);
+  // Signed out: gone; the next account starts fresh.
+  await api(page, { type: 'soma_disconnect' });
+  expect(await page.evaluate(() => (self as unknown as { somaApi: { internals: { historyCache: () => unknown } } }).somaApi.internals.historyCache())).toBeNull();
+  expect(await batch(page, [item(1, 'Homework 1')])).toMatchObject({ ok: false, signedOut: true });
+});
+
+test('same assignment, same history: the card, the scheduler, the chips and the app pick the same group-level estimate', async ({ page }) => {
+  const db = emptyDb();
+  const host = 'school.instructure.com';
+  db.subjects = [{ id: 'cs', user_id: 'u1', name: 'CS 61A', color: '#000', canvas_course_id: 61, archived: false }];
+  // Three finished "Set N" in the Problem Sets group (30 min each); three finished homeworks elsewhere (2h each).
+  const done = [
+    ...[1, 2, 3].map(i => ({ id: `g${i}`, text: `Set ${i}`, assignment_id: 100 + i, minutes: 30 })),
+    ...[1, 2, 3].map(i => ({ id: `k${i}`, text: `Homework ${i}`, assignment_id: 200 + i, minutes: 120 })),
+  ];
+  db.todos = [
+    ...done.map(t => ({ id: t.id, user_id: 'u1', text: t.text, status: 'done', subject_id: 'cs', assignment_id: t.assignment_id, canvas_host: host })),
+    { id: 'target', user_id: 'u1', text: 'Homework 9', status: 'nothing', subject_id: 'cs', assignment_id: 109, canvas_host: host, due_date: '2026-12-20T07:59:00Z' },
+  ];
+  db.timer_sessions = done.map((t, i) => ({ id: `s${i}`, user_id: 'u1', subject_id: 'cs', task_text: t.text, todo_id: t.id, duration_seconds: t.minutes * 60, date: `2026-11-1${i}` }));
+  const snapshots = { [host]: { kind: 'canvas', host, groups: [{ id: 10, courseId: 61, name: 'Problem Sets' }, { id: 11, courseId: 61, name: 'Homework' }],
+    assignments: [...[101, 102, 103, 109].map(id => ({ id, courseId: 61, groupId: 10 })), ...[201, 202, 203].map(id => ({ id, courseId: 61, groupId: 11 }))] } };
+  await worker(page, db);
+  await setSnapshots(page, snapshots);
+  await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
+  const meta = { courseId: 61, assignmentId: 109, title: 'Homework 9', courseName: 'COMPSCI 61A', groupId: 10, groupName: 'Problem Sets', dueAt: '2026-12-20T07:59:00Z' };
+  const card = await api(page, { type: 'soma_info', assignmentId: 109, courseId: 61, courseName: 'COMPSCI 61A', title: 'Homework 9', meta }, CANVAS) as { estimate: Row };
+  const chips = ((await batch(page, [meta])) as { results: Record<string, Row> }).results['61:109'];
+  const scheduler = await page.evaluate(() => (self as unknown as { somaApi: { internals: { estimateForTodo: (t: unknown, s: unknown) => Promise<unknown> } } }).somaApi.internals.estimateForTodo(
+    { id: 'target', text: 'Homework 9', subject_id: 'cs', assignment_id: 109, canvas_host: 'school.instructure.com' }, { id: 'cs', name: 'CS 61A' })) as Row;
+  const app = estimateFor({ taskId: 'target', title: 'Homework 9', subjectId: 'cs', subjectName: 'CS 61A', assignmentId: 109, canvasHost: host },
+    { history: db.timer_sessions as never, todos: db.todos.map(t => ({ id: String(t.id), text: String(t.text), status: t.status, subjectId: 'cs', date: '', assignmentId: Number(t.assignment_id), canvasHost: host })) as never }, Object.values(snapshots) as never);
+  expect(app).toMatchObject({ source: 'course-group', sampleSize: 3, explanation: 'Based on your last 3 in Problem Sets' });
+  // The kind alone (homework, 2h each) would have said much more.
+  expect(estimateFor({ title: 'Homework 9', subjectId: 'cs', subjectName: 'CS 61A' }, { history: db.timer_sessions as never, todos: db.todos.map(t => ({ id: String(t.id), text: String(t.text), status: t.status, subjectId: 'cs', date: '' })) as never })).toMatchObject({ source: 'course-type', lowerMinutes: 120 });
+  for (const e of [card.estimate, chips]) expect(e).toMatchObject({ source: 'course-group', lower: app.lowerMinutes, upper: app.upperMinutes, explanation: app.explanation });
+  expect(scheduler).toMatchObject({ source: app.source, lowerMinutes: app.lowerMinutes, upperMinutes: app.upperMinutes, planningMinutes: app.planningMinutes });
+  expect(card.estimate.minutes).toBe(app.planningMinutes);
+});
+
 test('Focus: start, pause and stop share Soma’s timer row and save the sitting under Soma’s own id', async ({ page }) => {
   const db = emptyDb();
   await worker(page, db);
@@ -363,8 +505,8 @@ test('the session refreshes on its own, and a refused refresh signs the extensio
   });
   // The session is kept where content scripts can't read it: not in chrome.storage.local.
   const local = () => page.evaluate(() => JSON.stringify((window as unknown as { __store: unknown }).__store));
-  expect(await local()).not.toContain('a1');
-  expect(await local()).not.toContain('r1');
+  expect(await local()).not.toContain('"a1"');
+  expect(await local()).not.toContain('"r1"');
   expect(await local()).toContain('somaSignedIn');
   await expire();
   expect(await api(page, { type: 'soma_timer', action: 'get' })).toEqual({ ok: true, timer: null });
@@ -568,7 +710,7 @@ async function canvasPage(page: Page, replies: Record<string, unknown>, data: Ca
     };
   }, data.settings ?? null);
   await page.goto('https://school.instructure.com/courses/61/assignments/900');
-  for (const f of ['estimate.js', 'facts.js', 'session-picker.js', 'panel.js']) await page.addScriptTag({ content: read(`extension/${f}`) });
+  for (const f of ['estimate.js', 'estimator.js', 'canvas-meta.js', 'facts.js', 'session-picker.js', 'panel.js']) await page.addScriptTag({ content: read(`extension/${f}`) });
   return sent;
 }
 
@@ -700,7 +842,7 @@ test('panel: no card on work with nothing to prepare', async ({ page }) => {
   expect(sent.map(m => m.type)).toEqual(['soma_account']);
 });
 
-test('panel: worth X% of your grade and the score that keeps the letter; group names reach the estimate', async ({ page }) => {
+test('panel: worth X% of your grade and the score that keeps the letter; the assignment’s group reaches the estimate', async ({ page }) => {
   const groups = [
     { id: 1, name: 'Exams', group_weight: 60, assignments: [graded(10, 100, 90, { name: 'Midterm' }), open(11, 100, { name: 'Final' })] },
     { id: 2, name: 'Problem Sets', group_weight: 40, assignments: [graded(20, 40, 34, { name: 'Homework 2' }), open(900, 40, { name: 'Homework 3 <img src=x onerror=alert(1)>' })] },
@@ -709,7 +851,7 @@ test('panel: worth X% of your grade and the score that keeps the letter; group n
     soma_account: { ok: true, account: { email: 'student@example.com' } },
     soma_info: { ok: true, subject: { id: 'cs', name: 'CS 61A' }, subjects: [], todo: null, estimate: { minutes: 105, lower: 60, upper: 120, range: '1–2h', explanation: 'Typical for homework; Soma learns your pace', source: 'typical', sampleSize: 0 }, logged: 0 },
     timer_get: { ok: true, timer: null },
-  }, { course: { apply_assignment_group_weights: true }, groups, assignment: { points_possible: 40 } });
+  }, { course: { apply_assignment_group_weights: true }, groups, assignment: { points_possible: 40, assignment_group_id: 2 } });
   const facts = page.locator('#soma-panel').locator('#facts');
   await expect(facts).toContainText('Worth 20% of your grade');
   // The next grade up by default (B+ to A-: 95% of 40), in points; the share of the grade stays a percent.
@@ -731,7 +873,8 @@ test('panel: worth X% of your grade and the score that keeps the letter; group n
   await facts.getByRole('textbox', { name: 'Grade to aim for' }).fill('C');
   await facts.getByRole('textbox', { name: 'Grade to aim for' }).press('Enter');
   await expect(facts).toContainText(/To keep at least\s+you need 6\/40 on this/);
-  expect(sent.find(m => m.type === 'soma_info')?.groups).toMatchObject({ 'homework 2': 'Problem Sets', 'midterm': 'Exams' });
+  // The canonical record (canvas-meta.js): the group by its Canvas id, with its name for display.
+  expect(sent.find(m => m.type === 'soma_info')?.meta).toMatchObject({ courseId: 61, assignmentId: 900, groupId: 2, groupName: 'Problem Sets', courseName: 'COMPSCI 61A', dueAt: '2026-12-09T07:59:00Z' });
 });
 
 test('panel: the card can be turned off in Settings (on by default)', async ({ page }) => {

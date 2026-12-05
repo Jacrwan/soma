@@ -31,7 +31,8 @@ export type DumpDay = { day: number; name: string; busy: { title: string; start:
 export type DumpPlanner = {
   courses: { id: string; name: string }[];
   guess: string | null;
-  estimate: (courseId: string | null) => { minutes: number; basis: string };
+  /** A course's estimate (planning length + its range in words), or, with no course, a starting length (`starting`): not an estimate. */
+  estimate: (courseId: string | null) => { minutes: number; basis: string; starting?: boolean };
   days: () => DumpDay[];
   /** Minutes past midnight now, for today. */
   now: number;
@@ -290,7 +291,7 @@ export default function BrainDump({ userId, onPlan, onMakeTask }: Props) {
               </div>
               <p className={`${styles.hint} ${styles.calendarHint}`}>
                 {[overlaps.length ? `Overlaps ${overlaps.join(', ')}` : '', outside ? 'Outside your usual study hours' : '', passed ? 'That time has passed' : ''].filter(Boolean).join(' · ')
-                  || `Drag it anywhere; drag its bottom edge for the length. Soma suggests ${hm(suggestion!.minutes)} (${suggestion!.basis}).`}
+                  || (suggestion!.starting ? `Drag it anywhere; drag its bottom edge for the length. It starts at ${hm(suggestion!.minutes)}.` : `Drag it anywhere; drag its bottom edge for the length. Soma suggests ${hm(suggestion!.minutes)} (${suggestion!.basis}).`)}
               </p>
             </>}
           </fieldset>}

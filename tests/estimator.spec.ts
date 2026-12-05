@@ -20,13 +20,15 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf8');
 
 const DAY = 86_400_000;
+/** Canvas groups are known by site + course + group id (Stage 2); names are only shown. */
+const PSETS = 'school.instructure.com|7|10';
 const T0 = Date.UTC(2026, 9, 1);
 /** Finished observations, oldest first (the last is the newest). */
 const obs = (minutes: number[], extra: Partial<Observation> = {}): Observation[] => minutes.map((m, i) => ({
-  taskId: `${extra.group ?? extra.kind ?? 'x'}-${i}`, subjectId: 'phys', title: `Problem Set ${i + 1}`, kind: 'homework', group: 'Problem Sets',
+  taskId: `${extra.group ?? extra.kind ?? 'x'}-${i}`, subjectId: 'phys', title: `Problem Set ${i + 1}`, kind: 'homework', group: 'Problem Sets', groupKey: PSETS,
   minutes: m, sessions: 1, lastAt: T0 + i * DAY, ...extra,
 }));
-const target = { title: 'Problem Set 9', subjectId: 'phys', subjectName: 'Physics 7A', group: 'Problem Sets' };
+const target = { title: 'Problem Set 9', subjectId: 'phys', subjectName: 'Physics 7A', group: 'Problem Sets', groupKey: PSETS };
 
 /** A session row at day `d` (UTC), `min` minutes. */
 let sid = 0;
@@ -180,13 +182,17 @@ test('deterministic: the same history in any order gives the same estimate', () 
 // ── Which past work ─────────────────────────────────────────────────────────
 
 test('same course + Canvas group first, then the kind in the course, then the kind anywhere', () => {
-  const group = obs([200, 210, 220], { group: 'Projects', kind: undefined, title: 'Ants' });
-  const kindHere = obs([60, 65, 70], { group: 'Weekly', kind: 'homework' });
-  const kindElsewhere = obs([30, 30, 35], { group: undefined, subjectId: 'chem', kind: 'homework' });
+  const group = obs([200, 210, 220], { group: 'Projects', groupKey: 'school.instructure.com|7|30', kind: undefined, title: 'Ants' });
+  const kindHere = obs([60, 65, 70], { group: 'Weekly', groupKey: 'school.instructure.com|7|31', kind: 'homework' });
+  const kindElsewhere = obs([30, 30, 35], { group: undefined, groupKey: undefined, subjectId: 'chem', kind: 'homework' });
   const all = [...group.map((o, i) => ({ ...o, taskId: `g${i}` })), ...kindHere.map((o, i) => ({ ...o, taskId: `k${i}` })), ...kindElsewhere.map((o, i) => ({ ...o, taskId: `e${i}` }))];
-  expect(estimateAssignment({ title: 'Homework 9', subjectId: 'phys', group: 'Projects' }, all)).toMatchObject({ source: 'course-group', sampleSize: 3 });
+  expect(estimateAssignment({ title: 'Homework 9', subjectId: 'phys', group: 'Projects', groupKey: 'school.instructure.com|7|30' }, all)).toMatchObject({ source: 'course-group', sampleSize: 3 });
+  // A group with the same name on another school's site is another group.
+  expect(estimateAssignment({ title: 'Homework 9', subjectId: 'phys', group: 'Projects', groupKey: 'other.edu|7|30' }, all).source).toBe('course-type');
+  // A name with no identity is never matched by name.
+  expect(estimateAssignment({ title: 'Homework 9', subjectId: 'phys', group: 'Projects' }, all).source).toBe('course-type');
   // Not enough in the group: the kind in this course.
-  const e = estimateAssignment({ title: 'Homework 9', subjectId: 'phys', subjectName: 'Physics 7A', group: 'Labs' }, all);
+  const e = estimateAssignment({ title: 'Homework 9', subjectId: 'phys', subjectName: 'Physics 7A', group: 'Labs', groupKey: 'school.instructure.com|7|32' }, all);
   expect(e).toMatchObject({ source: 'course-type', sampleSize: 3 });
   expect(e.explanation).toBe('Based on your last 3 homework assignments in Physics 7A');
   // A new course: the kind across courses.
@@ -194,8 +200,8 @@ test('same course + Canvas group first, then the kind in the course, then the ki
 });
 
 test('different kinds in one course aren’t pooled', () => {
-  const labs = obs([120, 130, 140], { kind: 'lab', group: undefined, title: 'Lab' });
-  const readings = obs([20, 25, 30], { kind: 'reading', group: undefined, title: 'Reading' });
+  const labs = obs([120, 130, 140], { kind: 'lab', group: undefined, groupKey: undefined, title: 'Lab' });
+  const readings = obs([20, 25, 30], { kind: 'reading', group: undefined, groupKey: undefined, title: 'Reading' });
   const all = [...labs.map((o, i) => ({ ...o, taskId: `l${i}` })), ...readings.map((o, i) => ({ ...o, taskId: `r${i}` }))];
   const e = estimateAssignment({ title: 'Essay 2', subjectId: 'phys' }, all);
   expect(e.source).toBe('typical');
@@ -227,7 +233,7 @@ test('the bundled estimator is the app’s, as built from src/lib/estimator.ts',
   expect(await bundle()).toBe(read('extension/estimator.js'));
 });
 
-test('the app and the extension give the same estimate from the same rows', () => {
+test('the app and the extension give the same estimate from the same rows, groups by Canvas id', () => {
   const ctx: Record<string, unknown> = {};
   vm.runInNewContext(read('extension/estimator.js'), ctx);
   const ext = ctx.somaEstimator as typeof import('../src/lib/estimator');
@@ -239,19 +245,23 @@ test('the app and the extension give the same estimate from the same rows', () =
     { id: 'h5', subject_id: 'phys', task_text: 'Lab 1', duration_seconds: 7200, date: '2026-10-10' },
   ];
   const todos = [
-    { id: 'p1', text: 'Problem Set 1', status: 'done', subjectId: 'phys', date: '' },
-    { id: 'p2', text: 'Problem Set 2', status: 'done', subjectId: 'phys', date: '' },
-    { id: 'p3', text: 'Problem Set 3', status: 'done', subjectId: 'phys', date: '' },
+    { id: 'p1', text: 'Problem Set 1', status: 'done', subjectId: 'phys', date: '', assignmentId: 101, canvasHost: 'school.instructure.com' },
+    { id: 'p2', text: 'Problem Set 2', status: 'done', subjectId: 'phys', date: '', assignmentId: 102 },
+    { id: 'p3', text: 'Problem Set 3', status: 'done', subjectId: 'phys', date: '', assignmentId: 103 },
     { id: 'l1', text: 'Lab 1', status: 'done', subjectId: 'phys', date: '' },
   ] as Todo[];
-  const groupOf = (t: string) => (/problem set/i.test(t) ? 'Problem Sets' : undefined);
-  for (const title of ['Problem Set 4', 'Lab 2', 'Midterm', 'Week 3 check-in']) {
-    const t = { title, subjectId: 'phys', subjectName: 'Physics 7A' };
-    const app = estimateFor(t, { history, todos }, groupOf);
-    const fromExt = ext.estimateAssignment({ ...t, group: groupOf(title) }, ext.normalizeHistory(history, todos.map(x => ({ id: x.id, text: x.text, status: x.status, subjectId: x.subjectId })), groupOf));
+  const snapshots = [{ kind: 'canvas', host: 'school.instructure.com', groups: [{ id: 10, courseId: 7, name: 'Problem Sets' }], assignments: [101, 102, 103, 104].map(id => ({ id, courseId: 7, groupId: 10 })) }];
+  const dir = ext.canvasDirectory(snapshots);
+  const extObs = ext.normalizeHistory(history, todos.map(x => ({ id: x.id, text: x.text, status: x.status, subjectId: x.subjectId, assignmentId: x.assignmentId ?? null, canvasHost: x.canvasHost ?? null })), dir.groupOfTask);
+  for (const [title, assignmentId] of [['Problem Set 4', 104], ['Lab 2', undefined], ['Midterm', undefined], ['Week 3 check-in', undefined]] as const) {
+    const meta = { host: 'school.instructure.com', courseId: 7, assignmentId: assignmentId ?? 999, title, ...(assignmentId ? { groupId: 10, groupName: 'Problem Sets' } : {}) };
+    const app = estimateFor({ title, subjectId: 'phys', subjectName: 'Physics 7A', assignmentId, canvasHost: 'school.instructure.com' }, { history, todos }, snapshots);
+    const fromExt = ext.estimateAssignment(ext.targetOf(meta, { id: 'phys', name: 'Physics 7A' }), extObs);
     expect(JSON.parse(JSON.stringify(fromExt))).toEqual(JSON.parse(JSON.stringify(app)));
   }
-  expect(estimateFor({ title: 'Problem Set 4', subjectId: 'phys' }, { history, todos }, groupOf)).toMatchObject({ source: 'course-group', sampleSize: 3 });
+  expect(estimateFor({ title: 'Problem Set 4', subjectId: 'phys', assignmentId: 104 }, { history, todos }, snapshots)).toMatchObject({ source: 'course-group', sampleSize: 3 });
+  // Without the synced Canvas data there's no group: the kind decides, the same in both.
+  expect(estimateFor({ title: 'Problem Set 4', subjectId: 'phys', assignmentId: 104 }, { history, todos })).toMatchObject({ source: 'course-type' });
 });
 
 test('the scheduler gets the planning length; a length the student set is kept', async ({ page }) => {

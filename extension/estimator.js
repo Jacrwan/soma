@@ -25,10 +25,14 @@ var somaEstimator = (() => {
     GENERIC_RANGE: () => GENERIC_RANGE,
     METHOD_VERSION: () => METHOD_VERSION,
     TYPICAL_RANGES: () => TYPICAL_RANGES,
+    assignmentKey: () => assignmentKey,
+    canvasDirectory: () => canvasDirectory,
     estimateAssignment: () => estimateAssignment,
     estimateLine: () => estimateLine,
     estimateMany: () => estimateMany,
     formatRange: () => formatRange,
+    groupKeyOf: () => groupKeyOf,
+    isOutstanding: () => isOutstanding,
     kindOf: () => kindOf,
     median: () => median,
     minutesLabel: () => minutesLabel,
@@ -36,10 +40,12 @@ var somaEstimator = (() => {
     originalEstimateOf: () => originalEstimateOf,
     recencyWeights: () => recencyWeights,
     shapeRange: () => shapeRange,
+    targetOf: () => targetOf,
     usableSample: () => usableSample,
-    weightedPercentile: () => weightedPercentile
+    weightedPercentile: () => weightedPercentile,
+    workloadTotal: () => workloadTotal
   });
-  var METHOD_VERSION = "range-v1";
+  var METHOD_VERSION = "range-v2";
   var ESTIMATOR_CONFIG = {
     minSessionMinutes: 5,
     maxSample: 8,
@@ -134,13 +140,13 @@ var somaEstimator = (() => {
     for (const { task, minutes, sessions: n, lastAt } of sums.values()) {
       if (task.status !== "done") continue;
       const title = baseTitle(task.text);
-      const group = groupOf?.(title);
+      const group = groupOf?.(task);
       out.push({
         taskId: task.id,
         subjectId: task.subjectId ?? null,
         title,
-        kind: kindOf(title) ?? (group ? kindOf(group) : void 0),
-        ...group ? { group } : {},
+        kind: kindOf(title) ?? (group ? kindOf(group.name) : void 0),
+        ...group ? { group: group.name, groupKey: group.key } : {},
         minutes,
         sessions: n,
         lastAt
@@ -222,12 +228,12 @@ var somaEstimator = (() => {
     }
   }
   function estimateAssignment(target, history, config = ESTIMATOR_CONFIG) {
-    const group = target.group || void 0;
-    const kind = kindOf(target.title) ?? (group ? kindOf(group) : void 0);
+    const group = target.groupKey ? target.group || void 0 : void 0;
+    const kind = kindOf(target.title) ?? (target.group ? kindOf(target.group) : void 0);
     const pool = history.filter((o) => o.taskId !== target.taskId && Number.isFinite(o.minutes) && o.minutes > 0);
     const inCourse = target.subjectId ? pool.filter((o) => o.subjectId === target.subjectId) : [];
     const levels = [];
-    if (group && target.subjectId) levels.push(["course-group", inCourse.filter((o) => o.group === group)]);
+    if (group && target.subjectId) levels.push(["course-group", inCourse.filter((o) => o.groupKey === target.groupKey)]);
     if (kind) {
       if (target.subjectId) levels.push(["course-type", inCourse.filter((o) => o.kind === kind)]);
       levels.push(["type", pool.filter((o) => o.kind === kind)]);
@@ -265,6 +271,62 @@ var somaEstimator = (() => {
     };
   }
   var estimateMany = (targets, history, config = ESTIMATOR_CONFIG) => targets.map((t) => estimateAssignment(t, history, config));
+  var groupKeyOf = (host, courseId, groupId) => `${host.toLowerCase()}|${courseId}|${groupId}`;
+  var assignmentKey = (m) => `${m.host.toLowerCase()}|${m.courseId}|${m.assignmentId}`;
+  function targetOf(m, subject) {
+    return {
+      taskId: m.todoId ?? null,
+      title: m.title,
+      subjectId: subject?.id ?? null,
+      subjectName: subject?.name ?? "",
+      ...m.groupName ? { group: m.groupName } : {},
+      ...m.groupId ? { groupKey: groupKeyOf(m.host, m.courseId, m.groupId) } : {}
+    };
+  }
+  function canvasDirectory(snapshots) {
+    const byId = /* @__PURE__ */ new Map();
+    const names = /* @__PURE__ */ new Map();
+    for (const s of snapshots) {
+      if (s.kind && s.kind !== "canvas") continue;
+      const host = s.host.toLowerCase();
+      for (const g of s.groups ?? []) names.set(groupKeyOf(host, g.courseId, g.id), g.name ?? "");
+      for (const a of s.assignments ?? []) byId.set(a.id, [...byId.get(a.id) ?? [], { host, courseId: a.courseId, groupId: a.groupId }]);
+    }
+    const groupOf = (host, assignmentId) => {
+      if (!assignmentId) return void 0;
+      const hits = (byId.get(assignmentId) ?? []).filter((h) => !host || h.host === host.toLowerCase());
+      if (hits.length !== 1 || !hits[0].groupId) return void 0;
+      const key = groupKeyOf(hits[0].host, hits[0].courseId, hits[0].groupId);
+      return { key, name: names.get(key) ?? "" };
+    };
+    return { groupOf, groupOfTask: (t) => groupOf(t.canvasHost, t.assignmentId) };
+  }
+  function isOutstanding(m, now) {
+    if (m.published === false) return false;
+    if (m.todoDone) return false;
+    const s = m.submission ?? {};
+    if (s.excused) return false;
+    const handedIn = !!s.submittedAt || s.state === "submitted" || s.state === "graded" || s.state === "pending_review";
+    if (handedIn && !s.redo) return false;
+    if (m.lockAt && Date.parse(m.lockAt) < now) return false;
+    const offline = !!m.submissionTypes?.length && m.submissionTypes.every((t) => OFFLINE.has(t));
+    if (offline && m.dueAt && Date.parse(m.dueAt) < now) return false;
+    return true;
+  }
+  var OFFLINE = /* @__PURE__ */ new Set(["none", "on_paper", "not_graded"]);
+  function workloadTotal(items, within) {
+    const seen = /* @__PURE__ */ new Set();
+    let lower = 0, upper = 0, count = 0;
+    for (const i of items) {
+      if (seen.has(i.key) || !i.outstanding || !i.dueAt || within && !within(i.dueAt)) continue;
+      if (!Number.isFinite(i.lowerMinutes) || !Number.isFinite(i.upperMinutes)) continue;
+      seen.add(i.key);
+      lower += i.lowerMinutes;
+      upper += i.upperMinutes;
+      count++;
+    }
+    return { lowerMinutes: lower, upperMinutes: upper, count };
+  }
   var minutesLabel = (m) => m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}` : `${m}m`;
   function formatRange(e) {
     const { lowerMinutes: lo, upperMinutes: hi } = e;

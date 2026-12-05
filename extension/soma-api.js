@@ -161,36 +161,55 @@
 
   const localDate = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
-  // ── Estimates (Stage 1, src/lib/estimator.ts) ──────────────────────────
+  // ── Estimates (Stage 1–2, src/lib/estimator.ts) ────────────────────────
   // Data acquisition only: the rows the estimator learns from, read under
   // the student's own session (RLS). Kept a short while per account so a
-  // page and its schedule don't read them twice; dropped on sign-out or a
-  // new account (clearAuth → reset), when Focus stops or a task is added,
-  // and when the estimator's method changes.
+  // page, its chips and its schedule don't read them twice; dropped on
+  // sign-out or a new account (clearAuth → reset), when Focus stops, a task
+  // is added or Canvas data syncs, and when the estimator's method changes.
+  // Each drop bumps `somaEstimatesRev` (a counter, nothing personal) so
+  // chips already on screen ask again.
   const HISTORY_TTL = 2 * 60 * 1000;
-  let historyCache = null; // { userId, method, at, sessions, tasks }
-  const dropHistory = () => { historyCache = null; lastEstimate.clear(); };
+  let historyCache = null; // { userId, method, at, sessions, tasks, subjects, dir, obs, estimates }
   const lastEstimate = new Map(); // `${userId}|${assignmentId}` → the estimate the card showed
+  function dropHistory() {
+    historyCache = null; lastEstimate.clear();
+    try { chrome.storage.local.set({ somaEstimatesRev: Date.now() }); } catch { /* no storage (tests) */ }
+  }
 
   async function historyRows(userId) {
     const c = historyCache;
     if (c && c.userId === userId && c.method === E.METHOD_VERSION && Date.now() - c.at < HISTORY_TTL) return c;
     // select=* : the link columns exist only after the migration.
-    const [sessions, todos] = await Promise.all([
+    const [sessions, todos, subjects, stored] = await Promise.all([
       rest(`timer_sessions?select=*&user_id=eq.${userId}&order=date.desc&limit=3000`),
       rest(`todos?select=*&user_id=eq.${userId}&limit=5000`),
+      rest(`subjects?select=id,name,color,canvas_course_id,archived&user_id=eq.${userId}`),
+      chrome.storage.local.get('snapshots').catch(() => ({})),
     ]);
-    const tasks = todos.map(t => ({ id: t.id, text: t.text || '', status: t.status, subjectId: t.subject_id || null, assignmentId: t.assignment_id || null, canvasHost: t.canvas_host || null, canvasCourseId: t.canvas_course_id || null }));
-    historyCache = { userId, method: E.METHOD_VERSION, at: Date.now(), sessions, tasks };
+    const tasks = todos.map(t => ({ id: t.id, text: t.text || '', status: t.status, subjectId: t.subject_id || null, assignmentId: t.assignment_id || null, canvasHost: t.canvas_host || null, canvasCourseId: t.canvas_course_id || null, estimatedMinutes: t.estimated_minutes || null }));
+    // Canvas groups by assignment id, from the synced Canvas data: the same directory the app builds.
+    const dir = E.canvasDirectory(Object.values((stored && stored.snapshots) || {}));
+    historyCache = { userId, method: E.METHOD_VERSION, at: Date.now(), sessions, tasks, subjects, dir, obs: E.normalizeHistory(sessions, tasks, dir.groupOfTask), estimates: new Map() };
     return historyCache;
   }
 
-  /** The shared estimator on this student's history. Signed in only (entitlements: 'estimates'). */
-  async function estimateFor(target, groupOf) {
+  const allowed = () => !self.somaEntitlements || self.somaEntitlements.decide('estimates', { signedIn: true }) === 'ok';
+
+  /** The shared estimator on this student's history, for a target from E.targetOf. Signed in only. */
+  async function estimateFor(target) {
     const userId = await uid();
-    if (self.somaEntitlements && self.somaEntitlements.decide('estimates', { signedIn: true }) !== 'ok') return null;
-    const { sessions, tasks } = await historyRows(userId);
-    return E.estimateAssignment(target, E.normalizeHistory(sessions, tasks, groupOf));
+    if (!allowed()) return null;
+    const { obs } = await historyRows(userId);
+    return E.estimateAssignment(target, obs);
+  }
+
+  /** A Soma task's target: its Canvas group from its assignment id (same as the card's when the ids agree). */
+  async function estimateForTodo(todo, subject) {
+    const userId = await uid();
+    const { dir } = await historyRows(userId);
+    const g = dir.groupOf(todo.canvas_host, todo.assignment_id);
+    return estimateFor({ taskId: todo.id || null, title: todo.text, subjectId: subject ? subject.id : todo.subject_id || null, subjectName: subject ? subject.name : '', ...(g ? { group: g.name, groupKey: g.key } : {}) });
   }
 
   /** The card's view of an estimate: range and explanation as text, planning length for the scheduler. */
@@ -200,8 +219,82 @@
     sampleSize: e.sampleSize, confidence: e.confidence,
   });
 
+  // ── Canonical assignment metadata from a Canvas page (never trusted for identity of the site) ──
+  const posInt = v => { const n = Number(v); return Number.isInteger(n) && n > 0 && n < 1e15 ? n : null; };
+  const str = (v, max) => typeof v === 'string' ? v.slice(0, max) : undefined;
+  const isoish = v => typeof v === 'string' && v.length <= 40 && !Number.isNaN(Date.parse(v)) ? v : null;
+  /** A page's assignment record (canvas-meta.js), checked; the site is the sender's tab, never the message. */
+  function cleanMeta(raw, site) {
+    if (!raw || typeof raw !== 'object') return null;
+    const courseId = posInt(raw.courseId), assignmentId = posInt(raw.assignmentId), title = str(raw.title, 300);
+    if (!courseId || !assignmentId || !title) return null;
+    const groupId = posInt(raw.groupId);
+    return {
+      host: site || '', courseId, assignmentId, title,
+      ...(str(raw.courseName, 200) ? { courseName: str(raw.courseName, 200) } : {}),
+      ...(groupId ? { groupId, groupName: str(raw.groupName, 200) || '' } : {}),
+      dueAt: isoish(raw.dueAt),
+    };
+  }
+
+  /** A Soma task for this Canvas assignment: same site, else the assignment id on no other site. */
+  function todoFor(tasks, site, assignmentId) {
+    const same = tasks.filter(t => t.assignmentId === assignmentId && (!site || !t.canvasHost || t.canvasHost === site));
+    const exact = same.filter(t => t.canvasHost === site);
+    return exact.length === 1 ? exact[0] : same.length === 1 ? same[0] : null;
+  }
+
+  const MAX_BATCH = 300;
+  /**
+   * Canvas-wide estimates (Stage 2): one history read for the whole batch,
+   * one normalization, each assignment once. Results keyed "course:assignment"
+   * (the site is the sender's). An assignment that can't be estimated gets
+   * { kind: 'error' } and the rest still come back. Writes nothing: showing
+   * an estimate doesn't add the assignment to Soma.
+   */
+  async function estimateBatch(items, site) {
+    const userId = await uid();
+    if (!allowed()) return { results: {} };
+    const cache = await historyRows(userId);
+    const results = {};
+    const seen = new Set();
+    for (const raw of (Array.isArray(items) ? items : []).slice(0, MAX_BATCH)) {
+      const meta = cleanMeta(raw, site);
+      if (!meta) continue;
+      const key = `${meta.courseId}:${meta.assignmentId}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      try {
+        const memo = `${site}|${key}|${meta.title}|${meta.groupId || ''}|${meta.courseName || ''}`;
+        if (cache.estimates.has(memo)) { results[key] = cache.estimates.get(memo); continue; }
+        const todo = todoFor(cache.tasks, site, meta.assignmentId);
+        let out;
+        if (todo && todo.status === 'done') out = { kind: 'done' };
+        else if (todo && todo.estimatedMinutes) out = { kind: 'set', minutes: todo.estimatedMinutes, lower: todo.estimatedMinutes, upper: todo.estimatedMinutes, range: E.minutesLabel(todo.estimatedMinutes), explanation: 'The length you set in Soma' };
+        else {
+          const subject = (todo && cache.subjects.find(x => x.id === todo.subjectId)) || subjectForCourse(cache.subjects, meta.courseId, meta.courseName) || null;
+          const e = E.estimateAssignment(E.targetOf({ ...meta, ...(todo ? { todoId: todo.id } : {}) }, subject), cache.obs);
+          out = { kind: 'estimate', ...estimateView(e) };
+          delete out.minutes; // chips show the range; the planning length is the scheduler's
+        }
+        cache.estimates.set(memo, out);
+        results[key] = out;
+      } catch { results[key] = { kind: 'error' }; }
+    }
+    return { results, method: E.METHOD_VERSION };
+  }
+
+  /** A Canvas site the extension runs on: *.instructure.com, or a school's own domain the student allowed. */
+  async function canvasSite(sender) {
+    const site = siteOf(sender);
+    if (!site || !sender || !sender.tab) return null;
+    if (/\.instructure\.com$/.test(site)) return site;
+    try { if (chrome.permissions && await chrome.permissions.contains({ origins: [`https://${site}/*`] })) return site; } catch { /* no API */ }
+    return null;
+  }
+
   /** What a Canvas assignment page needs: its Soma course, task (if added), and an estimate. */
-  async function assignmentInfo({ assignmentId, courseId, courseName, title, groups, dueAt }) {
+  async function assignmentInfo({ assignmentId, courseId, courseName, title, meta: rawMeta, dueAt }, site = null) {
     const id = await uid();
     const [subjects, linked] = await Promise.all([
       rest(`subjects?select=id,name,color,canvas_course_id,archived&user_id=eq.${id}`),
@@ -210,10 +303,10 @@
     const todo = linked[0] || null;
     const subject = (todo && subjects.find(s => s.id === todo.subject_id)) || subjectForCourse(subjects, courseId, courseName) || null;
     const task = (todo && todo.text) || title;
-    // groups: the course's assignment names (lowercased) → Canvas group name, read by the page.
-    const byName = groups && typeof groups === 'object' ? groups : {};
-    const groupOf = t => byName[String(t).replace(/ · \d+ of \d+$/, '').trim().toLowerCase()];
-    const engine = await estimateFor({ taskId: todo ? todo.id : null, title: task, subjectId: subject ? subject.id : null, subjectName: subject ? subject.name : '', group: groupOf(title) }, groupOf);
+    // The same canonical record the chips send (canvas-meta.js), on this tab's site.
+    const meta = cleanMeta({ courseId, assignmentId, title, courseName, ...(rawMeta || {}) }, site || (todo && todo.canvas_host) || '') || { host: '', courseId: 0, assignmentId: 0, title };
+    const engine = allowed() ? E.estimateAssignment(E.targetOf({ ...meta, title: task, ...(todo ? { todoId: todo.id } : {}) }, subject), (await historyRows(id)).obs) : null;
+    if (!engine) throw authErr('signed out');
     lastEstimate.set(`${id}|${assignmentId}`, engine);
     // A length the student set wins over any estimate, and is shown as theirs.
     const est = todo && todo.estimated_minutes
@@ -437,7 +530,14 @@
   async function handle(msg, sender) {
     try {
       if (msg.type === 'soma_account') return { ok: true, account: await account() };
-      if (msg.type === 'soma_info') return { ok: true, ...(await assignmentInfo(msg)) };
+      if (msg.type === 'soma_info') return { ok: true, ...(await assignmentInfo(msg, siteOf(sender))) };
+      if (msg.type === 'soma_estimates') {
+        // Canvas-wide chips: only from a Canvas tab's content script.
+        const site = await canvasSite(sender);
+        if (!site) return { ok: false, error: 'not from Canvas' };
+        if (!Array.isArray(msg.items)) return { ok: false, error: 'bad request' };
+        return { ok: true, ...(await estimateBatch(msg.items, site)) };
+      }
       if (msg.type === 'soma_add') return { ok: true, ...(await addTask(msg, siteOf(sender))) };
       if (msg.type === 'soma_timer') return { ok: true, timer: await timer(msg.action, msg) };
       if (msg.type === 'soma_sessions' && self.somaPlanner) {
@@ -460,5 +560,5 @@
     }
   }
 
-  self.somaApi = { connect, disconnect, account, handle, elapsedOf, internals: { rest, uid, session, estimateFor, subjectForCourse, readAuth, writeAuth, dropHistory, historyCache: () => historyCache } };
+  self.somaApi = { connect, disconnect, account, handle, elapsedOf, internals: { rest, uid, session, estimateFor, estimateForTodo, estimateBatch, cleanMeta, subjectForCourse, readAuth, writeAuth, dropHistory, historyCache: () => historyCache } };
 })();

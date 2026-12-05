@@ -35,7 +35,7 @@ import { useProposals, updateProposals, getProposals } from '../../lib/proposalS
 import { isSittingOf, kindOf, type PlanTarget } from '../../lib/planIt';
 import { estimateFor, originalFor } from '../../lib/estimates';
 import { formatRange } from '../../lib/estimator';
-import { groupOfTitle } from '../../lib/canvasDeepSync';
+import { canvasSnapshots } from '../../lib/canvasDeepSync';
 import { freeTime } from '../../lib/aiPlanning';
 import { clockOf, rangeOf, windowOf } from '../../lib/clockRange';
 /** How many days the brain-dump calendar can step through. */
@@ -606,8 +606,9 @@ export default function LiveDashboard({userId}:{userId:string}) {
    guess:guess?.id ?? null,
    estimate:courseId=>{
     const s=live.find(x=>x.id===courseId);
-    if(!s || !kindOf(text))return {minutes:30,basis:'a guess for a quick task'};
-    const e=estimateFor({title:text,subjectId:s.id,subjectName:s.name},{history,todos:snapshot.todos},groupOfTitle());
+    // No course, or no kind of coursework in the words ("email prof"): a starting length for the block, not an estimate.
+    if(!s || !kindOf(text))return {minutes:30,basis:'a starting length',starting:true};
+    const e=estimateFor({title:text,subjectId:s.id,subjectName:s.name},{history,todos:snapshot.todos},canvasSnapshots());
     const basis=`work like this takes ${formatRange(e)}: ${e.explanation}`;
     return e.planningMinutes>120 ? {minutes:120,basis:`${basis}; one sitting is up to 2 hours`} : {minutes:e.planningMinutes,basis};
    },
@@ -702,8 +703,8 @@ export default function LiveDashboard({userId}:{userId:string}) {
  // Tasks past due in the last week (Canvas's own come with the due cards).
  const taskOverdue=snapshot.todos.flatMap(t=>{if(t.status==='done' || t.assignmentId!=null || !t.dueDate)return [];const at=dueMoment(deadlineOf(t)!),away=Math.round((new Date(at.getFullYear(),at.getMonth(),at.getDate()).getTime()-dateAt(origin,0).getTime())/86_400_000);const sb=snapshot.subjects.find(x=>x.id===t.subjectId);return away<0 && away>=-7 && !sb?.archived ? [{id:t.id,title:t.text,subject:sb?.name??'Personal',dueAt:at.toISOString()}] : [];});
  /** Plan it's estimate for a due assignment (shared estimator); its own task, if any, never counts. */
- const planItEstimate=(target:PlanTarget)=>{const todo=snapshot.todos.find(t=>target.key.startsWith('canvas-') ? t.assignmentId===Number(target.key.slice(7)) : t.subjectId===target.subjectId && t.text===target.title);return estimateFor({taskId:todo?.id,title:target.title,subjectId:target.subjectId,subjectName:target.subject,group:target.group},snapshot,groupOfTitle());};
- const guessLength=(text:string,subjectId?:string)=>{const sb=snapshot.subjects.find(x=>x.id===subjectId);return sb ? estimateFor({title:text,subjectId:sb.id,subjectName:sb.name},snapshot,groupOfTitle()).planningMinutes : 60;};
+ const planItEstimate=(target:PlanTarget)=>{const assignmentId=target.key.startsWith('canvas-') ? Number(target.key.slice(7)) : undefined;const todo=snapshot.todos.find(t=>assignmentId ? t.assignmentId===assignmentId : t.subjectId===target.subjectId && t.text===target.title);return estimateFor({taskId:todo?.id,title:target.title,subjectId:target.subjectId,subjectName:target.subject,assignmentId,canvasHost:todo?.canvasHost},snapshot,canvasSnapshots());};
+ const guessLength=(text:string,subjectId?:string)=>{const sb=snapshot.subjects.find(x=>x.id===subjectId);return sb ? estimateFor({title:text,subjectId:sb.id,subjectName:sb.name},snapshot,canvasSnapshots()).planningMinutes : 60;};
  const pulseDays=Array.from({length:7},(_,i)=>snapshot.history.filter(h=>h.date===localDate(dateAt(origin,i-6))).reduce((n,h)=>n+Math.max(0,h.duration_seconds||0),0));
  const todayChanges=changesToday(changed,new Date());
  // Moved on from something not checked off: asked once, in the Focus card.

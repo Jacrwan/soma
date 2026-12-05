@@ -29,9 +29,12 @@
         "common.js",
         "canvas.js",
         "estimate.js",
+        "estimator.js",
+        "canvas-meta.js",
         "facts.js",
         "session-picker.js",
-        "panel.js"
+        "panel.js",
+        "chips.js"
       ],
       "run_at": "document_idle"
     },

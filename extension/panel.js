@@ -543,11 +543,11 @@
     if (action === 'stop') await load();
   }
 
-  /** The course's assignment names (lowercased) → their Canvas group, for the estimate. */
-  const groupNames = () => {
-    const out = {};
-    for (const grp of groups || []) for (const x of grp.assignments || []) if (x.name && grp.name) out[x.name.trim().toLowerCase()] = grp.name;
-    return out;
+  /** This assignment as the canonical record every estimate path uses (canvas-meta.js). */
+  const metaOf = () => {
+    const grp = (groups || []).find(x => x && x.id === assignment.assignment_group_id);
+    const M = self.somaCanvasMeta;
+    return M ? M.forEstimate(M.fromApi(assignment, { host: location.host.toLowerCase(), courseId, courseName: course ? course.name : '', groupName: grp ? grp.name : '' })) : null;
   };
 
   function failed(r) {
@@ -560,7 +560,7 @@
   async function load() {
     const acct = await send({ type: 'soma_account' });
     if (!acct || !acct.ok || !acct.account) { forget(); return renderSignedOut(); }
-    const r = await send({ type: 'soma_info', assignmentId, courseId, courseName: course ? course.name : '', title: assignment.name, groups: groupNames(), dueAt: assignment.due_at || null });
+    const r = await send({ type: 'soma_info', assignmentId, courseId, courseName: course ? course.name : '', title: assignment.name, meta: metaOf(), dueAt: assignment.due_at || null });
     if (!r || !r.ok) return failed(r);
     info = r;
     const t = await send({ type: 'soma_timer', action: 'get' });

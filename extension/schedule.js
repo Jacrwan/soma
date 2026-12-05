@@ -20,7 +20,7 @@
 (() => {
   if (self.somaPlanner || !self.somaApi || !self.somaScheduler) return;
   const S = self.somaScheduler;
-  const { rest, uid, session, estimateFor, subjectForCourse } = self.somaApi.internals;
+  const { rest, uid, session, estimateForTodo, subjectForCourse } = self.somaApi.internals;
   const DAY = 86400000, MAX_DAYS = 60, SOMA = 'https://somastudy.app';
   const enc = encodeURIComponent;
   const localDate = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -126,7 +126,7 @@
     const moment = m => new Date(+ctx.origin + m * 60000);
     const sittings = todo.id ? sittingsOf(ctx, todo) : [];
     // No length set and none passed in: the shared estimator's planning length.
-    if (!guess && !todo.estimated_minutes) guess = (await estimateFor({ taskId: todo.id, title: todo.text, subjectId: subject ? subject.id : todo.subject_id, subjectName: subject ? subject.name : '' }).catch(() => null) || {}).planningMinutes;
+    if (!guess && !todo.estimated_minutes) guess = (await estimateForTodo(todo, subject).catch(() => null) || {}).planningMinutes;
     const { total, logged } = totalOf(ctx, todo, subject, sittings, guess);
     const steps = Array.isArray(todo.steps) && todo.steps.length ? todo.steps : null;
     // Work in steps is the app's to place (each step its own sitting, in order).
@@ -244,11 +244,11 @@
     };
   }
 
-  const TODO_COLS = 'id,text,status,subject_id,due_date,my_due,estimated_minutes,auto_schedule,kind,sitting_count,work_from,work_until,priority,steps';
+  const TODO_COLS = 'id,text,status,subject_id,due_date,my_due,estimated_minutes,auto_schedule,kind,sitting_count,work_from,work_until,priority,steps,assignment_id,canvas_host';
   async function todoById(id, todoId) {
     const rows = await rest(`todos?select=${TODO_COLS}&user_id=eq.${id}&id=eq.${enc(todoId)}&limit=1`).catch(() =>
       // Before task_details_migration.sql, the detail columns don't exist.
-      rest(`todos?select=id,text,status,subject_id,due_date,estimated_minutes,auto_schedule,kind&user_id=eq.${id}&id=eq.${enc(todoId)}&limit=1`));
+      rest(`todos?select=id,text,status,subject_id,due_date,estimated_minutes,auto_schedule,kind,assignment_id&user_id=eq.${id}&id=eq.${enc(todoId)}&limit=1`));
     return rows[0] || null;
   }
 

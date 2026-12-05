@@ -78,7 +78,7 @@ test('brain dump: lines are kept, + puts one on today’s plan in open time, and
   await expect(add.getByRole('button', { name: 'Add', exact: true })).toBeDisabled();
   await add.getByRole('combobox', { name: 'Course' }).selectOption({ label: 'Personal (not for a course)' });
   // A quick task: 30 minutes, at the first open time (after the 9–10 block).
-  await expect(add.getByText(/Soma suggests 30 min \(a guess for a quick task\)\.$/)).toBeVisible();
+  await expect(add.getByText(/It starts at 30 min\.$/)).toBeVisible();
   await expect(add.getByText('Today, 10:00 AM–10:30 AM', { exact: true })).toBeVisible();
   // The day's calendar shows what's already on it.
   await expect(add.locator('[data-day-track]')).toContainText('Lab 7 report');

@@ -75,6 +75,22 @@ Canvas tab ── canvas.js ──▶ chrome.storage.local ──▶ bridge.js �
   seconds; Stop saves to `timer_sessions` under the id the app would use).
   Signed out, it shows no estimate, only **Connect Soma**, which opens
   `somastudy.app/?ref=extension&extension=connect`.
+- **Estimates across Canvas** (Stage 2, 2026-12-05), `chips.js`: a small
+  time range beside each assignment on the Dashboard To Do sidebar, the List
+  View (with each day's total), a course's Assignments page (with the next 7
+  days' total) and the Calendar agenda / event details. Signed in only; the
+  popup switch "Time estimates on Canvas lists" turns them off. The page is
+  used only to find rows (assignment links) and where to put a chip; what an
+  assignment is comes from Canvas's API (`canvas-meta.js`: one
+  `assignment_groups?include[]=assignments&include[]=submission` read per
+  course, cached 5 minutes, 3 courses at a time). The chips ask the
+  background for many assignments at once (`soma_estimates`, at most 300,
+  validated; the site always comes from the sending tab); the background reads
+  the account's history once per 2 minutes and answers each with a range, the
+  student's own set length, or "done". Content scripts never get history or a
+  token. A chip opens its explanation by click, Enter or Space. Totals count
+  each assignment once and only unfinished, dated work
+  (`workloadTotal` / `isOutstanding` in `src/lib/estimator.ts`).
 - **Its own Soma sign-in** (`soma-api.js`, background only): Connect in
   Soma's Settings (or arriving with `?extension=connect`) asks
   `/api/extension-session` for a one-time magic-link code for the signed-in
@@ -119,6 +135,11 @@ reviewer and a checklist; screenshots are in `store/`.
   is signed in on the open Soma tab.
 - Very large courses are capped at 1,000 assignments per course (10 pages).
 - Turning grades off applies from the next sync.
+- The estimate chips' places on the page (`SURFACES` in `chips.js`) are
+  written against Canvas's markup as documented and tested on synthetic pages
+  in `tests/fixtures/canvas/`; not yet checked on a live Canvas. If a surface
+  shows no chips, save that page (names and ids replaced) as a fixture and
+  update the selector with it.
 
 ## Store build
 

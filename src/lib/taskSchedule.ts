@@ -9,7 +9,7 @@ import { rangeOf } from './clockRange';
 import { placeInSeries, reorderSeries } from './series';
 import { heldOn, pinBlock, pinKey, pinnedKeys } from './pinnedBlocks';
 import { eventKey, skippedKeys } from './skippedEvents';
-import { groupOfTitle, subjectForCourse } from './canvasDeepSync';
+import { canvasSnapshots, subjectForCourse } from './canvasDeepSync';
 import { readMirror } from './activeTimerMirror';
 import { asTodoKind, type Todo, type TodoSession } from '../types';
 import { dueMoment, effectiveRank, isManaged, plannedOn, resolvePrefs, schedule, type SchedTask } from './taskScheduler';
@@ -94,7 +94,7 @@ function guessFor(todo: Todo, snapshot: Pick<Snapshot, 'subjects' | 'history'> &
   const subject = snapshot.subjects.find(s => s.id === todo.subjectId);
   if (!subject) return { minutes: 60, basis: 'a guess' };
   // The shared estimator's planning length; the basis is its range and explanation.
-  return planningAndLine(estimateFor({ taskId: todo.id, title: todo.text, subjectId: subject.id, subjectName: subject.name }, { history: snapshot.history, todos: snapshot.todos ?? EMPTY }, groupOfTitle()));
+  return planningAndLine(estimateFor({ taskId: todo.id, title: todo.text, subjectId: subject.id, subjectName: subject.name, assignmentId: todo.assignmentId, canvasHost: todo.canvasHost }, { history: snapshot.history, todos: snapshot.todos ?? EMPTY }, canvasSnapshots()));
 }
 const EMPTY: Todo[] = [];
 
