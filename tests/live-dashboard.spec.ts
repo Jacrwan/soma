@@ -201,3 +201,17 @@ test('removing one block of a task scheduled twice keeps the task and its other 
  expect(state.tables.todos.some(t=>t.id==='review')).toBe(true);
  expect(state.tables.todo_sessions.filter(s=>s.todo_id==='review')).toHaveLength(1);
 });
+
+test('dashboard chats from every page load that day go into one chat on the AI page',async({page})=>{
+ const state=await setup(page);
+ const ask=async(text:string)=>{await expect(page.getByLabel('Day progress')).toBeVisible();await page.getByLabel('What do you need to work on?').fill(text);await page.getByRole('button',{name:'Send to Soma',exact:true}).click();await expect(page.getByRole('button',{name:'Accept',exact:true})).toBeVisible();};
+ await page.goto('/dashboard');await ask('Schedule biology revision');
+ await expect.poll(()=>state.tables.chat_sessions?.[0]?.messages?.length).toBe(2);
+ await page.reload();await ask('Add one more session');
+ await expect.poll(()=>state.tables.chat_sessions?.[0]?.messages?.length).toBe(4);
+ const chats=state.tables.chat_sessions;
+ expect(chats).toHaveLength(1);
+ expect(chats[0].id).toBe(`dashboard-${account.id}-${date}`);
+ expect(chats[0].messages.filter((m:{role:string})=>m.role==='user').map((m:{content:string})=>m.content)).toEqual(['Schedule biology revision','Add one more session']);
+ expect(chats[0].title).toBe('Schedule biology revision');
+});
