@@ -9,6 +9,13 @@ still needed.
 
 ---
 
+## 2026-12-05 — Sign-up emails come back to Soma, can be resent, and keep the invite (branch claude/project-thread-0l63g0)
+
+- Reported: sign-up confirmation emails don't arrive, and invites don't count. Main cause is outside the code: Supabase's built-in mailer only sends to the project team's own addresses, a couple an hour, so most students never got a link. Needs custom SMTP in Supabase (Auth → Emails → SMTP), plus somastudy.app as Site URL and `https://somastudy.app/**` in Redirect URLs.
+- `AuthScreen.tsx`: `signUp` now sets `emailRedirectTo` to `<origin>/dashboard?ref=<code>` (was Supabase's Site URL) and saves the invite code on the account (`user_metadata.ref`). After sign-up, and on a log-in refused as "email not confirmed", a "Resend confirmation email" button calls `auth.resend`. Rate-limit, invalid-address and weak-password errors are named instead of "Something went wrong". A sign-up for an email that already has an account says so (when auth-js returns the user with no identities).
+- Invites never send email: a friend counts only after confirming and signing in where the `?ref=` code was kept. Confirming in a mail app's browser or another device lost it. `claimPendingRef` (`referrals.ts`) now falls back to `user_metadata.ref`, once per account per browser.
+- Guard: tests/signup-email.spec.ts; tests/referrals-support.spec.ts "a confirmation link opened on another browser still claims the invite saved at sign-up".
+
 ## 2026-12-05 — Soma's own picks are no longer pinned (branch claude/project-thread-al14rt)
 
 - Reported: "it looks like theres some automatic pinning going on". CS 61A lecture reviews Soma's chat scheduled showed filled pins the student never set. The rule (2026-11 "make room", `pinnedBlocks.ts`) is that only a time the student set pins a block; Soma's own picks don't.

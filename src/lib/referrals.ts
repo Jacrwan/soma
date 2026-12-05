@@ -37,7 +37,7 @@ export function captureRef(search: string = window.location.search): void {
   try { localStorage.setItem(KEY, JSON.stringify({ code, at: Date.now() })); } catch { /* private mode */ }
 }
 
-function pendingCode(): string | null {
+export function pendingCode(): string | null {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return null;
@@ -50,7 +50,17 @@ function pendingCode(): string | null {
 let claiming = false;
 /** Called on sign-in. Sends the kept code once, for a new account. */
 export async function claimPendingRef(session: Session | null): Promise<void> {
-  const code = pendingCode();
+  // The code kept on this browser, or the one saved on the account at sign-up
+  // (a confirmation link opened on another device has no kept code).
+  const meta = session?.user.user_metadata?.ref;
+  const doneKey = `soma_ref_done_${session?.user.id}`;
+  let fromAccount = false;
+  let code = pendingCode();
+  if (!code && typeof meta === 'string' && /^[a-z0-9]{6,16}$/.test(meta)) {
+    try { if (localStorage.getItem(doneKey)) return; } catch { /* private mode */ }
+    code = meta;
+    fromAccount = true;
+  }
   if (!code || !session || claiming) return;
   const created = Date.parse(session.user.created_at ?? '');
   if (!Number.isFinite(created) || Date.now() - created > NEW_ACCOUNT_MS) {
@@ -66,7 +76,10 @@ export async function claimPendingRef(session: Session | null): Promise<void> {
     });
     // Kept only when it might work later: an unconfirmed email, or a hiccup.
     const data = await res.json().catch(() => ({})) as { result?: string };
-    if (!['unconfirmed', 'retry', 'not_set_up'].includes(data.result ?? 'retry')) localStorage.removeItem(KEY);
+    if (!['unconfirmed', 'retry', 'not_set_up'].includes(data.result ?? 'retry')) {
+      if (fromAccount) localStorage.setItem(doneKey, '1');
+      else localStorage.removeItem(KEY);
+    }
   } catch { /* try again next sign-in */ } finally { claiming = false; }
 }
 

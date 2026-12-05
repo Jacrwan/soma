@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
 import { friendlyError } from '../../lib/errors';
+import { pendingCode } from '../../lib/referrals';
 import styles from './AuthScreen.module.css';
 
 export default function AuthScreen({ initialMode = 'login' }: { initialMode?: 'login' | 'signup' }) {
@@ -12,6 +13,9 @@ export default function AuthScreen({ initialMode = 'login' }: { initialMode?: 'l
   const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // An email that may need its confirmation link sent again (sign-up, or a log-in before confirming).
+  const [resendTo, setResendTo] = useState<string | null>(null);
+  const [resending, setResending] = useState(false);
 
   async function handleGoogleAuth() {
     setGoogleLoading(true);
@@ -36,24 +40,60 @@ export default function AuthScreen({ initialMode = 'login' }: { initialMode?: 'l
       const { error } = await supabase.auth.resetPasswordForEmail(email, {
         redirectTo: `${window.location.origin}/settings`,
       });
-      if (error) setError(friendlyError('auth'));
+      if (error) setError(emailError(error.code) ?? friendlyError('auth'));
       else setNotice('Check your email for a password reset link.');
     } else if (mode === 'login') {
       const { error } = await supabase.auth.signInWithPassword({ email, password });
-      if (error) setError(friendlyError('auth'));
+      if (error?.code === 'email_not_confirmed') {
+        setError('Confirm your email first: open the link we sent you.');
+        setResendTo(email);
+      } else if (error) setError(friendlyError('auth'));
     } else {
-      const { error } = await supabase.auth.signUp({ email, password });
-      if (error) setError(friendlyError('auth'));
-      else setNotice('Check your email for a confirmation link.');
+      // The confirmation link comes back to this site (not Supabase's Site URL),
+      // carrying the invite code, so a friend who confirms on another device or
+      // in their mail app's browser still counts (referrals.ts).
+      const ref = pendingCode();
+      const { data, error } = await supabase.auth.signUp({
+        email,
+        password,
+        options: {
+          emailRedirectTo: `${window.location.origin}/dashboard${ref ? `?ref=${ref}` : ''}`,
+          data: ref ? { ref } : undefined,
+        },
+      });
+      if (error) setError(emailError(error.code) ?? friendlyError('auth'));
+      // With email confirmation on, an address that already has an account comes
+      // back as a user with no identities, and no email is sent.
+      else if (data.user && data.user.identities?.length === 0) setError('That email already has an account. Log in instead, or reset your password.');
+      else if (!data.session) {
+        setNotice(`We sent a confirmation link to ${email}. Open it to finish signing up (check spam too).`);
+        setResendTo(email);
+      }
     }
 
     setLoading(false);
+  }
+
+  async function resend() {
+    if (!resendTo) return;
+    setResending(true);
+    setError(null);
+    const ref = pendingCode();
+    const { error } = await supabase.auth.resend({
+      type: 'signup',
+      email: resendTo,
+      options: { emailRedirectTo: `${window.location.origin}/dashboard${ref ? `?ref=${ref}` : ''}` },
+    });
+    if (error) setError(emailError(error.code) ?? 'Couldn’t send the email. Please try again in a minute.');
+    else setNotice(`Sent again to ${resendTo}. It can take a minute; check spam too.`);
+    setResending(false);
   }
 
   function switchMode(next: 'login' | 'signup' | 'reset') {
     setMode(next);
     setError(null);
     setNotice(null);
+    setResendTo(null);
   }
 
   const isReset = mode === 'reset';
@@ -160,8 +200,13 @@ export default function AuthScreen({ initialMode = 'login' }: { initialMode?: 'l
               </button>
             )}
 
-            {error && <p className={styles.error}>{error}</p>}
-            {notice && <p className={styles.notice}>{notice}</p>}
+            {error && <p className={styles.error} role="alert">{error}</p>}
+            {notice && <p className={styles.notice} role="status">{notice}</p>}
+            {resendTo && (
+              <button type="button" className={styles.resendLink} onClick={resend} disabled={resending}>
+                {resending ? 'Sending…' : 'Resend confirmation email'}
+              </button>
+            )}
 
             <button className={styles.submitBtn} type="submit" disabled={loading || googleLoading}>
               {loading ? '…' : mode === 'login' ? 'Log in' : isReset ? 'Send reset link' : 'Create account'}
@@ -199,4 +244,13 @@ export default function AuthScreen({ initialMode = 'login' }: { initialMode?: 'l
       </div>
     </div>
   );
+}
+
+/** What to tell the student when Supabase won't send an email, by its error code. */
+function emailError(code: string | undefined): string | null {
+  if (code === 'over_email_send_rate_limit') return 'Too many emails were sent just now. Please wait a few minutes and try again, or continue with Google.';
+  if (code === 'email_address_invalid') return 'That email address can’t receive mail. Please check it.';
+  if (code === 'weak_password') return 'Please choose a stronger password (at least 6 characters).';
+  if (code === 'user_already_exists' || code === 'email_exists') return 'That email already has an account. Log in instead, or reset your password.';
+  return null;
 }

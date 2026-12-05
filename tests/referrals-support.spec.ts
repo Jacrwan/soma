@@ -303,6 +303,18 @@ test('a new account that came from an invite link claims it once', async ({ page
   await expect.poll(() => page.evaluate(() => localStorage.getItem('soma_ref'))).toBeNull();
 });
 
+test('a confirmation link opened on another browser still claims the invite saved at sign-up', async ({ page }) => {
+  const newUser = { ...account, id: '55555555-5555-4555-8555-555555555555', created_at: new Date().toISOString(), user_metadata: { ref: 'abcd2345' } };
+  // No ?ref= visit on this browser: the code is only on the account.
+  const state = await signIn(page, { user: newUser as typeof account });
+  await page.goto('/settings');
+  await expect.poll(() => state.api.filter(a => a.action === 'referral-claim')).toEqual([{ action: 'referral-claim', code: 'abcd2345' }]);
+  // Once answered, it isn't sent again on the next load.
+  await page.reload();
+  await page.waitForTimeout(500);
+  expect(state.api.filter(a => a.action === 'referral-claim')).toHaveLength(1);
+});
+
 test('students not paying see the invite popup once a day; subscribers never do', async ({ page }) => {
   await signIn(page, { status: 'trialing' });
   await page.goto('/tasks');
