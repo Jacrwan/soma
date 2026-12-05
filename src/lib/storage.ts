@@ -570,6 +570,27 @@ export const storage = {
     }));
   },
 
+  /** One chat by id, or null when it isn't saved yet. */
+  async fetchChatSession(id: string): Promise<ChatSession | null> {
+    const userId = await uid();
+    const { data, error } = await supabase
+      .from('chat_sessions')
+      .select('id, date, title, messages, created_at, subject_key')
+      .eq('id', id)
+      .eq('user_id', userId)
+      .limit(1);
+    if (error) throw new Error(error.message);
+    const r = (data ?? []).find(row => row.id === id);
+    return r ? {
+      id: r.id as string,
+      date: r.date as string,
+      title: r.title as string,
+      messages: (r.messages as ChatMessage[]) ?? [],
+      createdAt: r.created_at as string,
+      subjectKey: (r.subject_key as string | null) ?? undefined,
+    } : null;
+  },
+
   async upsertChatSession(session: ChatSession, expectedUserId?:string): Promise<void> {
     const userId = await uid();
     if(expectedUserId && userId!==expectedUserId)throw new Error('account_changed');

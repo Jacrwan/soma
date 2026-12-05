@@ -9,6 +9,12 @@ still needed.
 
 ---
 
+## 2026-12-05 — One dashboard chat per day on the AI page (branch claude/project-thread-ce5clo)
+
+- Asked: every dashboard page load that got a message made its own chat on the AI page, so the list filled up. Now the dashboard saves into one chat per day (`dashboard-<user>-<date>`, `dashboardChatMemory.ts`); each page load adds its messages to it (`mirrorToChatSession` reads the saved chat and keeps what earlier page loads or the AI tab added). The conversation note (`_notes.ts`) follows the same id, so it is one per day too.
+- Unchanged: the model still starts fresh on each page load (it doesn't get earlier page loads' turns), chats started with New chat in the AI tab stay separate, and a page left open past midnight keeps the day it was opened on until reload. Older per-load chats stay as they are.
+- Guard: tests/live-dashboard.spec.ts, "dashboard chats from every page load that day go into one chat on the AI page" (fails without the change).
+
 ## 2026-12-05 — Soma's own picks are no longer pinned (branch claude/project-thread-al14rt)
 
 - Reported: "it looks like theres some automatic pinning going on". CS 61A lecture reviews Soma's chat scheduled showed filled pins the student never set. The rule (2026-11 "make room", `pinnedBlocks.ts`) is that only a time the student set pins a block; Soma's own picks don't.
