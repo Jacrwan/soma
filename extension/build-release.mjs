@@ -25,7 +25,7 @@ const build = path.join(outDir, 'soma-for-canvas');
 // Only these addresses may receive a student's data from a published build.
 const PRODUCTION_BRIDGE = ['https://somastudy.app/*', 'https://www.somastudy.app/*'];
 // Source files that are not part of the extension.
-const NOT_SHIPPED = new Set(['README.md', 'STORE_LISTING.md', 'build-release.mjs', 'store']);
+const NOT_SHIPPED = new Set(['README.md', 'STORE_LISTING.md', 'build-release.mjs', 'build-scheduler.mjs', 'store']);
 
 const ALL = process.argv.includes('--all');
 const fail = msg => { console.error(`✗ ${msg}`); process.exit(1); };

@@ -9,6 +9,20 @@ still needed.
 
 ---
 
+## 2026-12-05 — The extension plans study time itself: sittings, missed ones moved, fits before it's due, Pick a time (branch claude/project-thread-9djtfl)
+
+- Asked: students who only use the extension should get the same scheduling as the website. Adding an assignment holds its next sitting; a missed sitting moves to the next open time before the due date; everything shows up in the app's calendar and Insights. Also "Fits before it's due", and "Pick a time" with their calendar and manual times.
+- `extension/scheduler.js` is `src/lib/taskScheduler.ts` bundled unchanged by `extension/build-scheduler.mjs` (`npm run build:extension-scheduler`). A test fails if the committed bundle and a fresh build differ.
+- `extension/schedule.js` (background only) does for one task what the app's runner does. It reads study hours and Scheduling from the student's synced settings row, their other blocks (`todo_sessions`), and their Google Calendar (through Soma's `/api/google-calendar-events` with the extension's own token, using a new host permission for somastudy.app). It runs the scheduler and writes `todo_sessions` rows the app reads as its own.
+  - When it runs: on Add to Soma, and when an added task's card loads (at most once a minute per task). Sittings that are fine stay put. A missed one with no Focus during it moves.
+  - When it doesn't: if the calendar can't be read in full, nothing is placed or moved (the app's rule). Tasks with steps are left to the app.
+  - What it doesn't do that the app does: other tasks' sittings count as busy here, so priority doesn't reshuffle other tasks; the app does that when opened. Waiting AI suggestions and pins kept only in the app's browser aren't seen.
+- Card:
+  - "Fits before it's due", or how much won't fit in study hours before it's due.
+  - On an assignment not yet added, "Soma would start Tue, 4 PM" (a preview; nothing is written).
+  - "Pick a time": the next seven days of open study time inside study hours, with what's busy each day, plus a typed day and time. A length menu picks how long. A picked time is a pinned sitting (the pin rule: the student set it). It's refused on top of another block, the assignment is added first if needed, and the rest is planned around it.
+- Guard: tests/extension-soma.spec.ts covers bundle parity; placing around events and blocks before the due date; a missed sitting moving while a focused one stays; nothing written when the calendar fails; the preview writes nothing and reports what won't fit; a pick being pinned with the rest planned around it and refused when it overlaps; and the card's fit line and picker.
+
 ## 2026-12-05 — Estimates by kind of work; the Canvas card knows what an assignment is worth (branch claude/project-thread-9djtfl)
 
 - Asked: the owner pointed out that estimates averaged a chapter and an essay together. That was right: with no past work of the same kind, `planIt.estimate` used the average over every task in the course. Other asks: hide the Canvas card on items with nothing to prepare, show the time taken once the work is done, and show what an assignment is worth and the score it needs.

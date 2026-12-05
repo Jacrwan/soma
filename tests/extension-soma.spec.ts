@@ -101,10 +101,10 @@ test('the sign-in code is only for the caller’s own verified account', async (
 
 // ── soma-api.js in the background worker ────────────────────────────────────
 
-type Db = { todos: Row[]; todo_sessions: Row[]; subjects: Row[]; timer_sessions: Row[]; active_timer: Row[]; calls: string[]; refreshes: number; revoked: boolean };
+type Db = { todos: Row[]; todo_sessions: Row[]; subjects: Row[]; timer_sessions: Row[]; active_timer: Row[]; settings?: Row[]; calls: string[]; refreshes: number; revoked: boolean };
 
 /** A page standing in for the service worker: chrome.storage stubbed, Supabase routed to an in-memory db. */
-async function worker(page: Page, db: Db) {
+async function worker(page: Page, db: Db, opts: { planner?: boolean; calendar?: Row[] | 'fail' } = {}) {
   await page.route('https://ext.test/**', r => r.fulfill({ contentType: 'text/html', body: '<html><body></body></html>' }));
   await page.route(`${SUPA}/**`, async route => {
     const req = route.request(), url = new URL(req.url());
@@ -128,6 +128,7 @@ async function worker(page: Page, db: Db) {
     const match = (r: Row) => eq.every(([k, v]) => String(r[k]) === v);
     if (req.method() === 'GET') return route.fulfill({ json: rows.filter(match), headers });
     if (req.method() === 'DELETE') { db[table] = rows.filter(r => !match(r)) as never; return route.fulfill({ status: 204, body: '', headers }); }
+    if (req.method() === 'PATCH') { const patch = req.postDataJSON() as Row; for (const r of rows.filter(match)) Object.assign(r, patch); return route.fulfill({ status: 204, body: '', headers }); }
     const body = req.postDataJSON() as Row;
     const conflict = url.searchParams.get('on_conflict');
     const at = conflict ? rows.findIndex(r => r[conflict] === body[conflict]) : -1;
@@ -143,13 +144,22 @@ async function worker(page: Page, db: Db) {
     } } };
     (window as unknown as { __store: unknown }).__store = store;
   });
+  // Soma's calendar route (the worker reaches it with its host permission; here, CORS stands in).
+  await page.route('https://somastudy.app/api/google-calendar-events', route => {
+    const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, body: '', headers });
+    db.calls.push('POST calendar');
+    if (opts.calendar === 'fail') return route.fulfill({ status: 500, json: { error: 'x' }, headers });
+    return route.fulfill({ json: { events: opts.calendar ?? [] }, headers });
+  });
   await page.goto('https://ext.test/');
   await page.addScriptTag({ content: read('extension/estimate.js') });
   await page.addScriptTag({ content: read('extension/soma-api.js') });
+  if (opts.planner) for (const f of ['scheduler.js', 'schedule.js']) await page.addScriptTag({ content: read(`extension/${f}`) });
 }
 const api = (page: Page, msg: Row) => page.evaluate(m => (self as unknown as { somaApi: { handle: (m: unknown) => Promise<Row> } }).somaApi.handle(m), msg);
 const connect = (page: Page, args: Row) => page.evaluate(a => (self as unknown as { somaApi: { connect: (a: unknown) => Promise<Row> } }).somaApi.connect(a).then(r => ({ ok: true, r }), e => ({ ok: false, e: String(e) })), args);
-const emptyDb = (): Db => ({ todos: [], todo_sessions: [], subjects: [], timer_sessions: [], active_timer: [], calls: [], refreshes: 0, revoked: false });
+const emptyDb = (): Db => ({ todos: [], todo_sessions: [], subjects: [], timer_sessions: [], active_timer: [], settings: [], calls: [], refreshes: 0, revoked: false });
 
 test('connect: a good code from Soma signs the extension in; a bad one or a strange address does not', async ({ page }) => {
   const db = emptyDb();
@@ -230,6 +240,107 @@ test('the session refreshes on its own, and a refused refresh signs the extensio
   db.revoked = true;
   expect(await api(page, { type: 'soma_timer', action: 'get' })).toMatchObject({ ok: false, signedOut: true });
   expect(await api(page, { type: 'soma_account' })).toEqual({ ok: true, account: null });
+});
+
+// ── Scheduling from the extension (extension/schedule.js) ──────────────────
+
+test('the bundled scheduler is the app’s, as built from src/lib/taskScheduler.ts', async () => {
+  const { bundle } = await import('../extension/build-scheduler.mjs');
+  // Out of date: run `npm run build:extension-scheduler` and commit extension/scheduler.js.
+  expect(await bundle()).toBe(read('extension/scheduler.js'));
+});
+
+const day = (n: number, hh: number, mm = 0) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + n); d.setHours(hh, mm, 0, 0); return d; };
+const mins = (r: Row) => (Date.parse(String(r.end_time)) - Date.parse(String(r.start_time))) / 60000;
+const sched = (db: Db) => db.todo_sessions.filter(s => s.todo_id === db.todos[0]?.id);
+
+async function plannerWorld(page: Page, db: Db, calendar?: Row[] | 'fail') {
+  db.subjects = [{ id: 'cs', user_id: 'u1', name: 'CS 61A', color: '#000', canvas_course_id: 61, archived: false }];
+  db.settings = [{ user_id: 'u1', data: { studyWindow: { start: '08:00', end: '23:00' }, schedule: { finishEarly: 0 } } }];
+  await worker(page, db, { planner: true, calendar });
+  await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
+}
+
+test('schedule: Add to Soma places its sittings before it’s due, around the calendar and other blocks', async ({ page }) => {
+  const db = emptyDb();
+  const lecture = { summary: 'Lecture', start: { dateTime: day(2, 8).toISOString() }, end: { dateTime: day(2, 23).toISOString() } };
+  db.todo_sessions = [{ id: 'other', user_id: 'u1', todo_id: 'x', date: '', start_time: day(1, 8).toISOString(), end_time: day(1, 23).toISOString() }];
+  await plannerWorld(page, db, [lecture]);
+  const due = day(3, 23, 59).toISOString();
+  const r = await api(page, { type: 'soma_add', assignmentId: 900, title: 'Homework 3', dueAt: due, subjectId: 'cs', minutes: 90 });
+  expect(r).toMatchObject({ ok: true, already: false, short: 0 });
+  const mine = sched(db);
+  expect(mine.reduce((n, s) => n + mins(s), 0)).toBe(90);
+  for (const s of mine) {
+    expect(Date.parse(String(s.end_time))).toBeLessThanOrEqual(Date.parse(due));
+    expect(Date.parse(String(s.start_time))).toBeGreaterThanOrEqual(Date.now() - 60000);
+    // Not on day 1 (another block all day) or day 2 (an event all day).
+    expect([day(1, 0).toDateString(), day(2, 0).toDateString()]).not.toContain(new Date(String(s.start_time)).toDateString());
+  }
+  expect(r.nextAt).toBe(mine.map(s => String(s.start_time)).sort()[0]);
+});
+
+test('schedule: a sitting that passed without Focus moves before it’s due; one that was focused stays', async ({ page }) => {
+  const db = emptyDb();
+  await plannerWorld(page, db);
+  db.todos = [{ id: 't1', user_id: 'u1', text: 'Homework 3', status: 'nothing', subject_id: 'cs', assignment_id: 900, due_date: day(3, 23, 59).toISOString(), estimated_minutes: 60, auto_schedule: true, kind: 'homework' }];
+  db.todo_sessions = [{ id: 's1', user_id: 'u1', todo_id: 't1', date: '', start_time: day(-1, 10).toISOString(), end_time: day(-1, 11).toISOString(), done_at: null, pinned: false }];
+  const info = await api(page, { type: 'soma_info', assignmentId: 900, courseId: 61, courseName: 'COMPSCI 61A', title: 'Homework 3', dueAt: day(3, 23, 59).toISOString() });
+  const s1 = db.todo_sessions.find(s => s.id === 's1')!;
+  expect(Date.parse(String(s1.start_time))).toBeGreaterThan(Date.now() - 60000);
+  expect(mins(s1)).toBe(60);
+  expect(info).toMatchObject({ ok: true, nextAt: s1.start_time, schedule: { planned: true, short: 0 } });
+
+  // Focused during the missed time: it was done then, so nothing moves.
+  const db2 = emptyDb();
+  const page2 = await page.context().newPage();
+  await plannerWorld(page2, db2);
+  db2.todos = [{ ...db.todos[0] }];
+  db2.todo_sessions = [{ id: 's1', user_id: 'u1', todo_id: 't1', date: '', start_time: day(-1, 10).toISOString(), end_time: day(-1, 11).toISOString(), done_at: null, pinned: false }];
+  db2.timer_sessions = [{ user_id: 'u1', subject_id: 'cs', task_text: 'Homework 3', start_time: day(-1, 10).toISOString(), end_time: day(-1, 11).toISOString(), duration_seconds: 3600 }];
+  await api(page2, { type: 'soma_info', assignmentId: 900, courseId: 61, courseName: 'COMPSCI 61A', title: 'Homework 3' });
+  expect(db2.todo_sessions.find(s => s.id === 's1')!.start_time).toBe(day(-1, 10).toISOString());
+});
+
+test('schedule: if the calendar can’t be read, nothing is placed or moved', async ({ page }) => {
+  const db = emptyDb();
+  await plannerWorld(page, db, 'fail');
+  const r = await api(page, { type: 'soma_add', assignmentId: 900, title: 'Homework 3', dueAt: day(3, 23, 59).toISOString(), subjectId: 'cs', minutes: 90 });
+  expect(r).toMatchObject({ ok: true, nextAt: null });
+  expect(sched(db)).toHaveLength(0);
+  const info = await api(page, { type: 'soma_info', assignmentId: 900, courseId: 61, courseName: 'COMPSCI 61A', title: 'Homework 3' });
+  expect(info).toMatchObject({ schedule: { planned: false, reason: 'calendar' } });
+});
+
+test('schedule: not added yet, the card previews where it would go and whether it fits, writing nothing', async ({ page }) => {
+  const db = emptyDb();
+  await plannerWorld(page, db);
+  const info = await api(page, { type: 'soma_info', assignmentId: 900, courseId: 61, courseName: 'COMPSCI 61A', title: 'Homework 3', dueAt: day(3, 23, 59).toISOString() });
+  expect(info).toMatchObject({ todo: null, nextAt: null, schedule: { planned: true, short: 0 } });
+  expect(typeof (info.schedule as Row).nextAt).toBe('string');
+  expect(db.todos).toHaveLength(0);
+  expect(db.todo_sessions).toHaveLength(0);
+  // Seven days of open time for Pick a time.
+  expect(((info.schedule as Row).days as { list: unknown[] }).list).toHaveLength(7);
+  // A project (4h typical) due in an hour: says how much won't fit.
+  const tight = await api(page, { type: 'soma_info', assignmentId: 901, courseId: 61, courseName: 'COMPSCI 61A', title: 'Final project', dueAt: new Date(Date.now() + 60 * 60000).toISOString() });
+  expect(((tight.schedule as Row).short as number)).toBeGreaterThan(0);
+});
+
+test('schedule: Pick a time adds the task with a pinned sitting there, and the rest is planned around it', async ({ page }) => {
+  const db = emptyDb();
+  await plannerWorld(page, db);
+  const start = day(2, 15).toISOString();
+  const r = await api(page, { type: 'soma_pick', assignmentId: 900, title: 'Homework 3', dueAt: day(3, 23, 59).toISOString(), subjectId: 'cs', start, minutes: 60, guess: 90 });
+  expect(r).toMatchObject({ ok: true });
+  expect(db.todos).toHaveLength(1);
+  const pinned = sched(db).find(s => s.pinned)!;
+  expect(pinned).toMatchObject({ start_time: start, end_time: day(2, 16).toISOString() });
+  // 90 minutes in all: the pick covers 60, other sittings the rest.
+  expect(sched(db).reduce((n, s) => n + mins(s), 0)).toBe(90);
+  // Never on top of another block.
+  const again = await api(page, { type: 'soma_pick', assignmentId: 900, title: 'Homework 3', dueAt: day(3, 23, 59).toISOString(), subjectId: 'cs', start: day(2, 15, 30).toISOString(), minutes: 30, guess: 90 });
+  expect(again).toMatchObject({ ok: false, error: 'Something else is planned then.' });
 });
 
 // ── The panel on a Canvas assignment page ───────────────────────────────────
@@ -391,6 +502,39 @@ test('panel: once handed in, the time it took and the score, not an estimate or 
   await expect(card.getByText('From your Focus sessions in Soma.')).toBeVisible();
   await expect(card.getByRole('button', { name: 'Start focusing' })).toBeHidden();
   await expect(card.getByRole('button', { name: 'Add to Soma schedule' })).toHaveCount(0);
+});
+
+test('panel: fits before it’s due, where Soma would start, and Pick a time sends the chosen time', async ({ page }) => {
+  const at = (n: number, hh: number, mm = 0) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + n); d.setHours(hh, mm); return d.toISOString(); };
+  const dayStr = (n: number) => at(n, 12).slice(0, 10);
+  const schedule = { planned: true, reason: null, short: 0, nextAt: at(1, 16), sittings: [], finishBy: null, moved: 0, days: { minutes: 90, list: [
+    { date: dayStr(0), gaps: [], on: [] },
+    { date: dayStr(1), gaps: [{ start: at(1, 16), end: at(1, 18, 30) }], on: [{ label: 'Lecture', start: at(1, 14), end: at(1, 15, 30) }] },
+  ] } };
+  const sent = await canvasPage(page, {
+    soma_account: { ok: true, account: { email: 'student@example.com' } },
+    soma_info: { ok: true, subject: { id: 'cs', name: 'CS 61A' }, subjects: [], todo: null, estimate: { minutes: 90, basis: 'typical for homework; Soma learns your pace as you focus' }, logged: 0, nextAt: null, schedule },
+    timer_get: { ok: true, timer: null },
+    soma_pick: { ok: true, id: 't1', nextAt: at(1, 16) },
+  });
+  const card = page.locator('#soma-panel');
+  await expect(card.getByText('Fits before it’s due')).toBeVisible();
+  await expect(card.getByText(/^Soma would start Tomorrow, 4/)).toBeVisible();
+  await card.getByRole('button', { name: 'Pick a time' }).click();
+  await expect(card.getByText('No open study time')).toBeVisible();
+  await expect(card.getByText(/Busy: Lecture/)).toBeVisible();
+  await card.getByRole('button', { name: /^Tomorrow, starting 4/ }).click();
+  await expect.poll(() => sent.find(m => m.type === 'soma_pick')).toMatchObject({ assignmentId: 900, start: at(1, 16), minutes: 90, subjectId: 'cs' });
+  await expect(card.getByText(/^Set for Tomorrow, 4/)).toBeVisible();
+});
+
+test('panel: says plainly how much won’t fit before it’s due', async ({ page }) => {
+  await canvasPage(page, {
+    soma_account: { ok: true, account: { email: 'student@example.com' } },
+    soma_info: { ok: true, subject: { id: 'cs', name: 'CS 61A' }, subjects: [], todo: { id: 't1', text: 'Homework 3 <img src=x onerror=alert(1)>', done: false }, estimate: { minutes: 300, basis: 'x' }, logged: 0, nextAt: null, schedule: { planned: true, short: 150, nextAt: null, sittings: [], days: null } },
+    timer_get: { ok: true, timer: null },
+  });
+  await expect(page.locator('#soma-panel').getByText('2h 30m won’t fit in your study hours before it’s due')).toBeVisible();
 });
 
 test('panel: checked off in Soma but not handed in: done, with no Focus', async ({ page }) => {

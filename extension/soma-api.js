@@ -108,7 +108,7 @@
   const localDate = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
   /** What a Canvas assignment page needs: its Soma course, task (if added), and an estimate. */
-  async function assignmentInfo({ assignmentId, courseId, courseName, title, groups }) {
+  async function assignmentInfo({ assignmentId, courseId, courseName, title, groups, dueAt }) {
     const id = await uid();
     const [subjects, linked] = await Promise.all([
       rest(`subjects?select=id,name,color,canvas_course_id,archived&user_id=eq.${id}`),
@@ -123,19 +123,27 @@
     const groupOf = t => byName[String(t).replace(/ · \d+ of \d+$/, '').trim().toLowerCase()];
     const guess = subject ? estimate({ title: task, subject: subject.name, subjectId: subject.id, group: groupOf(title) }, history, groupOf) : estimate({ title: task, subject: '', subjectId: null, group: groupOf(title) }, [], groupOf);
     const est = todo && todo.estimated_minutes ? { minutes: todo.estimated_minutes, basis: 'the length you set in Soma' } : guess;
-    // The next sitting Soma planned for it, if any (todo_sessions, placed by the app's scheduler).
-    const next = todo ? (await rest(`todo_sessions?select=start_time&user_id=eq.${id}&todo_id=eq.${enc(todo.id)}&done_at=is.null&end_time=gt.${enc(new Date().toISOString())}&order=start_time.asc&limit=1`).catch(() => []))[0] : null;
+    // Its schedule (extension/schedule.js, the app's rules): an added task's
+    // missed sittings move before it's due; one not added yet is a preview.
+    const planner = self.somaPlanner;
+    let schedule = null;
+    if (planner && todo && todo.status !== 'done') schedule = await planner.refresh(todo.id, subject, { guess: est.minutes }).catch(() => null);
+    else if (planner && !todo && typeof dueAt === 'string' && dueAt) schedule = await planner.preview({ title, dueAt, subject, minutes: est.minutes }).catch(() => null);
+    // Without one (the calendar couldn't be read), the next sitting already planned.
+    const next = todo && !(schedule && schedule.planned) ? (await rest(`todo_sessions?select=start_time&user_id=eq.${id}&todo_id=eq.${enc(todo.id)}&done_at=is.null&end_time=gt.${enc(new Date().toISOString())}&order=start_time.asc&limit=1`).catch(() => []))[0] : null;
     const logged = Math.round(history.filter(h => h.task_text === task).reduce((n, h) => n + Math.max(0, h.duration_seconds || 0), 0) / 60);
     return {
       subject: subject ? { id: subject.id, name: subject.name } : null,
       subjects: subjects.filter(s => !s.archived).map(s => ({ id: s.id, name: s.name })),
       todo: todo ? { id: todo.id, text: todo.text, done: todo.status === 'done' } : null,
-      estimate: est, logged, nextAt: next && next.start_time ? next.start_time : null,
+      estimate: est, logged,
+      nextAt: todo && schedule && schedule.planned ? schedule.nextAt : next && next.start_time ? next.start_time : null,
+      schedule: schedule ? { planned: !!schedule.planned, reason: schedule.reason || null, short: schedule.short || 0, nextAt: schedule.nextAt || null, sittings: schedule.sittings || [], days: schedule.days || null, finishBy: schedule.finishBy || null, moved: schedule.moved || 0 } : null,
     };
   }
 
   /** Add the assignment as a Soma task that Soma schedules before it's due. */
-  async function addTask({ assignmentId, title, dueAt, subjectId }) {
+  async function addTask({ assignmentId, title, dueAt, subjectId, minutes, plan = true }) {
     const id = await uid();
     const existing = await rest(`todos?select=id&user_id=eq.${id}&assignment_id=eq.${enc(assignmentId)}&limit=1`);
     if (existing.length) return { id: existing[0].id, already: true };
@@ -147,7 +155,9 @@
       date: localDate(), auto_schedule: !!dueAt,
     };
     await rest('todos', { method: 'POST', body: row, prefer: 'return=minimal' });
-    return { id: row.id, already: false };
+    // Its sittings now, by the app's rules, so it's on the plan without opening Soma.
+    const placed = plan && dueAt && self.somaPlanner ? await self.somaPlanner.refresh(row.id, null, { force: true, guess: Number(minutes) || undefined }).catch(() => null) : null;
+    return { id: row.id, already: false, nextAt: placed && placed.planned ? placed.nextAt : null, short: placed ? placed.short || 0 : 0 };
   }
 
   // ── Focus timer ───────────────────────────────────────────────────────────
@@ -232,11 +242,17 @@
       if (msg.type === 'soma_add') return { ok: true, ...(await addTask(msg)) };
       if (msg.type === 'soma_timer') return { ok: true, timer: await timer(msg.action, msg) };
       if (msg.type === 'soma_disconnect') { await disconnect(); return { ok: true }; }
+      if (msg.type === 'soma_pick' && self.somaPlanner) {
+        // Picking a time adds the assignment first if it isn't in Soma yet (planned around the pick, not before it).
+        const task = await addTask({ ...msg, plan: false });
+        const r = await self.somaPlanner.pick({ todoId: task.id, start: msg.start, minutes: msg.minutes, subject: null, guess: Number(msg.guess) || undefined });
+        return { ok: true, id: task.id, nextAt: r.after && r.after.planned ? r.after.nextAt : null };
+      }
       return { ok: false, error: 'unknown' };
     } catch (err) {
-      return { ok: false, signedOut: err.status === 401, error: err.status === 401 ? 'signed out' : 'Soma didn’t answer. Try again in a minute.' };
+      return { ok: false, signedOut: err.status === 401, error: err.status === 401 ? 'signed out' : err.say ? err.message : 'Soma didn’t answer. Try again in a minute.' };
     }
   }
 
-  self.somaApi = { connect, disconnect, account, handle, elapsedOf };
+  self.somaApi = { connect, disconnect, account, handle, elapsedOf, internals: { rest, uid, session, estimate, subjectForCourse } };
 })();

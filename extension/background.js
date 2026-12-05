@@ -1,4 +1,4 @@
-importScripts('common.js', 'due.js', 'estimate.js', 'soma-api.js');
+importScripts('common.js', 'due.js', 'estimate.js', 'soma-api.js', 'scheduler.js', 'schedule.js');
 
 // The extension's background worker. Two jobs:
 //

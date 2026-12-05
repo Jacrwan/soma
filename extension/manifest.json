@@ -13,6 +13,7 @@
   ],
   "host_permissions": [
     "https://*.instructure.com/*",
+    "https://somastudy.app/*",
     "https://www.gradescope.com/*",
     "https://www.webassign.net/*"
   ],
