@@ -343,7 +343,7 @@ test('facts: no-prep items, done, what it is worth, and the score that keeps the
   ];
   expect(f.worth(weighted, 5, true)).toBeCloseTo(0.2);
   // Now 60×.9 + 40×.85 = 88% (B+). With HW5 at x: 54 + 40(34+40x)/80 = 71 + 20x: B+ (87) needs 80%, A- (90) needs 95%.
-  expect(f.needs(weighted, 5, true)).toEqual([{ letter: 'A-', percent: 95, keep: false, up: true }, { letter: 'B+', percent: 80, keep: true }]);
+  expect(f.needs(weighted, 5, true)).toEqual([{ letter: 'B+', percent: 80, keep: true }, { letter: 'A-', percent: 95, keep: false, up: true }]);
   // A coarser scale: 88% is a B, kept from 45%; an A (94) would need 115%, so it isn't offered.
   expect(f.needs(weighted, 5, true, [{ letter: 'A', min: 94 }, { letter: 'B', min: 80 }, { letter: 'F', min: 0 }])).toEqual([{ letter: 'B', percent: 45, keep: true }]);
   // Nothing graded yet: nothing to say.

@@ -122,7 +122,7 @@
     }
     if (i > 0) {
       const p = forMin(scale[i - 1].min);
-      if (p <= 100) out.unshift({ letter: scale[i - 1].letter, percent: Math.ceil(p - 1e-6), keep: false, up: true });
+      if (p <= 100) out.push({ letter: scale[i - 1].letter, percent: Math.ceil(p - 1e-6), keep: false, up: true });
     }
     return out;
   }
