@@ -176,7 +176,7 @@
       return {
         blocks: blocks.filter(b => b.kind !== 'event' && +b.s < z && +b.e > a),
         events: blocks.filter(b => b.kind === 'event' && +b.s < z && +b.e > a),
-        mine: sessions.filter(x => x !== s && +x.start < z && +x.start + x.minutes * 60000 > a),
+        mine: sessions.slice(0, sessions.indexOf(s) < 0 ? 0 : sessions.indexOf(s)).filter(x => +x.start < z && +x.start + x.minutes * 60000 > a),
       };
     }
 
@@ -186,13 +186,9 @@
       // Split control and which session this is.
       const count = el('select', { 'aria-label': 'How many sessions', onchange: e => { setCount(Number(e.target.value)); showDay(cur()); render(); } },
         ...[2, 3, 4, 5, 6].map(n => el('option', { value: n, selected: n === sessions.length, text: `${n} sessions` })));
-      const totalIn = el('input', { type: 'number', min: 15, max: 1440, step: 15, value: total, 'aria-label': 'How long in all, in minutes', onchange: e => {
-        total = Math.max(SNAP, Math.min(1440, snap(Number(e.target.value) || total)));
-        setCount(sessions.length); render();
-      } });
       const box = el('input', { type: 'checkbox', checked: split, onchange: e => { split = e.target.checked; setCount(split ? Math.max(2, sessions.length) : 1); idx = 0; showDay(cur()); render(); } });
       wrap.append(el('div', { class: 'top' },
-        el('div', { class: 'split' }, el('label', {}, box, el('span', { text: 'Split into sessions' })), split ? count : null, split ? el('span', { text: 'In all' }) : null, split ? totalIn : null, split ? el('span', { text: 'min' }) : null),
+        el('div', { class: 'split' }, el('label', {}, box, el('span', { text: 'Split into sessions' })), split ? count : null),
         el('span', { class: 'step', text: split ? `Session ${idx + 1} of ${sessions.length}` : '' })));
 
       // The calendar.
@@ -220,7 +216,8 @@
           col.append(el('div', { class: `ev ${cls}`, style: `top:${y}px;height:${hgt}px`, title: `${title} ${sub}` }, el('b', { text: title }), hgt > 30 ? el('span', { text: sub }) : null));
         };
         for (const b of blocks) box(b.s, b.e, b.kind === 'event' ? 'event' : 'block', b.label || opts.busyLabel || 'Busy', `${hm(b.s)}–${hm(b.e)}`);
-        sessions.forEach((x, i) => { if (x !== s) box(x.start, new Date(+x.start + x.minutes * 60000), 'prev', x.title || (split ? `Session ${i + 1}` : 'This task'), `${hm(x.start)}–${hm(new Date(+x.start + x.minutes * 60000))}`); });
+        // Only the sessions already placed show (and count); later ones get their turn.
+        sessions.forEach((x, i) => { if (i < idx) box(x.start, new Date(+x.start + x.minutes * 60000), 'prev', x.title || (split ? `Session ${i + 1}` : 'This task'), `${hm(x.start)}–${hm(new Date(+x.start + x.minutes * 60000))}`); });
         if (dateOf(now) === d.date) col.append(el('div', { class: 'now', style: `top:${(minuteOf(now) - top) * PX}px` }));
         if (dateOf(s.start) === d.date) col.append(meBlock(s));
         col.addEventListener('pointerdown', e => { if (e.target === col || e.target.classList.contains('open') || e.target.classList.contains('ev')) moveTo(d.date, yToMinute(e, col)); });

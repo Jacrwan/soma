@@ -141,7 +141,9 @@
     const i = scale.findIndex(s => s.letter === current);
     if (i < 0) return null;
     const needFor = min => at1 === at0 ? (at0 >= min ? -1 : Infinity) : (min - at0) / (at1 - at0);
-    return { current, percent: g.now, letters: scale.slice(0, i + 1).map(s => ({ letter: s.letter, min: s.min, need: needFor(s.min) })).reverse() };
+    const all = scale.map(s => ({ letter: s.letter, min: s.min, need: needFor(s.min) })).reverse();
+    // letters: the current one and those above, lowest first; all: every letter on the scale, lowest first.
+    return { current, percent: g.now, letters: all.slice(all.length - 1 - i), all };
   }
 
   g.somaFacts = { targets, noPrep, isDone, worth, needs, scaleFrom, letterFor, CANVAS_SCALE };

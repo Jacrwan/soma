@@ -392,7 +392,7 @@ test('a new Soma course from the card: named after the Canvas course, not linked
 
 // ── The panel on a Canvas assignment page ───────────────────────────────────
 
-type CanvasData = { assignment?: Row; course?: Row; groups?: Row[] | null };
+type CanvasData = { assignment?: Row; course?: Row; groups?: Row[] | null; settings?: Row };
 async function canvasPage(page: Page, replies: Record<string, unknown>, data: CanvasData = {}) {
   const sent: Row[] = [];
   await page.route('https://school.instructure.com/**', route => {
@@ -403,12 +403,12 @@ async function canvasPage(page: Page, replies: Record<string, unknown>, data: Ca
     return route.fulfill({ contentType: 'text/html', body: '<html><body><div id="application" class="ic-app"><div id="assignment_show"><h1 class="assignment-title">Homework 3</h1><ul class="student-assignment-overview"><li>Due Dec 9</li></ul><div class="description">Do it.</div></div></div></body></html>' });
   });
   await page.exposeFunction('__reply', (msg: Row) => { sent.push(msg); return replies[msg.type === 'soma_timer' ? `timer_${msg.action}` : String(msg.type)] ?? { ok: false }; });
-  await page.addInitScript(() => {
+  await page.addInitScript(settings => {
     (window as unknown as { chrome: unknown }).chrome = {
       runtime: { sendMessage: (m: unknown) => (window as unknown as { __reply: (m: unknown) => Promise<unknown> }).__reply(m) },
-      storage: { onChanged: { addListener: () => {} } },
+      storage: { onChanged: { addListener: () => {} }, ...(settings ? { local: { get: async () => ({ settings }), set: async () => {} } } : {}) },
     };
-  });
+  }, data.settings ?? null);
   await page.goto('https://school.instructure.com/courses/61/assignments/900');
   for (const f of ['estimate.js', 'facts.js', 'session-picker.js', 'panel.js']) await page.addScriptTag({ content: read(`extension/${f}`) });
   return sent;
@@ -531,15 +531,41 @@ test('panel: worth X% of your grade and the score that keeps the letter; group n
   const facts = page.locator('#soma-panel').locator('#facts');
   await expect(facts).toContainText('Worth 20% of your grade');
   // The next grade up by default (B+ to A-: 95% of 40), in points; the share of the grade stays a percent.
-  const aim = facts.getByRole('combobox', { name: 'Grade to aim for' });
+  const aim = facts.getByRole('textbox', { name: 'Grade to aim for' });
   await expect(aim).toHaveValue('A-');
-  await expect(facts).toContainText('you need 38/40 on this');
-  // Switch to keeping the B+ (80%), or an A (out of reach on this alone).
-  await aim.selectOption('B+');
-  await expect(facts).toContainText('you need 32/40 on this');
-  await aim.selectOption('A');
+  await expect(facts).toContainText(/To get\s+you need 38\/40 on this/);
+  // Type another grade: keeping the B+ (80%), or an A (out of reach on this alone).
+  await aim.fill('b+');
+  await aim.press('Enter');
+  await expect(facts).toContainText(/To keep your\s+you need 32\/40 on this/);
+  await facts.getByRole('textbox', { name: 'Grade to aim for' }).fill('A');
+  await facts.getByRole('textbox', { name: 'Grade to aim for' }).press('Enter');
   await expect(facts).toContainText('more than full marks, so not on this one alone');
+  // Not a grade: back to what it was.
+  await facts.getByRole('textbox', { name: 'Grade to aim for' }).fill('Q');
+  await facts.getByRole('textbox', { name: 'Grade to aim for' }).press('Enter');
+  await expect(facts.getByRole('textbox', { name: 'Grade to aim for' })).toHaveValue('A');
+  // A lower grade than now.
+  await facts.getByRole('textbox', { name: 'Grade to aim for' }).fill('C');
+  await facts.getByRole('textbox', { name: 'Grade to aim for' }).press('Enter');
+  await expect(facts).toContainText(/To keep at least\s+you need 6\/40 on this/);
   expect(sent.find(m => m.type === 'soma_info')?.groups).toMatchObject({ 'homework 2': 'Problem Sets', 'midterm': 'Exams' });
+});
+
+test('panel: the score you need can be turned off in Settings; the share of the grade stays', async ({ page }) => {
+  const groups = [
+    { id: 1, name: 'Exams', group_weight: 60, assignments: [graded(10, 100, 90, { name: 'Midterm' }), open(11, 100, { name: 'Final' })] },
+    { id: 2, name: 'Problem Sets', group_weight: 40, assignments: [graded(20, 40, 34, { name: 'Homework 2' }), open(900, 40, { name: 'Homework 3' })] },
+  ];
+  await canvasPage(page, {
+    soma_account: { ok: true, account: { email: 'student@example.com' } },
+    soma_info: { ok: true, subject: { id: 'cs', name: 'CS 61A' }, subjects: [], todo: null, estimate: { minutes: 90, basis: 'x' }, logged: 0 },
+    timer_get: { ok: true, timer: null },
+  }, { course: { apply_assignment_group_weights: true }, groups, assignment: { points_possible: 40 }, settings: { gradeNeed: false } });
+  const facts = page.locator('#soma-panel').locator('#facts');
+  await expect(facts).toContainText('Worth 20% of your grade');
+  await expect(facts.getByRole('textbox', { name: 'Grade to aim for' })).toHaveCount(0);
+  await expect(facts).not.toContainText('you need');
 });
 
 test('panel: once handed in, the time it took and the score, not an estimate or Focus', async ({ page }) => {

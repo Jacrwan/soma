@@ -31,7 +31,6 @@
   const clock = s => { const h = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60), ss = s % 60; return `${h ? `${h}:` : ''}${String(mm).padStart(h ? 2 : 1, '0')}:${String(ss).padStart(2, '0')}`; };
   const roughGuess = title => { const e = self.somaEstimate; return e ? e.estimate({ title, subject: '', subjectId: null }, []).minutes : 60; };
   const facts = self.somaFacts;
-  const an = letter => /^[AEF]/.test(letter) ? `an ${letter}` : `a ${letter}`;
   const pct = share => share < 0.01 ? 'under 1%' : share < 0.095 ? `${Math.round(share * 1000) / 10}%` : `${Math.round(share * 100)}%`;
   const asset = p => { try { return chrome.runtime.getURL(p); } catch { return ''; } };
 
@@ -125,7 +124,8 @@
       .course[hidden] + .sec { border-top: 0; }
       .facts { list-style: none; margin: 0; display: grid; gap: 4px; font-size: 13.5px; color: var(--t2); }
       .facts li { display: flex; align-items: center; flex-wrap: wrap; gap: 0 4px; }
-      .facts select { font-size: 13px; padding: 3px 24px 3px 8px; background-position: right 6px center; margin: 0 2px; }
+      .facts .aim { font: inherit; font-weight: 600; width: 3.4em; text-align: center; padding: 2px 4px; margin: 0 2px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--t1); }
+      .facts .aim:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
       .facts b { color: var(--t1); font-weight: 600; font-variant-numeric: tabular-nums; }
       .focus { display: flex; align-items: center; justify-content: space-between; gap: 12px 24px; flex-wrap: wrap; }
       .focus-left { display: flex; align-items: baseline; gap: 12px; min-width: 0; flex-wrap: wrap; }
@@ -270,6 +270,8 @@
 
   // ── State ─────────────────────────────────────────────────────────────────
   let aim = '';
+  // Settings → "Score you need on assignment pages" (on unless turned off).
+  let showNeed = true;
   let assignment = null, course = null, groups = null, scale = null, info = null, timer = null, timerAt = 0;
   const handedIn = () => !!(assignment && facts && facts.isDone(assignment));
   // Done on Canvas, or checked off in Soma: either way there's nothing left to time.
@@ -290,24 +292,36 @@
     const weighted = !!(course && course.apply_assignment_group_weights);
     const share = facts && groups ? facts.worth(groups, assignmentId, weighted) : null;
     if (share) items.push([['Worth ', ''], [pct(share), 'b'], [' of your grade', '']]);
-    if (!done() && facts && groups) {
+    if (showNeed && !done() && facts && groups) {
       const t = facts.targets(groups, assignmentId, weighted, scale || undefined);
       if (t && t.letters.length) {
         // The next grade up by default (B to B+); the student can pick any grade above, or keeping this one.
         const ups = t.letters.slice(1);
-        if (!aim || !t.letters.some(l => l.letter === aim)) aim = (ups[0] || t.letters[0]).letter;
-        const chosen = t.letters.find(l => l.letter === aim);
+        if (!aim || !(t.all || t.letters).some(l => l.letter === aim)) aim = (ups[0] || t.letters[0]).letter;
+        const all = t.all || t.letters;
+        const chosen = all.find(l => l.letter === aim) || t.letters.find(l => l.letter === aim);
         const keep = chosen.letter === t.current;
-        const sel = document.createElement('select');
-        sel.setAttribute('aria-label', 'Grade to aim for');
-        for (const l of t.letters) { const o = document.createElement('option'); o.value = l.letter; o.textContent = l.letter === t.current ? `keep your ${l.letter}` : `get ${an(l.letter)}`; if (l.letter === aim) o.selected = true; sel.append(o); }
-        sel.addEventListener('change', () => { aim = sel.value; renderFacts(); });
+        const below = all.indexOf(chosen) < all.findIndex(l => l.letter === t.current);
+        // Type a letter; one that isn't on the scale goes back to what it was.
+        const sel = document.createElement('input');
+        sel.type = 'text'; sel.className = 'aim'; sel.value = aim; sel.maxLength = 3;
+        sel.setAttribute('aria-label', 'Grade to aim for'); sel.setAttribute('autocomplete', 'off'); sel.spellcheck = false;
+        sel.title = `Type a grade: ${all.map(l => l.letter).join(', ')}`;
+        const commit = () => {
+          const typed = sel.value.trim().toUpperCase().replace(/\s+/g, '').replace(/[–—−]/g, '-');
+          const hit = all.find(l => l.letter.toUpperCase() === typed);
+          if (hit && hit.letter !== aim) { aim = hit.letter; renderFacts(); const again = $('facts').querySelector('.aim'); if (again) again.focus(); }
+          else sel.value = aim;
+        };
+        sel.addEventListener('change', commit);
+        sel.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); commit(); } else if (e.key === 'Escape') { sel.value = aim; sel.blur(); } });
+        sel.addEventListener('focus', () => sel.select());
         // The score in points when Canvas gives the assignment's points ("20/25"), else a percent.
         const P = Number(assignment.points_possible) || 0;
         const step = P > 50 ? 1 : 0.5;
         const score = need => P ? `${Math.ceil(need * P / step - 1e-6) * step}/${P}` : `${Math.ceil(need * 100 - 1e-6)}%`;
-        const line = [['To ', ''], sel];
-        if (chosen.need <= 0) line.push([keep ? ' you’re safe whatever you score on this' : ' you’re there whatever you score on this', '']);
+        const line = [[keep ? 'To keep your ' : below ? 'To keep at least ' : 'To get ', ''], sel];
+        if (chosen.need <= 0) line.push([keep || below ? ' you’re safe whatever you score on this' : ' you’re there whatever you score on this', '']);
         else if (chosen.need > 1) line.push([' you’d need ', ''], [score(chosen.need), 'b'], [' on this: more than full marks, so not on this one alone', '']);
         else line.push([' you need ', ''], [score(chosen.need), 'b'], [' on this', '']);
         items.push(line);
@@ -571,6 +585,11 @@
     placeWhenReady();
     theme();
     try { const { panelCollapsed } = await chrome.storage.local.get('panelCollapsed'); fold(!!panelCollapsed); } catch { /* reloaded */ }
+    try {
+      const { settings = {} } = await chrome.storage.local.get('settings');
+      showNeed = settings.gradeNeed !== false;
+      chrome.storage.onChanged.addListener((c, area) => { if (area === 'local' && c.settings) { showNeed = (c.settings.newValue || {}).gradeNeed !== false; renderFacts(); } });
+    } catch { /* reloaded */ }
     await load();
     setInterval(tick, 1000);
     setInterval(() => void poll(), 5000);
