@@ -47,8 +47,9 @@ function rows() {
 }
 
 type Ctx = { tasks: Record<string, string[]>; lastWeek: Record<string, string[]>; days: { d: string; w: string; h?: string }[]; free: Record<string, string[]> };
-async function setup(page: Page, reply: (ctx: Ctx) => unknown, schedule?: unknown, clock = '13:00') {
+async function setup(page: Page, reply: (ctx: Ctx) => unknown, schedule?: unknown, clock = '13:00', edit?: (db: Record<string, Row[]>) => void) {
   const db: Record<string, Row[]> = rows();
+  edit?.(db);
   const state = { db, prompt: '' };
   await page.clock.install({ time: new Date(`${TODAY}T${clock}:00`) });
   await page.addInitScript(([a, sched]) => {
@@ -185,4 +186,91 @@ test("Soma places work inside that day's own study hours", async ({ page }) => {
   expect(seen!.days.find(d => d.d === '2026-12-05')?.h).toBeUndefined();
   expect(seen!.free[TODAY].at(-1)).toMatch(/–19:00$/);
   expect(state.db.todos.some(t => t.text === 'Physics reading: 14 Special Relativity')).toBe(false);
+});
+
+// 2026-12-05: Soma pushed the two readings to Saturday in an order the student
+// gave ("one more cs video before physics"), pinned them, then refused to move
+// them back: "stays at 1:00 PM–2:00 PM: you put it there". Owner's rule: a
+// block is pinned only when the student said when (a time or a day).
+const pinnedKeysOf = (page: Page) => page.evaluate(() => (JSON.parse(localStorage.getItem('soma_pinned_blocks') ?? 'null')?.keys ?? []) as string[]);
+const readings = (db: Record<string, Row[]>) => {
+  db.todos.push(
+    { id: 't-13', user_id: account.id, text: 'Physics reading: 13 Special Relativity', subject_id: 'phys', status: 'nothing', date: TODAY, estimated_minutes: 60 },
+    { id: 't-14', user_id: account.id, text: 'Physics reading: 14 Special Relativity', subject_id: 'phys', status: 'nothing', date: TODAY, estimated_minutes: 60 });
+  db.todo_sessions.push(
+    { id: 's-13', user_id: account.id, todo_id: 't-13', date: TODAY, start_time: at(TODAY, '16:00'), end_time: at(TODAY, '17:00'), pinned: true },
+    { id: 's-14', user_id: account.id, todo_id: 't-14', date: TODAY, start_time: at(TODAY, '17:00'), end_time: at(TODAY, '18:00'), pinned: true });
+};
+
+test('an order the student gives does not pin; a day they name does', async ({ page }) => {
+  let n = 0;
+  await setup(page, ctx => (++n === 1
+    ? { reply: "I'll do the 11-02 review, then the reading.", sequence: { anchor: '15:00', items: [idOf(ctx, 'Review: CS 61A lecture from Mon 11-02'), idOf(ctx, 'Physics reading: 13, 14 Special Relativity')] } }
+    : { reply: "I'll move the 11-09 review to tomorrow.", changes: [{ action: 'move', id: idOf(ctx, 'Review: CS 61A lecture from Mon 11-09'), date: '2026-12-05', minutes: 60 }] }));
+  await ask(page, 'one cs video before the physics reading');
+  await page.getByRole('button', { name: /Accept all \(2\)/ }).click();
+  await expect(page.getByRole('button', { name: /Accept all/ })).toHaveCount(0);
+  expect((await pinnedKeysOf(page)).filter(k => k.startsWith('t-r1@') || k.startsWith('t-phys@'))).toEqual([]);
+  await ask(page, 'move the cs 11-09 review to tomorrow');
+  await page.getByRole('button', { name: /Accept all \(1\)/ }).click();
+  await expect(page.getByRole('button', { name: /Accept all/ })).toHaveCount(0);
+  expect((await pinnedKeysOf(page)).some(k => k.startsWith('t-r2@2026-12-05T'))).toBe(true);
+});
+
+test('pinned blocks the student names by kind ("the two readings") still move', async ({ page }) => {
+  let seen: Ctx | undefined;
+  const state = await setup(page, ctx => { seen = ctx; return { reply: "I'll push both readings later.", changes: [
+    { action: 'move', id: (ctx as unknown as { plan: Record<string, string[]> }).plan[TODAY].find(l => l.includes('reading: 13'))!.split(' ')[0], after: '19:00', minutes: 60 },
+    { action: 'move', id: (ctx as unknown as { plan: Record<string, string[]> }).plan[TODAY].find(l => l.includes('reading: 14'))!.split(' ')[0], after: '20:00', minutes: 60 },
+  ] }; }, undefined, '13:00', readings);
+  await ask(page, 'push the two readings later');
+  await expect(page.getByRole('button', { name: /Accept all \(2\)/ })).toBeVisible();
+  await expect(page.getByRole('log')).not.toContainText("can't move it");
+  // Soma is told they're pinned.
+  expect((seen as unknown as { plan: Record<string, string[]> }).plan[TODAY].find(l => l.includes('reading: 13'))).toMatch(/ · pinned( |$)/);
+  expect(state.db.todos.length).toBeGreaterThan(0);
+});
+
+test("a pinned block Soma would move as a side effect says it's pinned, plainly", async ({ page }) => {
+  await setup(page, ctx => ({ reply: "I'll clear the afternoon.", changes: [
+    { action: 'move', id: (ctx as unknown as { plan: Record<string, string[]> }).plan[TODAY].find(l => l.includes('reading: 13'))!.split(' ')[0], after: '19:00', minutes: 60 },
+    { action: 'move', id: (ctx as unknown as { plan: Record<string, string[]> }).plan[TODAY].find(l => l.includes('reading: 14'))!.split(' ')[0], after: '20:00', minutes: 60 },
+  ] }), undefined, '13:00', readings);
+  await ask(page, 'clear my afternoon for math');
+  await expect(page.getByText(/Physics reading: 13 Special Relativity is pinned at 4:00 PM–5:00 PM, so I can't move it\. Tap its pin to unpin it, or tell me to move it by name\./)).toBeVisible();
+  await expect(page.getByText(/you put it there/)).toHaveCount(0);
+});
+
+test('"I\'m rolling back" with nothing sent is sent back once, then cut', async ({ page }) => {
+  let n = 0;
+  await setup(page, () => { n++; return { reply: "You're right, my mistake. I'm rolling back, removing that extra CS lecture." }; });
+  await ask(page, 'can you go back to when i didnt have the extra cs lecture');
+  await expect(page.getByRole('log')).toContainText("You're right, my mistake.");
+  await expect(page.getByRole('log')).not.toContainText('rolling back');
+  expect(n).toBe(2);
+});
+
+// 2026-12-05: "just move both its fine" after Soma said 14 runs past Friday's
+// 7 PM: Soma kept 14 on Saturday. The student's word comes first.
+test('"just move both, it\'s fine" after a study-hours warning goes past them', async ({ page }) => {
+  const friday = { days: { '5': { start: '10:00', end: '19:00' } } };
+  let n = 0;
+  await setup(page, ctx => (++n === 1
+    ? { reply: 'Only one fits before your study hours end at 7. Tell me how late you can go.' }
+    : { reply: "I'll put both readings tonight.", changes: [
+      { action: 'move', id: (ctx as unknown as { plan: Record<string, string[]> }).plan['2026-12-05'].find(l => l.includes('reading: 13'))!.split(' ')[0], date: TODAY, minutes: 60, after: '18:00' },
+      { action: 'move', id: (ctx as unknown as { plan: Record<string, string[]> }).plan['2026-12-05'].find(l => l.includes('reading: 14'))!.split(' ')[0], date: TODAY, minutes: 60, after: '19:00' },
+    ] }), friday, '17:30', db => {
+    readings(db);
+    // On Saturday now, where Soma had pushed them, not pinned.
+    for (const s of db.todo_sessions) if (s.id === 's-13' || s.id === 's-14') Object.assign(s, { date: '2026-12-05', start_time: at('2026-12-05', s.id === 's-13' ? '13:00' : '14:00'), end_time: at('2026-12-05', s.id === 's-13' ? '14:00' : '15:00'), pinned: false });
+  });
+  await ask(page, 'move the two readings back to today');
+  await expect(page.getByRole('log')).toContainText('Tell me how late you can go.');
+  await ask(page, 'just move both its fine');
+  await expect(page.getByRole('button', { name: /Accept all \(2\)/ })).toBeVisible();
+  await expect(page.getByRole('log')).not.toContainText("Couldn't place");
+  // Both tonight: 14 at 7–8 PM, past Friday's 7 PM, not pushed to another day.
+  await expect(page.getByText('7:00 PM–8:00 PM').first()).toBeVisible();
+  await expect(page.getByText(/full/)).toHaveCount(0);
 });
