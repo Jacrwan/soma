@@ -214,7 +214,49 @@ test('an order the student gives does not pin; a day they name does', async ({ p
   await ask(page, 'move the cs 11-09 review to tomorrow');
   await page.getByRole('button', { name: /Accept all \(1\)/ }).click();
   await expect(page.getByRole('button', { name: /Accept all/ })).toHaveCount(0);
-  expect((await pinnedKeysOf(page)).some(k => k.startsWith('t-r2@2026-12-05T'))).toBe(true);
+  // A named day is a boundary, not a pin (owner, 2026-12-05): kept to Saturday, any time that day.
+  const keys = await pinnedKeysOf(page);
+  expect(keys).toContain('t-r2@2026-12-05');
+  expect(keys.filter(k => k.startsWith('t-r2@2026-12-05T'))).toEqual([]);
+});
+
+// "move them both to tomorrow ... it can shuffle around but only within that day" (owner, 2026-12-05).
+const keptToday = async (page: Page) => page.addInitScript(id => localStorage.setItem('soma_pinned_blocks', JSON.stringify({ userId: id, keys: ['t-13@2026-12-04', 't-14@2026-12-04'] })), account.id);
+const unpinned = (db: Record<string, Row[]>) => { readings(db); for (const s of db.todo_sessions) if (s.todo_id === 't-13' || s.todo_id === 't-14') s.pinned = false; };
+const planId = (ctx: Ctx, part: string) => (ctx as unknown as { plan: Record<string, string[]> }).plan[TODAY].find(l => l.includes(part))!.split(' ')[0];
+
+test('a block kept to a day moves within it, and Soma knows it is kept there', async ({ page }) => {
+  let seen: Ctx | undefined;
+  await keptToday(page);
+  await setup(page, ctx => { seen = ctx; return { reply: "I'll push the readings to the evening.", changes: [
+    { action: 'move', id: planId(ctx, 'reading: 13'), after: '19:00', minutes: 60 },
+    { action: 'move', id: planId(ctx, 'reading: 14'), after: '20:00', minutes: 60 },
+  ] }; }, undefined, '13:00', unpinned);
+  await ask(page, 'clear my afternoon for math');
+  await expect(page.getByRole('button', { name: /Accept all \(2\)/ })).toBeVisible();
+  await expect(page.getByRole('log')).not.toContainText('stays on');
+  const line13 = (seen as unknown as { plan: Record<string, string[]> }).plan[TODAY].find(l => l.includes('reading: 13'))!;
+  expect(line13).toContain('kept to this day');
+  expect(line13).not.toMatch(/ · pinned( |$)/);
+});
+
+test('a block kept to a day does not leave it unless the student asks for it', async ({ page }) => {
+  await keptToday(page);
+  await setup(page, ctx => ({ reply: "I'll free up today.", changes: [
+    { action: 'move', id: planId(ctx, 'reading: 14'), date: '2026-12-05', after: '10:00', minutes: 60 },
+  ] }), undefined, '13:00', unpinned);
+  await ask(page, 'make some room for math this week');
+  await expect(page.getByText(/Physics reading: 14 Special Relativity stays on Friday: you asked for that day\. It can move within the day; tell me to move it by name to change the day\./)).toBeVisible();
+});
+
+test('a block kept to a day leaves it when the student names it', async ({ page }) => {
+  await keptToday(page);
+  await setup(page, ctx => ({ reply: "I'll move reading 14 to tomorrow.", changes: [
+    { action: 'move', id: planId(ctx, 'reading: 14'), date: '2026-12-05', after: '10:00', minutes: 60 },
+  ] }), undefined, '13:00', unpinned);
+  await ask(page, 'move the physics reading 14 to tomorrow');
+  await expect(page.getByRole('button', { name: /Accept/ }).first()).toBeVisible();
+  await expect(page.getByRole('log')).not.toContainText('stays on');
 });
 
 test('pinned blocks the student names by kind ("the two readings") still move', async ({ page }) => {
