@@ -78,6 +78,8 @@
     .me { position: absolute; left: 3px; right: 3px; border-radius: 6px; background: var(--accent); color: var(--on-accent); padding: 3px 7px; font-size: 12px; line-height: 1.3; cursor: grab; touch-action: none; box-shadow: 0 2px 8px oklch(30% .1 266 / .25); overflow: hidden; z-index: 2; }
     .me:active { cursor: grabbing; }
     .me b { font-weight: 600; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .me.short span { display: none; }
+    .me.short b::after { content: attr(data-time); font-weight: 400; margin-left: 6px; }
     .me .grip { position: absolute; left: 0; right: 0; bottom: 0; height: 9px; cursor: ns-resize; }
     .me .grip::after { content: ''; position: absolute; left: 50%; bottom: 3px; width: 22px; height: 2px; margin-left: -11px; border-radius: 2px; background: currentColor; opacity: .7; }
     .now { position: absolute; left: 0; right: 0; border-top: 2px solid var(--warn); pointer-events: none; z-index: 1; }
@@ -94,6 +96,7 @@
     .b { border-radius: 8px; padding: 8px 16px; border: 1px solid var(--border); background: var(--bg); color: var(--t1); font-weight: 500; }
     .b:hover:not(:disabled) { background: var(--bg3); }
     .b.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+    .b.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
     .b:disabled { opacity: .5; cursor: default; }
     :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     [hidden] { display: none !important; }
@@ -299,8 +302,9 @@
       const y = (minuteOf(s.start) - top) * PX, hgt = s.minutes * PX;
       const end = new Date(+s.start + s.minutes * 60000);
       const grip = el('div', { class: 'grip', 'aria-hidden': 'true' });
-      const me = el('div', { class: 'me', style: `top:${y}px;height:${hgt}px`, role: 'button', tabindex: '0', 'aria-label': `${s.title || 'This session'}, ${hm(s.start)} to ${hm(end)}. Arrow keys move it by 15 minutes.` },
-        el('b', { text: s.title || (split ? `Session ${idx + 1}` : 'This task') }), el('span', { text: `${hm(s.start)}–${hm(end)}` }), grip);
+      // Under an hour: one line, so the resize handle stays clear of the text.
+      const me = el('div', { class: `me${s.minutes < 60 ? ' short' : ''}`, style: `top:${y}px;height:${hgt}px`, role: 'button', tabindex: '0', 'aria-label': `${s.title || 'This session'}, ${hm(s.start)} to ${hm(end)}. Arrow keys move it by 15 minutes.` },
+        el('b', { text: s.title || (split ? `Session ${idx + 1}` : 'This task'), 'data-time': `${hm(s.start)}–${hm(end)}` }), el('span', { text: `${hm(s.start)}–${hm(end)}` }), grip);
       me.addEventListener('keydown', e => {
         const step = { ArrowUp: -SNAP, ArrowDown: SNAP }[e.key];
         if (step) { e.preventDefault(); s.start = new Date(+s.start + step * 60000); render(); wrap.querySelector('.me')?.focus(); }

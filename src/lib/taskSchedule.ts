@@ -896,3 +896,28 @@ export async function setSittingPinned(userId: string, sessionId: string, pinned
   const { error } = await supabase.from('todo_sessions').update({ pinned }).eq('id', sessionId).eq('user_id', userId);
   if (error) throw new Error(/pinned/.test(error.message) ? 'Run task_scheduler_migration.sql in Supabase to pin sittings.' : error.message);
 }
+
+/**
+ * Times the student chose for a task's sittings in the session picker (Task
+ * details, 2026-12-05): each is pinned, upcoming sittings not in the list come
+ * off, done ones stay. Never on top of another task's block. Same rows the
+ * extension writes (extension/schedule.js saveSessions).
+ */
+export async function placeByHand(userId: string, todoId: string, chosen: { id?: string | null; start: Date; end: Date; stepId?: string }[], all: TodoSession[], now = new Date()) {
+  const list = [...chosen].sort((a, b) => +a.start - +b.start);
+  if (list.some(s => +s.end <= +now)) throw new Error('One of the sessions is in the past.');
+  if (list.some((s, i) => i && +s.start < +list[i - 1].end)) throw new Error('Two sessions overlap.');
+  const others = all.filter(x => x.todoId !== todoId && x.startTime && x.endTime);
+  if (list.some(s => others.some(o => +new Date(o.startTime!) < +s.end && +new Date(o.endTime!) > +s.start))) throw new Error('Something else is planned then. Pick an open time.');
+  const fail = (e: { message: string } | null) => { if (e) throw new Error(/step_id/.test(e.message) ? 'Run task_details_migration.sql in Supabase to schedule steps.' : /pinned/.test(e.message) ? 'Run task_scheduler_migration.sql in Supabase to pin sittings.' : e.message); };
+  const mine = all.filter(x => x.todoId === todoId && x.endTime && +new Date(x.endTime) > +now && !x.doneAt);
+  const keep = new Set(list.map(s => s.id).filter(Boolean));
+  for (const s of mine) if (!keep.has(s.id)) fail((await supabase.from('todo_sessions').delete().eq('id', s.id).eq('user_id', userId)).error);
+  for (const s of list) {
+    const row = { date: localDate(s.start), start_time: s.start.toISOString(), end_time: s.end.toISOString(), pinned: true,
+      // step_id only when steps are involved, so this works before task_details_migration.sql.
+      ...(s.stepId || mine.some(m => m.id === s.id && m.stepId) ? { step_id: s.stepId ?? null } : {}) };
+    if (s.id && mine.some(m => m.id === s.id)) fail((await supabase.from('todo_sessions').update(row).eq('id', s.id).eq('user_id', userId)).error);
+    else fail((await supabase.from('todo_sessions').insert({ id: crypto.randomUUID(), user_id: userId, todo_id: todoId, ...row })).error);
+  }
+}

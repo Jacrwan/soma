@@ -9,6 +9,17 @@ still needed.
 
 ---
 
+## 2026-12-05 — Three-day session picker (extension card and Task details), card placement on the newer Canvas view, course chooser, next-grade aim (branch claude/project-thread-9djtfl)
+
+- Asked: on the newer Canvas assignment view the card floated bottom-right; put it back under the title. Show the score for the next grade step by default (B to B+), switchable to any higher grade. Pick a time should be a visual calendar like Add to your plan, three days wide: see other blocks, drag to move, drag to resize (synced with a length box), type times, split into sessions placed one at a time with earlier ones highlighted. Same picker in the website's Task details, which showed no sittings for a Multi-session task. The card filed a friend's Spanish assignment under COMLIT R1A.
+- `extension/session-picker.js` (new, plain JS, no dependencies): the picker, shared by the card and `src/components/Tasks/SessionPicker.tsx` (shadow root, imported directly by Vite; type in src/types/session-picker.d.ts). Choices are pinned (pin rule: the student set the time). Saving on top of another task's block is refused; a calendar event only warns.
+- Extension: `schedule.js` `calendarOf` (days with study hours, other blocks with names, this task's upcoming sittings) and `saveSessions` (pinned rows, `sitting_count`, `estimated_minutes` = logged + chosen, steps when sessions are named; removes upcoming undone sittings not kept). Message `soma_sessions`.
+- Card placement (`panel.js` `anchorFor`/`placeWhenReady`): classic selectors first, else the heading with the assignment's name and its due/points block, waiting up to 10 s for the newer view to render; floats only if nothing is found.
+- Course bug: with no Soma course linked to the Canvas course, the select silently chose the first course. Now it asks "Which Soma course is this?" with no default, or "New course: {Canvas name}" (`soma_course`, picks an unused colour, reuses a same-named course). Add, Pick a time and Focus wait for a choice.
+- Grade aim (`facts.targets`): select of the current letter and those above it, default next step up; needed score in points when points are known.
+- Task details (`TaskDetail.tsx`): a Sessions section lists the task's upcoming sittings (the Multi-session tag counts them; the form only showed `sitting_count`). Choose times / Change times opens the picker; chosen times are saved with the task by `placeByHand` (src/lib/taskSchedule.ts): pinned, upcoming ones not kept removed, done ones kept, named sessions become steps.
+- Guard: tests/extension-soma.spec.ts (picker drag/resize/clash/save, split into 3 with highlighting, sessions saved pinned with steps and replaced, course chooser, aim select, placement on the newer view); tests/tasks-page.spec.ts "details: a Multi-session task lists the sittings…" and "details: Choose times places the sessions by hand…". The step-when test is now scoped to the step's row, since the Sessions list shows the same time.
+
 ## 2026-12-05 — The extension plans study time itself: sittings, missed ones moved, fits before it's due, Pick a time (branch claude/project-thread-9djtfl)
 
 - Asked: students who only use the extension should get the same scheduling as the website. Adding an assignment holds its next sitting; a missed sitting moves to the next open time before the due date; everything shows up in the app's calendar and Insights. Also "Fits before it's due", and "Pick a time" with their calendar and manual times.
