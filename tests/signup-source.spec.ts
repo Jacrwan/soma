@@ -60,8 +60,9 @@ test('the first tagged visit is kept, and a new account saves it once', async ({
   await page.goto('/settings');
   await expect.poll(() => inserts.length).toBe(1);
   expect(inserts[0]).toMatchObject({ user_id: '33333333-3333-4333-8333-333333333333', ref: 'reddit', utm_campaign: 'finals', referrer_host: 'reddit.com' });
-  await expect.poll(() => kept(page)).toBeNull();
-  await page.reload();
+  await expect.poll(() => kept(page)).toBe('{"done":true}');
+  // Later visits on this browser, tagged or not, are not new sign-ups.
+  await page.goto('/?ref=ig');
   await page.waitForTimeout(500);
   expect(inserts).toHaveLength(1);
 });
@@ -71,7 +72,7 @@ test('an old account never saves a source', async ({ page }) => {
   await expect.poll(() => kept(page)).toContain('"ig"');
   const inserts = await signIn(page, account);
   await page.goto('/settings');
-  await expect.poll(() => kept(page)).toBeNull();
+  await expect.poll(() => kept(page)).toBe('{"done":true}');
   expect(inserts).toHaveLength(0);
 });
 

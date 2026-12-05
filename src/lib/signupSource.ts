@@ -15,6 +15,8 @@ import { isMissingTable } from './missingTable';
 
 const KEY = 'soma_signup_source';
 const KEEP_MS = 30 * 86_400_000;
+// Once an account has signed in here, later visits on this browser aren't new sign-ups.
+const DONE = '{"done":true}';
 const NEW_ACCOUNT_MS = 7 * 86_400_000;
 // Sign-in and checkout bounce through these; they say nothing about how the student found Soma.
 const IGNORED_HOSTS = /(^|\.)(somastudy\.app|supabase\.co|accounts\.google\.com|stripe\.com|localhost)$/;
@@ -63,7 +65,8 @@ function kept(): SignupSource | null {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return null;
-    const s = JSON.parse(raw) as SignupSource;
+    const s = JSON.parse(raw) as SignupSource & { done?: boolean };
+    if (s?.done) return null;
     if (!s?.first_seen_at || Date.now() - Date.parse(s.first_seen_at) > KEEP_MS) { localStorage.removeItem(KEY); return null; }
     return s;
   } catch { return null; }
@@ -73,6 +76,7 @@ function kept(): SignupSource | null {
 export function captureSignupSource(): void {
   try {
     const now = sourceOf(window.location.search, document.referrer, window.location.pathname, window.location.hostname);
+    if (localStorage.getItem(KEY) === DONE) return;
     const before = kept();
     if (before && (tagged(before) || !tagged(now))) return;
     localStorage.setItem(KEY, JSON.stringify(now));
@@ -85,7 +89,7 @@ export async function saveSignupSource(session: Session | null): Promise<void> {
   const s = kept();
   if (!s || !session || saving) return;
   const created = Date.parse(session.user.created_at ?? '');
-  const drop = () => { try { localStorage.removeItem(KEY); } catch { /* ignore */ } };
+  const drop = () => { try { localStorage.setItem(KEY, DONE); } catch { /* ignore */ } };
   if (!Number.isFinite(created) || Date.now() - created > NEW_ACCOUNT_MS) return drop();
   saving = true;
   try {
