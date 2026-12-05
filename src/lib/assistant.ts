@@ -1530,7 +1530,7 @@ export async function askSoma(opts: {
       const renamed = title !== target.title;
       const cover = coverFor(c.covers, title, target.todoId);
       const coverIds = cover.coverIds ?? coversOf(target);
-      const moved: PlanBlock = { ...target, id: `change:${crypto.randomUUID()}`, state: 'Proposal', title, time, minutes, day: newDay, replaces: target.id, changeKind: renamed || cover.coverIds ? 'update' : 'move', ...(cover.coverIds ? { coverIds: cover.coverIds } : {}), ...(explicitTime || retime ? { pinned: true } : {}), ...(finishByOf(c) ? { finishBy: finishByOf(c) } : {}) };
+      const moved: PlanBlock = { ...target, id: `change:${crypto.randomUUID()}`, state: 'Proposal', title, time, minutes, day: newDay, replaces: target.id, changeKind: renamed || cover.coverIds ? 'update' : 'move', ...(cover.coverIds ? { coverIds: cover.coverIds } : {}), ...(explicitTime ? { pinned: true } : {}), ...(finishByOf(c) ? { finishBy: finishByOf(c) } : {}) };
       if (explicitTime) statedCards.add(moved.id);
       mayOverlap.set(moved.id, c.overlapOk);
       if (auto && !explicitTime) autoPlaced.add(moved.id);
@@ -1659,7 +1659,7 @@ export async function askSoma(opts: {
         const time = timed ? `${p.start}–${p.end}` : '';
         if (time === existing.time && !splitFrom) { room?.restore?.(); folded.push(`"${title}" is already in the plan${time ? ` at ${formatClockRange(time)}` : ' and unscheduled'}; nothing to add`); return; }
         const was = existing.time ? formatClockRange(existing.time) : 'unscheduled';
-        const moved: PlanBlock = { ...existing, id: `change:${crypto.randomUUID()}`, state: 'Proposal', time, minutes: timed ? spanMinutes(p.start as string, p.end as string) : 0, day: blockDay, replaces: existing.id, changeKind: splitFrom ? 'update' : 'move', ...(splitFrom ? { title } : {}), note: [splitFrom ? `Renamed from "${existing.title}"` : '', time ? `Moves from ${was}` : `Takes this off the schedule (was ${was})`].filter(Boolean).join(' · '), ...(explicitTime || time ? { pinned: true } : {}), ...(cover.coverIds ? { coverIds: cover.coverIds } : {}), ...(finishByOf(p) ? { finishBy: finishByOf(p) } : {}) };
+        const moved: PlanBlock = { ...existing, id: `change:${crypto.randomUUID()}`, state: 'Proposal', time, minutes: timed ? spanMinutes(p.start as string, p.end as string) : 0, day: blockDay, replaces: existing.id, changeKind: splitFrom ? 'update' : 'move', ...(splitFrom ? { title } : {}), note: [splitFrom ? `Renamed from "${existing.title}"` : '', time ? `Moves from ${was}` : `Takes this off the schedule (was ${was})`].filter(Boolean).join(' · '), ...(explicitTime ? { pinned: true } : {}), ...(cover.coverIds ? { coverIds: cover.coverIds } : {}), ...(finishByOf(p) ? { finishBy: finishByOf(p) } : {}) };
         if (auto) autoPlaced.add(moved.id);
         mayOverlap.set(moved.id, p.overlapOk);
         if (extra) { moved.extra = extra; moved.note = withNote(moved.note, extraNote({ day: blockDay, time, extra })); }

@@ -112,3 +112,46 @@ test('while Soma plans, a "Planning" bubble shows and Send stays off', async ({ 
   await expect(log.getByText('Planning')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Send to Soma' })).toBeEnabled();
 });
+
+// 2026-12-05: "it looks like theres some automatic pinning going on". Blocks
+// Soma moved or reused at times it picked came back pinned. Only a time the
+// student gave pins (docs/CHANGES.md, pinnedBlocks.ts).
+const pinWrites = (state: { writes: { table: string; body: unknown }[] }) => state.writes.filter(w => w.table === 'todo_sessions' && JSON.stringify(w.body) === '{"pinned":true}');
+const pinStore = (page: Page) => page.evaluate(() => localStorage.getItem('soma_pinned_blocks') ?? '');
+
+test('a move to a time Soma picked is not pinned', async ({ page }) => {
+  const state = await setup(page, ctx => ({
+    reply: 'Math homework goes this afternoon.',
+    changes: [{ action: 'move', id: idIn(ctx, 'Math 53 homework: 15.6–15.9'), date: TODAY, start: '14:00', end: '16:00' }],
+  }));
+  await ask(page, 'move the math homework i missed yesterday to today');
+  await page.getByRole('button', { name: 'Accept', exact: true }).click();
+  await expect.poll(() => state.db.todo_sessions.find(s => s.id === 's-math')?.start_time).toBe(at(0, '14:00'));
+  await page.waitForTimeout(300);
+  expect(pinWrites(state)).toHaveLength(0);
+  expect(await pinStore(page)).not.toContain('t-math');
+});
+
+test('an existing entry Soma reuses at a time it picked is not pinned', async ({ page }) => {
+  const state = await setup(page, () => ({
+    reply: 'Oral presentations at 3.',
+    blocks: [{ title: 'Oral Presentations', subject: 'COMLIT R1A', date: TODAY, start: '15:00', end: '16:00' }],
+  }));
+  await ask(page, 'put oral presentations earlier today');
+  await page.getByRole('button', { name: 'Accept', exact: true }).click();
+  await expect.poll(() => state.db.todo_sessions.find(s => s.id === 's-oral')?.start_time).toBe(at(0, '15:00'));
+  await page.waitForTimeout(300);
+  expect(pinWrites(state)).toHaveLength(0);
+  expect(await pinStore(page)).not.toContain('t-oral');
+});
+
+test('a move to a time the student typed is still pinned', async ({ page }) => {
+  const state = await setup(page, ctx => ({
+    reply: 'Math homework at 2.',
+    changes: [{ action: 'move', id: idIn(ctx, 'Math 53 homework: 15.6–15.9'), date: TODAY, start: '14:00', end: '16:00' }],
+  }));
+  await ask(page, 'move the math homework i missed yesterday to 2pm today');
+  await page.getByRole('button', { name: 'Accept', exact: true }).click();
+  await expect.poll(() => state.db.todo_sessions.find(s => s.id === 's-math')?.start_time).toBe(at(0, '14:00'));
+  await expect.poll(() => pinWrites(state).length).toBeGreaterThan(0);
+});
