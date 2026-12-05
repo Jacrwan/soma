@@ -12,6 +12,7 @@
  */
 import type { Session } from '@supabase/supabase-js';
 import { isMissingTable } from './missingTable';
+import { forgetSignupAnswers, keptAnswers, markAnswersSaved } from './signupAnswers';
 
 const KEY = 'soma_signup_source';
 const KEEP_MS = 30 * 86_400_000;
@@ -83,20 +84,38 @@ export function captureSignupSource(): void {
   } catch { /* private mode */ }
 }
 
+// PGRST204: a column the request names isn't there yet (signup_survey_migration.sql not run).
+const notReady = (e: { code?: string; message?: string } | null) => isMissingTable(e) || e?.code === 'PGRST204';
+
 let saving = false;
-/** Called on sign-in. Saves the kept source once, for a new account. */
+/** Called on sign-in. Saves the kept source, and the sign-up page's answers (signupAnswers.ts), once, for a new account. */
 export async function saveSignupSource(session: Session | null): Promise<void> {
   const s = kept();
-  if (!s || !session || saving) return;
+  const a = keptAnswers();
+  if ((!s && !a) || !session || saving) return;
   const created = Date.parse(session.user.created_at ?? '');
   const drop = () => { try { localStorage.setItem(KEY, DONE); } catch { /* ignore */ } };
-  if (!Number.isFinite(created) || Date.now() - created > NEW_ACCOUNT_MS) return drop();
+  if (!Number.isFinite(created) || Date.now() - created > NEW_ACCOUNT_MS) { forgetSignupAnswers(); return drop(); }
   saving = true;
   try {
     const { supabase } = await import('./supabase');
-    const { error } = await supabase.from('signup_attribution').insert({ user_id: session.user.id, ...s });
-    // Saved, or already saved (first write wins). Kept for the next sign-in when the
-    // migration hasn't run yet or the network failed.
-    if (!isMissingTable(error)) drop();
+    const heard = a && !a.saved?.row && a.heard_from ? { heard_from: a.heard_from, heard_from_other: a.heard_from_other } : null;
+    if (s || heard) {
+      const { error } = await supabase.from('signup_attribution').insert({ user_id: session.user.id, ...s, ...heard });
+      // Saved, or already saved (first write wins). Kept for the next sign-in when the
+      // migration hasn't run yet or the network failed.
+      if (!notReady(error)) { if (s) drop(); if (a) markAnswersSaved(a, { row: true }); }
+    } else if (a) markAnswersSaved(a, { row: true });
+    const latest = keptAnswers();
+    if (latest && !latest.saved?.email) {
+      // A choice already made in Settings stands (ignoreDuplicates).
+      const { error } = await supabase.from('email_preferences').upsert({
+        user_id: session.user.id,
+        marketing_opt_in: latest.email_opt_in,
+        opted_in_at: latest.email_opt_in ? latest.at : null,
+        source: 'signup',
+      }, { onConflict: 'user_id', ignoreDuplicates: true });
+      if (!notReady(error)) markAnswersSaved(latest, { email: true });
+    }
   } catch { /* try again next sign-in */ } finally { saving = false; }
 }

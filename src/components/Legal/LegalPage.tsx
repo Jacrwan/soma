@@ -124,8 +124,13 @@ function Privacy() {
             <strong>How you found Soma</strong> — when you create an account, Soma saves the tag of
             the link that brought you (such as <code>?ref=</code> or <code>utm_source</code>), the
             name of the site you came from (not the full address), the first page you opened, and
-            when. It is kept with your account so we can see which channels bring students, and is
-            deleted with it.
+            when, plus your answer to "Where did you hear about Soma?" if you give one. It is kept
+            with your account so we can see which channels bring students, and is deleted with it.
+          </li>
+          <li>
+            <strong>Email preference</strong> — whether you want study tips, new features and perks
+            by email, and when you said yes or no. You choose at sign-up and can change it any time
+            in Settings → Profile → Emails.
           </li>
           <li>
             <strong>Payment data</strong> — handled by Stripe. Starting a free trial requires a
@@ -141,6 +146,7 @@ function Privacy() {
           <li>To provide, operate, and improve the Soma service.</li>
           <li>To process subscription payments and manage your account.</li>
           <li>To send transactional emails (account confirmation, billing receipts).</li>
+          <li>To email study tips, new features and perks, only if you opted in. Every such email will let you unsubscribe, and you can stop them in Settings.</li>
           <li>To provide AI-powered features by sending context to Anthropic.</li>
           <li>To respond to support and privacy requests.</li>
         </ul>
@@ -891,7 +897,7 @@ function DataDeletion() {
           <li>Canvas details synced by the Soma for Canvas extension</li>
           <li>App settings and preferences stored on our servers</li>
           <li>Your invite link, the friends who joined with it, free weeks earned, and messages you sent the developer</li>
-          <li>How you found Soma (the link tag and referring site recorded at sign-up)</li>
+          <li>How you found Soma (the link tag, referring site and your answer recorded at sign-up) and your email preference</li>
         </ul>
         <p>
           If you have an active subscription or free trial, it is cancelled first, so you are not

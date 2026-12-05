@@ -9,6 +9,17 @@ still needed.
 
 ---
 
+## 2026-12-05 — Sign-up asks where they heard about Soma, and offers the email list (branch claude/project-thread-5unaev)
+
+- Asked: during sign-up, ask where the student heard about Soma, and sign them up for an email list, framed with its benefits.
+- `AuthScreen.tsx` (sign-up mode only, both email and Google): an optional "Where did you hear about Soma?" dropdown (Instagram, TikTok, Reddit, A friend, Search, Other + up to 100 characters of text) and a checkbox "Email me study tips, new features and perks. Unsubscribe anytime in Settings." The checkbox is its own control, not part of the Terms sentence: consent bundled into accepting the Terms isn't valid in the EU (GDPR) or Canada (CASL). It starts ticked (`EMAIL_OPT_IN_DEFAULT` in `signupAnswers.ts`): fine for US students under CAN-SPAM, but a pre-ticked box isn't consent in the EU/Canada and pulls in less engaged addresses (hurts deliverability). Flip the constant to untick it.
+- Both answers are kept on the browser (`soma_signup_answers`, 30 days) when Create account or Continue with Google is pressed, so they survive the Google round trip, and saved on the new account's first sign-in by `saveSignupSource` (`signupSource.ts`): the answer as `heard_from` / `heard_from_other` on its `signup_attribution` row (a row with only the answer when the browser has no link tag), the checkbox as an `email_preferences` row with `opted_in_at`. A choice already made in Settings is never overwritten (insert ignores duplicates). Before the migration runs (PGRST204/205) everything stays on the browser for the next sign-in, link tag included.
+- Unsubscribe: Settings → Profile → Emails checkbox (`emailPreferences.ts`), saving `opted_in_at` / `opted_out_at` and `source: 'settings'`. Hidden until the table exists. Nothing sends email yet (no SMTP); a one-click unsubscribe link in each email is still needed once sending starts.
+- Not caught: answers given on one browser for an account first signed into on another.
+- Privacy policy (How you found Soma, new Email preference, how we use it; in-app and public/privacy.html) and Data Deletion list updated; `email_preferences` added to `USER_TABLES` (it also cascades from auth.users).
+- Guard: tests/signup-answers.spec.ts (all new; fail without the change).
+- Setup: run signup_survey_migration.sql in the Supabase SQL editor before merging. The mailing-list query is at its end.
+
 ## 2026-12-05 — See which channel sign-ups come from (branch claude/project-thread-lj4rkg)
 
 - Why: the owner shares links like somastudy.app/?ref=reddit and ?ref=ig and wants sign-ups and activation broken down by channel.

@@ -359,6 +359,49 @@
   color: var(--text);
 }
 
+/* Sign-up extras: where they heard about Soma, and the email list (2026-12-05). */
+.extras {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.heardLabel {
+  font-size: 12px;
+  color: var(--text-dim);
+  margin-bottom: -2px;
+}
+
+.optional {
+  color: var(--text-muted);
+}
+
+.select {
+  appearance: none;
+  background-image: var(--chevron-down);
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  padding-right: 32px;
+  cursor: pointer;
+}
+
+.optIn {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-dim);
+  cursor: pointer;
+  margin-top: 2px;
+}
+
+.optIn input {
+  margin: 2px 0 0;
+  flex-shrink: 0;
+  accent-color: var(--accent-fill);
+}
+
 @media (max-width: 440px) {
   .card {
     width: calc(100vw - 32px);
