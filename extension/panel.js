@@ -76,62 +76,68 @@
   const root = host.attachShadow({ mode: 'open' });
   root.innerHTML = `
     <style>
-      :host { all: initial; display: block; margin: 16px 0 20px; }
-      :host(.floating) { position: fixed; right: 16px; bottom: 16px; z-index: 2147483000; width: 340px; margin: 0; }
+      /* Spacing scale: 4 · 8 · 12 · 16 · 24. The card spans Canvas's content
+         column (the same width as the Due/Points rule above it); sections
+         are separated by hairlines, never boxes inside the box. */
+      :host { all: initial; display: block; margin: 24px 0 28px; }
+      :host(.floating) { position: fixed; right: 16px; bottom: 16px; z-index: 2147483000; width: 360px; margin: 0; }
       .card {
-        --bg: oklch(99% .003 265); --bg2: oklch(97.5% .004 265); --bg3: oklch(93% .005 265); --border: oklch(91% .006 265);
-        --t1: oklch(22% .008 265); --t2: oklch(43% .008 265); --t3: oklch(50% .006 265);
-        --accent: oklch(55% .22 266); --accent-hover: oklch(50% .22 266); --on-accent: #fff; --success: oklch(50% .16 145);
+        --bg: oklch(99% .003 265); --bg3: oklch(94.5% .005 265); --border: oklch(91% .006 265);
+        --t1: oklch(22% .008 265); --t2: oklch(43% .008 265); --t3: oklch(52% .006 265);
+        --accent: oklch(55% .22 266); --accent-hover: oklch(50% .22 266); --on-accent: oklch(99% .003 265); --success: oklch(50% .16 145);
         font: 14px/1.45 'Soma DM Sans', 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif; color: var(--t1);
-        background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; box-sizing: border-box;
-        max-width: 720px;
+        background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 16px 24px 4px; box-sizing: border-box; width: 100%;
       }
-      :host(.floating) .card { box-shadow: 0 8px 28px oklch(15% .01 265 / .16); }
+      :host(.floating) .card { box-shadow: 0 8px 28px oklch(15% .01 265 / .16); padding: 16px 20px 4px; }
       .card.dark {
-        --bg: oklch(27% .008 265); --bg2: oklch(23% .008 265); --bg3: oklch(33% .01 265); --border: oklch(38% .011 265);
+        --bg: oklch(27% .008 265); --bg3: oklch(33% .01 265); --border: oklch(38% .011 265);
         --t1: oklch(95% .004 265); --t2: oklch(78% .008 265); --t3: oklch(68% .008 265);
         --accent: oklch(68% .16 266); --accent-hover: oklch(73% .16 266); --on-accent: oklch(18% .01 265); --success: oklch(72% .15 145);
       }
       * { box-sizing: border-box; }
-      .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-      .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 17px; letter-spacing: -.6px; }
+      .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; }
+      .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 16px; letter-spacing: -.5px; }
       .brand img { width: 18px; height: 18px; border-radius: 4px; }
-      .tag { color: var(--t3); font-size: 12.5px; display: flex; align-items: center; gap: 6px; }
+      .tag { color: var(--t3); font-size: 12.5px; display: flex; align-items: center; gap: 4px; min-width: 0; }
+      .tag span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .icon-btn { border: 0; background: none; color: var(--t3); padding: 4px; border-radius: 6px; cursor: pointer; display: grid; place-items: center; }
       .icon-btn:hover { background: var(--bg3); color: var(--t1); }
+      .collapsed { padding-bottom: 16px; }
       .collapsed .icon-btn svg { transform: rotate(-90deg); }
       .collapsed .body { display: none; }
-      .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 14px; }
+      .sec { border-top: 1px solid var(--border); padding: 16px 0; }
+      .sec:empty, .sec[hidden] { display: none; }
+      .head + .body > .sec:first-child { border-top: 0; padding-top: 16px; }
+      .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px 24px; }
       .k { color: var(--t3); font-size: 12.5px; }
-      .v { font-size: 26px; font-weight: 600; letter-spacing: -.5px; line-height: 1.2; margin-top: 2px; font-variant-numeric: tabular-nums; }
-      .v.small { font-size: 18px; letter-spacing: -.2px; margin-top: 7px; }
-      .v.muted { color: var(--t3); font-weight: 500; }
-      .basis { color: var(--t2); font-size: 13px; margin: 10px 0 0; }
-      .facts { list-style: none; margin: 12px 0 0; padding: 10px 0 0; border-top: 1px solid var(--border); display: grid; gap: 4px; font-size: 13.5px; color: var(--t2); }
-      .facts:empty { display: none; }
-      .facts b { color: var(--t1); font-weight: 600; }
-      .focus { margin-top: 14px; background: var(--bg2); border: 1px solid var(--border); border-radius: 10px; padding: 16px; text-align: center; }
-      .clock { font-size: 34px; font-weight: 600; letter-spacing: -.5px; font-variant-numeric: tabular-nums; line-height: 1.1; }
+      .v { font-size: 24px; font-weight: 600; letter-spacing: -.5px; line-height: 1.25; margin-top: 4px; font-variant-numeric: tabular-nums; }
+      .v.muted { color: var(--t3); font-weight: 500; font-size: 18px; line-height: 1.65; }
+      .basis { color: var(--t2); font-size: 13px; margin: 8px 0 0; }
+      .facts { list-style: none; margin: 0; display: grid; gap: 4px; font-size: 13.5px; color: var(--t2); }
+      .facts b { color: var(--t1); font-weight: 600; font-variant-numeric: tabular-nums; }
+      .focus { display: flex; align-items: center; justify-content: space-between; gap: 12px 24px; flex-wrap: wrap; }
+      .focus-left { display: flex; align-items: baseline; gap: 12px; min-width: 0; flex-wrap: wrap; }
+      .clock { font-size: 24px; font-weight: 600; letter-spacing: -.5px; font-variant-numeric: tabular-nums; line-height: 1.25; }
       .clock.idle { color: var(--t3); }
-      .sub { color: var(--t2); font-size: 13px; margin: 6px 0 12px; }
-      .row { display: flex; gap: 8px; }
-      .row > * { flex: 1; }
-      button.b, a.b { font: inherit; font-weight: 500; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-        border-radius: 8px; padding: 10px 14px; cursor: pointer; text-decoration: none; border: 1px solid var(--border); background: var(--bg); color: var(--t1); width: 100%; }
+      .sub { color: var(--t2); font-size: 13px; margin: 0; }
+      .row { display: flex; gap: 8px; flex-wrap: wrap; }
+      button.b, a.b { font: inherit; font-weight: 500; font-size: 13.5px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap;
+        border-radius: 8px; padding: 8px 16px; cursor: pointer; text-decoration: none; border: 1px solid var(--border); background: var(--bg); color: var(--t1); }
       button.b:hover, a.b:hover { background: var(--bg3); }
       .primary { background: var(--accent) !important; border-color: var(--accent) !important; color: var(--on-accent) !important; }
-      .primary:hover { background: var(--accent-hover) !important; }
-      .link { margin-top: 12px; display: flex; justify-content: center; align-items: center; gap: 4px; }
+      .primary:hover { background: var(--accent-hover) !important; border-color: var(--accent-hover) !important; }
+      .foot { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding: 8px 0 12px; }
+      .foot > :first-child { margin-left: -10px; }
       button.text, a.text { font: inherit; font-size: 13.5px; font-weight: 500; border: 0; background: none; color: var(--t2); cursor: pointer; display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; text-decoration: none; }
       button.text:hover, a.text:hover { background: var(--bg3); color: var(--t1); }
-      .done { color: var(--success); display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 500; }
-      .msg { color: var(--t2); font-size: 12.5px; margin: 8px 0 0; text-align: center; }
+      .done { color: var(--success); display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 500; padding: 6px 10px; }
+      .msg { color: var(--t2); font-size: 12.5px; margin: 0 0 12px; }
       .msg:empty { display: none; }
-      select { font: inherit; font-size: 13px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--t1); margin: 0 0 12px; width: 100%; }
+      select { font: inherit; font-size: 13px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--t1); }
       button:disabled { opacity: .55; cursor: default; }
       button:focus-visible, a:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
       [hidden] { display: none !important; }
-      @media (prefers-reduced-motion: no-preference) { .icon-btn svg { transition: transform .15s; } }
+      @media (prefers-reduced-motion: no-preference) { .icon-btn svg { transition: transform .2s cubic-bezier(.22, 1, .36, 1); } }
     </style>
     <section class="card" aria-label="Soma">
       <div class="head">
@@ -139,19 +145,23 @@
         <span class="tag"><span id="tag">Study planner</span><button class="icon-btn" id="fold" aria-expanded="true" aria-label="Collapse Soma">${ICON.chevron}</button></span>
       </div>
       <div class="body">
-        <div class="stats">
-          <div><div class="k" id="estK">Estimated time</div><div class="v" id="est">…</div></div>
-          <div><div class="k" id="nextK">Next sitting</div><div class="v small" id="next">…</div></div>
+        <div class="sec">
+          <div class="stats">
+            <div><div class="k" id="estK">Estimated time</div><div class="v" id="est">…</div></div>
+            <div><div class="k" id="nextK">Next sitting</div><div class="v" id="next">…</div></div>
+          </div>
+          <p class="basis" id="basis"></p>
         </div>
-        <p class="basis" id="basis"></p>
-        <ul class="facts" id="facts"></ul>
-        <div class="focus" id="focus">
-          <div class="clock idle" id="clock" aria-label="Focus time">0:00</div>
-          <p class="sub" id="focusSub">Focus session</p>
-          <select id="pick" aria-label="Soma course for this focus session" hidden></select>
+        <ul class="sec facts" id="facts"></ul>
+        <div class="sec focus" id="focus">
+          <div class="focus-left">
+            <div class="clock idle" id="clock" aria-label="Focus time">0:00</div>
+            <p class="sub" id="focusSub">Focus session</p>
+            <select id="pick" aria-label="Soma course for this focus session" hidden></select>
+          </div>
           <div class="row" id="focusActions"></div>
         </div>
-        <div class="link" id="plan"></div>
+        <div class="sec foot" id="plan"></div>
         <p class="msg" id="msg" role="status" aria-live="polite"></p>
       </div>
     </section>`;
@@ -204,11 +214,14 @@
 
   // ── State ─────────────────────────────────────────────────────────────────
   let assignment = null, course = null, groups = null, scale = null, info = null, timer = null, timerAt = 0;
-  const done = () => !!(assignment && facts && facts.isDone(assignment));
+  const handedIn = () => !!(assignment && facts && facts.isDone(assignment));
+  // Done on Canvas, or checked off in Soma: either way there's nothing left to time.
+  const done = () => handedIn() || !!(info && info.todo && info.todo.done);
 
   /** "18/20", "A-", "Excused", "Submitted". */
   function scoreLabel() {
     const s = assignment.submission || {};
+    if (!handedIn()) return 'Done in Soma';
     if (s.excused) return 'Excused';
     if (typeof s.score === 'number' && s.workflow_state === 'graded') return assignment.points_possible ? `${Math.round(s.score * 100) / 100}/${assignment.points_possible}` : String(s.grade || s.score);
     return s.workflow_state === 'graded' && s.grade ? String(s.grade) : 'Submitted';
@@ -221,10 +234,14 @@
     const share = facts && groups ? facts.worth(groups, assignmentId, weighted) : null;
     if (share) items.push([['Worth ', ''], [pct(share), 'b'], [' of your grade', '']]);
     if (!done() && facts && groups) {
+      // The score in points when Canvas gives the assignment's points ("20/25"), else a percent.
+      const P = Number(assignment.points_possible) || 0;
+      const step = P > 50 ? 1 : 0.5;
+      const score = n => P ? `${Math.min(P, Math.ceil(n.need * P / step - 1e-6) * step)}/${P}` : `${n.percent}%`;
       for (const n of facts.needs(groups, assignmentId, weighted, scale || undefined)) {
-        if (n.up) items.push([[`${n.percent}%`, 'b'], [` on this would bring you to ${an(n.letter)}`, '']]);
+        if (n.up) items.push([[score(n), 'b'], [` on this would bring you to ${an(n.letter)}`, '']]);
         else if (n.keep && n.percent === 0) items.push([[`Your ${n.letter} is safe`, 'b'], [' whatever you score on this', '']]);
-        else items.push([[n.keep ? `To keep your ${n.letter}` : `To hold ${an(n.letter)}`, ''], [' you need ', ''], [`${n.percent}%`, 'b'], [' on this', '']]);
+        else items.push([[n.keep ? `To keep your ${n.letter}` : `To hold ${an(n.letter)}`, ''], [' you need ', ''], [score(n), 'b'], [' on this', '']]);
       }
     }
     $('facts').replaceChildren(...items.map(parts => {
@@ -234,13 +251,19 @@
     }));
   }
 
+  /** Not done yet: the estimate and Focus (undoes renderDone). */
+  function working() {
+    $('estK').textContent = 'Estimated time'; $('nextK').textContent = 'Next sitting';
+    $('est').classList.remove('muted'); $('focus').hidden = false;
+  }
+
   /** Handed in: the time it took (Soma's Focus) and the score, no estimate or Focus. */
   function renderDone() {
     $('estK').textContent = 'Time taken';
     const logged = info ? info.logged : 0;
     $('est').textContent = info ? (logged ? label(logged) : 'Not timed') : '—';
     $('est').classList.toggle('muted', !logged);
-    $('nextK').textContent = (assignment.submission || {}).workflow_state === 'graded' ? 'Score' : 'Status';
+    $('nextK').textContent = handedIn() && (assignment.submission || {}).workflow_state === 'graded' ? 'Score' : 'Status';
     $('next').textContent = scoreLabel();
     $('next').classList.remove('muted');
     $('basis').textContent = !info ? 'Connect Soma to see how long your work takes.' : logged ? 'From your Focus sessions in Soma.' : 'Time your next one with Focus and Soma learns your pace.';
@@ -260,6 +283,7 @@
     info = null;
     $('tag').textContent = 'Study planner';
     if (done()) { renderDone(); say(''); return; }
+    working();
     $('est').textContent = label(roughGuess(assignment ? assignment.name : ''));
     $('next').textContent = 'Connect to plan';
     $('next').classList.add('muted');
@@ -276,6 +300,7 @@
   function renderInfo() {
     $('tag').textContent = info.subject ? info.subject.name : 'Study planner';
     if (done()) { renderDone(); renderTimer(); return; }
+    working();
     $('est').textContent = label(info.estimate.minutes);
     $('basis').textContent = info.estimate.basis.charAt(0).toUpperCase() + info.estimate.basis.slice(1) + (info.logged ? `. ${label(info.logged)} focused so far.` : '.');
     $('next').classList.toggle('muted', !info.nextAt);

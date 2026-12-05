@@ -102,7 +102,8 @@
 
   /**
    * What this assignment needs for the current letter, and for the next one up
-   * if that's within reach: [{ letter, percent, keep }], percent of its points.
+   * if that's within reach: [{ letter, percent, need, keep }], percent of its
+   * points (rounded up) and need, the exact share of its points (0–1).
    * Empty when nothing is graded yet. A letter safe at any score gives
    * percent 0; one out of reach is left out (a lower letter is offered instead).
    */
@@ -118,11 +119,11 @@
     // Keep the current letter, or the best one still reachable below it.
     for (let j = i; j < scale.length; j++) {
       const p = forMin(scale[j].min);
-      if (p <= 100) { out.push({ letter: scale[j].letter, percent: Math.ceil(p - 1e-6), keep: j === i }); break; }
+      if (p <= 100) { out.push({ letter: scale[j].letter, percent: Math.ceil(p - 1e-6), need: p / 100, keep: j === i }); break; }
     }
     if (i > 0) {
       const p = forMin(scale[i - 1].min);
-      if (p <= 100) out.push({ letter: scale[i - 1].letter, percent: Math.ceil(p - 1e-6), keep: false, up: true });
+      if (p <= 100) out.push({ letter: scale[i - 1].letter, percent: Math.ceil(p - 1e-6), need: p / 100, keep: false, up: true });
     }
     return out;
   }

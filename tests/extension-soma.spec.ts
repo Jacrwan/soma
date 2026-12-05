@@ -310,10 +310,11 @@ function extensionFacts() {
   return ctx.somaFacts as {
     noPrep: (a: Row) => boolean; isDone: (a: Row) => boolean;
     worth: (g: Row[], id: number, weighted: boolean) => number | null;
-    needs: (g: Row[], id: number, weighted: boolean, scale?: unknown) => { letter: string; percent: number; keep: boolean; up?: boolean }[];
+    needs: (g: Row[], id: number, weighted: boolean, scale?: unknown) => { letter: string; percent: number; need: number; keep: boolean; up?: boolean }[];
     scaleFrom: (s: unknown) => { letter: string; min: number }[];
   };
 }
+const bare = (xs: { need: number }[]) => xs.map(({ need: _n, ...rest }) => rest);
 const graded = (id: number, points: number, score: number, extra: Row = {}) => ({ id, name: `A${id}`, points_possible: points, submission: { score, workflow_state: 'graded' }, ...extra });
 const open = (id: number, points: number, extra: Row = {}) => ({ id, name: `A${id}`, points_possible: points, submission: { score: null, workflow_state: 'unsubmitted' }, ...extra });
 
@@ -334,7 +335,7 @@ test('facts: no-prep items, done, what it is worth, and the score that keeps the
   const flat = [{ id: 1, name: 'Homework', group_weight: 0, assignments: [graded(1, 100, 90), open(2, 20), open(3, 80, { omit_from_final_grade: false })] }];
   expect(f.worth(flat, 2, false)).toBeCloseTo(0.1);
   // 90/100 now (an A- on Canvas's scale). With 20 more points: (90 + 20x) / 120 >= 90% needs x >= 90%; an A (94%) needs 114%: out of reach.
-  expect(f.needs(flat, 2, false)).toEqual([{ letter: 'A-', percent: 90, keep: true }]);
+  expect(bare(f.needs(flat, 2, false))).toEqual([{ letter: 'A-', percent: 90, keep: true }]);
 
   // Weighted: Exams 60%, Homework 40%. Homework 5 is 40 of the group's 80 points: 40% × 40/80 = 20%.
   const weighted = [
@@ -343,11 +344,11 @@ test('facts: no-prep items, done, what it is worth, and the score that keeps the
   ];
   expect(f.worth(weighted, 5, true)).toBeCloseTo(0.2);
   // Now 60×.9 + 40×.85 = 88% (B+). With HW5 at x: 54 + 40(34+40x)/80 = 71 + 20x: B+ (87) needs 80%, A- (90) needs 95%.
-  expect(f.needs(weighted, 5, true)).toEqual([{ letter: 'B+', percent: 80, keep: true }, { letter: 'A-', percent: 95, keep: false, up: true }]);
+  expect(bare(f.needs(weighted, 5, true))).toEqual([{ letter: 'B+', percent: 80, keep: true }, { letter: 'A-', percent: 95, keep: false, up: true }]);
   // A coarser scale: 88% is a B, kept from 45%; an A (94) would need 115%, so it isn't offered.
-  expect(f.needs(weighted, 5, true, [{ letter: 'A', min: 94 }, { letter: 'B', min: 80 }, { letter: 'F', min: 0 }])).toEqual([{ letter: 'B', percent: 45, keep: true }]);
+  expect(bare(f.needs(weighted, 5, true, [{ letter: 'A', min: 94 }, { letter: 'B', min: 80 }, { letter: 'F', min: 0 }]))).toEqual([{ letter: 'B', percent: 45, keep: true }]);
   // Nothing graded yet: nothing to say.
-  expect(f.needs([{ id: 1, name: 'H', group_weight: 0, assignments: [open(1, 10), open(2, 10)] }], 1, false)).toEqual([]);
+  expect(bare(f.needs([{ id: 1, name: 'H', group_weight: 0, assignments: [open(1, 10), open(2, 10)] }], 1, false))).toEqual([]);
   // A course's own scale (0–1 values).
   expect(f.scaleFrom([{ name: 'P', value: 0.7 }, { name: 'NP', value: 0 }])).toEqual([{ letter: 'P', min: 70 }, { letter: 'NP', min: 0 }]);
 });
@@ -368,11 +369,12 @@ test('panel: worth X% of your grade and the score that keeps the letter; group n
     soma_account: { ok: true, account: { email: 'student@example.com' } },
     soma_info: { ok: true, subject: { id: 'cs', name: 'CS 61A' }, subjects: [], todo: null, estimate: { minutes: 90, basis: 'typical for homework; Soma learns your pace as you focus' }, logged: 0 },
     timer_get: { ok: true, timer: null },
-  }, { course: { apply_assignment_group_weights: true }, groups });
+  }, { course: { apply_assignment_group_weights: true }, groups, assignment: { points_possible: 40 } });
   const facts = page.locator('#soma-panel').locator('#facts');
   await expect(facts).toContainText('Worth 20% of your grade');
-  await expect(facts).toContainText('To keep your B+ you need 80% on this');
-  await expect(facts).toContainText('95% on this would bring you to an A-');
+  // Points when Canvas gives them (80% and 95% of 40); the share of the grade stays a percent.
+  await expect(facts).toContainText('To keep your B+ you need 32/40 on this');
+  await expect(facts).toContainText('38/40 on this would bring you to an A-');
   expect(sent.find(m => m.type === 'soma_info')?.groups).toMatchObject({ 'homework 2': 'Problem Sets', 'midterm': 'Exams' });
 });
 
@@ -389,6 +391,19 @@ test('panel: once handed in, the time it took and the score, not an estimate or 
   await expect(card.getByText('From your Focus sessions in Soma.')).toBeVisible();
   await expect(card.getByRole('button', { name: 'Start focusing' })).toBeHidden();
   await expect(card.getByRole('button', { name: 'Add to Soma schedule' })).toHaveCount(0);
+});
+
+test('panel: checked off in Soma but not handed in: done, with no Focus', async ({ page }) => {
+  await canvasPage(page, {
+    soma_account: { ok: true, account: { email: 'student@example.com' } },
+    soma_info: { ok: true, subject: { id: 'cs', name: 'CS 61A' }, subjects: [], todo: { id: 't1', text: 'Homework 3 <img src=x onerror=alert(1)>', done: true }, estimate: { minutes: 70, basis: 'the length you set in Soma' }, logged: 12 },
+    timer_get: { ok: true, timer: null },
+  }, { assignment: { submission: { workflow_state: 'unsubmitted' } } });
+  const card = page.locator('#soma-panel');
+  await expect(card.getByText('Time taken')).toBeVisible();
+  await expect(card.getByText('12 min', { exact: true })).toBeVisible();
+  await expect(card.getByText('Done in Soma')).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Start focusing' })).toBeHidden();
 });
 
 // ── Connect, in Soma ────────────────────────────────────────────────────────
