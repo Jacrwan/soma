@@ -25,7 +25,7 @@ function extensionEstimate() {
   const ctx: Record<string, unknown> = {};
   vm.runInNewContext(read('extension/estimate.js'), ctx);
   return ctx.somaEstimate as {
-    estimate: (t: { title: string; subject: string; subjectId: string | null }, h: Row[]) => { minutes: number; basis: string };
+    estimate: (t: { title: string; subject: string; subjectId: string | null; group?: string }, h: Row[], groupOf?: (t: string) => string | undefined) => { minutes: number; basis: string };
     subjectForCourse: (s: Row[], id: number, name: string) => Row | undefined;
   };
 }
@@ -43,6 +43,15 @@ test('the extension estimates and matches courses exactly as the app does', () =
     for (const history of histories) {
       const target = { key: 'k', title, subject: 'CS 61A', subjectId: 'cs', color: '', due: '' };
       expect(ext.estimate({ title, subject: 'CS 61A', subjectId: 'cs' }, history)).toEqual(appEstimate(target, history as never));
+    }
+  }
+  // With Canvas groups: same group first, the group's name as the kind.
+  const groups: Record<string, string> = { 'Homework 1': 'Problem Sets', 'Homework 3': 'Problem Sets', 'Interpreters': 'Projects', 'Ants': 'Projects', 'Lab 1': 'Labs' };
+  const groupOf = (t: string) => groups[t];
+  for (const title of ['Homework 3', 'Interpreters', 'Lab 2', 'Untitled']) {
+    for (const history of [[], [h('Homework 1', 80), h('Ants', 300), h('Lab 1', 120)]]) {
+      const target = { key: 'k', title, subject: 'CS 61A', subjectId: 'cs', color: '', due: '' };
+      expect(ext.estimate({ title, subject: 'CS 61A', subjectId: 'cs' }, history, groupOf)).toEqual(appEstimate(target, history as never, groupOf));
     }
   }
   const subjects = [
@@ -225,12 +234,14 @@ test('the session refreshes on its own, and a refused refresh signs the extensio
 
 // ── The panel on a Canvas assignment page ───────────────────────────────────
 
-async function canvasPage(page: Page, replies: Record<string, unknown>) {
+type CanvasData = { assignment?: Row; course?: Row; groups?: Row[] | null };
+async function canvasPage(page: Page, replies: Record<string, unknown>, data: CanvasData = {}) {
   const sent: Row[] = [];
   await page.route('https://school.instructure.com/**', route => {
     const p = new URL(route.request().url()).pathname;
-    if (p === '/api/v1/courses/61/assignments/900') return route.fulfill({ contentType: 'application/json', body: 'while(1);' + JSON.stringify({ id: 900, name: 'Homework 3 <img src=x onerror=alert(1)>', due_at: '2026-12-09T07:59:00Z' }) });
-    if (p === '/api/v1/courses/61') return route.fulfill({ json: { id: 61, name: 'COMPSCI 61A' } });
+    if (p === '/api/v1/courses/61/assignments/900') return route.fulfill({ contentType: 'application/json', body: 'while(1);' + JSON.stringify({ id: 900, name: 'Homework 3 <img src=x onerror=alert(1)>', due_at: '2026-12-09T07:59:00Z', submission_types: ['online_upload'], points_possible: 10, ...data.assignment }) });
+    if (p === '/api/v1/courses/61') return route.fulfill({ json: { id: 61, name: 'COMPSCI 61A', ...data.course } });
+    if (p === '/api/v1/courses/61/assignment_groups') return data.groups ? route.fulfill({ json: data.groups }) : route.fulfill({ status: 404, json: {} });
     return route.fulfill({ contentType: 'text/html', body: '<html><body><div id="application" class="ic-app"><div id="assignment_show"><h1 class="assignment-title">Homework 3</h1><ul class="student-assignment-overview"><li>Due Dec 9</li></ul><div class="description">Do it.</div></div></div></body></html>' });
   });
   await page.exposeFunction('__reply', (msg: Row) => { sent.push(msg); return replies[msg.type === 'soma_timer' ? `timer_${msg.action}` : String(msg.type)] ?? { ok: false }; });
@@ -241,13 +252,13 @@ async function canvasPage(page: Page, replies: Record<string, unknown>) {
     };
   });
   await page.goto('https://school.instructure.com/courses/61/assignments/900');
-  await page.addScriptTag({ content: read('extension/panel.js') });
+  for (const f of ['estimate.js', 'facts.js', 'panel.js']) await page.addScriptTag({ content: read(`extension/${f}`) });
   return sent;
 }
 
 test('panel signed out: a rough estimate and Connect Soma, which opens Soma to connect', async ({ page }) => {
   await canvasPage(page, { soma_account: { ok: true, account: null } });
-  await expect(page.locator('#soma-panel').getByText('1h', { exact: true })).toBeVisible();
+  await expect(page.locator('#soma-panel').getByText('1h 30m', { exact: true })).toBeVisible();
   // In the page, under the title and due date, not floating over it.
   expect(await page.evaluate(() => document.querySelector('.student-assignment-overview')?.nextElementSibling?.id)).toBe('soma-panel');
   const link = page.getByRole('link', { name: 'Connect Soma' });
@@ -289,6 +300,95 @@ test('panel: Focus running on something else shows it and can stop it, not pause
   await expect(page.getByText('Running on Read chapter 4')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Stop and save' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Pause' })).toHaveCount(0);
+});
+
+// ── What the page says about the assignment (extension/facts.js) ──────────
+
+function extensionFacts() {
+  const ctx: Record<string, unknown> = {};
+  vm.runInNewContext(read('extension/facts.js'), ctx);
+  return ctx.somaFacts as {
+    noPrep: (a: Row) => boolean; isDone: (a: Row) => boolean;
+    worth: (g: Row[], id: number, weighted: boolean) => number | null;
+    needs: (g: Row[], id: number, weighted: boolean, scale?: unknown) => { letter: string; percent: number; keep: boolean; up?: boolean }[];
+    scaleFrom: (s: unknown) => { letter: string; min: number }[];
+  };
+}
+const graded = (id: number, points: number, score: number, extra: Row = {}) => ({ id, name: `A${id}`, points_possible: points, submission: { score, workflow_state: 'graded' }, ...extra });
+const open = (id: number, points: number, extra: Row = {}) => ({ id, name: `A${id}`, points_possible: points, submission: { score: null, workflow_state: 'unsubmitted' }, ...extra });
+
+test('facts: no-prep items, done, what it is worth, and the score that keeps the letter', () => {
+  const f = extensionFacts();
+  expect(f.noPrep({ name: 'Participation', submission_types: ['online_upload'] })).toBe(true);
+  expect(f.noPrep({ name: 'Week 3 attendance', submission_types: ['none'] })).toBe(true);
+  expect(f.noPrep({ name: 'Discussion grade', submission_types: ['not_graded'] })).toBe(true);
+  expect(f.noPrep({ name: 'Midterm 1', submission_types: ['on_paper'] })).toBe(false);
+  expect(f.noPrep({ name: 'Midterm 1', submission_types: ['none'] })).toBe(false);   // nothing to hand in, plenty to study
+  expect(f.noPrep({ name: 'Discussion 4: Ethics', submission_types: ['discussion_topic'] })).toBe(false);
+  expect(f.noPrep({ name: 'Essay 2', submission_types: ['online_upload'] })).toBe(false);
+  expect(f.isDone({ submission: { workflow_state: 'unsubmitted' } })).toBe(false);
+  expect(f.isDone({ submission: { submitted_at: '2026-12-01T00:00:00Z', workflow_state: 'submitted' } })).toBe(true);
+  expect(f.isDone({ submission: { excused: true } })).toBe(true);
+
+  // Unweighted: points over all points. 20 of 200 = 10%.
+  const flat = [{ id: 1, name: 'Homework', group_weight: 0, assignments: [graded(1, 100, 90), open(2, 20), open(3, 80, { omit_from_final_grade: false })] }];
+  expect(f.worth(flat, 2, false)).toBeCloseTo(0.1);
+  // 90/100 now (an A- on Canvas's scale). With 20 more points: (90 + 20x) / 120 >= 90% needs x >= 90%; an A (94%) needs 114%: out of reach.
+  expect(f.needs(flat, 2, false)).toEqual([{ letter: 'A-', percent: 90, keep: true }]);
+
+  // Weighted: Exams 60%, Homework 40%. Homework 5 is 40 of the group's 80 points: 40% × 40/80 = 20%.
+  const weighted = [
+    { id: 1, name: 'Exams', group_weight: 60, assignments: [graded(10, 100, 90), open(11, 100)] },
+    { id: 2, name: 'Homework', group_weight: 40, assignments: [graded(20, 40, 34), open(5, 40)] },
+  ];
+  expect(f.worth(weighted, 5, true)).toBeCloseTo(0.2);
+  // Now 60×.9 + 40×.85 = 88% (B+). With HW5 at x: 54 + 40(34+40x)/80 = 71 + 20x: B+ (87) needs 80%, A- (90) needs 95%.
+  expect(f.needs(weighted, 5, true)).toEqual([{ letter: 'A-', percent: 95, keep: false, up: true }, { letter: 'B+', percent: 80, keep: true }]);
+  // A coarser scale: 88% is a B, kept from 45%; an A (94) would need 115%, so it isn't offered.
+  expect(f.needs(weighted, 5, true, [{ letter: 'A', min: 94 }, { letter: 'B', min: 80 }, { letter: 'F', min: 0 }])).toEqual([{ letter: 'B', percent: 45, keep: true }]);
+  // Nothing graded yet: nothing to say.
+  expect(f.needs([{ id: 1, name: 'H', group_weight: 0, assignments: [open(1, 10), open(2, 10)] }], 1, false)).toEqual([]);
+  // A course's own scale (0–1 values).
+  expect(f.scaleFrom([{ name: 'P', value: 0.7 }, { name: 'NP', value: 0 }])).toEqual([{ letter: 'P', min: 70 }, { letter: 'NP', min: 0 }]);
+});
+
+test('panel: no card on work with nothing to prepare', async ({ page }) => {
+  const sent = await canvasPage(page, { soma_account: { ok: true, account: null } }, { assignment: { name: 'Participation', submission_types: ['none'] } });
+  await page.waitForTimeout(500);
+  await expect(page.locator('#soma-panel')).toHaveCount(0);
+  expect(sent).toHaveLength(0);
+});
+
+test('panel: worth X% of your grade and the score that keeps the letter; group names reach the estimate', async ({ page }) => {
+  const groups = [
+    { id: 1, name: 'Exams', group_weight: 60, assignments: [graded(10, 100, 90, { name: 'Midterm' }), open(11, 100, { name: 'Final' })] },
+    { id: 2, name: 'Problem Sets', group_weight: 40, assignments: [graded(20, 40, 34, { name: 'Homework 2' }), open(900, 40, { name: 'Homework 3 <img src=x onerror=alert(1)>' })] },
+  ];
+  const sent = await canvasPage(page, {
+    soma_account: { ok: true, account: { email: 'student@example.com' } },
+    soma_info: { ok: true, subject: { id: 'cs', name: 'CS 61A' }, subjects: [], todo: null, estimate: { minutes: 90, basis: 'typical for homework; Soma learns your pace as you focus' }, logged: 0 },
+    timer_get: { ok: true, timer: null },
+  }, { course: { apply_assignment_group_weights: true }, groups });
+  const facts = page.locator('#soma-panel').locator('#facts');
+  await expect(facts).toContainText('Worth 20% of your grade');
+  await expect(facts).toContainText('To keep your B+ you need 80% on this');
+  await expect(facts).toContainText('95% on this would bring you to an A-');
+  expect(sent.find(m => m.type === 'soma_info')?.groups).toMatchObject({ 'homework 2': 'Problem Sets', 'midterm': 'Exams' });
+});
+
+test('panel: once handed in, the time it took and the score, not an estimate or Focus', async ({ page }) => {
+  await canvasPage(page, {
+    soma_account: { ok: true, account: { email: 'student@example.com' } },
+    soma_info: { ok: true, subject: { id: 'cs', name: 'CS 61A' }, subjects: [], todo: { id: 't1', text: 'Homework 3 <img src=x onerror=alert(1)>', done: true }, estimate: { minutes: 90, basis: 'x' }, logged: 100 },
+    timer_get: { ok: true, timer: null },
+  }, { assignment: { submission: { submitted_at: '2026-12-01T00:00:00Z', workflow_state: 'graded', score: 9.5 } } });
+  const card = page.locator('#soma-panel');
+  await expect(card.getByText('Time taken')).toBeVisible();
+  await expect(card.getByText('1h 40m', { exact: true })).toBeVisible();
+  await expect(card.getByText('9.5/10')).toBeVisible();
+  await expect(card.getByText('From your Focus sessions in Soma.')).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Start focusing' })).toBeHidden();
+  await expect(card.getByRole('button', { name: 'Add to Soma schedule' })).toHaveCount(0);
 });
 
 // ── Connect, in Soma ────────────────────────────────────────────────────────

@@ -12,7 +12,7 @@ import { clockMinutes, clockOf, rangeOf } from './clockRange';
  */
 
 /** What is being planned: a synced Canvas assignment or a task with a due date. */
-export type PlanTarget = { key: string; title: string; subject: string; subjectId?: string; color: string; due: string };
+export type PlanTarget = { key: string; title: string; subject: string; subjectId?: string; color: string; due: string; group?: string };
 export type PlanChoice = { minutes: number; sittings: number; finishBy: string };
 
 /** "Examen L2 · 2 of 3". One sitting keeps the assignment's own name. */
@@ -31,27 +31,44 @@ const round = (n: number, to: number) => Math.max(to, Math.round(n / to) * to);
 
 // The kind of work a title names, to compare it with past work of that kind.
 const KINDS: [string, RegExp][] = [
-  ['exam', /\b(exam|examen|midterm|final|test)\b/i], ['quiz', /\bquiz/i], ['lab', /\blab\b/i],
-  ['project', /\bproject\b/i], ['essay', /\b(essay|paper|draft)\b/i],
-  ['homework', /\b(homework|hw|problem set|pset|worksheet)\b/i], ['reading', /\b(reading|chapter|ch\.)/i],
+  // Plurals too: Canvas group names ("Projects", "Labs") give the kind when a title doesn't.
+  ['exam', /\b(exam|examen|midterm|final|test)s?\b/i], ['quiz', /\bquiz/i], ['lab', /\blabs?\b/i],
+  ['project', /\bprojects?\b/i], ['discussion', /\b(discussion|forum)s?\b/i],
+  ['essay', /\b(essay|paper|draft|reflection|response|report|write-?up)s?\b/i],
+  ['homework', /\b(homework|hw|problem sets?|psets?|worksheets?)\b/i], ['reading', /\b(reading|chapter|ch\.)/i],
 ];
 export const kindOf = (title: string) => KINDS.find(([, re]) => re.test(title))?.[0];
 
+/** How long a kind of work usually takes before Soma knows the student's pace, in minutes. */
+const TYPICAL: Record<string, number> = { exam: 180, quiz: 45, lab: 120, project: 240, discussion: 30, essay: 180, homework: 90, reading: 45 };
+
+/** The Canvas assignment group a task belongs to ("Essays", "Problem Sets"), by its title. */
+export type GroupOf = (title: string) => string | undefined;
+
 /**
- * How long it will take, from the student's own history: past work of the
- * same kind in the course, else their average per task there, else an hour.
+ * How long it will take, from the student's own history in the course: past
+ * work in the same Canvas assignment group, else past work of the same kind,
+ * else what that kind of work usually takes, else an hour. Never the course's
+ * average over every task: a chapter and an essay aren't alike (owner,
+ * 2026-12-05).
  */
-export function estimate(target: PlanTarget, history: History[]): { minutes: number; basis: string } {
+export function estimate(target: PlanTarget, history: History[], groupOf?: GroupOf): { minutes: number; basis: string } {
   const perTask = new Map<string, number>();
   for (const h of history) if (h.subject_id === target.subjectId && h.task_text && h.task_text !== target.title)
     perTask.set(h.task_text.replace(SITTING, ''), (perTask.get(h.task_text.replace(SITTING, '')) ?? 0) + (h.duration_seconds || 0) / 60);
   const tasks = [...perTask.entries()].filter(([, m]) => m >= 10);
+  const avg = (xs: [string, number][]) => xs.reduce((n, [, m]) => n + m, 0) / xs.length;
+  const group = target.group ?? groupOf?.(target.title);
+  if (group && groupOf) {
+    const same = tasks.filter(([t]) => groupOf(t) === group);
+    if (same.length) return { minutes: Math.min(600, round(avg(same), 15)), basis: `your last ${same.length === 1 ? 'one' : same.length} in ${group} took about that` };
+  }
   const kind = kindOf(target.title);
   const alike = kind ? tasks.filter(([t]) => kindOf(t) === kind) : [];
-  const avg = (xs: [string, number][]) => xs.reduce((n, [, m]) => n + m, 0) / xs.length;
   if (alike.length) return { minutes: Math.min(600, round(avg(alike), 15)), basis: `your last ${alike.length === 1 ? kind : `${alike.length} ${kind === 'quiz' ? 'quizze' : kind}s`} in ${target.subject} took about that` };
-  if (tasks.length >= 2) return { minutes: Math.min(600, round(avg(tasks), 15)), basis: `your average per task in ${target.subject}` };
-  return { minutes: kind === 'exam' ? 180 : 60, basis: 'a guess: no history for this course yet' };
+  const typical = kind ?? (group ? kindOf(group) : undefined);
+  if (typical) return { minutes: TYPICAL[typical], basis: `typical for ${typical === 'homework' ? 'homework' : `${/^[aeiou]/.test(typical) ? 'an' : 'a'} ${typical}`}; Soma learns your pace as you focus` };
+  return { minutes: 60, basis: 'a guess: Soma learns your pace as you focus' };
 }
 
 /** One sitting up to an hour; longer work in sittings of about 50 minutes. */

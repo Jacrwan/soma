@@ -8,7 +8,7 @@ import { rangeOf } from './clockRange';
 import { placeInSeries, reorderSeries } from './series';
 import { heldOn, pinBlock, pinKey, pinnedKeys } from './pinnedBlocks';
 import { eventKey, skippedKeys } from './skippedEvents';
-import { subjectForCourse } from './canvasDeepSync';
+import { groupOfTitle, subjectForCourse } from './canvasDeepSync';
 import { readMirror } from './activeTimerMirror';
 import { asTodoKind, type Todo, type TodoSession } from '../types';
 import { dueMoment, effectiveRank, isManaged, plannedOn, resolvePrefs, schedule, type SchedTask } from './taskScheduler';
@@ -92,7 +92,7 @@ export function totalFor(todo: Todo, snapshot: Pick<Snapshot, 'subjects' | 'hist
 function guessFor(todo: Todo, snapshot: Pick<Snapshot, 'subjects' | 'history'>): { minutes: number; basis?: string } {
   const subject = snapshot.subjects.find(s => s.id === todo.subjectId);
   if (!subject) return { minutes: 60, basis: 'a guess' };
-  const e = estimate({ key: todo.id, title: todo.text, subject: subject.name, subjectId: subject.id, color: '', due: todo.dueDate ?? '' }, snapshot.history);
+  const e = estimate({ key: todo.id, title: todo.text, subject: subject.name, subjectId: subject.id, color: '', due: todo.dueDate ?? '' }, snapshot.history, groupOfTitle());
   return { minutes: e.minutes, basis: e.basis };
 }
 

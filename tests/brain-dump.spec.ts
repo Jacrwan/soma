@@ -109,8 +109,8 @@ test('brain dump: pasting a list adds each line, and a course named in the words
   await dump.getByRole('button', { name: 'Add “math pset 4” to your plan' }).click();
   const add = page.getByRole('dialog', { name: 'Add to your plan' });
   await expect(add.getByRole('combobox', { name: 'Course' })).toHaveValue('math');
-  // A problem set in a course with no history yet: an hour, said as a guess.
-  await expect(add.getByText(/Soma suggests 1 hr, a guess/)).toBeVisible();
+  // A problem set in a course with no history yet: what homework usually takes.
+  await expect(add.getByText(/Soma suggests 1 hr 30 min, typical for homework/)).toBeVisible();
   // The student types a time and a shorter length.
   await add.getByLabel('Start').fill('10:00');
   await add.getByLabel('End').fill('10:45');

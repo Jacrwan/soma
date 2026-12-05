@@ -108,7 +108,7 @@
   const localDate = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
   /** What a Canvas assignment page needs: its Soma course, task (if added), and an estimate. */
-  async function assignmentInfo({ assignmentId, courseId, courseName, title }) {
+  async function assignmentInfo({ assignmentId, courseId, courseName, title, groups }) {
     const id = await uid();
     const [subjects, linked] = await Promise.all([
       rest(`subjects?select=id,name,color,canvas_course_id,archived&user_id=eq.${id}`),
@@ -118,7 +118,10 @@
     const subject = (todo && subjects.find(s => s.id === todo.subject_id)) || subjectForCourse(subjects, courseId, courseName) || null;
     const history = subject ? await rest(`timer_sessions?select=subject_id,task_text,duration_seconds&user_id=eq.${id}&subject_id=eq.${enc(subject.id)}&limit=2000`) : [];
     const task = (todo && todo.text) || title;
-    const guess = subject ? estimate({ title: task, subject: subject.name, subjectId: subject.id }, history) : estimate({ title: task, subject: '', subjectId: null }, []);
+    // groups: the course's assignment names (lowercased) → Canvas group name, read by the page.
+    const byName = groups && typeof groups === 'object' ? groups : {};
+    const groupOf = t => byName[String(t).replace(/ · \d+ of \d+$/, '').trim().toLowerCase()];
+    const guess = subject ? estimate({ title: task, subject: subject.name, subjectId: subject.id, group: groupOf(title) }, history, groupOf) : estimate({ title: task, subject: '', subjectId: null, group: groupOf(title) }, [], groupOf);
     const est = todo && todo.estimated_minutes ? { minutes: todo.estimated_minutes, basis: 'the length you set in Soma' } : guess;
     // The next sitting Soma planned for it, if any (todo_sessions, placed by the app's scheduler).
     const next = todo ? (await rest(`todo_sessions?select=start_time&user_id=eq.${id}&todo_id=eq.${enc(todo.id)}&done_at=is.null&end_time=gt.${enc(new Date().toISOString())}&order=start_time.asc&limit=1`).catch(() => []))[0] : null;

@@ -5,6 +5,11 @@
 // Canvas's own API on this site (same as canvas.js) and asks the background
 // worker for everything Soma (soma-api.js); it never sees a Soma token.
 //
+// From Canvas alone (extension/facts.js) it also shows what the assignment is
+// worth and the score that keeps the current letter, hides itself on work with
+// nothing to prepare (participation, attendance), and once the work is handed
+// in shows the time it took and the score instead of an estimate.
+//
 // Signed out of Soma, it still shows a rough estimate, and Connect opens Soma
 // to sign up or sign in and connect the extension (?extension=connect).
 //
@@ -24,7 +29,10 @@
   const send = msg => { try { return chrome.runtime.sendMessage(msg).catch(() => null); } catch { return Promise.resolve(null); } };
   const label = mins => mins >= 60 ? `${Math.floor(mins / 60)}h${mins % 60 ? ` ${mins % 60}m` : ''}` : `${mins} min`;
   const clock = s => { const h = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60), ss = s % 60; return `${h ? `${h}:` : ''}${String(mm).padStart(h ? 2 : 1, '0')}:${String(ss).padStart(2, '0')}`; };
-  const roughGuess = title => /\b(exam|examen|midterm|final|test)\b/i.test(title) ? 180 : 60;
+  const roughGuess = title => { const e = self.somaEstimate; return e ? e.estimate({ title, subject: '', subjectId: null }, []).minutes : 60; };
+  const facts = self.somaFacts;
+  const an = letter => /^[AEF]/.test(letter) ? `an ${letter}` : `a ${letter}`;
+  const pct = share => share < 0.01 ? 'under 1%' : share < 0.095 ? `${Math.round(share * 1000) / 10}%` : `${Math.round(share * 100)}%`;
   const asset = p => { try { return chrome.runtime.getURL(p); } catch { return ''; } };
 
   /** "Today, 4 PM", "Tomorrow, 9:30 AM", "Wed, 2 PM". */
@@ -99,6 +107,9 @@
       .v.small { font-size: 18px; letter-spacing: -.2px; margin-top: 7px; }
       .v.muted { color: var(--t3); font-weight: 500; }
       .basis { color: var(--t2); font-size: 13px; margin: 10px 0 0; }
+      .facts { list-style: none; margin: 12px 0 0; padding: 10px 0 0; border-top: 1px solid var(--border); display: grid; gap: 4px; font-size: 13.5px; color: var(--t2); }
+      .facts:empty { display: none; }
+      .facts b { color: var(--t1); font-weight: 600; }
       .focus { margin-top: 14px; background: var(--bg2); border: 1px solid var(--border); border-radius: 10px; padding: 16px; text-align: center; }
       .clock { font-size: 34px; font-weight: 600; letter-spacing: -.5px; font-variant-numeric: tabular-nums; line-height: 1.1; }
       .clock.idle { color: var(--t3); }
@@ -129,10 +140,11 @@
       </div>
       <div class="body">
         <div class="stats">
-          <div><div class="k">Estimated time</div><div class="v" id="est">…</div></div>
-          <div><div class="k">Next sitting</div><div class="v small" id="next">…</div></div>
+          <div><div class="k" id="estK">Estimated time</div><div class="v" id="est">…</div></div>
+          <div><div class="k" id="nextK">Next sitting</div><div class="v small" id="next">…</div></div>
         </div>
         <p class="basis" id="basis"></p>
+        <ul class="facts" id="facts"></ul>
         <div class="focus" id="focus">
           <div class="clock idle" id="clock" aria-label="Focus time">0:00</div>
           <p class="sub" id="focusSub">Focus session</p>
@@ -191,7 +203,54 @@
   const say = t => { $('msg').textContent = t; };
 
   // ── State ─────────────────────────────────────────────────────────────────
-  let assignment = null, course = null, info = null, timer = null, timerAt = 0;
+  let assignment = null, course = null, groups = null, scale = null, info = null, timer = null, timerAt = 0;
+  const done = () => !!(assignment && facts && facts.isDone(assignment));
+
+  /** "18/20", "A-", "Excused", "Submitted". */
+  function scoreLabel() {
+    const s = assignment.submission || {};
+    if (s.excused) return 'Excused';
+    if (typeof s.score === 'number' && s.workflow_state === 'graded') return assignment.points_possible ? `${Math.round(s.score * 100) / 100}/${assignment.points_possible}` : String(s.grade || s.score);
+    return s.workflow_state === 'graded' && s.grade ? String(s.grade) : 'Submitted';
+  }
+
+  /** Worth X% of your grade; what it needs for the current letter (and the next up). */
+  function renderFacts() {
+    const items = [];
+    const weighted = !!(course && course.apply_assignment_group_weights);
+    const share = facts && groups ? facts.worth(groups, assignmentId, weighted) : null;
+    if (share) items.push([['Worth ', ''], [pct(share), 'b'], [' of your grade', '']]);
+    if (!done() && facts && groups) {
+      for (const n of facts.needs(groups, assignmentId, weighted, scale || undefined)) {
+        if (n.up) items.push([[`${n.percent}%`, 'b'], [` on this would bring you to ${an(n.letter)}`, '']]);
+        else if (n.keep && n.percent === 0) items.push([[`Your ${n.letter} is safe`, 'b'], [' whatever you score on this', '']]);
+        else items.push([[n.keep ? `To keep your ${n.letter}` : `To hold ${an(n.letter)}`, ''], [' you need ', ''], [`${n.percent}%`, 'b'], [' on this', '']]);
+      }
+    }
+    $('facts').replaceChildren(...items.map(parts => {
+      const li = document.createElement('li');
+      for (const [t, tag] of parts) { const el = document.createElement(tag || 'span'); el.textContent = t; li.append(el); }
+      return li;
+    }));
+  }
+
+  /** Handed in: the time it took (Soma's Focus) and the score, no estimate or Focus. */
+  function renderDone() {
+    $('estK').textContent = 'Time taken';
+    const logged = info ? info.logged : 0;
+    $('est').textContent = info ? (logged ? label(logged) : 'Not timed') : '—';
+    $('est').classList.toggle('muted', !logged);
+    $('nextK').textContent = (assignment.submission || {}).workflow_state === 'graded' ? 'Score' : 'Status';
+    $('next').textContent = scoreLabel();
+    $('next').classList.remove('muted');
+    $('basis').textContent = !info ? 'Connect Soma to see how long your work takes.' : logged ? 'From your Focus sessions in Soma.' : 'Time your next one with Focus and Soma learns your pace.';
+    const mine = timer && info && timer.task === taskText();
+    $('focus').hidden = !mine;
+    const chip = document.createElement('span');
+    chip.className = 'done'; chip.append(withIcon(ICON.check, 'Done'));
+    $('plan').replaceChildren(chip, info ? linkTo('', 'Open Soma', `${SOMA}/dashboard`, 'text') : linkTo('', 'Connect Soma', CONNECT_URL, 'text'));
+    renderFacts();
+  }
 
   const subjectId = () => (info && info.subject && info.subject.id) || $('pick').value || '';
   const subjectName = () => (info && info.subject && info.subject.name) || ($('pick').selectedOptions[0] || {}).textContent || '';
@@ -200,6 +259,7 @@
   function renderSignedOut() {
     info = null;
     $('tag').textContent = 'Study planner';
+    if (done()) { renderDone(); say(''); return; }
     $('est').textContent = label(roughGuess(assignment ? assignment.name : ''));
     $('next').textContent = 'Connect to plan';
     $('next').classList.add('muted');
@@ -209,11 +269,13 @@
     $('pick').hidden = true;
     $('focusActions').replaceChildren(linkTo('', 'Connect Soma', CONNECT_URL, 'b primary'));
     $('plan').replaceChildren();
+    renderFacts();
     say('');
   }
 
   function renderInfo() {
     $('tag').textContent = info.subject ? info.subject.name : 'Study planner';
+    if (done()) { renderDone(); renderTimer(); return; }
     $('est').textContent = label(info.estimate.minutes);
     $('basis').textContent = info.estimate.basis.charAt(0).toUpperCase() + info.estimate.basis.slice(1) + (info.logged ? `. ${label(info.logged)} focused so far.` : '.');
     $('next').classList.toggle('muted', !info.nextAt);
@@ -229,6 +291,7 @@
     } else {
       $('plan').replaceChildren(btn(ICON.cal, 'Add to Soma schedule', add, 'text'));
     }
+    renderFacts();
     renderTimer();
   }
 
@@ -281,6 +344,13 @@
     if (action === 'stop') await load();
   }
 
+  /** The course's assignment names (lowercased) → their Canvas group, for the estimate. */
+  const groupNames = () => {
+    const out = {};
+    for (const grp of groups || []) for (const x of grp.assignments || []) if (x.name && grp.name) out[x.name.trim().toLowerCase()] = grp.name;
+    return out;
+  };
+
   function failed(r) {
     if (r && r.signedOut) { renderSignedOut(); return; }
     say((r && r.error) || 'Soma didn’t answer. Try again in a minute.');
@@ -291,7 +361,7 @@
   async function load() {
     const acct = await send({ type: 'soma_account' });
     if (!acct || !acct.ok || !acct.account) return renderSignedOut();
-    const r = await send({ type: 'soma_info', assignmentId, courseId, courseName: course ? course.name : '', title: assignment.name });
+    const r = await send({ type: 'soma_info', assignmentId, courseId, courseName: course ? course.name : '', title: assignment.name, groups: groupNames() });
     if (!r || !r.ok) return failed(r);
     info = r;
     const t = await send({ type: 'soma_timer', action: 'get' });
@@ -309,9 +379,24 @@
 
   (async () => {
     try {
-      [assignment, course] = await Promise.all([canvas(`/api/v1/courses/${courseId}/assignments/${assignmentId}`), canvas(`/api/v1/courses/${courseId}`).catch(() => null)]);
+      [assignment, course, groups] = await Promise.all([
+        canvas(`/api/v1/courses/${courseId}/assignments/${assignmentId}?include[]=submission`),
+        canvas(`/api/v1/courses/${courseId}`).catch(() => null),
+        canvas(`/api/v1/courses/${courseId}/assignment_groups?include[]=assignments&include[]=submission&per_page=100`).catch(() => null),
+      ]);
     } catch { return; }
     if (!assignment || !assignment.name) return;
+    // Nothing to prepare (participation, attendance): no card.
+    if (facts && facts.noPrep(assignment)) return;
+    if (!Array.isArray(groups)) groups = null;
+    // The course's own letter scale, if Canvas shares it with students.
+    if (facts && course && course.grading_standard_id) {
+      try {
+        const all = await canvas(`/api/v1/courses/${courseId}/grading_standards`);
+        const mine = Array.isArray(all) && all.find(s => s.id === course.grading_standard_id);
+        if (mine) scale = facts.scaleFrom(mine.grading_scheme);
+      } catch { /* Canvas's default scale */ }
+    }
     place();
     theme();
     try { const { panelCollapsed } = await chrome.storage.local.get('panelCollapsed'); fold(!!panelCollapsed); } catch { /* reloaded */ }

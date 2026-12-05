@@ -27,6 +27,8 @@
       "js": [
         "common.js",
         "canvas.js",
+        "estimate.js",
+        "facts.js",
         "panel.js"
       ],
       "run_at": "document_idle"

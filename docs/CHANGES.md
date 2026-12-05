@@ -9,6 +9,17 @@ still needed.
 
 ---
 
+## 2026-12-05 — Estimates by kind of work; the Canvas card knows what an assignment is worth (branch claude/project-thread-9djtfl)
+
+- Asked: the owner pointed out that estimates averaged a chapter and an essay together. That was right: with no past work of the same kind, `planIt.estimate` used the average over every task in the course. Other asks: hide the Canvas card on items with nothing to prepare, show the time taken once the work is done, and show what an assignment is worth and the score it needs.
+- Estimate (app `src/lib/planIt.ts` and `extension/estimate.js`, kept identical): first past work in the same Canvas assignment group (`groupOfTitle()` in canvasDeepSync, from the synced snapshot; the extension gets the course's groups from the page), then past work of the same kind, then a typical length for that kind (exam 3h, project 4h, essay 3h, lab 2h, homework 1h 30m, quiz 45m, reading 45m, discussion 30m; the group's name gives the kind when the title doesn't), else 1 hour. The course average is gone. Kinds now include discussion; essays also match reflection/response/report/write-up; plurals match (group names). This changes default lengths, and so scheduling, for work with no history: intentional. tests/plan-it.spec.ts was updated to match.
+- Card (`extension/facts.js`, new, pure; `panel.js`):
+  - No card on participation, attendance, check-ins, or items with nothing to hand in that aren't an exam, quiz or presentation.
+  - Once the work is submitted, graded or excused, the card shows Time taken (Focus time logged in Soma) and the score, with no estimate, Focus or Add.
+  - "Worth X% of your grade": in a weighted course, the group's weight times its share of the group's points; otherwise its share of all points.
+  - The score this assignment needs to keep the current letter (or the best letter still reachable), and the next letter up if it's reachable. This counts graded work only, the way Canvas's current grade does. It uses the course's grading scheme when Canvas shares it, else Canvas's default scale. Drop-lowest rules are ignored.
+- Guard: tests/extension-soma.spec.ts covers the estimate parity with groups, the facts math (unweighted, weighted, out of reach, nothing graded), the no-prep hide, worth and needed on the card, and the done state. tests/plan-it.spec.ts covers the new rule. Three tests assumed the old one-hour default for homework or a project and were updated to say what they test: brain-dump:100 (wording), tasks-page:399 (a 90-minute sitting), ai-plan-changes `deadline` (a set 2-hour length).
+
 ## 2026-12-05 — Soma on Canvas assignment pages: estimate, Add to Soma, Focus (branch claude/project-thread-9djtfl)
 
 - Asked: make the extension the way students find Soma. A time estimate and Add to Soma on Canvas pages, and a Focus timer there that syncs with Soma's. Owner chose for the extension to sign in to Soma itself, through a Soma tab.

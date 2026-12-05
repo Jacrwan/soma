@@ -4,6 +4,7 @@ import type { Todo } from '../types';
 import { freeTime } from './aiPlanning';
 import { clockOf, rangeOf } from './clockRange';
 import { estimate, isSittingOf, kindOf } from './planIt';
+import { groupOfTitle } from './canvasDeepSync';
 import { sectionsIn } from './weekGuide';
 import { deadlineOf } from './taskDetails';
 import { heldOn } from './pinnedBlocks';
@@ -142,7 +143,7 @@ function candidates({ snapshot, assignments, origin, now = new Date() }: CatchUp
     out.push({
       key: `a:${a.id}`, title: a.title, subject: a.subject, subjectId: a.subjectId, color: a.color,
       // How long work like this takes them, as Plan it estimates it.
-      minutes: Math.min(LONGEST, estimate({ key: `a:${a.id}`, title: a.title, subject: a.subject, subjectId: a.subjectId, color: a.color, due: a.dueAt }, snapshot.history).minutes),
+      minutes: Math.min(LONGEST, estimate({ key: `a:${a.id}`, title: a.title, subject: a.subject, subjectId: a.subjectId, color: a.color, due: a.dueAt }, snapshot.history, groupOfTitle()).minutes),
       why: old ? 'Due over a week ago. Check Canvas if it’s still accepted.'
         : `${dueWords(due, origin)}${lateOpen ? ` Canvas still takes it until ${dayName(dueDay(a.lateDueAt!, origin), origin)}.` : ''}${worthWords(a)}`,
       notWorthIt: old, dueDay: due, weight: a.groupWeight ?? 0,
