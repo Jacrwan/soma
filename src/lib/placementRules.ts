@@ -86,6 +86,17 @@ export function beforeNames(text: string): string[] {
 }
 
 const PLAIN = new Set(['the', 'and', 'for', 'with', 'from', 'my', 'due', 'part', 'set', 'work', 'study', 'review', 'reading', 'homework', 'lecture', 'notes']);
+/**
+ * Whether a message names this block by its kind, plural or not ("move the
+ * two readings back", "the reviews"): words mentionsBlock leaves out because
+ * many blocks share them. Enough when the student asks to move that kind of
+ * work, so a pinned reading still moves (2026-12-05).
+ */
+export function namesKind(text: string, title: string): boolean {
+  const t = ` ${text.toLowerCase().replace(/[^a-z0-9]+/g, ' ')} `;
+  const kinds = (title.toLowerCase().match(/[a-z]+/g) ?? []).filter(w => ['reading', 'review', 'homework', 'lecture', 'notes', 'study'].includes(w));
+  return kinds.some(w => t.includes(` ${w} `) || t.includes(` ${w}s `) || (w === 'notes' && t.includes(' note ')));
+}
 /** Whether a message is about this block: by a word of its name that says something, its number, or its time. */
 export function mentionsBlock(text: string, title: string, time: string): boolean {
   const t = ` ${text.toLowerCase().replace(/[^a-z0-9:.]+/g, ' ')} `;

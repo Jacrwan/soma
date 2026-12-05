@@ -9,6 +9,20 @@ still needed.
 
 ---
 
+## 2026-12-05 — Pinned only when you say when; Soma says when something is pinned (branch claude/soma-pins)
+
+- Reported: after "one more cs video before physics", Soma pushed Physics 13 and 14 to Saturday 1–3 PM, then refused to move them back: "stays at 1:00 PM–2:00 PM: you put it there", even after "move the two readings back to today". It also said "I'm rolling back" and sent nothing.
+- Pins (`assistant.ts`, `studentSet`): an order the student gives (a sequence, "right after X") counted as a time they set, so its blocks were pinned on Accept. Owner's rule: pin only when the student said when, a time they typed or the day. All three card paths (move, reused entry, new block) use it. Inferred: the model output isn't logged, but the readings were Soma's picks, not the student's.
+- Guard: a pinned block now moves when the message names its kind ("the two readings", "the reviews", `namesKind` in `placementRules.ts`), not only a distinctive word or its time. When it still can't move, the note says "… is pinned at 1:00 PM–2:00 PM, so I can't move it. Tap its pin to unpin it, or tell me to move it by name." Soma sees "pinned" on plan lines and is told to say so.
+- A named day is a boundary, not a pin (owner: "it can shuffle around but only within that day"). "Move them to tomorrow" (any day but today) marks the block kept to that day: `dayKey` (`todoId@date`, no time) in the same pin list and `user_marks` rows (kind 'pin', no schema change). Soma's makeRoom shuffles it within that day only; a change that would take it to another day is refused ("… stays on Friday: you asked for that day. It can move within the day; tell me to move it by name to change the day.") unless the message names it. Soma sees "kept to this day" on its plan line. The task scheduler, Catch-Up and the hours-change prompt treat it as held (`heldOn`), so they leave it in place. Only a typed time pins.
+- Order boundaries ("before physics") still pin nothing and aren't remembered after Accept: a later reshuffle could put the CS review after physics. Not built yet.
+- Fix: a date in a message ("the 11-09 review", "Mon 11-13") was read as a typed time (9:00) and pinned the block; `isDateAt` skips it.
+- Insisting goes past study hours: "just move both, it's fine" (or "go over", "past my hours", "I'll stay up") right after Soma said work runs past the student's hours stretches tonight to midnight, as studyUntil would (`insisted`). Then 14 stayed on Saturday because it ran past Friday's 7 PM.
+- Test changed on purpose: ai-plan-changes "leaves a block the student placed…" now expects the plain pinned wording instead of "you put it there".
+- Going back: a plan reply that promises a change ("I'm rolling back", "I'll move …") with nothing sent is sent back once, then the sentence is cut (`PROMISE`). New GOING BACK rule: undo means moves back to the earlier times by id.
+- Blocks pinned before this stay pinned; tap the pin to take it off.
+- Guard: tests/ai-missed-tasks.spec.ts, the tests from "an order the student gives does not pin" on, including the three "kept to a day" tests (all fail without the fix).
+
 ## 2026-12-05 — Soma's own picks are no longer pinned (branch claude/project-thread-al14rt)
 
 - Reported: "it looks like theres some automatic pinning going on". CS 61A lecture reviews Soma's chat scheduled showed filled pins the student never set. The rule (2026-11 "make room", `pinnedBlocks.ts`) is that only a time the student set pins a block; Soma's own picks don't.

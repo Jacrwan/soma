@@ -2,7 +2,7 @@ import type { LiveBlock, Snapshot } from '../components/DashboardV2/liveData';
 import { dateAt, localDate } from '../components/DashboardV2/liveData';
 import { freeTime } from './aiPlanning';
 import { clockOf, rangeOf, windowOf } from './clockRange';
-import { pinKey } from './pinnedBlocks';
+import { heldOn } from './pinnedBlocks';
 import { placeInSeries, reorderSeries } from './series';
 import type { SomaSettings } from './storage';
 import { deadlineOf } from './taskDetails';
@@ -32,7 +32,7 @@ export function outsideHours(snapshot: Snapshot, hours: SomaSettings['studyWindo
     const inside = (a >= open && z <= close) || (a + 1440 >= open && z + 1440 <= close);
     return !inside;
   }).sort((x, y) => x.day - y.day || rangeOf(x.time)[0] - rangeOf(y.time)[0])
-    .map(block => ({ block, pinned: pins.has(pinKey(block.todoId!, localDate(dateAt(origin, block.day)), block.time.split('–')[0])) }));
+    .map(block => ({ block, pinned: heldOn(pins, block.todoId!, localDate(dateAt(origin, block.day)), block.time.split('–')[0]) }));
 }
 
 export type HoursMove = { block: LiveBlock; day: number; time: string };
@@ -67,7 +67,7 @@ export function placeInside(snapshot: Snapshot, moving: LiveBlock[], settings: S
   const at = (x: { day: number; time: string }) => x.day * 1440 + rangeOf(x.time)[0];
   const nowAt = Math.round((+now - +dateAt(origin, 0)) / 60000);
   const plain = board.filter(x => !x.external && x.todoId && x.time && x.state === 'Planned' && !x.sitting && !(x.actualSeconds ?? 0) && x.day >= 0 && at(x) >= nowAt);
-  const entries = plain.map(x => ({ id: String(x.id), title: x.title, subjectId: x.subjectId, covers: x.covers?.map(c => c.id), start: at(x), end: x.day * 1440 + rangeOf(x.time)[1], movable: !pins.has(pinKey(x.todoId!, localDate(dateAt(origin, x.day)), x.time.split('–')[0])) || placed.has(String(x.id)) }));
+  const entries = plain.map(x => ({ id: String(x.id), title: x.title, subjectId: x.subjectId, covers: x.covers?.map(c => c.id), start: at(x), end: x.day * 1440 + rangeOf(x.time)[1], movable: !heldOn(pins, x.todoId!, localDate(dateAt(origin, x.day)), x.time.split('–')[0]) || placed.has(String(x.id)) }));
   const touched = new Set([...placed.values()].map(m => placeInSeries({ title: m.block.title, subjectId: m.block.subjectId, covers: m.block.covers?.map(c => c.id) }, snapshot.items)?.key).filter((k): k is string => !!k));
   for (const sw of reorderSeries(entries, snapshot.items)) {
     const e = entries.find(x => x.id === String(sw.id))!;
