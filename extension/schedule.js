@@ -66,7 +66,10 @@
       todo && todo.subject_id ? rest(`timer_sessions?select=subject_id,task_text,start_time,end_time,duration_seconds&user_id=eq.${id}&subject_id=eq.${enc(todo.subject_id)}&limit=2000`) : Promise.resolve([]),
       calendar(origin.toISOString(), end.toISOString()),
     ]);
-    return { id, origin, days, settings, sessions, history, events };
+    // The other blocks' names, for the calendar in Pick a time.
+    const others = [...new Set(sessions.filter(s => !todo || s.todo_id !== todo.id).map(s => s.todo_id))].slice(0, 150);
+    const names = others.length ? await rest(`todos?select=id,text&user_id=eq.${id}&id=in.(${others.map(enc).join(',')})`).catch(() => []) : [];
+    return { id, origin, days, settings, sessions, history, events, names: new Map(names.map(n => [n.id, n.text])) };
   }
 
   const absOf = origin => d => Math.round((+d - +origin) / 60000);
@@ -77,13 +80,13 @@
     const out = [];
     for (const s of ctx.sessions) {
       if (s.todo_id === todoId || !s.start_time || !s.end_time) continue;
-      out.push({ start: abs(new Date(utc(s.start_time))), end: abs(new Date(utc(s.end_time))), study: true });
+      out.push({ start: abs(new Date(utc(s.start_time))), end: abs(new Date(utc(s.end_time))), study: true, label: (ctx.names && ctx.names.get(s.todo_id)) || 'Study block', kind: 'block' });
     }
     for (const e of ctx.events || []) {
       const start = new Date(e.start && (e.start.dateTime || `${e.start.date}T00:00:00`));
       const end = new Date(e.end && (e.end.dateTime || `${e.end.date}T00:00:00`));
       if (!(+end > +start)) continue;
-      out.push({ start: abs(start), end: abs(end), study: false, label: e.summary || 'Calendar' });
+      out.push({ start: abs(start), end: abs(end), study: false, label: e.summary || 'Calendar', kind: 'event' });
     }
     return out;
   }
@@ -179,7 +182,7 @@
       nextAt: upcoming[0] ? upcoming[0].start.toISOString() : null,
       sittings: upcoming.slice(0, 8).map(s => ({ start: s.start.toISOString(), end: s.end.toISOString(), pinned: !!s.pinned })),
     };
-    if (ctx && open) out.days = openDays(ctx, now, sittings, open);
+    if (ctx && open) { out.days = openDays(ctx, now, sittings, open); out.calendar = calendarOf(ctx, now, sittings, open); }
     return out;
   }
 
@@ -217,6 +220,26 @@
       });
     }
     return { minutes, list: out };
+  }
+
+  /**
+   * The plan for Pick a time's calendar: two weeks of days with their study
+   * hours, every other block and event by name, and this task's own
+   * upcoming sittings (its sessions to edit).
+   */
+  function calendarOf(ctx, now, sittings, { busy, prefs }) {
+    const iso = m => new Date(+ctx.origin + m * 60000).toISOString();
+    const span = Math.max(14, Math.min(ctx.days, 21));
+    const days = Array.from({ length: span }, (_, day) => {
+      const date = new Date(+ctx.origin + day * DAY);
+      return { date: localDate(date), window: prefs.windowFor(date.getDay()) };
+    });
+    const last = span * 1440;
+    return {
+      days,
+      blocks: busy.filter(b => b.end > 0 && b.start < last).slice(0, 400).map(b => ({ start: iso(b.start), end: iso(b.end), label: String(b.label || '').slice(0, 80), kind: b.kind || 'block' })),
+      sessions: sittings.filter(s => !s.done && +s.end > +now).map(s => ({ id: s.id || null, start: s.start.toISOString(), minutes: Math.round((+s.end - +s.start) / 60000) })),
+    };
   }
 
   const TODO_COLS = 'id,text,status,subject_id,due_date,my_due,estimated_minutes,auto_schedule,kind,sitting_count,work_from,work_until,priority,steps';
@@ -263,5 +286,50 @@
     return { id: sid, after: await refresh(todoId, subject, { force: true, guess }).catch(() => null) };
   }
 
-  self.somaPlanner = { plan, refresh, preview, pick, subjectForCourse };
+  /**
+   * The student placed every session by hand (Pick a time): those are the
+   * plan. Each is pinned at its time; upcoming sittings not among them go;
+   * the length in all becomes what's logged plus the sessions; split with
+   * names, the names become the task's steps.
+   */
+  async function saveSessions({ todoId, sessions, split }) {
+    const bad = () => Object.assign(new Error('bad sessions'), { status: 400 });
+    if (!Array.isArray(sessions) || !sessions.length || sessions.length > 8) throw bad();
+    const id = await uid();
+    const list = sessions.map(s => {
+      const start = new Date(s.start), minutes = Math.round(Number(s.minutes));
+      if (!Number.isFinite(+start) || !(minutes >= 5 && minutes <= 600)) throw bad();
+      return { id: typeof s.id === 'string' ? s.id : null, start, end: new Date(+start + minutes * 60000), minutes, title: String(s.title || '').trim().slice(0, 80) };
+    }).sort((a, b) => +a.start - +b.start);
+    const say = m => Object.assign(new Error(m), { status: 409, say: true });
+    if (list.some(s => +s.end <= Date.now())) throw say('One of the sessions is in the past.');
+    if (list.some((s, i) => i && +s.start < +list[i - 1].end)) throw say('Two sessions overlap.');
+    const first = list[0].start, last = list[list.length - 1].end;
+    const around = await rest(`todo_sessions?select=id,todo_id,start_time,end_time,done_at&user_id=eq.${id}&start_time=lt.${enc(last.toISOString())}&end_time=gt.${enc(first.toISOString())}`);
+    const mineNow = await rest(`todo_sessions?select=id,start_time,end_time,done_at&user_id=eq.${id}&todo_id=eq.${enc(todoId)}&end_time=gt.${enc(new Date().toISOString())}`);
+    // Never on top of another block (placementRules: nothing overlaps).
+    for (const s of list) {
+      if (around.some(o => o.todo_id !== todoId && +new Date(utc(o.start_time)) < +s.end && +new Date(utc(o.end_time)) > +s.start)) throw say('Something else is planned then.');
+    }
+    const todo = await todoById(id, todoId);
+    const history = todo && todo.subject_id ? await rest(`timer_sessions?select=task_text,duration_seconds&user_id=eq.${id}&subject_id=eq.${enc(todo.subject_id)}&limit=2000`).catch(() => []) : [];
+    const logged = Math.round(history.filter(h => todo && h.task_text === todo.text).reduce((n, h) => n + Math.max(0, h.duration_seconds || 0), 0) / 60);
+    const named = split && list.some(s => s.title);
+    const steps = named ? list.map((s, i) => ({ id: crypto.randomUUID(), title: s.title || `Session ${i + 1}`, minutes: s.minutes })) : null;
+    const patch = { estimated_minutes: logged + list.reduce((n, s) => n + s.minutes, 0), sitting_count: list.length, steps };
+    await rest(`todos?id=eq.${enc(todoId)}&user_id=eq.${id}`, { method: 'PATCH', body: patch, prefer: 'return=minimal' })
+      // Before task_details_migration.sql there are no sitting_count / steps columns.
+      .catch(() => rest(`todos?id=eq.${enc(todoId)}&user_id=eq.${id}`, { method: 'PATCH', body: { estimated_minutes: patch.estimated_minutes }, prefer: 'return=minimal' }));
+    const keep = new Set(list.map(s => s.id).filter(Boolean));
+    for (const s of mineNow) if (!s.done_at && !keep.has(s.id)) await rest(`todo_sessions?id=eq.${enc(s.id)}&user_id=eq.${id}`, { method: 'DELETE', prefer: 'return=minimal' });
+    for (const [i, s] of list.entries()) {
+      const row = { date: localDate(s.start), start_time: s.start.toISOString(), end_time: s.end.toISOString(), pinned: true, ...(steps ? { step_id: steps[i].id } : {}) };
+      if (s.id && mineNow.some(m => m.id === s.id)) await rest(`todo_sessions?id=eq.${enc(s.id)}&user_id=eq.${id}`, { method: 'PATCH', body: row, prefer: 'return=minimal' });
+      else await rest('todo_sessions', { method: 'POST', body: { id: crypto.randomUUID(), user_id: id, todo_id: todoId, ...row }, prefer: 'return=minimal' });
+    }
+    lastRun.delete(todoId);
+    return { saved: list.length, after: await refresh(todoId, null, { force: true }).catch(() => null) };
+  }
+
+  self.somaPlanner = { plan, refresh, preview, pick, saveSessions, subjectForCourse };
 })();

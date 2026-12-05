@@ -30,6 +30,7 @@
         "canvas.js",
         "estimate.js",
         "facts.js",
+        "session-picker.js",
         "panel.js"
       ],
       "run_at": "document_idle"

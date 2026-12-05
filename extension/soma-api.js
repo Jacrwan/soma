@@ -138,7 +138,7 @@
       todo: todo ? { id: todo.id, text: todo.text, done: todo.status === 'done' } : null,
       estimate: est, logged,
       nextAt: todo && schedule && schedule.planned ? schedule.nextAt : next && next.start_time ? next.start_time : null,
-      schedule: schedule ? { planned: !!schedule.planned, reason: schedule.reason || null, short: schedule.short || 0, nextAt: schedule.nextAt || null, sittings: schedule.sittings || [], days: schedule.days || null, finishBy: schedule.finishBy || null, moved: schedule.moved || 0 } : null,
+      schedule: schedule ? { planned: !!schedule.planned, reason: schedule.reason || null, short: schedule.short || 0, nextAt: schedule.nextAt || null, sittings: schedule.sittings || [], days: schedule.days || null, calendar: schedule.calendar || null, finishBy: schedule.finishBy || null, moved: schedule.moved || 0 } : null,
     };
   }
 
@@ -158,6 +158,25 @@
     // Its sittings now, by the app's rules, so it's on the plan without opening Soma.
     const placed = plan && dueAt && self.somaPlanner ? await self.somaPlanner.refresh(row.id, null, { force: true, guess: Number(minutes) || undefined }).catch(() => null) : null;
     return { id: row.id, already: false, nextAt: placed && placed.planned ? placed.nextAt : null, short: placed ? placed.short || 0 : 0 };
+  }
+
+  const COLORS = ['#ef5350', '#42a5f5', '#66bb6a', '#ab47bc', '#ffa726', '#26c6da', '#ec407a', '#8d6e63'];
+  /**
+   * A Soma course named after the Canvas one, for a Canvas course Soma doesn't
+   * have (as subjectColors.nextUnusedColor picks its colour). Not linked by
+   * Canvas course id: ids repeat across schools' Canvas sites; the name finds it again.
+   */
+  async function addCourse({ name }) {
+    const id = await uid();
+    const clean = String(name || '').trim().slice(0, 100);
+    if (!clean) throw Object.assign(new Error('no name'), { status: 400 });
+    const subjects = await rest(`subjects?select=id,name,color&user_id=eq.${id}`);
+    const same = subjects.find(s => s.name.trim().toLowerCase() === clean.toLowerCase());
+    if (same) return { id: same.id, name: same.name };
+    const taken = new Set(subjects.map(s => s.color));
+    const row = { id: crypto.randomUUID(), user_id: id, name: clean, color: COLORS.find(c => !taken.has(c)) || COLORS[subjects.length % COLORS.length], archived: false, total_time_today: 0 };
+    await rest('subjects', { method: 'POST', body: row, prefer: 'return=minimal' });
+    return { id: row.id, name: row.name };
   }
 
   // ── Focus timer ───────────────────────────────────────────────────────────
@@ -241,6 +260,13 @@
       if (msg.type === 'soma_info') return { ok: true, ...(await assignmentInfo(msg)) };
       if (msg.type === 'soma_add') return { ok: true, ...(await addTask(msg)) };
       if (msg.type === 'soma_timer') return { ok: true, timer: await timer(msg.action, msg) };
+      if (msg.type === 'soma_sessions' && self.somaPlanner) {
+        // Placed by hand in Pick a time: adds the assignment first if it isn't in Soma yet.
+        const task = await addTask({ ...msg, plan: false });
+        const r = await self.somaPlanner.saveSessions({ todoId: task.id, sessions: msg.sessions, split: !!msg.split });
+        return { ok: true, id: task.id, saved: r.saved, nextAt: r.after && r.after.planned ? r.after.nextAt : null };
+      }
+      if (msg.type === 'soma_course') return { ok: true, ...(await addCourse(msg)) };
       if (msg.type === 'soma_disconnect') { await disconnect(); return { ok: true }; }
       if (msg.type === 'soma_pick' && self.somaPlanner) {
         // Picking a time adds the assignment first if it isn't in Soma yet (planned around the pick, not before it).

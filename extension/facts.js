@@ -128,5 +128,21 @@
     return out;
   }
 
-  g.somaFacts = { noPrep, isDone, worth, needs, scaleFrom, letterFor, CANVAS_SCALE };
+  /**
+   * The current letter and, for it and every letter above it, the share of
+   * this assignment's points it needs (need: 0–1; below 0 = safe whatever the
+   * score, above 1 = out of reach on this alone). Null when nothing is graded.
+   */
+  function targets(groups, assignmentId, weighted, scale = CANVAS_SCALE) {
+    const g = gradeWith(groups, assignmentId, weighted);
+    if (!g) return null;
+    const at0 = g.at(0), at1 = g.at(1);
+    const current = letterFor(g.now, scale);
+    const i = scale.findIndex(s => s.letter === current);
+    if (i < 0) return null;
+    const needFor = min => at1 === at0 ? (at0 >= min ? -1 : Infinity) : (min - at0) / (at1 - at0);
+    return { current, percent: g.now, letters: scale.slice(0, i + 1).map(s => ({ letter: s.letter, min: s.min, need: needFor(s.min) })).reverse() };
+  }
+
+  g.somaFacts = { targets, noPrep, isDone, worth, needs, scaleFrom, letterFor, CANVAS_SCALE };
 })();

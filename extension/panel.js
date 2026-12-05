@@ -120,19 +120,12 @@
       .fit:empty { display: none; }
       .hint { color: var(--t3); font-size: 12.5px; margin-top: 2px; }
       .hint:empty { display: none; }
-      .picker-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
-      .picker-head b { font-weight: 600; font-size: 14px; }
-      .days { display: grid; gap: 12px; }
-      .day { display: grid; grid-template-columns: 96px 1fr; gap: 4px 12px; align-items: start; }
-      .day-name { color: var(--t2); font-size: 13px; font-weight: 500; padding-top: 6px; }
-      .chips { display: flex; flex-wrap: wrap; gap: 8px; }
-      .chip { font: inherit; font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; border: 1px solid var(--border); background: var(--bg); color: var(--t1); border-radius: 999px; padding: 5px 12px; cursor: pointer; }
-      .chip:hover { border-color: var(--accent); color: var(--accent); }
-      .none { color: var(--t3); font-size: 13px; padding-top: 6px; }
-      .busy { grid-column: 2; color: var(--t3); font-size: 12px; }
-      .other { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; padding-top: 12px; border-top: 1px dashed var(--border); font-size: 13px; color: var(--t2); }
-      input[type=date], input[type=time] { font: inherit; font-size: 13px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--t1); }
+      .course { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 13.5px; color: var(--t1); font-weight: 500; }
+      .head + .body > .course:first-child { padding-bottom: 0; }
+      .course[hidden] + .sec { border-top: 0; }
       .facts { list-style: none; margin: 0; display: grid; gap: 4px; font-size: 13.5px; color: var(--t2); }
+      .facts li { display: flex; align-items: center; flex-wrap: wrap; gap: 0 4px; }
+      .facts select { font-size: 13px; padding: 3px 24px 3px 8px; background-position: right 6px center; margin: 0 2px; }
       .facts b { color: var(--t1); font-weight: 600; font-variant-numeric: tabular-nums; }
       .focus { display: flex; align-items: center; justify-content: space-between; gap: 12px 24px; flex-wrap: wrap; }
       .focus-left { display: flex; align-items: baseline; gap: 12px; min-width: 0; flex-wrap: wrap; }
@@ -165,6 +158,10 @@
         <span class="tag"><span id="tag">Study planner</span><button class="icon-btn" id="fold" aria-expanded="true" aria-label="Collapse Soma">${ICON.chevron}</button></span>
       </div>
       <div class="body">
+        <div class="sec course" id="courseRow" hidden>
+          <label for="pick">Which Soma course is this?</label>
+          <select id="pick"></select>
+        </div>
         <div class="sec">
           <div class="stats">
             <div><div class="k" id="estK">Estimated time</div><div class="v" id="est">…</div></div>
@@ -178,7 +175,6 @@
           <div class="focus-left">
             <div class="clock idle" id="clock" aria-label="Focus time">0:00</div>
             <p class="sub" id="focusSub">Focus session</p>
-            <select id="pick" aria-label="Soma course for this focus session" hidden></select>
           </div>
           <div class="row" id="focusActions"></div>
         </div>
@@ -191,13 +187,51 @@
   const logo = asset('icons/icon-32.png');
   if (logo) $('logo').src = logo; else $('logo').hidden = true;
 
-  /** Under the title and due date; floating bottom-right if this Canvas lays the page out differently. */
+  /**
+   * In the page, under the assignment's title and due date: Canvas's classic
+   * assignment page, or the newer student view (Assignment Enhancements, as
+   * many K-12 schools run it), found by its heading. Returns false until one
+   * of them is on the page.
+   */
+  function anchorFor() {
+    const classic = document.querySelector('#assignment_show .student-assignment-overview') || document.querySelector('#assignment_show .assignment-title');
+    if (classic) return { el: classic, where: 'afterend' };
+    const scope = document.querySelector('#content') || document.querySelector('main') || document.querySelector('#application');
+    if (!scope) return null;
+    const name = (assignment && assignment.name || '').trim().toLowerCase();
+    const heading = [...scope.querySelectorAll('h1, h2, [data-testid="title"]')].find(h => h.textContent.trim().toLowerCase() === name)
+      || [...scope.querySelectorAll('h1, h2')].find(h => name && h.textContent.trim().toLowerCase().startsWith(name.slice(0, 30)));
+    if (heading) {
+      // The header around the title: the nearest block that also holds the due date or points.
+      let el = heading;
+      for (let up = heading.parentElement, i = 0; up && up !== scope && i < 5; up = up.parentElement, i++) {
+        if (/\b(due|points? possible)\b/i.test(up.textContent) && up.textContent.length < 600) el = up;
+      }
+      return { el, where: 'afterend' };
+    }
+    return document.querySelector('#assignment_show') ? { el: document.querySelector('#assignment_show'), where: 'afterbegin' } : null;
+  }
+
   function place() {
-    const anchor = document.querySelector('#assignment_show .student-assignment-overview')
-      || document.querySelector('#assignment_show .assignment-title');
-    if (anchor) anchor.insertAdjacentElement('afterend', host);
-    else if (document.querySelector('#assignment_show')) document.querySelector('#assignment_show').prepend(host);
-    else { host.classList.add('floating'); document.documentElement.appendChild(host); }
+    const a = anchorFor();
+    if (!a) return false;
+    host.classList.remove('floating');
+    if (a.el.nextElementSibling !== host || a.where !== 'afterend') a.el.insertAdjacentElement(a.where, host);
+    return true;
+  }
+
+  /** The newer view draws itself after load: wait for it, and come back if it redraws over the card. */
+  function placeWhenReady() {
+    if (place()) { keepPlaced(); return; }
+    const started = Date.now();
+    const obs = new MutationObserver(() => {
+      if (place()) { obs.disconnect(); keepPlaced(); }
+      else if (Date.now() - started > 10000) { obs.disconnect(); host.classList.add('floating'); document.documentElement.appendChild(host); }
+    });
+    obs.observe(document.body, { childList: true, subtree: true });
+  }
+  function keepPlaced() {
+    new MutationObserver(() => { if (!host.isConnected) place(); }).observe(document.body, { childList: true, subtree: true });
   }
 
   /** Dark if the page around it is dark (Canvas's dark themes, Dark Reader). */
@@ -235,6 +269,7 @@
   const say = t => { $('msg').textContent = t; };
 
   // ── State ─────────────────────────────────────────────────────────────────
+  let aim = '';
   let assignment = null, course = null, groups = null, scale = null, info = null, timer = null, timerAt = 0;
   const handedIn = () => !!(assignment && facts && facts.isDone(assignment));
   // Done on Canvas, or checked off in Soma: either way there's nothing left to time.
@@ -256,19 +291,34 @@
     const share = facts && groups ? facts.worth(groups, assignmentId, weighted) : null;
     if (share) items.push([['Worth ', ''], [pct(share), 'b'], [' of your grade', '']]);
     if (!done() && facts && groups) {
-      // The score in points when Canvas gives the assignment's points ("20/25"), else a percent.
-      const P = Number(assignment.points_possible) || 0;
-      const step = P > 50 ? 1 : 0.5;
-      const score = n => P ? `${Math.min(P, Math.ceil(n.need * P / step - 1e-6) * step)}/${P}` : `${n.percent}%`;
-      for (const n of facts.needs(groups, assignmentId, weighted, scale || undefined)) {
-        if (n.up) items.push([[score(n), 'b'], [` on this would bring you to ${an(n.letter)}`, '']]);
-        else if (n.keep && n.percent === 0) items.push([[`Your ${n.letter} is safe`, 'b'], [' whatever you score on this', '']]);
-        else items.push([[n.keep ? `To keep your ${n.letter}` : `To hold ${an(n.letter)}`, ''], [' you need ', ''], [score(n), 'b'], [' on this', '']]);
+      const t = facts.targets(groups, assignmentId, weighted, scale || undefined);
+      if (t && t.letters.length) {
+        // The next grade up by default (B to B+); the student can pick any grade above, or keeping this one.
+        const ups = t.letters.slice(1);
+        if (!aim || !t.letters.some(l => l.letter === aim)) aim = (ups[0] || t.letters[0]).letter;
+        const chosen = t.letters.find(l => l.letter === aim);
+        const keep = chosen.letter === t.current;
+        const sel = document.createElement('select');
+        sel.setAttribute('aria-label', 'Grade to aim for');
+        for (const l of t.letters) { const o = document.createElement('option'); o.value = l.letter; o.textContent = l.letter === t.current ? `keep your ${l.letter}` : `get ${an(l.letter)}`; if (l.letter === aim) o.selected = true; sel.append(o); }
+        sel.addEventListener('change', () => { aim = sel.value; renderFacts(); });
+        // The score in points when Canvas gives the assignment's points ("20/25"), else a percent.
+        const P = Number(assignment.points_possible) || 0;
+        const step = P > 50 ? 1 : 0.5;
+        const score = need => P ? `${Math.ceil(need * P / step - 1e-6) * step}/${P}` : `${Math.ceil(need * 100 - 1e-6)}%`;
+        const line = [['To ', ''], sel];
+        if (chosen.need <= 0) line.push([keep ? ' you’re safe whatever you score on this' : ' you’re there whatever you score on this', '']);
+        else if (chosen.need > 1) line.push([' you’d need ', ''], [score(chosen.need), 'b'], [' on this: more than full marks, so not on this one alone', '']);
+        else line.push([' you need ', ''], [score(chosen.need), 'b'], [' on this', '']);
+        items.push(line);
       }
     }
     $('facts').replaceChildren(...items.map(parts => {
       const li = document.createElement('li');
-      for (const [t, tag] of parts) { const el = document.createElement(tag || 'span'); el.textContent = t; li.append(el); }
+      for (const part of parts) {
+        if (part instanceof Element) { li.append(part); continue; }
+        const [t, tag] = part; const el = document.createElement(tag || 'span'); el.textContent = t; li.append(el);
+      }
       return li;
     }));
   }
@@ -298,7 +348,8 @@
     renderFacts();
   }
 
-  const subjectId = () => (info && info.subject && info.subject.id) || $('pick').value || '';
+  // No Soma course for this Canvas course: the student says which (never a silent first pick).
+  const subjectId = () => (info && info.subject && info.subject.id) || ($('pick').value !== NEW ? $('pick').value : '') || '';
   const subjectName = () => (info && info.subject && info.subject.name) || ($('pick').selectedOptions[0] || {}).textContent || '';
   const taskText = () => (info && info.todo && info.todo.text) || (assignment && assignment.name) || '';
 
@@ -330,9 +381,7 @@
     $('next').textContent = info.nextAt ? whenLabel(info.nextAt) : info.todo ? (info.todo.done ? 'Done' : 'Planned when Soma opens') : 'Not planned yet';
     renderFit();
     // No Soma course for this Canvas course yet: let the student pick one.
-    if (!info.subject && info.subjects.length && !$('pick').options.length) {
-      for (const s of info.subjects) { const o = document.createElement('option'); o.value = s.id; o.textContent = s.name; $('pick').appendChild(o); }
-    }
+    renderCourse();
     if (info.todo) {
       const done = document.createElement('span');
       done.className = 'done'; done.append(withIcon(ICON.check, info.todo.done ? 'Done in Soma' : 'In your Soma schedule'));
@@ -345,20 +394,40 @@
     renderTimer();
   }
 
+  const NEW = '__new';
+  function renderCourse() {
+    const need = !!info && !info.subject;
+    $('courseRow').hidden = !need;
+    if (!need || $('pick').options.length) return;
+    const opt = (value, label) => { const o = document.createElement('option'); o.value = value; o.textContent = label; return o; };
+    $('pick').append(opt('', 'Choose a course'), ...info.subjects.map(s => opt(s.id, s.name)));
+    const canvasName = course && course.name ? String(course.name).slice(0, 100) : '';
+    if (canvasName) $('pick').append(opt(NEW, `New course: ${canvasName}`));
+    $('pick').addEventListener('change', async () => {
+      if ($('pick').value === NEW) {
+        say('Adding the course…');
+        const r = await send({ type: 'soma_course', name: canvasName });
+        if (!r || !r.ok) { $('pick').value = ''; return failed(r); }
+        const o = opt(r.id, r.name); $('pick').insertBefore(o, $('pick').lastChild); $('pick').value = r.id;
+        say(`Added ${r.name} to your Soma courses.`);
+      }
+      renderTimer();
+    });
+  }
+  /** Course chosen, or ask for one. */
+  const needCourse = () => { if (subjectId()) return false; say('Choose which Soma course this is first.'); $('pick').focus(); return true; };
+
   function renderTimer() {
     if (!info) return;
     const mine = timer && timer.task === taskText();
     if (!timer) {
       $('clock').textContent = '0:00'; $('clock').classList.add('idle');
       $('focusSub').textContent = 'Focus session · syncs with Soma';
-      $('pick').hidden = !!(info.subject || !info.subjects.length);
       const start = btn(ICON.play, 'Start focusing', () => void timerDo('start'), 'b primary');
       start.disabled = !subjectId();
       $('focusActions').replaceChildren(start);
-      if (!subjectId()) say('Add a course in Soma to time this.');
       return;
     }
-    $('pick').hidden = true;
     $('clock').classList.remove('idle');
     tick();
     $('focusSub').textContent = mine ? (timer.paused ? 'Paused' : 'Focusing · syncs with Soma') : `Running on ${timer.task || timer.subject || 'another task'}`;
@@ -376,7 +445,7 @@
 
   // ── Actions ───────────────────────────────────────────────────────────────
   async function add() {
-    if (!assignment) return;
+    if (!assignment || needCourse()) return;
     say('Adding…');
     const r = await send({ type: 'soma_add', assignmentId, title: assignment.name, dueAt: assignment.due_at || null, subjectId: subjectId() || null, minutes: info ? info.estimate.minutes : null });
     if (!r || !r.ok) return failed(r);
@@ -399,75 +468,41 @@
     $('fit').replaceChildren(withIcon(sch.short ? ICON.warn : ICON.check, sch.short ? `${label(sch.short)} won’t fit in your study hours before it’s due` : 'Fits before it’s due'));
   }
 
-  let pickLength = 0;
   function togglePicker() {
+    if ($('picker').hidden && needCourse()) return;
     const open = $('picker').hidden;
     $('picker').hidden = !open;
     if (open) renderPicker();
   }
 
-  /** "Today", "Tomorrow", "Wed, Dec 9". */
-  const dayName = date => {
-    const d = new Date(`${date}T12:00:00`), t = new Date(); t.setHours(12, 0, 0, 0);
-    const diff = Math.round((d - t) / 86400000);
-    return diff === 0 ? 'Today' : diff === 1 ? 'Tomorrow' : d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-  };
-  const hm = iso => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-  const range = (a, b) => `${hm(a)}–${hm(b)}`;
-
+  /**
+   * Pick a time: the shared three-day calendar (session-picker.js) with the
+   * student's blocks and events, where they place this assignment's sessions.
+   */
   function renderPicker() {
-    const sch = info && info.schedule;
-    const days = sch && sch.days;
-    const est = info ? info.estimate.minutes : 60;
-    pickLength = pickLength || Math.min(est, (days && days.minutes) || est);
-    const head = document.createElement('div');
-    head.className = 'picker-head';
-    const title = document.createElement('b'); title.textContent = 'Pick a time';
-    const len = document.createElement('select');
-    len.setAttribute('aria-label', 'Length');
-    for (const m of [...new Set([30, 45, 60, 90, 120, 180, pickLength])].sort((a, b) => a - b)) {
-      const o = document.createElement('option'); o.value = String(m); o.textContent = label(m); if (m === pickLength) o.selected = true; len.append(o);
+    const sch = info && info.schedule, cal = sch && sch.calendar;
+    $('picker').replaceChildren();
+    if (!self.somaSessionPicker) return;
+    if (!cal) {
+      const p = document.createElement('p'); p.className = 'msg';
+      p.textContent = sch && sch.reason === 'calendar' ? 'Your calendar couldn’t be read, so your events aren’t shown here.' : 'Your other blocks couldn’t be loaded, so they aren’t shown here.';
+      $('picker').append(p);
     }
-    len.addEventListener('change', () => { pickLength = Number(len.value); });
-    head.append(title, len);
-    const out = [head];
-    if (days && days.list) {
-      const list = document.createElement('div'); list.className = 'days';
-      for (const d of days.list) {
-        const row = document.createElement('div'); row.className = 'day';
-        const name = document.createElement('div'); name.className = 'day-name'; name.textContent = dayName(d.date);
-        const chips = document.createElement('div'); chips.className = 'chips';
-        if (!d.gaps.length) { const n = document.createElement('span'); n.className = 'none'; n.textContent = 'No open study time'; chips.append(n); }
-        for (const g of d.gaps) {
-          const c = document.createElement('button'); c.type = 'button'; c.className = 'chip'; c.textContent = range(g.start, g.end);
-          c.setAttribute('aria-label', `${dayName(d.date)}, starting ${hm(g.start)}`);
-          c.addEventListener('click', () => void pickAt(g.start, Math.min(pickLength, Math.round((Date.parse(g.end) - Date.parse(g.start)) / 60000))));
-          chips.append(c);
-        }
-        row.append(name, chips);
-        if (d.on.length) { const b = document.createElement('div'); b.className = 'busy'; b.textContent = 'Busy: ' + d.on.map(x => `${x.label} ${range(x.start, x.end)}`).join(' · '); row.append(b); }
-        list.append(row);
-      }
-      out.push(list);
-    }
-    // Any time at all, typed (the same as setting a block's time by hand in Soma).
-    const other = document.createElement('div'); other.className = 'other';
-    const date = document.createElement('input'); date.type = 'date'; date.setAttribute('aria-label', 'Day');
-    const now = new Date(); date.value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-    const time = document.createElement('input'); time.type = 'time'; time.setAttribute('aria-label', 'Start'); time.step = 300;
-    const go = btn('', 'Add', () => { if (date.value && time.value) void pickAt(new Date(`${date.value}T${time.value}:00`).toISOString(), pickLength); }, 'b');
-    other.append(text(days ? 'Or another time:' : 'Choose a time:'), date, time, go);
-    out.push(other);
-    $('picker').replaceChildren(...out);
-  }
-
-  async function pickAt(startIso, minutes) {
-    say('Saving…');
-    const r = await send({ type: 'soma_pick', assignmentId, title: assignment.name, dueAt: assignment.due_at || null, subjectId: subjectId() || null, start: startIso, minutes, guess: info ? info.estimate.minutes : null });
-    if (!r || !r.ok) return failed(r);
-    $('picker').hidden = true;
-    say(`Set for ${whenLabel(startIso)}. Soma plans the rest around it.`);
-    await load();
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const days = cal ? cal.days : Array.from({ length: 14 }, (_, i) => { const d = new Date(+today + i * 86400000); return { date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, window: [480, 1380] }; });
+    self.somaSessionPicker.mount($('picker'), {
+      days, blocks: cal ? cal.blocks : [], sessions: cal ? cal.sessions : [],
+      total: info ? info.estimate.minutes : 60,
+      dark: root.querySelector('.card').classList.contains('dark'),
+      onCancel: () => { $('picker').hidden = true; },
+      onSave: async (sessions, { split }) => {
+        const r = await send({ type: 'soma_sessions', assignmentId, title: assignment.name, dueAt: assignment.due_at || null, subjectId: subjectId() || null, sessions, split });
+        if (!r || !r.ok) throw new Error((r && r.error) || 'Soma didn’t answer. Try again in a minute.');
+        $('picker').hidden = true;
+        say(sessions.length > 1 ? `${sessions.length} sessions set. First ${whenLabel(sessions[0].start)}.` : `Set for ${whenLabel(sessions[0].start)}.`);
+        await load();
+      },
+    });
   }
 
   async function timerDo(action) {
@@ -533,7 +568,7 @@
         if (mine) scale = facts.scaleFrom(mine.grading_scheme);
       } catch { /* Canvas's default scale */ }
     }
-    place();
+    placeWhenReady();
     theme();
     try { const { panelCollapsed } = await chrome.storage.local.get('panelCollapsed'); fold(!!panelCollapsed); } catch { /* reloaded */ }
     await load();

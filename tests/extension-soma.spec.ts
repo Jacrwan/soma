@@ -343,6 +343,53 @@ test('schedule: Pick a time adds the task with a pinned sitting there, and the r
   expect(again).toMatchObject({ ok: false, error: 'Something else is planned then.' });
 });
 
+test('schedule: sessions placed by hand are the plan: pinned, named ones become steps, the length is theirs', async ({ page }) => {
+  const db = emptyDb();
+  await plannerWorld(page, db);
+  db.todos = [{ id: 'x', user_id: 'u1', text: 'Physics reading', status: 'nothing', subject_id: 'cs' }];
+  db.todo_sessions = [{ id: 'other', user_id: 'u1', todo_id: 'x', date: '', start_time: day(2, 18).toISOString(), end_time: day(2, 19).toISOString() }];
+  // The calendar shows the other block by its name.
+  const info = await api(page, { type: 'soma_info', assignmentId: 900, courseId: 61, courseName: 'COMPSCI 61A', title: 'Essay 2', dueAt: day(4, 23, 59).toISOString() });
+  const cal = (info.schedule as Row).calendar as { days: unknown[]; blocks: Row[]; sessions: Row[] };
+  expect(cal.days.length).toBeGreaterThanOrEqual(14);
+  expect(cal.blocks).toContainEqual(expect.objectContaining({ label: 'Physics reading', kind: 'block' }));
+  expect(cal.sessions.length).toBeGreaterThan(0);
+
+  const r = await api(page, { type: 'soma_sessions', assignmentId: 900, title: 'Essay 2', dueAt: day(4, 23, 59).toISOString(), subjectId: 'cs', split: true,
+    sessions: [{ start: day(2, 15).toISOString(), minutes: 60, title: 'Outline' }, { start: day(3, 15).toISOString(), minutes: 90, title: '' }] });
+  expect(r).toMatchObject({ ok: true, saved: 2 });
+  const todo = db.todos.find(t => t.text === 'Essay 2')!;
+  expect(todo).toMatchObject({ estimated_minutes: 150, sitting_count: 2 });
+  expect((todo.steps as Row[]).map(x => x.title)).toEqual(['Outline', 'Session 2']);
+  const mine = db.todo_sessions.filter(x => x.todo_id === todo.id);
+  expect(mine).toHaveLength(2);
+  expect(mine.every(x => x.pinned === true)).toBe(true);
+  expect(mine.map(x => x.step_id).sort()).toEqual((todo.steps as Row[]).map(x => x.id).sort());
+  // Never on top of another block.
+  const clash = await api(page, { type: 'soma_sessions', assignmentId: 900, title: 'Essay 2', dueAt: day(4, 23, 59).toISOString(), subjectId: 'cs', split: false,
+    sessions: [{ start: day(2, 18, 30).toISOString(), minutes: 60 }] });
+  expect(clash).toMatchObject({ ok: false, error: 'Something else is planned then.' });
+  // Placed again as one session: it replaces the two.
+  expect(await api(page, { type: 'soma_sessions', assignmentId: 900, title: 'Essay 2', dueAt: day(4, 23, 59).toISOString(), subjectId: 'cs', split: false,
+    sessions: [{ start: day(3, 9).toISOString(), minutes: 120 }] })).toMatchObject({ ok: true, saved: 1 });
+  expect(db.todo_sessions.filter(x => x.todo_id === todo.id)).toHaveLength(1);
+  expect(db.todos.find(t => t.id === todo.id)).toMatchObject({ estimated_minutes: 120, sitting_count: 1, steps: null });
+});
+
+test('a new Soma course from the card: named after the Canvas course, not linked by its id, never a duplicate', async ({ page }) => {
+  const db = emptyDb();
+  db.subjects = [{ id: 'cs', user_id: 'u1', name: 'CS 61A', color: '#ef5350', archived: false }];
+  await worker(page, db);
+  await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
+  const r = await api(page, { type: 'soma_course', name: 'Span 4 Hon P' });
+  expect(r).toMatchObject({ ok: true, name: 'Span 4 Hon P' });
+  expect(db.subjects).toHaveLength(2);
+  expect(db.subjects[1]).toMatchObject({ user_id: 'u1', name: 'Span 4 Hon P', color: '#42a5f5', archived: false });
+  expect(db.subjects[1].canvas_course_id).toBeUndefined();
+  expect(await api(page, { type: 'soma_course', name: 'span 4 hon p' })).toMatchObject({ ok: true, id: r.id });
+  expect(db.subjects).toHaveLength(2);
+});
+
 // ── The panel on a Canvas assignment page ───────────────────────────────────
 
 type CanvasData = { assignment?: Row; course?: Row; groups?: Row[] | null };
@@ -363,7 +410,7 @@ async function canvasPage(page: Page, replies: Record<string, unknown>, data: Ca
     };
   });
   await page.goto('https://school.instructure.com/courses/61/assignments/900');
-  for (const f of ['estimate.js', 'facts.js', 'panel.js']) await page.addScriptTag({ content: read(`extension/${f}`) });
+  for (const f of ['estimate.js', 'facts.js', 'session-picker.js', 'panel.js']) await page.addScriptTag({ content: read(`extension/${f}`) });
   return sent;
 }
 
@@ -483,9 +530,15 @@ test('panel: worth X% of your grade and the score that keeps the letter; group n
   }, { course: { apply_assignment_group_weights: true }, groups, assignment: { points_possible: 40 } });
   const facts = page.locator('#soma-panel').locator('#facts');
   await expect(facts).toContainText('Worth 20% of your grade');
-  // Points when Canvas gives them (80% and 95% of 40); the share of the grade stays a percent.
-  await expect(facts).toContainText('To keep your B+ you need 32/40 on this');
-  await expect(facts).toContainText('38/40 on this would bring you to an A-');
+  // The next grade up by default (B+ to A-: 95% of 40), in points; the share of the grade stays a percent.
+  const aim = facts.getByRole('combobox', { name: 'Grade to aim for' });
+  await expect(aim).toHaveValue('A-');
+  await expect(facts).toContainText('you need 38/40 on this');
+  // Switch to keeping the B+ (80%), or an A (out of reach on this alone).
+  await aim.selectOption('B+');
+  await expect(facts).toContainText('you need 32/40 on this');
+  await aim.selectOption('A');
+  await expect(facts).toContainText('more than full marks, so not on this one alone');
   expect(sent.find(m => m.type === 'soma_info')?.groups).toMatchObject({ 'homework 2': 'Problem Sets', 'midterm': 'Exams' });
 });
 
@@ -504,28 +557,124 @@ test('panel: once handed in, the time it took and the score, not an estimate or 
   await expect(card.getByRole('button', { name: 'Add to Soma schedule' })).toHaveCount(0);
 });
 
-test('panel: fits before it’s due, where Soma would start, and Pick a time sends the chosen time', async ({ page }) => {
+const pickWorld = () => {
   const at = (n: number, hh: number, mm = 0) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + n); d.setHours(hh, mm); return d.toISOString(); };
-  const dayStr = (n: number) => at(n, 12).slice(0, 10);
-  const schedule = { planned: true, reason: null, short: 0, nextAt: at(1, 16), sittings: [], finishBy: null, moved: 0, days: { minutes: 90, list: [
-    { date: dayStr(0), gaps: [], on: [] },
-    { date: dayStr(1), gaps: [{ start: at(1, 16), end: at(1, 18, 30) }], on: [{ label: 'Lecture', start: at(1, 14), end: at(1, 15, 30) }] },
-  ] } };
+  const local = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const days = Array.from({ length: 14 }, (_, i) => ({ date: local(new Date(at(i, 12))), window: [480, 1380] as [number, number] }));
+  const schedule = { planned: true, reason: null, short: 0, nextAt: at(1, 16), sittings: [], finishBy: null, moved: 0, days: null,
+    calendar: { days, blocks: [{ start: at(1, 14), end: at(1, 15, 30), label: 'Lecture', kind: 'event' }, { start: at(1, 18, 30), end: at(1, 19, 30), label: 'Physics reading', kind: 'block' }], sessions: [{ id: null, start: at(1, 16), minutes: 90 }] } };
+  return { at, schedule };
+};
+
+test('panel: fits before it’s due, where Soma would start, and Pick a time shows the plan on a 3-day calendar', async ({ page }) => {
+  const { at, schedule } = pickWorld();
   const sent = await canvasPage(page, {
     soma_account: { ok: true, account: { email: 'student@example.com' } },
     soma_info: { ok: true, subject: { id: 'cs', name: 'CS 61A' }, subjects: [], todo: null, estimate: { minutes: 90, basis: 'typical for homework; Soma learns your pace as you focus' }, logged: 0, nextAt: null, schedule },
     timer_get: { ok: true, timer: null },
-    soma_pick: { ok: true, id: 't1', nextAt: at(1, 16) },
+    soma_sessions: { ok: true, id: 't1', saved: 1, nextAt: at(1, 17) },
   });
   const card = page.locator('#soma-panel');
   await expect(card.getByText('Fits before it’s due')).toBeVisible();
   await expect(card.getByText(/^Soma would start Tomorrow, 4/)).toBeVisible();
   await card.getByRole('button', { name: 'Pick a time' }).click();
-  await expect(card.getByText('No open study time')).toBeVisible();
-  await expect(card.getByText(/Busy: Lecture/)).toBeVisible();
-  await card.getByRole('button', { name: /^Tomorrow, starting 4/ }).click();
-  await expect.poll(() => sent.find(m => m.type === 'soma_pick')).toMatchObject({ assignmentId: 900, start: at(1, 16), minutes: 90, subjectId: 'cs' });
-  await expect(card.getByText(/^Set for Tomorrow, 4/)).toBeVisible();
+  // Three days, the rest of the plan by name, and this task where Soma would put it.
+  await expect(card.getByText('Today', { exact: true })).toBeVisible();
+  await expect(card.getByText('Tomorrow', { exact: true })).toBeVisible();
+  await expect(card.locator('.ev', { hasText: 'Lecture' })).toBeVisible();
+  await expect(card.locator('.ev', { hasText: 'Physics reading' })).toBeVisible();
+  const me = card.locator('.me');
+  await expect(me).toContainText('This task');
+  // Dragged down an hour (45 px): the typed start follows.
+  const box = (await me.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + 10 + 22, { steps: 3 });
+  await page.mouse.move(box.x + box.width / 2, box.y + 10 + 45, { steps: 3 });
+  await page.mouse.up();
+  await expect(card.getByLabel('Start')).toHaveValue('17:00');
+  // On top of another block: can't save until it moves.
+  await card.getByLabel('Length in minutes').fill('120');
+  await card.getByLabel('Length in minutes').press('Tab');
+  await expect(card.getByText(/On top of Physics reading/)).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  await card.getByLabel('Length in minutes').fill('90');
+  await card.getByLabel('Length in minutes').press('Tab');
+  await card.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(() => sent.find(m => m.type === 'soma_sessions')).toMatchObject({ assignmentId: 900, subjectId: 'cs', split: false, sessions: [{ start: at(1, 17), minutes: 90 }] });
+  await expect(card.getByText(/^Set for Tomorrow, 5/)).toBeVisible();
+});
+
+test('panel: split into sessions, placed one at a time with the earlier ones highlighted', async ({ page }) => {
+  const { at, schedule } = pickWorld();
+  const sent = await canvasPage(page, {
+    soma_account: { ok: true, account: { email: 'student@example.com' } },
+    soma_info: { ok: true, subject: { id: 'cs', name: 'CS 61A' }, subjects: [], todo: null, estimate: { minutes: 90, basis: 'x' }, logged: 0, nextAt: null, schedule },
+    timer_get: { ok: true, timer: null },
+    soma_sessions: { ok: true, id: 't1', saved: 3, nextAt: at(1, 16) },
+  });
+  const card = page.locator('#soma-panel');
+  await card.getByRole('button', { name: 'Pick a time' }).click();
+  await card.getByText('Split into sessions').click();
+  await card.getByRole('combobox', { name: 'How many sessions' }).selectOption('3');
+  await expect(card.getByText('Session 1 of 3')).toBeVisible();
+  await card.getByPlaceholder('e.g. Outline').fill('Read the prompt');
+  await card.getByRole('button', { name: 'Next session' }).click();
+  await expect(card.getByText('Session 2 of 3')).toBeVisible();
+  // The first one stays on the calendar, highlighted.
+  await expect(card.locator('.ev.prev', { hasText: 'Read the prompt' })).toBeVisible();
+  await card.getByRole('button', { name: 'Next session' }).click();
+  await expect(card.locator('.ev.prev')).toHaveCount(2);
+  await card.getByRole('button', { name: 'Save sessions' }).click();
+  await expect.poll(() => (sent.find(m => m.type === 'soma_sessions')?.sessions as Row[] | undefined)?.length).toBe(3);
+  const saved = sent.find(m => m.type === 'soma_sessions')!;
+  expect(saved.split).toBe(true);
+  const list = saved.sessions as { start: string; minutes: number; title: string }[];
+  expect(list.map(x => x.minutes)).toEqual([30, 30, 30]);
+  expect(list[0].title).toBe('Read the prompt');
+  for (let i = 1; i < list.length; i++) expect(Date.parse(list[i].start)).toBeGreaterThanOrEqual(Date.parse(list[i - 1].start) + 30 * 60000);
+});
+
+test('panel: no Soma course for this Canvas course: asks which, never files it under the first one', async ({ page }) => {
+  const sent = await canvasPage(page, {
+    soma_account: { ok: true, account: { email: 'student@example.com' } },
+    soma_info: { ok: true, subject: null, subjects: [{ id: 'comlit', name: 'COMLIT R1A' }, { id: 'cs', name: 'CS 61A' }], todo: null, estimate: { minutes: 90, basis: 'x' }, logged: 0, nextAt: null },
+    timer_get: { ok: true, timer: null },
+    soma_course: { ok: true, id: 'new1', name: 'COMPSCI 61A' },
+    soma_add: { ok: true, id: 't1', already: false },
+  });
+  const card = page.locator('#soma-panel');
+  const pick = card.getByRole('combobox', { name: 'Which Soma course is this?' });
+  await expect(pick).toHaveValue('');
+  await expect(card.getByRole('button', { name: 'Start focusing' })).toBeDisabled();
+  await card.getByRole('button', { name: 'Add to Soma schedule' }).click();
+  await expect(card.getByText('Choose which Soma course this is first.')).toBeVisible();
+  expect(sent.some(m => m.type === 'soma_add')).toBe(false);
+  // A new course named after the Canvas one.
+  await pick.selectOption({ label: 'New course: COMPSCI 61A' });
+  await expect.poll(() => sent.find(m => m.type === 'soma_course')).toMatchObject({ name: 'COMPSCI 61A' });
+  await expect(pick).toHaveValue('new1');
+  await card.getByRole('button', { name: 'Add to Soma schedule' }).click();
+  await expect.poll(() => sent.find(m => m.type === 'soma_add')).toMatchObject({ subjectId: 'new1' });
+});
+
+test('panel: on Canvas’s newer assignment view, the card sits under the title in the page, not floating', async ({ page }) => {
+  await page.route('https://school.instructure.com/**', route => {
+    const p = new URL(route.request().url()).pathname;
+    if (p === '/api/v1/courses/61/assignments/900') return route.fulfill({ json: { id: 900, name: 'VHL Repaso para Examen L3', due_at: '2026-12-09T07:59:00Z', submission_types: ['online_upload'], points_possible: 10 } });
+    if (p === '/api/v1/courses/61') return route.fulfill({ json: { id: 61, name: 'Span 4 Hon P' } });
+    if (p.startsWith('/api/')) return route.fulfill({ status: 404, json: {} });
+    // The newer view draws itself after load.
+    return route.fulfill({ contentType: 'text/html', body: `<html><body><div id="application" class="ic-app"><div id="content"><div id="root"></div></div></div>
+      <script>setTimeout(() => { document.getElementById('root').innerHTML = '<div class="head"><div><h2>VHL Repaso para Examen L3</h2><span>Due: Mon Dec 7, 2026 11:59pm</span></div><div>10 Points Possible</div></div><div class="details">Debido lunes en la noche.</div>'; }, 400);</script></body></html>` });
+  });
+  await page.exposeFunction('__reply', (m: Row) => (m.type === 'soma_account' ? { ok: true, account: null } : { ok: false }));
+  await page.addInitScript(() => { (window as unknown as { chrome: unknown }).chrome = { runtime: { sendMessage: (m: unknown) => (window as unknown as { __reply: (m: unknown) => Promise<unknown> }).__reply(m) }, storage: { onChanged: { addListener: () => {} } } }; });
+  await page.goto('https://school.instructure.com/courses/61/assignments/900');
+  for (const f of ['estimate.js', 'facts.js', 'session-picker.js', 'panel.js']) await page.addScriptTag({ content: read(`extension/${f}`) });
+  await expect(page.locator('#soma-panel')).toBeVisible();
+  expect(await page.evaluate(() => document.querySelector('#soma-panel')!.previousElementSibling?.className)).toBe('head');
+  expect(await page.evaluate(() => document.querySelector('#soma-panel')!.classList.contains('floating'))).toBe(false);
 });
 
 test('panel: says plainly how much won’t fit before it’s due', async ({ page }) => {

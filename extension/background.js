@@ -26,7 +26,7 @@ importScripts('common.js', 'due.js', 'estimate.js', 'soma-api.js', 'scheduler.js
 // to a site is granted, and again on every start so a grant that was never
 // followed through (or an extension reload) still ends up running there.
 
-const FILES = ['common.js', 'canvas.js', 'estimate.js', 'facts.js', 'panel.js'];
+const FILES = ['common.js', 'canvas.js', 'estimate.js', 'facts.js', 'session-picker.js', 'panel.js'];
 const idFor = origin => `canvas-${new URL(origin.replace('/*', '/')).host}`;
 
 async function enable(origins) {
