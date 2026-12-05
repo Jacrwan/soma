@@ -14,6 +14,8 @@ export type PlanBlock = { id:string | number; title:string; /** A step's sitting
   focusedSeconds?: number;
   /** Exact day the student explicitly requested, set by the app rather than the model. */
   requestedDate?: string;
+  /** Accepting keeps it on this day (a day the student named); it may still move within the day. */
+  dayLocked?: boolean;
   /** The exam whose checklist produced this suggestion; titles are not unique. */
   examPlanId?: string;
 };

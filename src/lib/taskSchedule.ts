@@ -6,7 +6,7 @@ import { getProposals } from './proposalStore';
 import { estimate, kindOf } from './planIt';
 import { rangeOf } from './clockRange';
 import { placeInSeries, reorderSeries } from './series';
-import { pinBlock, pinKey, pinnedKeys } from './pinnedBlocks';
+import { heldOn, pinBlock, pinKey, pinnedKeys } from './pinnedBlocks';
 import { eventKey, skippedKeys } from './skippedEvents';
 import { subjectForCourse } from './canvasDeepSync';
 import { readMirror } from './activeTimerMirror';
@@ -117,7 +117,8 @@ function sittingsOf(todo: Todo, sessions: TodoSession[], history: History[], pin
     const hhmm = `${String(start.getHours()).padStart(2, '0')}:${String(start.getMinutes()).padStart(2, '0')}`;
     return {
       id: s.id, date: s.date, start, end, done: !!s.doneAt, ...(s.stepId ? { stepId: s.stepId } : {}),
-      pinned: !!s.pinned || pins.has(pinKey(todo.id, s.date, hhmm)),
+      // Kept to a day the student named (dayKey) holds too: the scheduler moves work across days.
+      pinned: !!s.pinned || heldOn(pins, todo.id, s.date, hhmm),
       // Focus ran during it.
       started: mine.some(h => +new Date(utcIso(h.start_time!)) < +end && +new Date(utcIso(h.end_time!)) > +start)
         || (focusing && live!.start < +end && Date.now() > +start),
