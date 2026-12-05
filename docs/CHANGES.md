@@ -16,7 +16,7 @@ still needed.
 - On sign-in, an account under 7 days old saves it once to its own `signup_attribution` row (RLS: insert/read own, no update, so the first write stands) and the browser copy goes; older accounts just drop it. Before the migration runs (PGRST205) it stays for the next sign-in. Hooked beside the invite claim in `App.tsx`.
 - `?ref=` still carries invite codes too (`referrals.ts`): both read it. A 6–16 character tag like `reddit` is also tried as an invite code and answered "unknown", which is harmless. signup_sources.sql counts invite sign-ups as `invite` from the referrals table.
 - Not caught: a sign-up finished on another browser or device than the landing visit (e.g. confirmation email opened on a phone) shows as "before tracking".
-- Privacy policy (How you found Soma) and Data Deletion list updated; `signup_attribution` added to `USER_TABLES` (it also cascades from auth.users).
+- Privacy policy (How you found Soma, in-app and public/privacy.html) and Data Deletion list updated; `signup_attribution` added to `USER_TABLES` (it also cascades from auth.users).
 - Guard: tests/signup-source.spec.ts (the three in-app tests fail without the `App.tsx` hook).
 - Setup: run signup_attribution_migration.sql in the Supabase SQL editor. Read the breakdown with signup_sources.sql (read-only).
 
