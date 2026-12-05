@@ -302,6 +302,21 @@
   line-height: 1.4;
 }
 
+.resendLink {
+  align-self: center;
+  background: none;
+  border: none;
+  color: var(--accent-link);
+  font-size: 13px;
+  cursor: pointer;
+  padding: 0;
+}
+
+.resendLink:disabled {
+  color: var(--text-muted);
+  cursor: default;
+}
+
 .toggle {
   font-size: 13px;
   color: var(--text-muted);
