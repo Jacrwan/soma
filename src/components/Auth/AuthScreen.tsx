@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
 import { friendlyError } from '../../lib/errors';
 import { pendingCode } from '../../lib/referrals';
-import { EMAIL_OPT_IN_DEFAULT, HEARD_FROM, keepSignupAnswers } from '../../lib/signupAnswers';
 import styles from './AuthScreen.module.css';
 
 export default function AuthScreen({ initialMode = 'login' }: { initialMode?: 'login' | 'signup' }) {
@@ -17,15 +16,10 @@ export default function AuthScreen({ initialMode = 'login' }: { initialMode?: 'l
   // An email that may need its confirmation link sent again (sign-up, or a log-in before confirming).
   const [resendTo, setResendTo] = useState<string | null>(null);
   const [resending, setResending] = useState(false);
-  // Sign-up extras, saved on the new account's first sign-in (signupAnswers.ts).
-  const [heardFrom, setHeardFrom] = useState('');
-  const [heardOther, setHeardOther] = useState('');
-  const [emailOptIn, setEmailOptIn] = useState(EMAIL_OPT_IN_DEFAULT);
 
   async function handleGoogleAuth() {
     setGoogleLoading(true);
     setError(null);
-    if (mode === 'signup') keepSignupAnswers(heardFrom, heardOther, emailOptIn);
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: { redirectTo: `${window.location.origin}/dashboard` },
@@ -59,7 +53,6 @@ export default function AuthScreen({ initialMode = 'login' }: { initialMode?: 'l
       // carrying the invite code, so a friend who confirms on another device or
       // in their mail app's browser still counts (referrals.ts).
       const ref = pendingCode();
-      keepSignupAnswers(heardFrom, heardOther, emailOptIn);
       const { data, error } = await supabase.auth.signUp({
         email,
         password,
@@ -196,38 +189,6 @@ export default function AuthScreen({ initialMode = 'login' }: { initialMode?: 'l
                 />
               )}
             </div>
-
-            {mode === 'signup' && (
-              <div className={styles.extras}>
-                <label className={styles.heardLabel} htmlFor="heard-from">
-                  Where did you hear about Soma? <span className={styles.optional}>(optional)</span>
-                </label>
-                <select
-                  id="heard-from"
-                  className={`${styles.input} ${styles.select}`}
-                  value={heardFrom}
-                  onChange={e => setHeardFrom(e.target.value)}
-                >
-                  <option value="">Choose one</option>
-                  {HEARD_FROM.map(h => <option key={h.value} value={h.value}>{h.label}</option>)}
-                </select>
-                {heardFrom === 'other' && (
-                  <input
-                    className={styles.input}
-                    type="text"
-                    placeholder="Where? (optional)"
-                    aria-label="Where you heard about Soma"
-                    maxLength={100}
-                    value={heardOther}
-                    onChange={e => setHeardOther(e.target.value)}
-                  />
-                )}
-                <label className={styles.optIn}>
-                  <input type="checkbox" checked={emailOptIn} onChange={e => setEmailOptIn(e.target.checked)} />
-                  <span>Email me study tips, new features and perks. Unsubscribe anytime in Settings.</span>
-                </label>
-              </div>
-            )}
 
             {mode === 'login' && (
               <button

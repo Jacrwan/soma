@@ -124,12 +124,12 @@ function Privacy() {
             <strong>How you found Soma</strong> — when you create an account, Soma saves the tag of
             the link that brought you (such as <code>?ref=</code> or <code>utm_source</code>), the
             name of the site you came from (not the full address), the first page you opened, and
-            when, plus your answer to "Where did you hear about Soma?" if you give one. It is kept
+            when, plus your answer to "How did you hear about Soma?" during setup, if you give one. It is kept
             with your account so we can see which channels bring students, and is deleted with it.
           </li>
           <li>
             <strong>Email preference</strong> — whether you want study tips, new features and perks
-            by email, and when you said yes or no. You choose at sign-up and can change it any time
+            by email, and when you said yes or no. You choose during setup and can change it any time
             in Settings → Profile → Emails.
           </li>
           <li>
@@ -897,7 +897,7 @@ function DataDeletion() {
           <li>Canvas details synced by the Soma for Canvas extension</li>
           <li>App settings and preferences stored on our servers</li>
           <li>Your invite link, the friends who joined with it, free weeks earned, and messages you sent the developer</li>
-          <li>How you found Soma (the link tag, referring site and your answer recorded at sign-up) and your email preference</li>
+          <li>How you found Soma (the link tag and referring site recorded at sign-up, and your setup answer) and your email preference</li>
         </ul>
         <p>
           If you have an active subscription or free trial, it is cancelled first, so you are not
