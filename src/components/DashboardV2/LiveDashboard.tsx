@@ -4,6 +4,7 @@ import CatchUp from './CatchUp';
 import BrainDump, { type DumpPlanner } from './BrainDump';
 import TaskDetail, { type TaskDetailTarget } from '../Tasks/TaskDetail';
 import Habits from './Habits';
+import WorkloadForecast from '../Forecast/WorkloadForecast';
 import { readLayout, withBrief, type DashboardLayout } from '../../lib/dashboardLayout';
 import { CANVAS_CHANGED } from '../../lib/canvasExtension';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -32,7 +33,10 @@ import { GRACE_MIN } from '../../lib/dayReclaim';
 import { focusEndMinutes, nowMinutes, overrunToday, planToday, reclaimWindowEnd, toVersionBlocks } from '../../lib/reclaimToday';
 import { spanMinutes } from '../../lib/clockRange';
 import { useProposals, updateProposals, getProposals } from '../../lib/proposalStore';
-import { estimate as planEstimate, isSittingOf, kindOf, type PlanTarget } from '../../lib/planIt';
+import { isSittingOf, kindOf, type PlanTarget } from '../../lib/planIt';
+import { estimateFor, originalFor } from '../../lib/estimates';
+import { formatRange } from '../../lib/estimator';
+import { canvasSnapshots } from '../../lib/canvasDeepSync';
 import { freeTime } from '../../lib/aiPlanning';
 import { clockOf, rangeOf, windowOf } from '../../lib/clockRange';
 /** How many days the brain-dump calendar can step through. */
@@ -40,7 +44,10 @@ const DUMP_DAYS = 14;
 import { dashboardDayFor } from '../../lib/calendarView';
 import { coveredBy, finishThrough, rangeLabel, renameLoggedTime, retitle } from '../../lib/courseItems';
 import { supabase } from '../../lib/supabase';
-import { acceptAhead, clearFutureSittings, declineAhead, firstOpen, setSittingDone, setSittingPinned, urgencyOf, type AheadOffer, type RescheduleResult } from '../../lib/taskSchedule';
+import { acceptAhead, clearFutureSittings, declineAhead, firstOpen, loggedOn, setSittingDone, setSittingPinned, tasksFrom, urgencyOf, type AheadOffer, type RescheduleResult } from '../../lib/taskSchedule';
+import { claimQuestion, remainingQuestion, replanNow } from '../../lib/replanning';
+import { replanningNow } from '../../lib/estimateAccess';
+import LeftQuestion from './LeftQuestion';
 import { reschedule, rescheduleState, rescheduleTasks, RESCHEDULED, RESCHEDULED_ELSEWHERE } from '../../lib/reschedule';
 import { checkMoveAt } from '../../lib/placementRules';
 import { dueMoment, effectiveRank, isManaged } from '../../lib/taskScheduler';
@@ -48,6 +55,8 @@ import { deadlineOf } from '../../lib/taskDetails';
 import { asTodoKind, type Todo } from '../../types';
 import { SkeletonBlock, SkeletonPage } from '../UI/Skeleton';
 import styles from './DashboardV2.module.css';
+/** This tab, for asking "how much is left" in one tab at a time (replanning.ts claimQuestion). */
+const TAB_ID = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : String(Math.random());
 
 import { dashboardChatFor, type DashboardChatMemory } from '../../lib/dashboardChatMemory';
 import { eventKey, skippedKeys, SKIPS_CHANGED } from '../../lib/skippedEvents';
@@ -273,6 +282,10 @@ export default function LiveDashboard({userId}:{userId:string}) {
  useEffect(()=>{void listDocuments().catch(()=>{});},[]);
  useEffect(()=>{const tick=()=>runRef.current();const id=window.setInterval(tick,60_000);return()=>window.clearInterval(id);},[userId,origin]);
  useEffect(()=>{if(snapshot)runRef.current();},[snapshot]);
+ // Stage 4C: a Focus session ended. Pro plans again now, from what was just
+ // logged (the queue coalesces it with anything else waiting); Free catches
+ // it on the next existing trigger. Never on a tick.
+ useEffect(()=>{const onStop=()=>{if(replanNow('focus-end',replanningNow()))runSchedule(1500,'focus-end');};window.addEventListener('soma_timer_stopped',onStop);return()=>window.removeEventListener('soma_timer_stopped',onStop);},[runSchedule]);
  useEffect(()=>{watchMarks();void pullMarks(userId).then(()=>runRef.current());},[userId]);
  useEffect(()=>{mounted.current=true;void reload().catch(e=>setError(e.message));const refresh=()=>{if(!writing.current)void reload().catch(e=>setError(e.message));};window.addEventListener('focus',refresh);window.addEventListener('soma_timer_stopped',refresh);
  // Recorded time added, corrected or deleted anywhere (e.g. the Calendar) shows here too.
@@ -603,9 +616,11 @@ export default function LiveDashboard({userId}:{userId:string}) {
    guess:guess?.id ?? null,
    estimate:courseId=>{
     const s=live.find(x=>x.id===courseId);
-    if(!s || !kindOf(text))return {minutes:30,basis:'a guess for a quick task'};
-    const e=planEstimate({key:text,title:text,subject:s.name,subjectId:s.id,color:'',due:''},history);
-    return e.minutes>120 ? {minutes:120,basis:`${e.basis}; one sitting is up to 2 hours`} : e;
+    // No course, or no kind of coursework in the words ("email prof"): a starting length for the block, not an estimate.
+    if(!s || !kindOf(text))return {minutes:30,basis:'a starting length',starting:true};
+    const e=estimateFor({title:text,subjectId:s.id,subjectName:s.name},{history,todos:snapshot.todos},canvasSnapshots());
+    const basis=`work like this takes ${formatRange(e)}: ${e.explanation}`;
+    return e.planningMinutes>120 ? {minutes:120,basis:`${basis}; one sitting is up to 2 hours`} : {minutes:e.planningMinutes,basis};
    },
    // The coming days as a calendar: what's already on each, and its open study
    // time. Both are a guide; the student can put it anywhere (2026-11-16).
@@ -697,7 +712,9 @@ export default function LiveDashboard({userId}:{userId:string}) {
  const alsoDue=snapshot.blocks.filter(b=>b.day===0 && !b.time && !b.external && b.state!=='Completed' && !dueFor(b)).flatMap(b=>{const t=snapshot.todos.find(x=>x.id===b.todoId),d=t && deadlineOf(t);return d && localDate(dueMoment(d))===localDate(origin) ? [{id:String(b.id),title:b.title,subject:b.subject,dueAt:dueMoment(d).toISOString()}] : [];});
  // Tasks past due in the last week (Canvas's own come with the due cards).
  const taskOverdue=snapshot.todos.flatMap(t=>{if(t.status==='done' || t.assignmentId!=null || !t.dueDate)return [];const at=dueMoment(deadlineOf(t)!),away=Math.round((new Date(at.getFullYear(),at.getMonth(),at.getDate()).getTime()-dateAt(origin,0).getTime())/86_400_000);const sb=snapshot.subjects.find(x=>x.id===t.subjectId);return away<0 && away>=-7 && !sb?.archived ? [{id:t.id,title:t.text,subject:sb?.name??'Personal',dueAt:at.toISOString()}] : [];});
- const guessLength=(text:string,subjectId?:string)=>{const sb=snapshot.subjects.find(x=>x.id===subjectId);return sb ? planEstimate({key:'detail',title:text,subject:sb.name,subjectId:sb.id,color:'',due:''},snapshot.history).minutes : 60;};
+ /** Plan it's estimate for a due assignment (shared estimator); its own task, if any, never counts. */
+ const planItEstimate=(target:PlanTarget)=>{const assignmentId=target.key.startsWith('canvas-') ? Number(target.key.slice(7)) : undefined;const todo=snapshot.todos.find(t=>assignmentId ? t.assignmentId===assignmentId : t.subjectId===target.subjectId && t.text===target.title);return estimateFor({taskId:todo?.id,title:target.title,subjectId:target.subjectId,subjectName:target.subject,assignmentId,canvasHost:todo?.canvasHost},snapshot,canvasSnapshots());};
+ const guessLength=(text:string,subjectId?:string)=>{const sb=snapshot.subjects.find(x=>x.id===subjectId);return sb ? estimateFor({title:text,subjectId:sb.id,subjectName:sb.name},snapshot,canvasSnapshots()).planningMinutes : 60;};
  const pulseDays=Array.from({length:7},(_,i)=>snapshot.history.filter(h=>h.date===localDate(dateAt(origin,i-6))).reduce((n,h)=>n+Math.max(0,h.duration_seconds||0),0));
  const todayChanges=changesToday(changed,new Date());
  // Moved on from something not checked off: asked once, in the Focus card.
@@ -730,6 +747,29 @@ export default function LiveDashboard({userId}:{userId:string}) {
    await storage.fetchAllTodos();await reload();
   }finally{writing.current=false;}
   runSchedule(300);
+ }
+ // How much is left (Stage 4C): asked once after Focus when an open task's
+ // estimate ran out (replanning.ts remainingQuestion), one tab at a time.
+ const deferredHere=storage.deferredHere(userId);
+ const ask0=timer.activeSession ? null : remainingQuestion(tasksFrom(snapshot,userId).map(t=>{const d=deadlineOf(t.todo);return {id:t.todo.id,text:t.todo.text,status:t.todo.status,...(d ? {due:+dueMoment(d)} : {}),effort:t.effort,deferred:t.todo.remainingDeferred ?? deferredHere[t.todo.id]};}),{liveText:null,beforeTaskId:before?.todo.id ?? null});
+ const ask=ask0 && claimQuestion(localStorage,userId,ask0.key,TAB_ID,Date.now()) ? ask0 : null;
+ async function answerLeft(kind:'done'|'left'|'later',minutes?:number){
+  if(!ask)return;
+  if(writing.current||reclaimLock.current)throw new Error('Please wait for the current save to finish.');
+  writing.current=true;
+  try{
+   const fresh=await readPlan(userId,origin,rangeRef.current,7);
+   const todo=fresh.todos.find(t=>t.id===ask.id);
+   if(!todo)throw new Error('That task is gone. Refresh your plan.');
+   // Done: the usual finish (sittings ahead come off). Logged time and the original estimate stay.
+   if(kind==='done'){await setTaskStatus(userId,fresh,todo,'done');await clearFutureSittings(userId,fresh.sessions.filter(sn=>sn.todoId===todo.id));}
+   // An amount: what's left from now, apart from the estimate and the length.
+   else if(kind==='left')await storage.setRemaining(todo.id,minutes!,ask.effort.progress);
+   // Later: nothing changes but the question, which waits until something does.
+   else await storage.deferRemaining(todo.id,ask.key);
+   await storage.fetchAllTodos();await reload();
+  }finally{writing.current=false;}
+  if(kind!=='later')runSchedule(300,'remaining');
  }
  const liveMove=(b:PlanBlock)=>b.time ? moveOf(todayChanges,String(b.id),(()=>{const d=dateAt(origin,b.day);d.setHours(0,rangeOf(b.time)[0],0,0);return d;})()) : undefined;
  /** Today's next study block, on now or still to come: what the Focus card offers when it's idle. */
@@ -771,8 +811,8 @@ export default function LiveDashboard({userId}:{userId:string}) {
   const getAhead:LooseEnd[]=offer ? [{key:'ahead',rank:Infinity,text:<>{span} opened up today. {offer.from ? <>Get ahead on <strong>{offer.title}</strong>? Its {offer.from.toLocaleDateString(undefined,{weekday:'short'})} {clock(offer.from)} sitting would move to {clock(offer.start)} today.</> : <><strong>{offer.title}</strong> doesn’t fit before it’s due. Put {Math.round((+offer.end-+offer.start)/60000)} min on it at {clock(offer.start)} today?</>}</>,suggest:{words:offer.from ? 'Move it to today' : 'Add it today',disabled:busy,onClick:()=>{setAhead(null);void (async()=>{try{await acceptAhead(userId,offer);await reload();runSchedule(300);}catch(e){setError(e instanceof Error ? e.message : 'Could not move it.');}})();}},onLeave:()=>{declineAhead(userId);setAhead(null);}}] : [];
   return [...stuck,...slots.ends,...getAhead];
  },
- rangeStart,initialDay:picked?.day,onRange:setRangeStart,onPropose:propose,dump:<BrainDump userId={userId} onPlan={planDump} onMakeTask={(text,courseId)=>new Promise<boolean>(resolve=>{detailDone.current=resolve;setDetail({seed:{title:text,...(courseId ? {subjectId:courseId} : {})}});})}/>,habits:<Habits/>,layout,onLayout:saveLayout,due:dueCards,dueFor,initialPlan:planFromDeadlines ?? undefined,planIt:{
-  estimate:(target)=>planEstimate(target,snapshot.history),
+ rangeStart,initialDay:picked?.day,onRange:setRangeStart,onPropose:propose,dump:<BrainDump userId={userId} onPlan={planDump} onMakeTask={(text,courseId)=>new Promise<boolean>(resolve=>{detailDone.current=resolve;setDetail({seed:{title:text,...(courseId ? {subjectId:courseId} : {})}});})}/>,habits:<Habits/>,forecast:<WorkloadForecast userId={userId} variant="widget"/>,layout,onLayout:saveLayout,due:dueCards,dueFor,initialPlan:planFromDeadlines ?? undefined,planIt:{
+  estimate:(target)=>{const e=planItEstimate(target);return {minutes:e.planningMinutes,range:formatRange(e),explanation:e.explanation};},
   place:async(target,choice)=>{
    const subject=snapshot.subjects.find(s=>s.id===target.subjectId);
    if(!subject)throw new Error('Add this course as a subject before planning it.');
@@ -783,6 +823,8 @@ export default function LiveDashboard({userId}:{userId:string}) {
    const todo=existing ? {...existing,estimatedMinutes:choice.minutes,dueDate:existing.dueDate ?? target.due,autoSchedule:true}
     : {id:crypto.randomUUID(),text:target.title,status:'nothing' as const,subjectId:subject.id,dueDate:target.due,estimatedMinutes:choice.minutes,autoSchedule:true,date:localDate(origin),kind:asTodoKind(kindOf(target.title)) ?? 'homework',...(assignmentId ? {assignmentId} : {})};
    await storage.saveTodo(todo);
+   // Its first estimate, kept once (the length chosen here is the student's own, kept as estimatedMinutes).
+   if(!existing?.originalEstimate && !loggedOn(todo,snapshot.history))void storage.recordOriginalEstimate(todo.id,originalFor(planItEstimate(target))).catch(()=>{});
    // Older Plan it suggestions for this assignment are replaced by the task's own sittings.
    updateProposals(userId,items=>items.filter(p=>!(p.note?.startsWith('Plan it') && isSittingOf(p.title,target.title))));
    const result=await rescheduleTasks(userId,'plan-it');
@@ -877,7 +919,7 @@ export default function LiveDashboard({userId}:{userId:string}) {
  }finally{writing.current=false;}
 },logsFor:(b)=>{const live=snapshot.blocks.find(x=>x.id===b.id);if(!live)return [];return snapshot.history.filter(h=>h.subject_id===live.subjectId && h.task_text===live.title && (h.duration_seconds||0)>0).map(h=>({id:h.id,date:h.date,minutes:Math.round((h.duration_seconds||0)/60),start:h.start_time?utcIso(h.start_time):undefined,end:h.end_time?utcIso(h.end_time):undefined}))
  // Newest first by when each session started; the date alone left same-day sessions in any order.
- .sort((a,c)=>new Date(c.start??`${c.date}T12:00:00`).getTime()-new Date(a.start??`${a.date}T12:00:00`).getTime());},focus:<section className={styles.focus} aria-label="Focus timer"><h2>Focus</h2>{before && <BeforeThis key={before.session.id} before={before} onDone={()=>answerBefore(true)} onMore={minutes=>answerBefore(false,minutes)}/>}{timer.activeSession && <p className={styles.description}>{timer.activeSession.subject.name}</p>}<h3>{timer.activeSession?.task??'Ready when you are'}</h3>{(timer.activeSession || !upNext) && <div className={styles.timer}>{String(Math.floor(timer.elapsed/60)).padStart(2,'0')}<span>:</span>{String(timer.elapsed%60).padStart(2,'0')}{timer.pausedSince!==null && <PausedFor since={timer.pausedSince} className={styles.pausedFor}/>}</div>}{timer.activeSession ? <div className={styles.focusActions}><button disabled={timer.saving || timer.savePending} onClick={()=>timer.isPaused ? timer.resumeSession() : timer.pauseSession()}>{timer.isPaused ? 'Resume' : 'Pause'}</button><button disabled={timer.saving} onClick={()=>void timer.stopSession()}>{timer.saving ? 'Saving…' : 'Stop & save'}</button></div> : upNext ? <div className={styles.focusNext}><span><b>{upNext.step ?? upNext.title}</b><small>{upNext.subject} · {rangeOf(upNext.time)[0]<=minuteNow ? 'Now' : formatClock(upNext.time.split('–')[0])}</small></span><button type="button" onClick={()=>focusOn(upNext)}>Start focus</button></div> : <p className={styles.description}>Choose Focus on a study block or a due assignment to begin.</p>}{timer.error && <p role="alert">{timer.error}</p>}<small>Actual work is tracked separately from your plan. Complete the task when it is finished.</small></section>}}/>{detail && <TaskDetail userId={userId} target={detail} subjects={snapshot.subjects.filter(sb=>!sb.archived)} sessions={snapshot.sessions}
+ .sort((a,c)=>new Date(c.start??`${c.date}T12:00:00`).getTime()-new Date(a.start??`${a.date}T12:00:00`).getTime());},focus:<section className={styles.focus} aria-label="Focus timer"><h2>Focus</h2>{before && <BeforeThis key={before.session.id} before={before} onDone={()=>answerBefore(true)} onMore={minutes=>answerBefore(false,minutes)}/>}{!before && ask && <LeftQuestion key={ask.key+ask.id} title={ask.text} did={Math.round(ask.effort.progress)} planned={Math.round(ask.effort.total)} onDone={()=>answerLeft('done')} onLeft={m=>answerLeft('left',m)} onLater={()=>answerLeft('later')}/>}{timer.activeSession && <p className={styles.description}>{timer.activeSession.subject.name}</p>}<h3>{timer.activeSession?.task??'Ready when you are'}</h3>{(timer.activeSession || !upNext) && <div className={styles.timer}>{String(Math.floor(timer.elapsed/60)).padStart(2,'0')}<span>:</span>{String(timer.elapsed%60).padStart(2,'0')}{timer.pausedSince!==null && <PausedFor since={timer.pausedSince} className={styles.pausedFor}/>}</div>}{timer.activeSession ? <div className={styles.focusActions}><button disabled={timer.saving || timer.savePending} onClick={()=>timer.isPaused ? timer.resumeSession() : timer.pauseSession()}>{timer.isPaused ? 'Resume' : 'Pause'}</button><button disabled={timer.saving} onClick={()=>void timer.stopSession()}>{timer.saving ? 'Saving…' : 'Stop & save'}</button></div> : upNext ? <div className={styles.focusNext}><span><b>{upNext.step ?? upNext.title}</b><small>{upNext.subject} · {rangeOf(upNext.time)[0]<=minuteNow ? 'Now' : formatClock(upNext.time.split('–')[0])}</small></span><button type="button" onClick={()=>focusOn(upNext)}>Start focus</button></div> : <p className={styles.description}>Choose Focus on a study block or a due assignment to begin.</p>}{timer.error && <p role="alert">{timer.error}</p>}<small>Actual work is tracked separately from your plan. Complete the task when it is finished.</small></section>}}/>{detail && <TaskDetail userId={userId} target={detail} subjects={snapshot.subjects.filter(sb=>!sb.archived)} sessions={snapshot.sessions}
   guess={guessLength}
   onClose={saved=>{setDetail(null);detailDone.current?.(saved);detailDone.current=null;if(saved)void reload().catch(()=>{});}}/>}</>}</CatchUp>;
 }

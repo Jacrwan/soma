@@ -1,4 +1,4 @@
-importScripts('common.js', 'due.js');
+importScripts('common.js', 'due.js', 'estimate.js', 'estimator.js', 'entitlements.js', 'soma-api.js', 'scheduler.js', 'schedule.js', 'forecast.js', 'forecast-service.js');
 
 // The extension's background worker. Two jobs:
 //
@@ -26,7 +26,7 @@ importScripts('common.js', 'due.js');
 // to a site is granted, and again on every start so a grant that was never
 // followed through (or an extension reload) still ends up running there.
 
-const FILES = ['common.js', 'canvas.js'];
+const FILES = ['common.js', 'canvas.js', 'estimate.js', 'estimator.js', 'canvas-meta.js', 'facts.js', 'session-picker.js', 'panel.js', 'forecast-card.js', 'chips.js'];
 const idFor = origin => `canvas-${new URL(origin.replace('/*', '/')).host}`;
 
 async function enable(origins) {
@@ -119,8 +119,24 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   // Opening Soma refreshes anything older than 20 minutes; Sync everything
   // (popup, or Soma's Settings) refreshes it all now.
   if (msg.type === 'sync_all') { syncAll(msg.force ? 0 : 20 * 60 * 1000).then(reply, () => reply([])); return true; }
+  // Soma sign-in code from a Soma tab (bridge.js), and only from one.
+  if (msg.type === 'soma_connect') {
+    if (!fromSoma(_sender)) { reply({ ok: false, error: 'not from Soma' }); return false; }
+    self.somaApi.connect(msg).then(a => reply({ ok: true, account: a }), () => reply({ ok: false, error: 'That sign-in code didn’t work. Try Connect again.' }));
+    return true;
+  }
+  // Estimate, add, Focus timer, account: from the Canvas panel and the popup (soma-api.js).
+  if (typeof msg.type === 'string' && msg.type.startsWith('soma_')) { self.somaApi.handle(msg, _sender).then(reply); return true; }
   return false;
 });
+
+// Soma's own pages, as bridge.js's matches in manifest.json list them.
+function fromSoma(sender) {
+  const allowed = (chrome.runtime.getManifest().content_scripts || []).find(c => c.js.includes('bridge.js'));
+  if (!sender || !sender.url || !allowed) return false;
+  const origin = new URL(sender.url).origin;
+  return allowed.matches.some(m => m.replace(/\/\*$/, '') === origin);
+}
 
 // ── Due-soon reminders ──────────────────────────────────────────────────────
 
@@ -214,7 +230,12 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (changes.snapshots) void announceChanges();
 });
 
-chrome.alarms.onAlarm.addListener(alarm => { if (alarm.name === REMIND) void remind(); });
+chrome.alarms.onAlarm.addListener(alarm => {
+  if (alarm.name !== REMIND) return;
+  void remind();
+  // Sunday evening: the coming week's workload, once (forecast-service.js).
+  if (self.somaForecastService) self.somaForecastService.weekly().catch(() => {});
+});
 
 function schedule() {
   chrome.alarms.create(ALARM, { periodInMinutes: EVERY_MINUTES, delayInMinutes: 1 });

@@ -1,4 +1,5 @@
 import type { CanvasAssignment } from '../types';
+import { cleanFeatures, type ComplexityFeatures } from './estimateContent';
 
 /**
  * Deep sync: what the Soma for Canvas extension (extension/) reads from the
@@ -49,6 +50,12 @@ export interface DeepAssignment {
   missing: boolean;
   late: boolean;
   excused: boolean;
+  /** Canvas's lock date (late work accepted until then); absent from snapshots synced before 2026-12-06, null when it has none. */
+  lockAt?: string | null;
+  /** How it's handed in ("on_paper", "online_quiz"…). Kept since 2026-12-06 (the extension always sent it). */
+  submissionTypes?: string[];
+  /** Counts derived from its content at sync (Stage 4A); never the content itself. */
+  features?: ComplexityFeatures;
 }
 
 export interface DeepAnnouncement { id: number; courseId: number; title: string; message: string; postedAt: string; htmlUrl: string }
@@ -81,6 +88,33 @@ export interface CanvasSnapshot {
   groups: DeepGroup[];
   assignments: DeepAssignment[];
   announcements: DeepAnnouncement[];
+  /** Courses whose assignments weren't all read (refused, or more than the extension reads); the forecast shows it as partial. */
+  incomplete?: { courseId: number; reason: string }[];
+  /**
+   * Which Canvas student it was read as (Stage 4C): a one-way hash of the
+   * site and the Canvas user id (extension/canvas.js ownerOf), never the id
+   * itself. Two students on one Canvas site give different values, so a
+   * site already connected to a Soma account doesn't take another student's
+   * Canvas (canvasExtension.receive, soma-api accountSnapshots). Missing on
+   * snapshots from before it, or when Canvas wouldn't say.
+   */
+  owner?: string;
+}
+/** A snapshot owner as canvas.js writes it: hex, nothing else. */
+export const ownerOk = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{16,64}$/.test(v);
+
+/**
+ * Whether a snapshot the extension offers for a connected site is the same
+ * Canvas student as the one this account connected (Stage 4C). Known on
+ * both sides and different: no. Unknown on the account's side (saved before
+ * owners existed): yes, and the account takes the new owner. Known on the
+ * account's side but missing from the offer (an older extension): no, fail
+ * closed. Pure.
+ */
+export function sameCanvasStudent(connectedOwner: string | undefined, offered: SourceSnapshot): boolean {
+  if (!connectedOwner) return true;
+  const o = (offered as { owner?: string }).owner;
+  return !!o && o === connectedOwner;
 }
 
 // Caps: a snapshot is stored as one row and read into every AI prompt.
@@ -204,6 +238,9 @@ export function normalizeSnapshot(raw: unknown): SourceSnapshot | null {
       missing: a.missing === true,
       late: a.late === true,
       excused: a.excused === true,
+      ...('lockAt' in a ? { lockAt: iso(a.lockAt) } : {}),
+      ...(Array.isArray(a.submissionTypes) ? { submissionTypes: (a.submissionTypes as unknown[]).filter((t): t is string => typeof t === 'string').slice(0, 6).map(t => t.slice(0, 40)) } : {}),
+      ...(cleanFeatures(a.features) ? { features: cleanFeatures(a.features)! } : {}),
     }];
   });
   const announcements: DeepAnnouncement[] = list(r.announcements, MAX.announcements).flatMap(n => {
@@ -211,7 +248,13 @@ export function normalizeSnapshot(raw: unknown): SourceSnapshot | null {
     if (id === null || courseId === null || !courseIds.has(courseId) || !postedAt) return [];
     return [{ id, courseId, title: str(n.title, MAX.name), message: str(n.message, MAX.message), postedAt, htmlUrl: link(n.htmlUrl, host) }];
   });
-  return { kind: 'canvas', v: SNAPSHOT_VERSION, host, syncedAt, courses, groups, assignments, announcements, changes: normalizeChanges(r.changes, host, 'canvas') };
+  const incomplete = list(r.incomplete, MAX.courses).flatMap(x => {
+    const courseId = num(x.courseId);
+    return courseId !== null && courseIds.has(courseId) ? [{ courseId, reason: str(x.reason, 20) || 'partial' }] : [];
+  });
+  // Cut here too: more assignments than Soma keeps is a partial list, said so.
+  if (list(r.assignments, Infinity).length > MAX.assignments) for (const c of courses) if (!incomplete.some(x => x.courseId === c.id)) incomplete.push({ courseId: c.id, reason: 'too-many' });
+  return { kind: 'canvas', v: SNAPSHOT_VERSION, host, syncedAt, courses, groups, assignments, announcements, changes: normalizeChanges(r.changes, host, 'canvas'), ...(incomplete.length ? { incomplete } : {}), ...(ownerOk(r.owner) ? { owner: r.owner } : {}) };
 }
 
 const CHANGE_TYPES = ['new', 'due_moved', 'graded', 'announcement'];
@@ -297,6 +340,16 @@ export function getLocalSnapshots(): Record<string, SourceSnapshot> {
 
 export const canvasSnapshots = (all = getLocalSnapshots()) =>
   Object.values(all).filter((s): s is CanvasSnapshot => s.kind === 'canvas');
+
+/**
+ * Which Canvas site and course an assignment id belongs to, from the synced
+ * snapshots: only when exactly one site has it (ids repeat across schools'
+ * sites). Undefined otherwise; never a guess (estimationRecords.ts).
+ */
+export function canvasOriginOf(assignmentId: number, all = getLocalSnapshots()): { host: string; courseId: number } | undefined {
+  const hits = canvasSnapshots(all).flatMap(s => s.assignments.filter(a => a.id === assignmentId).map(a => ({ host: s.host, courseId: a.courseId })));
+  return hits.length === 1 ? hits[0] : undefined;
+}
 
 export function setLocalSnapshot(snapshot: SourceSnapshot) {
   try { localStorage.setItem(LOCAL_KEY, JSON.stringify({ ...getLocalSnapshots(), [snapshot.host]: snapshot })); } catch { /* full or blocked: the server copy remains */ }

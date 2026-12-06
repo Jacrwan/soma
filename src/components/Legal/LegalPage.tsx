@@ -80,6 +80,10 @@ function Privacy() {
             the extension sends only to run Soma's own features for you. It does not sell it, share
             it with anyone else, or use it for advertising, and its use of this information follows
             the Chrome Web Store User Data Policy, including the Limited Use requirements.
+            If you press Connect in Soma, the extension also signs in to your Soma account, so it
+            can show an estimate, add the assignment to Soma and run your Focus timer on Canvas
+            assignment pages. That sign-in stays in the extension, is used only with your own
+            Soma account, and ends when you sign it out in Settings → Integrations.
           </li>
           <li>
             <strong>Course websites you import</strong> — when you paste a course site's schedule

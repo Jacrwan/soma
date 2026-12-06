@@ -2,7 +2,7 @@ import { withAuto } from '../../lib/priorityContext';
 import { detailsFromRow } from '../../lib/taskDetails';
 import { supabase } from '../../lib/supabase';
 import { storage } from '../../lib/storage';
-import { fetchAggregatedEvents } from '../../lib/googleCalendarConnections';
+import { fetchCalendar } from '../../lib/googleCalendarConnections';
 import type { Subject, Todo, TodoSession, GoogleCalendarEvent } from '../../types';
 import { asTodoKind } from '../../types';
 import type { PlanBlock } from './PlanEditor';
@@ -14,8 +14,8 @@ import { carriedFrom, carriedTo, loggedPerBlock } from '../../lib/carryOver';
 
 /** `sitting`: one sitting of a task Soma schedules (lib/taskScheduler.ts); checked off on its own. */
 export type LiveBlock = PlanBlock & { todoId?: string; sessionId?: string; subjectId?: string; legacyId?: string; sitting?: boolean };
-export type History = { id:string; subject_id:string; task_text:string; duration_seconds:number; date:string; start_time?:string; end_time?:string };
-export type Snapshot = { blocks:LiveBlock[]; subjects:Subject[]; todos:Todo[]; sessions:TodoSession[]; history:History[]; calendarError:string; items:CourseItem[] };
+export type History = { id:string; subject_id:string; task_text:string; duration_seconds:number; date:string; start_time?:string; end_time?:string; todo_id?:string|null; canvas_host?:string|null; canvas_course_id?:number|null; canvas_assignment_id?:number|null };
+export type Snapshot = { blocks:LiveBlock[]; subjects:Subject[]; todos:Todo[]; sessions:TodoSession[]; history:History[]; calendarError:string; /** Connected calendar accounts with calendars selected (0: none; null/undefined: unknown). */ calendarConnected?:number|null; items:CourseItem[] };
 export const localDate = (date:Date) => `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
 export function dateAt(origin:Date,day:number) { const d=new Date(origin);d.setHours(0,0,0,0);d.setDate(d.getDate()+day);return d; }
 const timeLabel = (d:Date) => `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
@@ -28,7 +28,7 @@ async function rows(table:string,userId:string) {
  const all:Record<string,unknown>[]=[];
  for(let offset=0;;offset+=1000){const {data,error}=await supabase.from(table).select('*').eq('user_id',userId).order('id').range(offset,offset+999);if(error)throw new Error(`Could not load ${table.replace(/_/g,' ')}. Please retry.`);all.push(...(data??[]));if(!data || data.length<1000)return all;}
 }
-function todoRow(r:Record<string,unknown>):Todo {return {id:String(r.id),text:String(r.text??''),status:r.status as Todo['status'],subjectId:r.subject_id as string|undefined,date:String(r.date??''),estimatedMinutes:r.estimated_minutes as number|undefined,dueDate:r.due_date as string|undefined,kind:asTodoKind(r.kind),assignmentId:(r.assignment_id as number|null)??undefined,notes:r.notes as string|undefined,order:r.order as number|undefined,rank:(r.rank as number|null)??undefined,autoSchedule:(r.auto_schedule as boolean|null)??undefined,...detailsFromRow(r)};}
+function todoRow(r:Record<string,unknown>):Todo {return {id:String(r.id),text:String(r.text??''),status:r.status as Todo['status'],subjectId:r.subject_id as string|undefined,date:String(r.date??''),estimatedMinutes:r.estimated_minutes as number|undefined,dueDate:r.due_date as string|undefined,kind:asTodoKind(r.kind),assignmentId:(r.assignment_id as number|null)??undefined,notes:r.notes as string|undefined,order:r.order as number|undefined,rank:(r.rank as number|null)??undefined,autoSchedule:(r.auto_schedule as boolean|null)??undefined,...(r.canvas_host ? {canvasHost:String(r.canvas_host)} : {}),...(typeof r.canvas_course_id==='number' ? {canvasCourseId:r.canvas_course_id} : {}),...detailsFromRow(r)};}
 /** The plan for `days` days starting `startDay` days from origin (negative = the past). */
 const TONES:Record<string,string>={'#ef5350':'red','#42a5f5':'blue','#66bb6a':'green','#ab47bc':'purple','#ffa726':'orange','#26c6da':'cyan','#ec407a':'pink','#8d6e63':'brown'};
 /** A subject's colour as the dashboard's tone name. */
@@ -62,7 +62,7 @@ export function dueItems(origin:Date):DueItem[] {
 }
 
 export async function readPlan(userId:string,origin:Date,startDay=0,days=7):Promise<Snapshot> {
- const calendar=fetchAggregatedEvents(dateAt(origin,startDay).toISOString(),dateAt(origin,startDay+days).toISOString(),true).then(events=>({events,error:''})).catch(()=>({events:[] as GoogleCalendarEvent[],error:'Calendar could not be fully loaded. Reconnect or retry before accepting AI schedules.'}));
+ const calendar=fetchCalendar(dateAt(origin,startDay).toISOString(),dateAt(origin,startDay+days).toISOString(),true).then(r=>({events:r.events,connected:r.connected,error:''})).catch(()=>({events:[] as GoogleCalendarEvent[],connected:null as number|null,error:'Calendar could not be fully loaded. Reconnect or retry before accepting AI schedules.'}));
  const [subjectRows,todoRows,sessionRows,historyRows,google,items]=await Promise.all([rows('subjects',userId),rows('todos',userId),rows('todo_sessions',userId),rows('timer_sessions',userId),calendar,loadCourseItems(userId)]);
  const subjects=subjectRows.map(r=>({id:String(r.id),name:String(r.name),color:r.color as Subject['color'],archived:!!r.archived,totalTimeToday:0}));
  const rawTodos=todoRows.map(todoRow);
@@ -139,7 +139,7 @@ export async function readPlan(userId:string,origin:Date,startDay=0,days=7):Prom
   const endsAt=block.time ? dateAt(origin,block.day).getTime()+rangeOf(block.time)[1]*60000 : dateAt(origin,block.day+1).getTime();
   if(endsAt<=now)block.ended=true;
  }
- return {blocks,subjects,todos,sessions,history,calendarError:google.error,items};
+ return {blocks,subjects,todos,sessions,history,calendarError:google.error,calendarConnected:google.connected,items};
 }
 /**
  * Open tasks with no block in the plan (what Soma sees as "tasks"), as blocks

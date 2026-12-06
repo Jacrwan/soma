@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
-  CANVAS_CHANGED, EXTENSION_STORE_URL, connectPendingSites, deepSyncStatus, disconnectCanvasSite, extensionPresent,
-  pendingCanvasSites, requestSync,
+  CANVAS_CHANGED, EXTENSION_STORE_URL, connectExtension, connectPendingSites, deepSyncStatus, disconnectCanvasSite, disconnectExtension,
+  extensionAccount, extensionPresent, pendingCanvasSites, requestSync,
 } from '../../lib/canvasExtension';
 import { formatDateTime } from '../../lib/timeFormat';
 import styles from './SettingsTab.module.css';
@@ -18,13 +18,14 @@ export default function CanvasDeepSyncRow() {
   const [sites, setSites] = useState(deepSyncStatus);
   const [pending, setPending] = useState(pendingCanvasSites);
   const [present, setPresent] = useState(extensionPresent);
+  const [account, setAccount] = useState(extensionAccount);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [syncing, setSyncing] = useState(false);
   const [note, setNote] = useState('');
 
   useEffect(() => {
-    const refresh = () => { setSites(deepSyncStatus()); setPending(pendingCanvasSites()); setPresent(extensionPresent()); };
+    const refresh = () => { setSites(deepSyncStatus()); setPending(pendingCanvasSites()); setPresent(extensionPresent()); setAccount(extensionAccount()); };
     window.addEventListener(CANVAS_CHANGED, refresh);
     return () => window.removeEventListener(CANVAS_CHANGED, refresh);
   }, []);
@@ -41,6 +42,14 @@ export default function CanvasDeepSyncRow() {
     setBusy('connect'); setError('');
     try { await connectPendingSites(); }
     catch { setError('Could not connect. Please retry.'); }
+    finally { setBusy(null); }
+  }
+
+  // The extension's own sign-in, for its panel on Canvas assignment pages.
+  async function signInExtension() {
+    setBusy('extension'); setError(''); setNote('');
+    try { await connectExtension(); setNote('Connected. Open an assignment in Canvas to see Soma there.'); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Could not connect the extension.'); }
     finally { setBusy(null); }
   }
 
@@ -82,6 +91,24 @@ export default function CanvasDeepSyncRow() {
           )}
         </div>
       </div>
+
+      {present && account !== undefined && (
+        <div className={styles.gcalConnectionList}>
+          <div className={styles.gcalConnectionItem}>
+            <div className={styles.gcalConnectionHeader}>
+              <span className={`${styles.gcalConnectionToggle} ${styles.siteRow}`}>
+                On Canvas assignments
+                <span className={styles.gcalConnectionCount}>
+                  {account ? `Estimates, Add to Soma and Focus, as ${account.email ?? 'your account'}` : 'Connect to see estimates, Add to Soma and Focus on Canvas'}
+                </span>
+              </span>
+              {account
+                ? <button className={styles.disconnectBtn} onClick={() => { disconnectExtension(); setNote(''); }} disabled={busy !== null}>Sign out</button>
+                : <button className={styles.connectBtn} onClick={() => void signInExtension()} disabled={busy !== null}>{busy === 'extension' ? 'Connecting…' : 'Connect'}</button>}
+            </div>
+          </div>
+        </div>
+      )}
 
       {(sites.length > 0 || pending.length > 0) && (
         <div className={styles.gcalConnectionList}>

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { defaultFinishBy, defaultSittings, estimate, isPartSitting, isSittingOf, placeSittings, sittingTitle, type PlanTarget } from '../src/lib/planIt';
+import { defaultFinishBy, defaultSittings, isPartSitting, isSittingOf, placeSittings, sittingTitle, type PlanTarget } from '../src/lib/planIt';
 import type { Snapshot } from '../src/components/DashboardV2/liveData';
 import type { SomaSettings } from '../src/lib/storage';
 
@@ -56,12 +56,7 @@ test('defaults: finish the day before; due today or 12:30 AM tonight means today
   expect([30, 60, 90, 165, 600].map(defaultSittings)).toEqual([1, 1, 2, 4, 6]);
 });
 
-test('the estimate comes from past work of the same kind in the course, then the course, then a guess', () => {
-  const h = (task_text: string, minutes: number, subject_id = 'bio') => ({ id: task_text + minutes, subject_id, task_text, duration_seconds: minutes * 60, date: '2026-10-01' });
-  expect(estimate(target, [h('Paper Summary 1', 150), h('Paper Summary 1', 30), h('Lab 3', 60)])).toMatchObject({ minutes: 180 });
-  expect(estimate({ ...target, title: 'Problem set 4' }, [h('Lab 3', 60), h('Lab 4', 90)])).toMatchObject({ minutes: 75, basis: 'your average per task in Cell Biology' });
-  expect(estimate(target, [h('Paper Summary 1', 150, 'chem')]).basis).toMatch(/guess/);
-});
+// The estimate itself: tests/estimator.spec.ts (Stage 1, shared estimator).
 
 test('a sitting is known by its name; one of several doesn\'t finish the assignment', () => {
   expect(sittingTitle('Lab 8', 2, 3)).toBe('Lab 8 · 2 of 3');

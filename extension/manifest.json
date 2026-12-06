@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Soma for Canvas",
-  "version": "0.1.0",
-  "description": "Keeps Soma up to date with your Canvas, Gradescope and WebAssign work: what's due, what's handed in, and what changed.",
+  "version": "1.0.0",
+  "description": "Soma on your Canvas assignments: time estimates, add to your plan, and a Focus timer. Keeps Soma up to date with what's due.",
   "permissions": [
     "storage",
     "scripting",
@@ -13,6 +13,7 @@
   ],
   "host_permissions": [
     "https://*.instructure.com/*",
+    "https://somastudy.app/*",
     "https://www.gradescope.com/*",
     "https://www.webassign.net/*"
   ],
@@ -26,7 +27,15 @@
       ],
       "js": [
         "common.js",
-        "canvas.js"
+        "canvas.js",
+        "estimate.js",
+        "estimator.js",
+        "canvas-meta.js",
+        "facts.js",
+        "session-picker.js",
+        "panel.js",
+        "forecast-card.js",
+        "chips.js"
       ],
       "run_at": "document_idle"
     },
@@ -56,7 +65,8 @@
         "https://www.somastudy.app/*",
         "http://localhost:5173/*",
         "http://localhost:5174/*",
-        "https://soma-git-feat-canvas-extension-jacrwans-projects.vercel.app/*"
+        "https://soma-git-feat-canvas-extension-jacrwans-projects.vercel.app/*",
+        "https://soma-git-claude-project-thread-9djtfl-jacrwans-projects.vercel.app/*"
       ],
       "js": [
         "bridge.js"
@@ -80,5 +90,16 @@
     "32": "icons/icon-32.png",
     "48": "icons/icon-48.png",
     "128": "icons/icon-128.png"
-  }
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "fonts/dm-sans.woff2",
+        "icons/icon-32.png"
+      ],
+      "matches": [
+        "https://*/*"
+      ]
+    }
+  ]
 }
