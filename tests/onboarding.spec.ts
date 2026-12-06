@@ -42,9 +42,14 @@ async function setup(page: Page, o: Options = {}) {
       sessionStorage.setItem('soma_ob_seeded', '1');
     }
   }, { a: user, progress: o.progress ?? null });
+  const writes: { table: string; method: string; body: Row; query: string }[] = [];
   await page.route('https://soma-regression.supabase.co/**', route => {
     const req = route.request(), url = new URL(req.url()), table = url.pathname.split('/').pop()!;
     if (url.pathname.includes('/auth/v1/')) return route.fulfill({ json: user });
+    if ((table === 'signup_attribution' || table === 'email_preferences') && req.method() !== 'GET') {
+      writes.push({ table, method: req.method(), body: req.postDataJSON() as Row, query: url.search });
+      return route.fulfill({ status: req.method() === 'POST' ? 201 : 200, json: [] });
+    }
     if (table === 'settings') {
       if (req.method() !== 'GET') return route.fulfill({ json: null });
       return route.fulfill({ json: { data: { theme: 'light', ...(o.settings ?? {}) } } });
@@ -63,7 +68,7 @@ async function setup(page: Page, o: Options = {}) {
     if (body.action === 'list_calendars') return r.fulfill({ json: { calendars: [{ id: 'main', summary: 'Me', primary: true }, { id: 'hol', summary: 'Holidays' }] } });
     return r.fulfill({ json: { ok: true } });
   });
-  return { saved, deleted };
+  return { saved, deleted, writes };
 }
 
 const extensionSays = (page: Page, msg: Row) =>
@@ -204,4 +209,89 @@ test('Settings disconnects one Canvas site, and it can be connected again', asyn
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   await expect.poll(() => saved.length).toBe(2);
   await expect(page.getByText('In this browser, not on this account')).toHaveCount(0);
+});
+
+// "How did you hear about Soma?", a setup step after education (2026-12-05).
+// Optional; the email list is its own checkbox, apart from the Terms line,
+// and starts ticked (EMAIL_OPT_IN_DEFAULT in signupAnswers.ts).
+const onHeardStep = { ...onCanvasStep, step: 7 };
+
+test('setup asks how they heard about Soma after education, and saves the answer and the email choice', async ({ page }) => {
+  const { writes } = await setup(page, { progress: onHeardStep });
+  await page.goto('/dashboard');
+  await expect(page.getByRole('heading', { name: 'How did you hear about Soma?' })).toBeVisible();
+  await expect(page.getByLabel('Step 3 of 6')).toBeVisible();
+  await expect(page.getByRole('radio')).toHaveText(['Instagram', 'TikTok', 'Reddit', 'A friend', 'Search (Google, etc.)', 'Other']);
+  const box = page.getByRole('checkbox', { name: /study tips, new features and perks/ });
+  await expect(box).toBeChecked();
+  await expect(page.getByText('By using Soma you agree to our')).not.toContainText(/tips|email me/i);
+
+  await page.getByRole('radio', { name: 'Other' }).click();
+  await expect(page.getByRole('radio', { name: 'Other' })).toHaveAttribute('aria-checked', 'true');
+  await page.getByPlaceholder('Where? (optional)').fill('  my   RA ');
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Bring in Canvas' })).toBeVisible();
+
+  // Added to the row the link tag made, or (no row, as here) a row of its own.
+  // (The sign-in's own source row, without an answer, is signupSource.ts's.)
+  const answers = () => writes.filter(w => w.table === 'signup_attribution' && 'heard_from' in w.body);
+  await expect.poll(() => answers().length).toBe(2);
+  const [update, insert] = answers();
+  expect(update).toMatchObject({ method: 'PATCH', body: { heard_from: 'other', heard_from_other: 'my RA' } });
+  expect(update.query).toContain(`user_id=eq.${account.id}`);
+  expect(insert).toMatchObject({ method: 'POST', body: { user_id: account.id, heard_from: 'other', heard_from_other: 'my RA' } });
+  await expect.poll(() => writes.filter(w => w.table === 'email_preferences').length).toBe(1);
+  const pref = writes.find(w => w.table === 'email_preferences')!;
+  expect(pref.body).toMatchObject({ user_id: account.id, marketing_opt_in: true, source: 'onboarding' });
+  expect(Date.parse(pref.body.opted_in_at as string)).toBeGreaterThan(Date.now() - 60_000);
+
+  // Back from Canvas returns here.
+  await page.getByRole('button', { name: 'Back' }).click();
+  await expect(page.getByRole('heading', { name: 'How did you hear about Soma?' })).toBeVisible();
+});
+
+test('skipping the question saves no answer; unticking saves a no with the time', async ({ page }) => {
+  const { writes } = await setup(page, { progress: onHeardStep });
+  await page.goto('/dashboard');
+  await page.getByRole('checkbox', { name: /study tips/ }).uncheck();
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Bring in Canvas' })).toBeVisible();
+  await expect.poll(() => writes.filter(w => w.table === 'email_preferences').length).toBe(1);
+  const pref = writes.find(w => w.table === 'email_preferences')!;
+  expect(pref.body).toMatchObject({ marketing_opt_in: false, source: 'onboarding' });
+  expect(pref.body.opted_out_at).toBeTruthy();
+  expect(writes.filter(w => w.table === 'signup_attribution' && 'heard_from' in w.body)).toHaveLength(0);
+});
+
+test('Settings → Profile → Emails unsubscribes, and is hidden before the migration', async ({ page }) => {
+  const writes: Row[] = [];
+  let missing = false;
+  await page.addInitScript(a => { localStorage.setItem('sb-soma-regression-auth-token', JSON.stringify({ access_token: 't', refresh_token: 'r', token_type: 'bearer', expires_at: Math.floor(Date.now() / 1000) + 3600, expires_in: 3600, user: a })); }, { ...account, created_at: '2026-01-01T00:00:00Z' });
+  await page.route('https://soma-regression.supabase.co/**', route => {
+    const req = route.request(), url = new URL(req.url()), table = url.pathname.split('/').pop()!;
+    if (url.pathname.includes('/auth/v1/')) return route.fulfill({ json: { ...account, created_at: '2026-01-01T00:00:00Z' } });
+    if (table === 'settings') return route.fulfill({ json: { data: { onboardingCompleted: true, walkthroughCompleted: true, theme: 'light' } } });
+    if (table === 'email_preferences') {
+      if (missing) return route.fulfill({ status: 404, json: { code: 'PGRST205', message: 'Could not find the table public.email_preferences in the schema cache' } });
+      if (req.method() === 'GET') return route.fulfill({ json: [{ marketing_opt_in: true }] });
+      writes.push(req.postDataJSON() as Row);
+      return route.fulfill({ status: 201, body: '' });
+    }
+    return route.fulfill({ json: req.method() === 'GET' ? [] : null });
+  });
+  await page.route('**/api/**', r => r.fulfill({ json: { connections: [] } }));
+  await page.goto('/settings');
+  const box = page.getByRole('checkbox', { name: 'Study tips, new features and perks' });
+  await expect(box).toBeChecked();
+  await box.uncheck();
+  await expect.poll(() => writes.length).toBe(1);
+  expect(writes[0]).toMatchObject({ user_id: account.id, marketing_opt_in: false, source: 'settings' });
+  expect(writes[0].opted_out_at).toBeTruthy();
+  expect(writes[0].opted_in_at).toBeUndefined();
+  await expect(box).not.toBeChecked();
+
+  missing = true;
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  await expect(page.getByText('Emails', { exact: true })).toHaveCount(0);
 });

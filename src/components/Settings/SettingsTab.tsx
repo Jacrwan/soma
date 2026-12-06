@@ -16,6 +16,7 @@ import CanvasDeepSyncRow from './CanvasDeepSyncRow';
 import { forgetDeepSync } from '../../lib/canvasExtension';
 import { supabase } from '../../lib/supabase';
 import { friendlyError } from '../../lib/errors';
+import { getEmailOptIn, setEmailOptIn } from '../../lib/emailPreferences';
 import { useSubscription, openBillingPortal, refreshSubscription, hasAIAccess, getGoogleCalendarLimit, GOOGLE_CALENDAR_LIMIT_PREMIUM } from '../../lib/subscription';
 import {
   listConnections, listCalendarsForConnection, updateSelectedCalendars, disconnectConnection, startConnectFlow,
@@ -68,6 +69,10 @@ export default function SettingsTab() {
   const [profileEmail, setProfileEmail]       = useState('');
   const [profileName, setProfileName]         = useState('');
   const [isEmailProvider, setIsEmailProvider] = useState(false);
+  // Study tips by email (emailPreferences.ts): undefined hides the row (table not there or unread).
+  const [profileUid, setProfileUid]           = useState('');
+  const [emailOptIn, setEmailOptInState]      = useState<boolean | null | undefined>(undefined);
+  const [emailOptInError, setEmailOptInError] = useState<string | null>(null);
   const [newPassword, setNewPassword]         = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [passwordLoading, setPasswordLoading] = useState(false);
@@ -353,8 +358,20 @@ export default function SettingsTab() {
       setProfileEmail(email);
       setProfileName(u.user_metadata?.full_name ?? u.user_metadata?.name ?? '');
       setIsEmailProvider(u.app_metadata?.provider === 'email');
+      setProfileUid(u.id);
+      void getEmailOptIn(u.id).then(setEmailOptInState);
     });
   }, []);
+
+  async function handleEmailOptIn(next: boolean) {
+    const before = emailOptIn;
+    setEmailOptInState(next);
+    setEmailOptInError(null);
+    if (!(await setEmailOptIn(profileUid, next))) {
+      setEmailOptInState(before);
+      setEmailOptInError('Couldn’t save that. Please try again.');
+    }
+  }
 
   // Load education level from Supabase (cross-device)
   useEffect(() => {
@@ -715,6 +732,21 @@ export default function SettingsTab() {
             </div>
 
             <div className={styles.profileSep} />
+
+            {emailOptIn !== undefined && (
+              <>
+                <div className={styles.profileBlock}>
+                  <span className={styles.profileLabel}>Emails</span>
+                  <label className={styles.emailOptIn}>
+                    <input type="checkbox" checked={!!emailOptIn} onChange={e => void handleEmailOptIn(e.target.checked)} />
+                    <span>Study tips, new features and perks</span>
+                  </label>
+                  {emailOptInError && <p className={styles.profileMsgError}>{emailOptInError}</p>}
+                </div>
+
+                <div className={styles.profileSep} />
+              </>
+            )}
 
             {/* Sign out */}
             <div className={styles.profileBlock}>

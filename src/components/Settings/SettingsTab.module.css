@@ -1181,3 +1181,7 @@
 /* Dropdowns: a drawn arrow (2026-12-04). */
 .prefSelect,
 .siteImportCourse select { appearance: none; background-image: var(--chevron-down); background-repeat: no-repeat; background-position: right 10px center; padding-right: 30px; }
+
+/* Study tips by email: the unsubscribe (2026-12-05). */
+.emailOptIn { display: inline-flex; align-items: center; gap: 8px; font-size: var(--text-base); color: var(--text-primary); cursor: pointer; width: fit-content; }
+.emailOptIn input { margin: 0; accent-color: var(--accent-fill); }
