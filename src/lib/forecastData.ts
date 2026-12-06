@@ -1,6 +1,7 @@
 import { supabase } from './supabase';
 import { readPlan, dateAt, type Snapshot } from '../components/DashboardV2/liveData';
 import { canvasSnapshots } from './canvasDeepSync';
+import { contentAwareNow } from './estimateAccess';
 import { getProposals } from './proposalStore';
 import { readMirror } from './activeTimerMirror';
 import { deadlineOf } from './taskDetails';
@@ -113,7 +114,8 @@ export function sourceFrom(snapshot: Snapshot, userId: string, now = new Date(),
 async function compute(userId: string, now = new Date(), window?: ForecastSource['window']): Promise<WorkloadForecast> {
   // The account's study hours (availability.ts), read without writing: viewing changes nothing.
   const [snapshot, hours] = await Promise.all([readPlan(userId, dateAt(now, 0), 0, MAX_SIM_DAYS + 1), availabilityFor(userId, { write: false })]);
-  return forecastFrom(sourceFrom(snapshot, userId, now, window, hours.availability, hours.source));
+  // Pro's content-aware estimates: entitlements decide (estimateAccess.ts), never the engine.
+  return forecastFrom({ ...sourceFrom(snapshot, userId, now, window, hours.availability, hours.source), contentAware: contentAwareNow() });
 }
 
 /**

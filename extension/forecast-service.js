@@ -99,6 +99,8 @@
       rest(`active_timer?select=*&user_id=eq.${id}&limit=1`).catch(() => []),
       chrome.storage.local.get('snapshots').catch(() => ({})),
     ]);
+    // Pro's content-aware estimates: the same entitlement answer the card uses (soma-api.js).
+    const contentAware = await self.somaApi.internals.contentAware(id).catch(() => false);
     const data = (settingsRows[0] && settingsRows[0].data) || null;
     // The same reading of the settings row as the app's (taskScheduler availabilityFrom).
     const hours = F.availabilityFrom(data);
@@ -126,6 +128,7 @@
         settings: hours,
         availabilitySource: hours ? 'synced' : 'default',
         busy,
+        contentAware,
         calendar: cal,
         ...(calendarReadAt ? { calendarReadAt } : {}),
         live: t && t.session_start_time ? { todoId: t.todo_id || null, subjectId: t.subject_id || null, taskText: t.task_text || '', start: iso(t.session_start_time) } : null,

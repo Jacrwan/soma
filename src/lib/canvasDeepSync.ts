@@ -1,4 +1,5 @@
 import type { CanvasAssignment } from '../types';
+import { cleanFeatures, type ComplexityFeatures } from './estimateContent';
 
 /**
  * Deep sync: what the Soma for Canvas extension (extension/) reads from the
@@ -51,6 +52,10 @@ export interface DeepAssignment {
   excused: boolean;
   /** Canvas's lock date (late work accepted until then); absent from snapshots synced before 2026-12-06, null when it has none. */
   lockAt?: string | null;
+  /** How it's handed in ("on_paper", "online_quiz"…). Kept since 2026-12-06 (the extension always sent it). */
+  submissionTypes?: string[];
+  /** Counts derived from its content at sync (Stage 4A); never the content itself. */
+  features?: ComplexityFeatures;
 }
 
 export interface DeepAnnouncement { id: number; courseId: number; title: string; message: string; postedAt: string; htmlUrl: string }
@@ -209,6 +214,8 @@ export function normalizeSnapshot(raw: unknown): SourceSnapshot | null {
       late: a.late === true,
       excused: a.excused === true,
       ...('lockAt' in a ? { lockAt: iso(a.lockAt) } : {}),
+      ...(Array.isArray(a.submissionTypes) ? { submissionTypes: (a.submissionTypes as unknown[]).filter((t): t is string => typeof t === 'string').slice(0, 6).map(t => t.slice(0, 40)) } : {}),
+      ...(cleanFeatures(a.features) ? { features: cleanFeatures(a.features)! } : {}),
     }];
   });
   const announcements: DeepAnnouncement[] = list(r.announcements, MAX.announcements).flatMap(n => {

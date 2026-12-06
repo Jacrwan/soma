@@ -112,6 +112,8 @@ export type CanvasSource = CanvasSnapshotLike & {
     submittedAt?: string | null; workflowState?: string; excused?: boolean; missing?: boolean; submissionTypes?: string[];
     /** Canvas's lock date (late work accepted until then). Absent in snapshots synced before 2026-12-06. */
     lockAt?: string | null;
+    /** Stage 4A content counts (estimateContent.ComplexityFeatures), checked by canvasDirectory. */
+    features?: unknown;
   }[];
   /** Courses whose assignments couldn't all be read (canvas.js). */
   incomplete?: { courseId: number; reason: string }[];
@@ -132,6 +134,8 @@ export type ForecastSource = {
   availabilitySource?: 'synced' | 'device' | 'default';
   /** Calendar events and every block that isn't a task's sitting. */
   busy: RawBusy[];
+  /** Content-aware estimates (Pro): decided by the caller from entitlements, never here. */
+  contentAware?: boolean;
   calendar: CalendarState;
   /** When the events used were read ('stale': the last good read). */
   calendarReadAt?: string;
@@ -231,7 +235,9 @@ export type ForecastRecommendation = {
 export type ForecastStatus = 'empty' | 'on-track' | 'deadline-risk' | 'over-capacity' | 'incomplete';
 export type ForecastDataStatus = {
   complete: boolean;
-  canvas: { state: 'ok' | 'partial' | 'stale' | 'none'; sites: { host: string; syncedAt: string | null; stale: boolean; incompleteCourses: number }[] };
+  canvas: { state: 'ok' | 'partial' | 'stale' | 'none'; sites: { host: string; syncedAt: string | null; stale: boolean; incompleteCourses: number;
+    /** Coverage (Stage 4A): how much of this site's Canvas data the totals were worked out from, so two surfaces reading different copies can say so. */
+    assignments: number; undatedAssignments: number }[] };
   calendar: CalendarState;
   availability: 'set' | 'assumed';
   /** Where the study hours came from (ForecastSource.availabilitySource). */
@@ -422,7 +428,7 @@ export function normalize(src: ForecastSource): ForecastInput {
   const sites = src.canvas.filter(s => !s.kind || s.kind === 'canvas');
   const canvasSites = sites.map(s => {
     const synced = s.syncedAt ? Date.parse(s.syncedAt) : NaN;
-    return { host: lower(s.host), syncedAt: s.syncedAt ?? null, stale: !Number.isFinite(synced) || nowMs - synced > STALE_HOURS * 3_600_000, incompleteCourses: (s.incomplete ?? []).length };
+    return { host: lower(s.host), syncedAt: s.syncedAt ?? null, stale: !Number.isFinite(synced) || nowMs - synced > STALE_HOURS * 3_600_000, incompleteCourses: (s.incomplete ?? []).length, assignments: (s.assignments ?? []).length, undatedAssignments: ((s.assignments ?? []) as { dueAt?: string | null }[]).filter(a => !a.dueAt).length };
   });
   const dir = canvasDirectory(sites);
   const subjects = src.subjects;
@@ -455,7 +461,8 @@ export function normalize(src: ForecastSource): ForecastInput {
 
   // Estimates: the shared estimator on this student's history, one normalization.
   const taskRows: TaskRow[] = src.todos.map(t => ({ id: t.id, text: t.text, status: t.status, subjectId: t.subjectId ?? null, assignmentId: t.assignmentId ?? null, canvasHost: t.canvasHost ?? null, canvasCourseId: t.canvasCourseId ?? null }));
-  const obs = normalizeHistory(src.history, taskRows, dir.groupOfTask);
+  const obs = normalizeHistory(src.history, taskRows, dir.infoOfTask);
+  const estOpts = { contentAware: !!src.contentAware };
 
   const logs = src.history as unknown as PrepLog[];
   const live = src.live ? { todoId: src.live.todoId ?? null, subjectId: src.live.subjectId ?? null, task: src.live.taskText ?? null, start: Date.parse(src.live.start) } : null;
@@ -512,9 +519,13 @@ export function normalize(src: ForecastSource): ForecastInput {
     const subject = t.subjectId ? subjectById.get(t.subjectId) ?? null : null;
     if (subject?.archived) continue;
     const dueStr = t.myDue || hit?.a.dueAt || t.dueDate || null;
-    const group = dir.groupOf(t.canvasHost ?? hit?.host, t.assignmentId);
+    const info = dir.infoOf(t.canvasHost ?? hit?.host, t.assignmentId);
+    const group = info?.group;
     const est = subject
-      ? estimateAssignment({ taskId: t.id, title: t.text, subjectId: subject.id, subjectName: subject.name, ...(group ? { group: group.name, groupKey: group.key } : {}) }, obs)
+      ? estimateAssignment({
+        taskId: t.id, title: t.text, subjectId: subject.id, subjectName: subject.name, ...(group ? { group: group.name, groupKey: group.key } : {}),
+        ...(info?.features ? { features: info.features } : {}), ...(info?.submissionTypes ? { submissionTypes: info.submissionTypes } : {}),
+      }, obs, undefined, estOpts)
       : null;
     // Sittings and Focus time exactly as the runner reads them (planPrep.ts).
     const ps = prepSittings(t, sessions, logs, { at: ms => clock.wall(ms), now: nowMs, live });
@@ -598,7 +609,8 @@ export function normalize(src: ForecastSource): ForecastInput {
       linked.add(key);
       const subject = subjectForCourse(a.courseId, h.courseName);
       if (subject?.archived) continue;
-      const est = estimateAssignment(targetOf(meta, subject), obs);
+      const ainfo = dir.infoOf(host, a.id);
+      const est = estimateAssignment(targetOf({ ...meta, ...(ainfo?.features ? { features: ainfo.features } : {}) }, subject), obs, undefined, estOpts);
       if (!a.dueAt) { undated.push({ lower: est.lowerMinutes, upper: est.upperMinutes }); continue; }
       const due = clock.deadline(a.dueAt);
       if (due > horizonEnd) { beyondHorizon++; continue; }

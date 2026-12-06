@@ -1,8 +1,8 @@
 import type { History } from '../components/DashboardV2/liveData';
 import type { Todo } from '../types';
 import {
-  canvasDirectory, estimateAssignment, kindOf, estimateLine, normalizeHistory, originalEstimateOf,
-  type AssignmentEstimate, type CanvasSnapshotLike, type Observation, type TaskRow,
+  canvasDirectory, estimateAssignment, estimateLine, normalizeHistory, originalEstimateOf,
+  type AssignmentEstimate, type CanvasSnapshotLike, type EstimateOptions, type Observation, type TaskRow,
 } from './estimator';
 import type { OriginalEstimate } from './estimationRecords';
 
@@ -17,9 +17,13 @@ import type { OriginalEstimate } from './estimationRecords';
  * ones are dropped with the snapshot (WeakMap). Canvas groups come from the
  * synced Canvas snapshots by assignment id (canvasDirectory), the same rule
  * the extension uses, applied after, so a sync never needs a new history read.
+ * Stage 4A: the same directory gives each finished task its content counts
+ * and hand-in types (classification + comparison); its result is kept per
+ * snapshot set (hosts + sync times), so a new sync is a new normalization.
  */
 type Rows = { history: History[]; todos: Todo[] };
-const memo = new WeakMap<History[], WeakMap<Todo[], { obs: Observation[]; tasks: Map<string, TaskRow> }>>();
+type Normalized = { obs: Observation[]; tasks: Map<string, TaskRow>; withCanvas?: { key: string; obs: Observation[] } };
+const memo = new WeakMap<History[], WeakMap<Todo[], Normalized>>();
 
 const taskRow = (t: Todo): TaskRow => ({
   id: t.id, text: t.text, status: t.status, subjectId: t.subjectId ?? null,
@@ -38,7 +42,18 @@ function normalized({ history, todos }: Rows) {
   return hit;
 }
 
+/**
+ * Whether estimates are content-aware (Pro). Set once by the app shell from
+ * entitlements (App.tsx → estimateAccess.contentAwareNow); free until then,
+ * and in tests. Kept as a setter so this module never imports billing code.
+ */
+let contentAware: () => boolean = () => false;
+export const setContentAwareSource = (fn: () => boolean) => { contentAware = fn; };
+
 export const observationsOf = (rows: Rows): Observation[] => normalized(rows).obs;
+
+const snapshotKey = (snapshots: CanvasSnapshotLike[]) =>
+  snapshots.map(s => `${s.host}@${(s as { syncedAt?: string }).syncedAt ?? ''}#${s.assignments?.length ?? 0}`).sort().join(',');
 
 /** What to estimate: a task, a Canvas assignment, or words typed in. */
 export type AppTarget = {
@@ -55,19 +70,23 @@ export type AppTarget = {
  * The estimate for one task or assignment, from this snapshot. `snapshots`:
  * the synced Canvas data (canvasSnapshots()); without it, no group level.
  */
-export function estimateFor(target: AppTarget, rows: Rows, snapshots: CanvasSnapshotLike[] = []): AssignmentEstimate {
-  const { obs, tasks } = normalized(rows);
+export function estimateFor(target: AppTarget, rows: Rows, snapshots: CanvasSnapshotLike[] = [], options?: EstimateOptions): AssignmentEstimate {
+  const hit = normalized(rows);
   const dir = canvasDirectory(snapshots);
-  const grouped = snapshots.length ? obs.map(o => {
-    const task = tasks.get(o.taskId);
-    const g = task && dir.groupOfTask(task);
-    return g ? { ...o, group: g.name, groupKey: g.key, kind: o.kind ?? kindOf(g.name) } : o;
-  }) : obs;
-  const g = dir.groupOf(target.canvasHost, target.assignmentId);
+  let obs = hit.obs;
+  if (snapshots.length) {
+    const key = snapshotKey(snapshots);
+    if (hit.withCanvas?.key !== key) hit.withCanvas = { key, obs: normalizeHistory(rows.history, [...hit.tasks.values()], dir.infoOfTask) };
+    obs = hit.withCanvas.obs;
+  }
+  const info = dir.infoOf(target.canvasHost, target.assignmentId);
+  const g = info?.group;
   return estimateAssignment({
     taskId: target.taskId ?? null, title: target.title, subjectId: target.subjectId ?? null, subjectName: target.subjectName ?? '',
     ...(g ? { group: g.name, groupKey: g.key } : {}),
-  }, grouped);
+    ...(info?.features ? { features: info.features } : {}),
+    ...(info?.submissionTypes ? { submissionTypes: info.submissionTypes } : {}),
+  }, obs, undefined, options ?? { contentAware: contentAware() });
 }
 
 /** Old callers' shape: the planning length, and the line the student reads. */

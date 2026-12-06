@@ -1,5 +1,15 @@
-// Kept free of runtime imports so extension/build-estimator.mjs can bundle it
-// into extension/estimator.js, and tests can load it on its own.
+// Imports only estimateContent.ts (also pure), so extension/build-estimator.mjs
+// can bundle both into extension/estimator.js, and tests can load it on its own.
+import {
+  classify, contentAdjustment, adjustmentLine, cleanFeatures,
+  type ComplexityFeatures, type ContentAdjustment, type ContentConfig, CONTENT_CONFIG,
+} from './estimateContent';
+export {
+  FEATURE_VERSION, CONTENT_CONFIG, contentText, extractFeatures, cleanFeatures, classify, contentAdjustment,
+  adjustmentLine, featureStatus, problemCount, wordRequirement, pageRequirements, attachmentCount, deliverablesIn,
+  revisionOf, measureFor, KNOWN_KINDS,
+} from './estimateContent';
+export type { ComplexityFeatures, ContentAdjustment, ContentInput, FeatureStatus, Measure, ClassifyInput } from './estimateContent';
 
 /**
  * Soma's assignment estimator (Stage 1, 2026-12-05). No AI: the same inputs
@@ -40,9 +50,23 @@
  *    minutes wide and at least 15 minutes long, at most 10 hours.
  * 8. Planning length (what the scheduler uses): lower + 0.75 × width, up to
  *    the next 5 minutes (the scheduler's step), inside the range.
+ *
+ * range-v3 (Stage 4A, 2026-12-06) adds, for everyone, classification from
+ * the task's own category, Spanish/Korean words, review/"final project"
+ * fixes and Canvas structure (estimateContent.classify); and, only when the
+ * caller passes { contentAware: true } (Pro, decided outside), one bounded
+ * content ratio on top of the baseline range:
+ * 9. The target's one measure (problems for homework, words or pages for an
+ *    essay, pages to read, quiz questions) against the same measure in
+ *    comparable finished work: same course + group, else course + kind,
+ *    else kind; at least 3 that state it, the 8 most recent.
+ * 10. ratio = (target / recency-weighted median)^(n / (n + 3)), kept within
+ *    0.5×–2.5×; within ±10% it does nothing. The baseline's lower and upper
+ *    are multiplied by it, then step 7–8 shape the range as before. The
+ *    baseline is kept beside it (AssignmentEstimate.baseline).
  */
 
-export const METHOD_VERSION = 'range-v2';
+export const METHOD_VERSION = 'range-v3';
 
 /** Every tunable number, in one place. */
 export const ESTIMATOR_CONFIG = {
@@ -61,17 +85,10 @@ export const ESTIMATOR_CONFIG = {
 } as const;
 export type EstimatorConfig = typeof ESTIMATOR_CONFIG;
 
-// ── Classification (unchanged from planIt.ts, 2026-12-05) ───────────────────
+// ── Classification (estimateContent.classify, range-v3) ─────────────────────
 
-const KINDS: [string, RegExp][] = [
-  // Plurals too: Canvas group names ("Projects", "Labs") give the kind when a title doesn't.
-  ['exam', /\b(exam|examen|midterm|final|test)s?\b/i], ['quiz', /\bquiz/i], ['lab', /\blabs?\b/i],
-  ['project', /\bprojects?\b/i], ['discussion', /\b(discussion|forum)s?\b/i],
-  ['essay', /\b(essay|paper|draft|reflection|response|report|write-?up)s?\b/i],
-  ['homework', /\b(homework|hw|problem sets?|psets?|worksheets?)\b/i], ['reading', /\b(reading|chapter|ch\.)/i],
-];
-/** The kind of work a title names ("homework", "essay"…), if any. */
-export const kindOf = (title: string): string | undefined => KINDS.find(([, re]) => re.test(title))?.[0];
+/** The kind of work a title names ("homework", "essay"…), if any. Title rules only. */
+export const kindOf = (title: string): string | undefined => classify({ title });
 
 /**
  * What a kind of work usually takes before Soma knows the student's pace, in
@@ -114,6 +131,8 @@ export type TaskRow = {
   assignmentId?: number | null;
   canvasHost?: string | null;
   canvasCourseId?: number | null;
+  /** A category the student chose (classify step 1). Not todos.kind, which importers default to "homework". */
+  kind?: string | null;
 };
 
 /** One finished task's total time: what the estimator learns from. */
@@ -129,6 +148,8 @@ export type Observation = {
   sessions: number;
   /** When its last session ended, ms since 1970 (UTC). Newer = more weight. */
   lastAt: number;
+  /** What its Canvas content said (derived counts only), when synced. */
+  features?: ComplexityFeatures;
 };
 
 /** What is being estimated. */
@@ -141,6 +162,11 @@ export type EstimateTarget = {
   /** Its Canvas assignment group: name ("Problem Sets") and identity (site|course|group id). */
   group?: string;
   groupKey?: string;
+  /** A category the student chose: wins when known (classify step 1). */
+  kind?: string | null;
+  /** Its Canvas content's counts and how it's handed in. */
+  features?: ComplexityFeatures;
+  submissionTypes?: string[];
 };
 
 export type EstimateSource = 'course-group' | 'course-type' | 'type' | 'typical' | 'generic';
@@ -161,7 +187,14 @@ export type AssignmentEstimate = {
   explanation: string;
   kind?: string;
   methodologyVersion: string;
+  /** Content-aware only: the historical range before the content ratio (internal; never shown by default). */
+  baseline?: { lowerMinutes: number; upperMinutes: number; planningMinutes: number };
+  /** Content-aware only: the comparison behind it, applied or not. */
+  content?: ContentAdjustment;
 };
+
+/** What the canvas directory knows about an assignment. */
+export type AssignmentInfo = { group?: CanvasGroup; features?: ComplexityFeatures; submissionTypes?: string[] };
 
 // ── Normalization ───────────────────────────────────────────────────────────
 
@@ -183,7 +216,7 @@ function endOf(s: SessionRow): number {
  */
 export function normalizeHistory(
   sessions: SessionRow[], tasks: TaskRow[],
-  groupOf?: (task: TaskRow) => CanvasGroup | undefined,
+  infoOf?: (task: TaskRow) => AssignmentInfo | CanvasGroup | undefined,
   config: EstimatorConfig = ESTIMATOR_CONFIG,
 ): Observation[] {
   const byId = new Map(tasks.map(t => [t.id, t]));
@@ -233,11 +266,14 @@ export function normalizeHistory(
   for (const { task, minutes, sessions: n, lastAt } of sums.values()) {
     if (task.status !== 'done') continue;
     const title = baseTitle(task.text);
-    const group = groupOf?.(task);
+    const raw = infoOf?.(task);
+    const info: AssignmentInfo | undefined = raw && 'key' in raw ? { group: raw } : raw;
+    const group = info?.group;
     out.push({
       taskId: task.id, subjectId: task.subjectId ?? null, title,
-      kind: kindOf(title) ?? (group ? kindOf(group.name) : undefined),
+      kind: classify({ title, group: group?.name, userKind: task.kind, submissionTypes: info?.submissionTypes, features: info?.features }),
       ...(group ? { group: group.name, groupKey: group.key } : {}),
+      ...(info?.features ? { features: info.features } : {}),
       minutes, sessions: n, lastAt,
     });
   }
@@ -339,9 +375,15 @@ function explain(source: EstimateSource, n: number, target: EstimateTarget, kind
  * How long the target will take, as a range. `history` is normalizeHistory's
  * output (or any observations). Deterministic: no clock, no randomness.
  */
-export function estimateAssignment(target: EstimateTarget, history: Observation[], config: EstimatorConfig = ESTIMATOR_CONFIG): AssignmentEstimate {
+export type EstimateOptions = {
+  /** Content-aware adjustment (Pro). The caller decides entitlement; the estimator never checks it. */
+  contentAware?: boolean;
+  content?: ContentConfig;
+};
+
+export function estimateAssignment(target: EstimateTarget, history: Observation[], config: EstimatorConfig = ESTIMATOR_CONFIG, options: EstimateOptions = {}): AssignmentEstimate {
   const group = target.groupKey ? target.group || undefined : undefined;
-  const kind = kindOf(target.title) ?? (target.group ? kindOf(target.group) : undefined);
+  const kind = classify({ title: baseTitle(target.title), group: target.group, userKind: target.kind, submissionTypes: target.submissionTypes, features: target.features });
   const pool = history.filter(o => o.taskId !== target.taskId && Number.isFinite(o.minutes) && o.minutes > 0);
   const inCourse = target.subjectId ? pool.filter(o => o.subjectId === target.subjectId) : [];
 
@@ -360,12 +402,13 @@ export function estimateAssignment(target: EstimateTarget, history: Observation[
     const p50 = weightedPercentile(values, weights, 0.5);
     const p75 = weightedPercentile(values, weights, config.upperPercentile);
     const shaped = shapeRange(p25, p75, config);
-    return {
+    const base: AssignmentEstimate = {
       ...shaped, medianMinutes: p50, source, sampleSize: sample.length,
       confidence: confidenceOf(source, sample.length, p50 > 0 ? (p75 - p25) / p50 : Infinity),
       explanation: explain(source, sample.length, target, kind, group),
       ...(kind ? { kind } : {}), methodologyVersion: METHOD_VERSION,
     };
+    return options.contentAware ? withContent(base, p25, p75, target, kind, group, levels, config, options.content) : base;
   }
   const [lo, hi] = kind ? TYPICAL_RANGES[kind] : GENERIC_RANGE;
   const source: EstimateSource = kind ? 'typical' : 'generic';
@@ -376,9 +419,43 @@ export function estimateAssignment(target: EstimateTarget, history: Observation[
   };
 }
 
+/**
+ * Content-aware step (9–10 above). Comparable work: the same levels as the
+ * baseline (group → course kind → kind), outliers out as usual, first level
+ * with enough that state the measure. Nothing to compare: the baseline as it
+ * was. Otherwise the baseline's unrounded p25/p75 times one ratio, shaped
+ * the same way; the baseline is kept beside it.
+ */
+function withContent(
+  base: AssignmentEstimate, p25: number, p75: number, target: EstimateTarget, kind: string | undefined, group: string | undefined,
+  levels: [EstimateSource, Observation[]][], config: EstimatorConfig, content: ContentConfig = CONTENT_CONFIG,
+): AssignmentEstimate {
+  if (!target.features) return base;
+  for (const [source, obs] of levels) {
+    const recent = [...obs].sort(byRecency);
+    const m = recent.length ? median(recent.slice(0, config.maxSample).map(o => o.minutes)) : 0;
+    const pool = recent.filter(o => o.minutes <= config.outlierFactor * m);
+    const adj = contentAdjustment(target.features, kind, pool, config.recencyDecay, content);
+    if (!adj) continue;
+    const baseline = { lowerMinutes: base.lowerMinutes, upperMinutes: base.upperMinutes, planningMinutes: base.planningMinutes };
+    if (!adj.applied) return { ...base, baseline, content: adj };
+    const shaped = shapeRange(p25 * adj.ratio, p75 * adj.ratio, config);
+    return { ...base, ...shaped, baseline, content: adj, explanation: adjustmentLine(adj, scopeOf(source, adj.comparable, target, kind, group)) };
+  }
+  return base;
+}
+
+function scopeOf(source: EstimateSource, n: number, target: EstimateTarget, kind?: string, group?: string): string {
+  switch (source) {
+    case 'course-group': return `your last ${n} in ${group}`;
+    case 'course-type': return `your last ${n} ${PLURAL[kind!] ?? 'assignments'}${target.subjectName ? ` in ${target.subjectName}` : ''}`;
+    default: return `your last ${n} ${PLURAL[kind!] ?? 'assignments'}`;
+  }
+}
+
 /** Several targets against one history (Stage 2's Canvas lists). Same answers as one at a time. */
-export const estimateMany = (targets: EstimateTarget[], history: Observation[], config: EstimatorConfig = ESTIMATOR_CONFIG) =>
-  targets.map(t => estimateAssignment(t, history, config));
+export const estimateMany = (targets: EstimateTarget[], history: Observation[], config: EstimatorConfig = ESTIMATOR_CONFIG, options: EstimateOptions = {}) =>
+  targets.map(t => estimateAssignment(t, history, config, options));
 
 // ── Canonical Canvas assignment metadata (Stage 2) ──────────────────────────
 
@@ -413,6 +490,9 @@ export type AssignmentMeta = {
   todoDone?: boolean;
   /** A length the student set in Soma: shown as theirs, never replaced by an estimate. */
   overrideMinutes?: number;
+  /** Counts from its Canvas content (synced snapshot), and a category the student chose. */
+  features?: ComplexityFeatures;
+  kind?: string | null;
 };
 
 /** Stable identity: "host|course|assignment". */
@@ -425,6 +505,9 @@ export function targetOf(m: AssignmentMeta, subject?: { id: string; name: string
     subjectId: subject?.id ?? null, subjectName: subject?.name ?? '',
     ...(m.groupName ? { group: m.groupName } : {}),
     ...(m.groupId ? { groupKey: groupKeyOf(m.host, m.courseId, m.groupId) } : {}),
+    ...(m.kind ? { kind: m.kind } : {}),
+    ...(m.features ? { features: m.features } : {}),
+    ...(m.submissionTypes?.length ? { submissionTypes: m.submissionTypes } : {}),
   };
 }
 
@@ -432,7 +515,7 @@ export function targetOf(m: AssignmentMeta, subject?: { id: string; name: string
 export type CanvasSnapshotLike = {
   kind?: string; host: string;
   groups?: { id: number; courseId: number; name: string }[];
-  assignments?: { id: number; courseId: number; name?: string; groupId: number | null }[];
+  assignments?: { id: number; courseId: number; name?: string; groupId: number | null; features?: unknown; submissionTypes?: string[] }[];
 };
 
 /**
@@ -442,22 +525,38 @@ export type CanvasSnapshotLike = {
  * no group: a title never decides it.
  */
 export function canvasDirectory(snapshots: CanvasSnapshotLike[]) {
-  const byId = new Map<number, { host: string; courseId: number; groupId: number | null }[]>();
+  type Hit = { host: string; courseId: number; groupId: number | null; features?: ComplexityFeatures; submissionTypes?: string[] };
+  const byId = new Map<number, Hit[]>();
   const names = new Map<string, string>();
   for (const s of snapshots) {
     if (s.kind && s.kind !== 'canvas') continue;
     const host = s.host.toLowerCase();
     for (const g of s.groups ?? []) names.set(groupKeyOf(host, g.courseId, g.id), g.name ?? '');
-    for (const a of s.assignments ?? []) byId.set(a.id, [...(byId.get(a.id) ?? []), { host, courseId: a.courseId, groupId: a.groupId }]);
+    for (const a of s.assignments ?? []) {
+      const features = cleanFeatures(a.features);
+      const types = Array.isArray(a.submissionTypes) ? a.submissionTypes.filter(t => typeof t === 'string') : undefined;
+      byId.set(a.id, [...(byId.get(a.id) ?? []), { host, courseId: a.courseId, groupId: a.groupId, ...(features ? { features } : {}), ...(types?.length ? { submissionTypes: types } : {}) }]);
+    }
   }
-  const groupOf = (host: string | null | undefined, assignmentId: number | null | undefined): CanvasGroup | undefined => {
+  const hitOf = (host: string | null | undefined, assignmentId: number | null | undefined) => {
     if (!assignmentId) return undefined;
     const hits = (byId.get(assignmentId) ?? []).filter(h => !host || h.host === host.toLowerCase());
-    if (hits.length !== 1 || !hits[0].groupId) return undefined;
-    const key = groupKeyOf(hits[0].host, hits[0].courseId, hits[0].groupId);
+    return hits.length === 1 ? hits[0] : undefined;
+  };
+  const groupOf = (host: string | null | undefined, assignmentId: number | null | undefined): CanvasGroup | undefined => {
+    const hit = hitOf(host, assignmentId);
+    if (!hit || !hit.groupId) return undefined;
+    const key = groupKeyOf(hit.host, hit.courseId, hit.groupId);
     return { key, name: names.get(key) ?? '' };
   };
-  return { groupOf, groupOfTask: (t: TaskRow) => groupOf(t.canvasHost, t.assignmentId) };
+  /** Group, content counts and hand-in types: one site's assignment only, never a guess. */
+  const infoOf = (host: string | null | undefined, assignmentId: number | null | undefined): AssignmentInfo | undefined => {
+    const hit = hitOf(host, assignmentId);
+    if (!hit) return undefined;
+    const group = groupOf(host, assignmentId);
+    return { ...(group ? { group } : {}), ...(hit.features ? { features: hit.features } : {}), ...(hit.submissionTypes ? { submissionTypes: hit.submissionTypes } : {}) };
+  };
+  return { groupOf, infoOf, groupOfTask: (t: TaskRow) => groupOf(t.canvasHost, t.assignmentId), infoOfTask: (t: TaskRow) => infoOf(t.canvasHost, t.assignmentId) };
 }
 
 /**
@@ -521,5 +620,9 @@ export const estimateLine = (e: AssignmentEstimate) => `${formatRange(e)} · ${e
 
 /** The columns of a first (original) estimate for a todo row. */
 export const originalEstimateOf = (e: AssignmentEstimate, at: string) => ({
-  low: e.lowerMinutes, high: e.upperMinutes, planning: e.planningMinutes, method: `${e.methodologyVersion}:${e.source}`, at,
+  low: e.lowerMinutes, high: e.upperMinutes, planning: e.planningMinutes, method: methodOf(e), at,
 });
+
+/** What a stored estimate says it came from: "range-v3:course-group", "+content" when the ratio was applied. */
+export const methodOf = (e: Pick<AssignmentEstimate, 'methodologyVersion' | 'source' | 'content'>) =>
+  `${e.methodologyVersion}:${e.source}${e.content?.applied ? '+content' : ''}`;

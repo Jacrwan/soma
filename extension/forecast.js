@@ -883,8 +883,162 @@ var somaForecast = (() => {
     return due > now + ADOPT_DAYS * 864e5 ? "later" : "now";
   }
 
+  // src/lib/estimateContent.ts
+  var FEATURE_VERSION = 1;
+  var CONTENT_CONFIG = {
+    /** Characters of HTML read at most, and of text kept after conversion. */
+    maxHtml: 1e5,
+    maxText: 2e4,
+    /** A count above this is not believed (a range "1-500" is a page range or a typo). */
+    maxProblems: 200,
+    maxWords: 2e4,
+    maxPages: 400,
+    /** Comparable finished work needed before the ratio is used. */
+    minComparable: 3,
+    maxComparable: 8,
+    /** Shrinkage: ratio^(n / (n + k)). k = 3: three comparables move halfway (in log terms). */
+    shrinkK: 3,
+    minRatio: 0.5,
+    maxRatio: 2.5,
+    /** Ratios this close to 1 leave the estimate as it is (noise, not a difference). */
+    deadBand: 0.1
+  };
+  var DASH = "(?:-|–|—|to|through|thru|a|al|hasta|~|부터)";
+  var ITEM = `\\d{1,3}(?![.]\\d)[a-z]?(?:\\s*${DASH}\\s*\\d{1,3}[a-z]?)?`;
+  var PROBLEM_WORD = "(?:problems?|exercises?|questions?|qs?|probs?|exs?|problemas?|ejercicios?|preguntas?|actividades|문제|문항)";
+  var PARITY = "(?:(odd|even|odd-numbered|even-numbered|impares|pares|홀수|짝수)\\s+(?:numbered\\s+)?)?";
+  var LIST_RE = new RegExp(`${PARITY}(?:(?<![A-Za-z])${PROBLEM_WORD}\\s*(?:#|nos?\\.?|numbers?|n[uú]meros?)?|#)\\s*:?\\s*(?:\\d{1,2}\\.\\d{1,2}\\s*:?\\s*(?:#\\s*)?)?(${ITEM}(?:\\s*(?:,|and|y|&|및)\\s*(?:#\\s*)?${ITEM})*)(?:\\s*\\(?(odd|even|odds|evens|impares|pares|홀수|짝수)\\)?(?:\\s+only)?)?`, "giu");
+  var QTY_RE = new RegExp(`(?<![\\d.])(\\d{1,3})\\s+(?:short\\s+|practice\\s+|word\\s+|review\\s+)?${PROBLEM_WORD}(?![A-Za-z])|문제\\s*(\\d{1,3})\\s*개|(\\d{1,3})\\s*개(?:의)?\\s*(?:문제|문항)`, "giu");
+  var DELIVERABLES = [
+    ["video", /\b(videos?|v[ií]deos?|film|filmar|grabar un v[ií]deo)\b|영상|동영상/iu],
+    ["presentation", /\b(presentations?|presentaci[oó]n|presentar|slides?|diapositivas|powerpoint|google slides)\b|발표|프레젠테이션/iu],
+    ["poster", /\b(posters?|p[oó]ster|cartel|infographic|infograf[ií]a)\b|포스터/iu],
+    ["podcast", /\b(podcasts?)\b|팟캐스트/iu],
+    ["model", /\b(maqueta|diorama|prototype|prototipo)\b|모형/iu],
+    ["website", /\b(website|sitio web|p[aá]gina web)\b|웹사이트/iu]
+  ];
+  function cleanFeatures(raw) {
+    if (!raw || typeof raw !== "object") return void 0;
+    const r = raw;
+    if (r.v !== FEATURE_VERSION || typeof r.rev !== "string" || r.rev.length > 40) return void 0;
+    const f = { v: FEATURE_VERSION, rev: r.rev };
+    const n = (k, max, nullable = false) => {
+      const v = r[k];
+      if (v === null && nullable) f[k] = null;
+      else if (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= max) f[k] = Math.round(v);
+    };
+    n("problems", CONTENT_CONFIG.maxProblems);
+    n("words", CONTENT_CONFIG.maxWords);
+    n("pages", CONTENT_CONFIG.maxPages);
+    n("readingPages", CONTENT_CONFIG.maxPages);
+    n("quizQuestions", 999, true);
+    n("quizMinutes", 999, true);
+    n("rubricCriteria", 200);
+    n("attachments", 200);
+    if (Array.isArray(r.deliverables)) {
+      const d = r.deliverables.filter((x) => typeof x === "string" && DELIVERABLES.some(([k]) => k === x));
+      if (d.length) f.deliverables = [...new Set(d)];
+    }
+    if (r.text === true) f.text = true;
+    return f;
+  }
+  var KNOWN_KINDS = ["exam", "quiz", "lab", "project", "discussion", "essay", "homework", "reading"];
+  var REVIEW = /\b(review|reviews|repaso|study guide|gu[ií]a de estudio|practice|pr[aá]ctica|prep|preparation|preparaci[oó]n|corrections?|correcciones|wrapper)\b|복습|대비|정리/iu;
+  var FINAL_NOT_EXAM = /\bfinal\s+(projects?|papers?|essays?|drafts?|presentations?|reports?|portfolios?|reflections?|videos?|labs?)\b/i;
+  var TITLE_RULES = [
+    ["project", /\b(projects?|proyectos?|projet|capstone|portfolio|portafolio|presentations?|presentaci[oó]n)\b|프로젝트|발표|\b(create|make|film|record|crear|hacer|grabar)\s+(an?\s+|un\s+|una\s+)?(v[ií]deo|podcast|poster|p[oó]ster)\b/iu],
+    ["exam", /\b(exams?|examen|ex[aá]menes|midterms?|finals?|tests?|parcial(es)?|pruebas? (final|parcial))\b|시험|중간고사|기말고사/iu],
+    ["quiz", /\b(quiz(zes)?|quizz|cuestionarios?|pruebas?|prueba corta)\b|퀴즈|쪽지시험/iu],
+    ["lab", /\b(labs?|laboratorios?|laboratory)\b|실험/iu],
+    ["discussion", /\b(discussions?|forums?|discusi[oó]n|foro|debate)\b|토론/iu],
+    ["essay", /\b(essays?|papers?|drafts?|reflections?|responses?|reports?|write-?ups?|ensayos?|composici[oó]n|redacci[oó]n|informes?|reflexi[oó]n|borrador)\b|에세이|보고서|감상문|작문|레포트|리포트/iu],
+    ["homework", /\b(homework|hw|problem sets?|psets?|worksheets?|tareas?|deberes|ejercicios|hojas? de trabajo|actividad(es)?|assignment sheet)\b|과제|숙제|연습문제|문제지/iu],
+    ["reading", /\b(reading|readings|chapters?|lectura|lecturas|leer|cap[ií]tulos?)\b|\bch\.\s*\d|읽기|독서|챕터/iu]
+  ];
+  function fromText(s) {
+    if (!s) return void 0;
+    for (const [kind, re] of TITLE_RULES) {
+      if (!re.test(s)) continue;
+      if (kind === "exam") {
+        if (REVIEW.test(s) || /쪽지시험/.test(s)) continue;
+        const onlyFinal = !/\b(exams?|examen|ex[aá]menes|midterms?|tests?|parcial(es)?|pruebas?)\b|시험|중간고사|기말고사/iu.test(s);
+        if (onlyFinal && (FINAL_NOT_EXAM.test(s) || TITLE_RULES.some(([k, r]) => k !== "exam" && r.test(s)))) continue;
+      }
+      if (kind === "quiz" && REVIEW.test(s) && !/\bquiz/i.test(s)) continue;
+      return kind;
+    }
+    return void 0;
+  }
+  function fromContent(submissionTypes, f) {
+    const types = submissionTypes ?? [];
+    if (types.includes("online_quiz")) return "quiz";
+    if (types.includes("discussion_topic")) return "discussion";
+    if (!f) return void 0;
+    const votes = /* @__PURE__ */ new Set();
+    if (f.words || f.pages) votes.add("essay");
+    if (f.problems) votes.add("homework");
+    if (f.readingPages && !f.words && !f.pages && !f.problems) votes.add("reading");
+    if (f.deliverables?.some((d) => d !== "presentation") && !f.problems) votes.add("project");
+    return votes.size === 1 ? [...votes][0] : void 0;
+  }
+  function classify(input) {
+    const user = input.userKind && KNOWN_KINDS.includes(input.userKind) ? input.userKind : void 0;
+    return user ?? fromText(input.title) ?? (input.group ? fromText(input.group) : void 0) ?? fromContent(input.submissionTypes, input.features);
+  }
+  var MEASURES = {
+    homework: ["problems"],
+    essay: ["words", "pages"],
+    reading: ["readingPages"],
+    quiz: ["quizQuestions"],
+    lab: ["problems"],
+    discussion: ["words"]
+  };
+  var valueOf = (f, m) => {
+    const v = f?.[m];
+    return typeof v === "number" && v > 0 ? v : void 0;
+  };
+  function measureFor(kind, f) {
+    for (const m of kind && MEASURES[kind] || ["problems"]) if (valueOf(f, m) !== void 0) return m;
+    return void 0;
+  }
+  function weightedMedian(values, weights) {
+    const pts = values.map((v, i) => [v, weights[i]]).sort((a, b) => a[0] - b[0]);
+    const total2 = pts.reduce((n, [, w]) => n + w, 0);
+    let cum = 0;
+    for (const [v, w] of pts) {
+      cum += w;
+      if (cum >= total2 / 2 - 1e-9) return v;
+    }
+    return pts[pts.length - 1][0];
+  }
+  function contentAdjustment(target, kind, comparable, recencyDecay, config = CONTENT_CONFIG) {
+    const measure = measureFor(kind, target);
+    if (!measure) return null;
+    const targetValue = valueOf(target, measure);
+    const pool = comparable.filter((o) => valueOf(o.features, measure) !== void 0).sort((a, b) => b.lastAt - a.lastAt).slice(0, config.maxComparable);
+    if (pool.length < config.minComparable) return null;
+    const weights = pool.map((_, i) => recencyDecay ** i);
+    const referenceValue = weightedMedian(pool.map((o) => valueOf(o.features, measure)), weights);
+    const rawRatio = targetValue / referenceValue;
+    const n = pool.length;
+    const shrunk = Math.exp(Math.log(rawRatio) * n / (n + config.shrinkK));
+    const bounded = Math.min(config.maxRatio, Math.max(config.minRatio, shrunk));
+    const applied = Math.abs(bounded - 1) > config.deadBand;
+    return { measure, targetValue, referenceValue, comparable: n, rawRatio, ratio: applied ? bounded : 1, applied };
+  }
+  var UNIT = {
+    problems: ["problem", "problems"],
+    words: ["word", "words"],
+    pages: ["page", "pages"],
+    readingPages: ["page to read", "pages to read"],
+    quizQuestions: ["question", "questions"]
+  };
+  var unit = (m, n) => UNIT[m][n === 1 ? 0 : 1];
+  var shown = (n) => n >= 1e3 ? n.toLocaleString("en-US", { maximumFractionDigits: 0 }) : String(Math.round(n));
+  var adjustmentLine = (a, scope = "your recent ones") => `${shown(a.targetValue)} ${unit(a.measure, a.targetValue)}; ${scope} had about ${shown(a.referenceValue)}`;
+
   // src/lib/estimator.ts
-  var METHOD_VERSION = "range-v2";
+  var METHOD_VERSION = "range-v3";
   var ESTIMATOR_CONFIG = {
     minSessionMinutes: 5,
     maxSample: 8,
@@ -899,18 +1053,6 @@ var somaForecast = (() => {
     shortest: 15,
     longest: 600
   };
-  var KINDS = [
-    // Plurals too: Canvas group names ("Projects", "Labs") give the kind when a title doesn't.
-    ["exam", /\b(exam|examen|midterm|final|test)s?\b/i],
-    ["quiz", /\bquiz/i],
-    ["lab", /\blabs?\b/i],
-    ["project", /\bprojects?\b/i],
-    ["discussion", /\b(discussion|forum)s?\b/i],
-    ["essay", /\b(essay|paper|draft|reflection|response|report|write-?up)s?\b/i],
-    ["homework", /\b(homework|hw|problem sets?|psets?|worksheets?)\b/i],
-    ["reading", /\b(reading|chapter|ch\.)/i]
-  ];
-  var kindOf = (title) => KINDS.find(([, re]) => re.test(title))?.[0];
   var TYPICAL_RANGES = {
     exam: [120, 210],
     quiz: [30, 60],
@@ -933,7 +1075,7 @@ var somaForecast = (() => {
     const d = s.date ? Date.parse(`${s.date}T12:00:00Z`) : NaN;
     return Number.isFinite(d) ? d : 0;
   }
-  function normalizeHistory(sessions, tasks, groupOf, config = ESTIMATOR_CONFIG) {
+  function normalizeHistory(sessions, tasks, infoOf, config = ESTIMATOR_CONFIG) {
     const byId = new Map(tasks.map((t) => [t.id, t]));
     const byCanvas = /* @__PURE__ */ new Map();
     const byTitle = /* @__PURE__ */ new Map();
@@ -979,13 +1121,16 @@ var somaForecast = (() => {
     for (const { task, minutes, sessions: n, lastAt } of sums.values()) {
       if (task.status !== "done") continue;
       const title = baseTitle(task.text);
-      const group = groupOf?.(task);
+      const raw = infoOf?.(task);
+      const info = raw && "key" in raw ? { group: raw } : raw;
+      const group = info?.group;
       out.push({
         taskId: task.id,
         subjectId: task.subjectId ?? null,
         title,
-        kind: kindOf(title) ?? (group ? kindOf(group.name) : void 0),
+        kind: classify({ title, group: group?.name, userKind: task.kind, submissionTypes: info?.submissionTypes, features: info?.features }),
         ...group ? { group: group.name, groupKey: group.key } : {},
+        ...info?.features ? { features: info.features } : {},
         minutes,
         sessions: n,
         lastAt
@@ -1066,9 +1211,9 @@ var somaForecast = (() => {
         return "General estimate; Soma learns your pace";
     }
   }
-  function estimateAssignment(target, history, config = ESTIMATOR_CONFIG) {
+  function estimateAssignment(target, history, config = ESTIMATOR_CONFIG, options = {}) {
     const group = target.groupKey ? target.group || void 0 : void 0;
-    const kind = kindOf(target.title) ?? (target.group ? kindOf(target.group) : void 0);
+    const kind = classify({ title: baseTitle(target.title), group: target.group, userKind: target.kind, submissionTypes: target.submissionTypes, features: target.features });
     const pool = history.filter((o) => o.taskId !== target.taskId && Number.isFinite(o.minutes) && o.minutes > 0);
     const inCourse = target.subjectId ? pool.filter((o) => o.subjectId === target.subjectId) : [];
     const levels = [];
@@ -1086,7 +1231,7 @@ var somaForecast = (() => {
       const p50 = weightedPercentile(values, weights, 0.5);
       const p75 = weightedPercentile(values, weights, config.upperPercentile);
       const shaped = shapeRange(p25, p75, config);
-      return {
+      const base = {
         ...shaped,
         medianMinutes: p50,
         source: source2,
@@ -1096,6 +1241,7 @@ var somaForecast = (() => {
         ...kind ? { kind } : {},
         methodologyVersion: METHOD_VERSION
       };
+      return options.contentAware ? withContent(base, p25, p75, target, kind, group, levels, config, options.content) : base;
     }
     const [lo, hi] = kind ? TYPICAL_RANGES[kind] : GENERIC_RANGE;
     const source = kind ? "typical" : "generic";
@@ -1109,6 +1255,31 @@ var somaForecast = (() => {
       methodologyVersion: METHOD_VERSION
     };
   }
+  function withContent(base, p25, p75, target, kind, group, levels, config, content = CONTENT_CONFIG) {
+    if (!target.features) return base;
+    for (const [source, obs] of levels) {
+      const recent = [...obs].sort(byRecency);
+      const m = recent.length ? median(recent.slice(0, config.maxSample).map((o) => o.minutes)) : 0;
+      const pool = recent.filter((o) => o.minutes <= config.outlierFactor * m);
+      const adj = contentAdjustment(target.features, kind, pool, config.recencyDecay, content);
+      if (!adj) continue;
+      const baseline = { lowerMinutes: base.lowerMinutes, upperMinutes: base.upperMinutes, planningMinutes: base.planningMinutes };
+      if (!adj.applied) return { ...base, baseline, content: adj };
+      const shaped = shapeRange(p25 * adj.ratio, p75 * adj.ratio, config);
+      return { ...base, ...shaped, baseline, content: adj, explanation: adjustmentLine(adj, scopeOf(source, adj.comparable, target, kind, group)) };
+    }
+    return base;
+  }
+  function scopeOf(source, n, target, kind, group) {
+    switch (source) {
+      case "course-group":
+        return `your last ${n} in ${group}`;
+      case "course-type":
+        return `your last ${n} ${PLURAL[kind] ?? "assignments"}${target.subjectName ? ` in ${target.subjectName}` : ""}`;
+      default:
+        return `your last ${n} ${PLURAL[kind] ?? "assignments"}`;
+    }
+  }
   var groupKeyOf = (host, courseId, groupId) => `${host.toLowerCase()}|${courseId}|${groupId}`;
   var assignmentKey = (m) => `${m.host.toLowerCase()}|${m.courseId}|${m.assignmentId}`;
   function targetOf(m, subject) {
@@ -1118,7 +1289,10 @@ var somaForecast = (() => {
       subjectId: subject?.id ?? null,
       subjectName: subject?.name ?? "",
       ...m.groupName ? { group: m.groupName } : {},
-      ...m.groupId ? { groupKey: groupKeyOf(m.host, m.courseId, m.groupId) } : {}
+      ...m.groupId ? { groupKey: groupKeyOf(m.host, m.courseId, m.groupId) } : {},
+      ...m.kind ? { kind: m.kind } : {},
+      ...m.features ? { features: m.features } : {},
+      ...m.submissionTypes?.length ? { submissionTypes: m.submissionTypes } : {}
     };
   }
   function canvasDirectory(snapshots) {
@@ -1128,16 +1302,30 @@ var somaForecast = (() => {
       if (s.kind && s.kind !== "canvas") continue;
       const host = s.host.toLowerCase();
       for (const g of s.groups ?? []) names.set(groupKeyOf(host, g.courseId, g.id), g.name ?? "");
-      for (const a of s.assignments ?? []) byId.set(a.id, [...byId.get(a.id) ?? [], { host, courseId: a.courseId, groupId: a.groupId }]);
+      for (const a of s.assignments ?? []) {
+        const features = cleanFeatures(a.features);
+        const types = Array.isArray(a.submissionTypes) ? a.submissionTypes.filter((t) => typeof t === "string") : void 0;
+        byId.set(a.id, [...byId.get(a.id) ?? [], { host, courseId: a.courseId, groupId: a.groupId, ...features ? { features } : {}, ...types?.length ? { submissionTypes: types } : {} }]);
+      }
     }
-    const groupOf = (host, assignmentId) => {
+    const hitOf = (host, assignmentId) => {
       if (!assignmentId) return void 0;
       const hits = (byId.get(assignmentId) ?? []).filter((h) => !host || h.host === host.toLowerCase());
-      if (hits.length !== 1 || !hits[0].groupId) return void 0;
-      const key = groupKeyOf(hits[0].host, hits[0].courseId, hits[0].groupId);
+      return hits.length === 1 ? hits[0] : void 0;
+    };
+    const groupOf = (host, assignmentId) => {
+      const hit = hitOf(host, assignmentId);
+      if (!hit || !hit.groupId) return void 0;
+      const key = groupKeyOf(hit.host, hit.courseId, hit.groupId);
       return { key, name: names.get(key) ?? "" };
     };
-    return { groupOf, groupOfTask: (t) => groupOf(t.canvasHost, t.assignmentId) };
+    const infoOf = (host, assignmentId) => {
+      const hit = hitOf(host, assignmentId);
+      if (!hit) return void 0;
+      const group = groupOf(host, assignmentId);
+      return { ...group ? { group } : {}, ...hit.features ? { features: hit.features } : {}, ...hit.submissionTypes ? { submissionTypes: hit.submissionTypes } : {} };
+    };
+    return { groupOf, infoOf, groupOfTask: (t) => groupOf(t.canvasHost, t.assignmentId), infoOfTask: (t) => infoOf(t.canvasHost, t.assignmentId) };
   }
   function isOutstanding(m, now) {
     if (m.published === false) return false;
@@ -1261,7 +1449,7 @@ var somaForecast = (() => {
     const sites = src.canvas.filter((s) => !s.kind || s.kind === "canvas");
     const canvasSites = sites.map((s) => {
       const synced = s.syncedAt ? Date.parse(s.syncedAt) : NaN;
-      return { host: lower(s.host), syncedAt: s.syncedAt ?? null, stale: !Number.isFinite(synced) || nowMs - synced > STALE_HOURS * 36e5, incompleteCourses: (s.incomplete ?? []).length };
+      return { host: lower(s.host), syncedAt: s.syncedAt ?? null, stale: !Number.isFinite(synced) || nowMs - synced > STALE_HOURS * 36e5, incompleteCourses: (s.incomplete ?? []).length, assignments: (s.assignments ?? []).length, undatedAssignments: (s.assignments ?? []).filter((a) => !a.dueAt).length };
     });
     const dir = canvasDirectory(sites);
     const subjects = src.subjects;
@@ -1292,7 +1480,8 @@ var somaForecast = (() => {
       ...todo ? { todoId: todo.id, todoDone: todo.status === "done" } : {}
     });
     const taskRows = src.todos.map((t) => ({ id: t.id, text: t.text, status: t.status, subjectId: t.subjectId ?? null, assignmentId: t.assignmentId ?? null, canvasHost: t.canvasHost ?? null, canvasCourseId: t.canvasCourseId ?? null }));
-    const obs = normalizeHistory(src.history, taskRows, dir.groupOfTask);
+    const obs = normalizeHistory(src.history, taskRows, dir.infoOfTask);
+    const estOpts = { contentAware: !!src.contentAware };
     const logs = src.history;
     const live = src.live ? { todoId: src.live.todoId ?? null, subjectId: src.live.subjectId ?? null, task: src.live.taskText ?? null, start: Date.parse(src.live.start) } : null;
     const personal = new Set(subjects.filter((x) => x.name === "Personal commitment").map((x) => x.id));
@@ -1350,8 +1539,17 @@ var somaForecast = (() => {
       const subject = t.subjectId ? subjectById.get(t.subjectId) ?? null : null;
       if (subject?.archived) continue;
       const dueStr = t.myDue || hit?.a.dueAt || t.dueDate || null;
-      const group = dir.groupOf(t.canvasHost ?? hit?.host, t.assignmentId);
-      const est = subject ? estimateAssignment({ taskId: t.id, title: t.text, subjectId: subject.id, subjectName: subject.name, ...group ? { group: group.name, groupKey: group.key } : {} }, obs) : null;
+      const info = dir.infoOf(t.canvasHost ?? hit?.host, t.assignmentId);
+      const group = info?.group;
+      const est = subject ? estimateAssignment({
+        taskId: t.id,
+        title: t.text,
+        subjectId: subject.id,
+        subjectName: subject.name,
+        ...group ? { group: group.name, groupKey: group.key } : {},
+        ...info?.features ? { features: info.features } : {},
+        ...info?.submissionTypes ? { submissionTypes: info.submissionTypes } : {}
+      }, obs, void 0, estOpts) : null;
       const ps = prepSittings(t, sessions, logs, { at: (ms2) => clock.wall(ms2), now: nowMs, live });
       const logged = loggedFor(t, logs);
       const managed = managedOf(t);
@@ -1462,7 +1660,8 @@ var somaForecast = (() => {
         linked.add(key);
         const subject = subjectForCourse(a.courseId, h.courseName);
         if (subject?.archived) continue;
-        const est = estimateAssignment(targetOf(meta, subject), obs);
+        const ainfo = dir.infoOf(host, a.id);
+        const est = estimateAssignment(targetOf({ ...meta, ...ainfo?.features ? { features: ainfo.features } : {} }, subject), obs, void 0, estOpts);
         if (!a.dueAt) {
           undated.push({ lower: est.lowerMinutes, upper: est.upperMinutes });
           continue;

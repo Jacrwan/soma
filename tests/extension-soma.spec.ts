@@ -4,7 +4,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { subjectForCourse as appSubjectForCourse } from '../src/lib/canvasDeepSync';
-import { METHOD_VERSION, estimateAssignment, formatRange, normalizeHistory } from '../src/lib/estimator';
+import { METHOD_VERSION, estimateAssignment, extractFeatures, formatRange, normalizeHistory } from '../src/lib/estimator';
 import { estimateFor } from '../src/lib/estimates';
 import { createExtensionSessionHandler } from '../api/_extensionSession';
 
@@ -82,7 +82,7 @@ test('the sign-in code is only for the caller’s own verified account', async (
 type Db = { todos: Row[]; todo_sessions: Row[]; subjects: Row[]; timer_sessions: Row[]; active_timer: Row[]; settings?: Row[]; calls: string[]; refreshes: number; revoked: boolean; noLinkColumns?: boolean };
 
 /** A page standing in for the service worker: chrome.storage stubbed, Supabase routed to an in-memory db. */
-async function worker(page: Page, db: Db, opts: { planner?: boolean; calendar?: Row[] | 'fail'; beforeApi?: string } = {}) {
+async function worker(page: Page, db: Db, opts: { planner?: boolean; calendar?: Row[] | 'fail'; beforeApi?: string; plan?: string | 'fail' } = {}) {
   await page.route('https://ext.test/**', r => r.fulfill({ contentType: 'text/html', body: '<html><body></body></html>' }));
   await page.route(`${SUPA}/**`, async route => {
     const req = route.request(), url = new URL(req.url());
@@ -138,6 +138,14 @@ async function worker(page: Page, db: Db, opts: { planner?: boolean; calendar?: 
     db.calls.push('POST calendar');
     if (opts.calendar === 'fail') return route.fulfill({ status: 500, json: { error: 'x' }, headers });
     return route.fulfill({ json: { events: opts.calendar ?? [] }, headers });
+  });
+  // The plan (Stage 4A: content-aware estimates are Pro), as somastudy.app/api/stripe answers it.
+  await page.route('https://somastudy.app/api/stripe', route => {
+    const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, body: '', headers });
+    db.calls.push('POST plan');
+    if (opts.plan === 'fail') return route.fulfill({ status: 503, json: { error: 'x' }, headers });
+    return route.fulfill({ json: { status: opts.plan ?? 'free' }, headers });
   });
   await page.goto('https://ext.test/');
   for (const f of ['estimate.js', 'estimator.js', 'entitlements.js']) await page.addScriptTag({ content: read(`extension/${f}`) });
@@ -227,7 +235,7 @@ test('estimates: history is read once per account, read again after Focus stops,
   expect(reads()).toBe(3);
 });
 
-test('estimates: a task added elsewhere gets its first estimate once, on the card; never when started or done', async ({ page }) => {
+test('estimates: viewing the card writes nothing, not even a first estimate (Stage 4A); it is kept only when the task is added', async ({ page }) => {
   const db = emptyDb();
   db.subjects = [{ id: 'cs', user_id: 'u1', name: 'CS 61A', color: '#000', canvas_course_id: 61, archived: false }];
   const cols = { original_estimate_low_minutes: null, original_estimate_high_minutes: null, original_estimate_planning_minutes: null, estimate_method: null, estimated_at: null };
@@ -241,19 +249,11 @@ test('estimates: a task added elsewhere gets its first estimate once, on the car
   await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
   const view = (assignmentId: number, title: string) => api(page, { type: 'soma_info', assignmentId, courseId: 61, courseName: 'COMPSCI 61A', title });
   const patches = () => db.calls.filter(c => c.startsWith('PATCH /rest/v1/todos'));
-  await view(900, 'Homework 3');
-  await expect.poll(() => db.todos[0].original_estimate_planning_minutes).toBe(105);
-  expect(db.todos[0]).toMatchObject({ original_estimate_low_minutes: 60, original_estimate_high_minutes: 120, estimate_method: `${METHOD_VERSION}:typical` });
-  expect(patches()).toHaveLength(1);
-  expect(patches()[0]).toContain('original_estimate_planning_minutes=is.null');
-  // Shown again: no second write.
-  await view(900, 'Homework 3'); await view(900, 'Homework 3');
-  expect(patches()).toHaveLength(1);
-  // Already started (time logged) or done: no prediction made after the fact.
-  await view(901, 'Homework 4'); await view(902, 'Homework 5');
-  expect(patches()).toHaveLength(1);
-  expect(db.todos[1].original_estimate_planning_minutes).toBeNull();
-  expect(db.todos[2].original_estimate_planning_minutes).toBeNull();
+  const info = await view(900, 'Homework 3');
+  expect(info).toMatchObject({ ok: true });
+  await view(900, 'Homework 3'); await view(901, 'Homework 4'); await view(902, 'Homework 5');
+  expect(patches()).toHaveLength(0);
+  expect(db.todos.map(t => t.original_estimate_planning_minutes)).toEqual([null, null, null]);
 });
 
 // ── Canvas-wide estimates (Stage 2): the batch service ─────────────────────
@@ -395,6 +395,43 @@ test('same assignment, same history: the card, the scheduler, the chips and the 
   expect(scheduler).toMatchObject({ source: app.source, lowerMinutes: app.lowerMinutes, upperMinutes: app.upperMinutes, planningMinutes: app.planningMinutes });
   expect(card.estimate.minutes).toBe(app.planningMinutes);
 });
+
+for (const plan of ['active', 'free', 'fail'] as const) {
+  test(`content-aware (Stage 4A, plan ${plan}): card, chips, scheduler and app agree; only Pro gets the content ratio`, async ({ page }) => {
+    const db = emptyDb();
+    const host = 'school.instructure.com';
+    db.subjects = [{ id: 'cs', user_id: 'u1', name: 'CS 61A', color: '#000', canvas_course_id: 61, archived: false }];
+    const done = [1, 2, 3, 4].map(i => ({ id: `g${i}`, text: `Set ${i}`, assignment_id: 100 + i, minutes: 55 + i * 3 }));
+    db.todos = [
+      ...done.map(t => ({ id: t.id, user_id: 'u1', text: t.text, status: 'done', subject_id: 'cs', assignment_id: t.assignment_id, canvas_host: host })),
+      { id: 'target', user_id: 'u1', text: 'Set 9', status: 'nothing', subject_id: 'cs', assignment_id: 109, canvas_host: host, due_date: '2026-12-20T07:59:00Z' },
+    ];
+    db.timer_sessions = done.map((t, i) => ({ id: `s${i}`, user_id: 'u1', subject_id: 'cs', task_text: t.text, todo_id: t.id, duration_seconds: t.minutes * 60, date: `2026-11-1${i}` }));
+    const feats = (n: number) => extractFeatures({ title: 'Set', description: `<p>Problems 1-${n}</p>` });
+    const snapshots = { [host]: { kind: 'canvas', host, groups: [{ id: 10, courseId: 61, name: 'Problem Sets' }],
+      assignments: [...[101, 102, 103, 104].map(id => ({ id, courseId: 61, groupId: 10, features: feats(6) })), { id: 109, courseId: 61, groupId: 10, features: feats(12) }] } };
+    await worker(page, db, { plan });
+    await setSnapshots(page, snapshots);
+    await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
+    const meta = { courseId: 61, assignmentId: 109, title: 'Set 9', courseName: 'COMPSCI 61A', groupId: 10, groupName: 'Problem Sets', dueAt: '2026-12-20T07:59:00Z' };
+    const card = await api(page, { type: 'soma_info', assignmentId: 109, courseId: 61, courseName: 'COMPSCI 61A', title: 'Set 9', meta }, CANVAS) as { estimate: Row };
+    const chips = ((await batch(page, [meta])) as { results: Record<string, Row> }).results['61:109'];
+    const scheduler = await page.evaluate(() => (self as unknown as { somaApi: { internals: { estimateForTodo: (t: unknown, s: unknown) => Promise<unknown> } } }).somaApi.internals.estimateForTodo(
+      { id: 'target', text: 'Set 9', subject_id: 'cs', assignment_id: 109, canvas_host: 'school.instructure.com' }, { id: 'cs', name: 'CS 61A' })) as Row;
+    const pro = plan === 'active';
+    const app = estimateFor({ taskId: 'target', title: 'Set 9', subjectId: 'cs', subjectName: 'CS 61A', assignmentId: 109, canvasHost: host },
+      { history: db.timer_sessions as never, todos: db.todos.map(t => ({ id: String(t.id), text: String(t.text), status: t.status, subjectId: 'cs', date: '', assignmentId: Number(t.assignment_id), canvasHost: host })) as never },
+      Object.values(snapshots) as never, { contentAware: pro });
+    expect(!!app.content?.applied).toBe(pro);
+    if (pro) expect(app.explanation).toBe('12 problems; your last 4 in Problem Sets had about 6');
+    for (const e of [card.estimate, chips]) expect(e).toMatchObject({ lower: app.lowerMinutes, upper: app.upperMinutes, explanation: app.explanation });
+    expect(scheduler).toMatchObject({ lowerMinutes: app.lowerMinutes, upperMinutes: app.upperMinutes, planningMinutes: app.planningMinutes });
+    expect(card.estimate.minutes).toBe(app.planningMinutes);
+    // The plan is asked once for all of it (kept 10 minutes), and viewing wrote nothing.
+    expect(db.calls.filter(c => c === 'POST plan')).toHaveLength(1);
+    expect(db.calls.filter(c => c.startsWith('PATCH') || c.startsWith('POST /rest'))).toHaveLength(0);
+  });
+}
 
 test('Focus: start, pause and stop share Soma’s timer row and save the sitting under Soma’s own id', async ({ page }) => {
   const db = emptyDb();
