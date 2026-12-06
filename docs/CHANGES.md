@@ -9,6 +9,19 @@ still needed.
 
 ---
 
+## 2026-12-05 — Setup asks how they heard about Soma, and offers the email list (branch claude/project-thread-5unaev)
+
+- Asked: a step in setup (the steps before the dashboard: age, education, Canvas, Google Calendar) asking where the student heard about Soma, plus an email-list sign-up framed with its benefits. Not on the sign-up page itself (owner: "I want it as a step on that").
+- `OnboardingFlow.tsx`: new step after education, before Canvas: "How did you hear about Soma?" (optional; Instagram, TikTok, Reddit, A friend, Search, Other + up to 100 characters) and a checkbox "Email me study tips, new features and perks. Unsubscribe anytime in Settings." Continue always works. The step's id is 7 so a tab mid-setup during a deploy keeps its step; the order is `ORDER` (progress dots now 6).
+- The checkbox is its own control, not part of the Terms line: consent bundled into accepting the Terms isn't valid in the EU (GDPR) or Canada (CASL). It starts ticked (`EMAIL_OPT_IN_DEFAULT`, `signupAnswers.ts`): fine for US students under CAN-SPAM, but a pre-ticked box isn't consent in the EU/Canada and pulls in less engaged addresses (deliverability). Flip the constant to untick it.
+- Saving (in the background, setup never waits): the answer goes on the student's `signup_attribution` row as `heard_from` / `heard_from_other` (update the row the link tag made at sign-in, else insert one; `saveHeardFrom`). The migration lets a student update only those two columns on their own row, so the link tag still can't be changed. The checkbox upserts `email_preferences` with `opted_in_at` or `opted_out_at`, `source: 'onboarding'`.
+- Unsubscribe: Settings → Profile → Emails checkbox (`emailPreferences.ts`, `source: 'settings'`). Hidden until the table exists. Nothing sends email yet (no SMTP); each marketing email will still need a one-click unsubscribe link.
+- Not caught: a sign-in source row saved after the answer (only if the source save was delayed) loses its link tag (first write wins).
+- Privacy policy (How you found Soma, new Email preference, how we use it; in-app and public/privacy.html) and Data Deletion list updated; `email_preferences` added to `USER_TABLES` (it also cascades from auth.users).
+- Test changed on purpose: regressions.spec.ts "onboarding explains the Canvas extension…" now passes the new step.
+- Guard: tests/onboarding.spec.ts, the last three tests (fail without the change).
+- Setup: run signup_survey_migration.sql in the Supabase SQL editor before merging. The mailing-list query is at its end.
+
 ## 2026-12-05 — See which channel sign-ups come from (branch claude/project-thread-lj4rkg)
 
 - Why: the owner shares links like somastudy.app/?ref=reddit and ?ref=ig and wants sign-ups and activation broken down by channel.

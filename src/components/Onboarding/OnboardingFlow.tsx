@@ -11,6 +11,9 @@ import type { University } from '../../lib/universities';
 import UniversityPicker from '../shared/UniversityPicker';
 import InviteLink from '../shared/InviteLink';
 import { FRIENDS_NEEDED } from '../../lib/referrals';
+import { EMAIL_OPT_IN_DEFAULT, HEARD_FROM, saveHeardFrom } from '../../lib/signupAnswers';
+import { setEmailOptIn } from '../../lib/emailPreferences';
+import { supabase } from '../../lib/supabase';
 import styles from './OnboardingFlow.module.css';
 
 export const EDUCATION_OPTIONS = [
@@ -32,7 +35,10 @@ export const EDUCATION_LABELS: Record<EducationId, string> = {
 };
 
 const PROGRESS_KEY = 'soma_ob_progress';
-type Step = 1 | 2 | 3 | 4 | 5 | 6;
+// Step ids stay put (a tab mid-setup keeps its step across a deploy); the order
+// is ORDER. 7, "How did you hear about Soma?", comes after education (2026-12-05).
+type Step = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+const ORDER: Step[] = [1, 2, 7, 3, 4, 5];
 type Progress = { step?: Step; birthday?: string; education?: EducationId | ''; university?: University | null; calendarTried?: boolean };
 function readProgress(): Progress {
   try { return JSON.parse(sessionStorage.getItem(PROGRESS_KEY) ?? '{}') as Progress; } catch { return {}; }
@@ -67,6 +73,22 @@ export default function OnboardingFlow({ userName, onComplete }: Props) {
   const [education, setEducation] = useState<EducationId | ''>(saved.education ?? '');
   const [university, setUniversity] = useState<University | null>(saved.university ?? null);
   const asksUniversity = education === 'college' || education === 'grad';
+
+  // Step 7 — how they heard about Soma (optional) and the email list, its own
+  // checkbox apart from the Terms (signupAnswers.ts, emailPreferences.ts).
+  const [heardFrom, setHeardFrom] = useState('');
+  const [heardOther, setHeardOther] = useState('');
+  const [emailOptIn, setEmailOptInChoice] = useState(EMAIL_OPT_IN_DEFAULT);
+  function handleHeardNext() {
+    setStep(3);
+    // Saved in the background: setup never waits on it.
+    void supabase.auth.getUser().then(({ data }) => {
+      const uid = data.user?.id;
+      if (!uid) return;
+      void saveHeardFrom(uid, heardFrom, heardOther);
+      void setEmailOptIn(uid, emailOptIn, 'onboarding');
+    });
+  }
 
   // Step 3 — Canvas, through the extension. Synced once a snapshot has landed.
   const [synced, setSynced] = useState(() => deepSyncStatus().length > 0);
@@ -189,10 +211,10 @@ export default function OnboardingFlow({ userName, onComplete }: Props) {
         </div>
 
         {/* Progress dots (every step but the welcome) */}
-        {step <= 5 && (
-          <div className={styles.progress} aria-label={`Step ${step} of 5`}>
-            {[1, 2, 3, 4, 5].map(n => (
-              <div key={n} className={`${styles.dot}${step >= n ? ` ${styles.dotFilled}` : ''}`} />
+        {step !== 6 && (
+          <div className={styles.progress} aria-label={`Step ${ORDER.indexOf(step) + 1} of ${ORDER.length}`}>
+            {ORDER.map((n, i) => (
+              <div key={n} className={`${styles.dot}${ORDER.indexOf(step) >= i ? ` ${styles.dotFilled}` : ''}`} />
             ))}
           </div>
         )}
@@ -274,11 +296,62 @@ export default function OnboardingFlow({ userName, onComplete }: Props) {
                 disabled={!education}
                 onClick={() => {
                   if (education) localStorage.setItem('soma_ob_edu', education);
-                  setStep(3);
+                  setStep(7);
                 }}
               >
                 Continue
               </button>
+            </div>
+
+            {consent}
+          </div>
+        )}
+
+        {/* ── STEP 7 — How they heard about Soma, and the email list ────── */}
+        {step === 7 && (
+          <div className={styles.step}>
+            <h1 className={styles.heading}>How did you hear about Soma?</h1>
+            <p className={styles.sub}>Optional. It helps us find more students like you.</p>
+
+            <div className={styles.educationGrid} role="radiogroup" aria-label="How did you hear about Soma?">
+              {HEARD_FROM.map(opt => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={heardFrom === opt.value}
+                  className={[
+                    styles.educationCard,
+                    styles.heardCard,
+                    heardFrom === opt.value ? styles.educationCardActive : '',
+                  ].filter(Boolean).join(' ')}
+                  onClick={() => setHeardFrom(heardFrom === opt.value ? '' : opt.value)}
+                >
+                  <span className={styles.educationLabel}>{opt.label}</span>
+                </button>
+              ))}
+            </div>
+
+            {heardFrom === 'other' && (
+              <input
+                className={styles.input}
+                type="text"
+                placeholder="Where? (optional)"
+                aria-label="Where you heard about Soma"
+                maxLength={100}
+                value={heardOther}
+                onChange={e => setHeardOther(e.target.value)}
+              />
+            )}
+
+            <label className={styles.optIn}>
+              <input type="checkbox" checked={emailOptIn} onChange={e => setEmailOptInChoice(e.target.checked)} />
+              <span>Email me study tips, new features and perks. Unsubscribe anytime in Settings.</span>
+            </label>
+
+            <div className={styles.actions}>
+              <button className={styles.backBtn} onClick={() => setStep(2)}>Back</button>
+              <button className={styles.primaryBtn} onClick={handleHeardNext}>Continue</button>
             </div>
 
             {consent}
@@ -294,7 +367,7 @@ export default function OnboardingFlow({ userName, onComplete }: Props) {
             <ExtensionSetup onBeforeReload={() => keepProgress()} />
 
             <div className={styles.actions}>
-              <button className={styles.backBtn} onClick={() => setStep(2)}>Back</button>
+              <button className={styles.backBtn} onClick={() => setStep(7)}>Back</button>
               <div className={styles.actionsRight}>
                 {synced
                   ? <button className={styles.primaryBtn} onClick={() => setStep(4)}>Continue</button>
