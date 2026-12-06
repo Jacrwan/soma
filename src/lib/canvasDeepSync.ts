@@ -49,6 +49,8 @@ export interface DeepAssignment {
   missing: boolean;
   late: boolean;
   excused: boolean;
+  /** Canvas's lock date (late work accepted until then); absent from snapshots synced before 2026-12-06, null when it has none. */
+  lockAt?: string | null;
 }
 
 export interface DeepAnnouncement { id: number; courseId: number; title: string; message: string; postedAt: string; htmlUrl: string }
@@ -206,6 +208,7 @@ export function normalizeSnapshot(raw: unknown): SourceSnapshot | null {
       missing: a.missing === true,
       late: a.late === true,
       excused: a.excused === true,
+      ...('lockAt' in a ? { lockAt: iso(a.lockAt) } : {}),
     }];
   });
   const announcements: DeepAnnouncement[] = list(r.announcements, MAX.announcements).flatMap(n => {

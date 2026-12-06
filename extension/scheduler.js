@@ -22,16 +22,21 @@ var somaScheduler = (() => {
   var taskScheduler_exports = {};
   __export(taskScheduler_exports, {
     DEFAULT_SCHEDULE: () => DEFAULT_SCHEDULE,
+    DEFAULT_STUDY_WINDOW: () => DEFAULT_STUDY_WINDOW,
     autoPriority: () => autoPriority,
+    availabilityFrom: () => availabilityFrom,
+    capacityOf: () => capacityOf,
     dueMoment: () => dueMoment,
     effectiveRank: () => effectiveRank,
     finishByOf: () => finishByOf,
+    firstOpenSlot: () => firstOpenSlot,
     guessRank: () => guessRank,
     isManaged: () => isManaged,
     plannedOn: () => plannedOn,
     priorityWhy: () => priorityWhy,
     rankBetween: () => rankBetween,
     resolvePrefs: () => resolvePrefs,
+    sameAvailability: () => sameAvailability,
     schedule: () => schedule,
     startDayOf: () => startDayOf
   });
@@ -82,6 +87,28 @@ var somaScheduler = (() => {
       spread: s.spread === "early" || s.spread === "late" ? s.spread : "even"
     };
   }
+  var DEFAULT_STUDY_WINDOW = { start: "08:00", end: "23:00" };
+  var isWindow = (w) => !!w && typeof w.start === "string" && typeof w.end === "string";
+  function availabilityFrom(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const r = raw;
+    let studyWindow = isWindow(r.studyWindow) ? { start: r.studyWindow.start, end: r.studyWindow.end, ...r.studyWindow.off ? { off: true } : {} } : null;
+    if (!studyWindow && r.personalHoursEnabled !== false) {
+      const week = r.personalHours ?? r.availability;
+      const days = Object.values(week ?? {}).filter((d) => d?.start && d?.end);
+      if (days.length) studyWindow = { start: days.map((d) => d.start).sort()[0], end: days.map((d) => d.end).sort().reverse()[0] };
+    }
+    if (!studyWindow) return null;
+    const chunks = r.chunks && typeof r.chunks.min === "number" ? { min: r.chunks.min } : void 0;
+    const schedule2 = r.schedule && typeof r.schedule === "object" ? r.schedule : void 0;
+    return { studyWindow, ...chunks ? { chunks } : {}, ...schedule2 ? { schedule: schedule2 } : {}, ...typeof r.invadePersonalTime === "boolean" ? { invadePersonalTime: r.invadePersonalTime } : {} };
+  }
+  var sameAvailability = (a, b) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
+  function canonical(a) {
+    if (!a) return null;
+    const sort = (v) => Array.isArray(v) ? v.map(sort) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().filter((k) => v[k] !== void 0).map((k) => [k, sort(v[k])])) : v;
+    return sort(a);
+  }
   var DAY = 1440;
   var ceil5 = (n) => Math.ceil(n / 5) * 5;
   var round5 = (n) => Math.max(5, Math.round(n / 5) * 5);
@@ -125,6 +152,69 @@ var somaScheduler = (() => {
     const lead = prefs.spread === "late" ? sittings : Math.min(14, Math.max(2, sittings * 2));
     return Math.max(today, lastDay - lead + 1);
   }
+  function openTimeOf(busy, prefs, now, days, weekday0) {
+    let hours = [];
+    for (let d = Math.max(0, dayOf(now) - 1); d < days; d++) {
+      const w = prefs.windowFor(((weekday0 + d) % 7 + 7) % 7);
+      if (w) hours = union(hours, d * DAY + w[0], d * DAY + w[1]);
+    }
+    hours = subtract(subtract(hours, -Infinity, now), days * DAY, Infinity);
+    let free = hours;
+    const used = /* @__PURE__ */ new Map();
+    for (const b of busy) {
+      free = subtract(free, b.start, ceil5(b.end + (b.study ? prefs.brk : 0)));
+      if (b.study) used.set(dayOf(b.start), (used.get(dayOf(b.start)) ?? 0) + b.end - b.start);
+    }
+    free = free.map(([a, z]) => [ceil5(a), z]).filter(([a, z]) => z > a);
+    return { free, used };
+  }
+  function firstOpenSlot(busy, prefs, now, days, weekday0, len) {
+    for (const [a, z] of openTimeOf(busy, prefs, ceil5(now), days, weekday0).free) if (z - a >= len) return a;
+    return null;
+  }
+  function capacityOf(input) {
+    const { prefs, from, to } = input;
+    const start = Math.max(input.now, from);
+    const { free, used } = openTimeOf(input.busy, prefs, ceil5(start), input.days, input.weekday0);
+    const clip = (segs, a, z) => segs.map(([x, y]) => [Math.max(x, a), Math.min(y, z)]).filter(([x, y]) => y > x);
+    const len = (segs) => segs.reduce((n, [x, y]) => n + y - x, 0);
+    let busyU = [];
+    for (const b of input.busy) busyU = union(busyU, b.start, b.end);
+    const out = [];
+    for (let d = dayOf(Math.max(from, 0)); d * DAY < to; d++) {
+      const a = Math.max(d * DAY, start), z = Math.min((d + 1) * DAY, to);
+      if (z <= a) {
+        out.push({ day: d, windowMinutes: 0, committedMinutes: 0, breakMinutes: 0, productiveMinutes: 0, unusableMinutes: 0 });
+        continue;
+      }
+      let winU = [];
+      for (let k = d - 1; k <= d; k++) {
+        const w = prefs.windowFor(((input.weekday0 + k) % 7 + 7) % 7);
+        if (w) winU = union(winU, k * DAY + w[0], k * DAY + w[1]);
+      }
+      const window = clip(winU, a, z);
+      const windowMinutes = len(window);
+      let committed = 0;
+      for (const [x, y] of window) committed += len(clip(busyU, x, y));
+      const open = clip(free, a, z);
+      let productive = 0, breaks = 0;
+      for (const [x, y] of open) {
+        const L = y - x;
+        if (L < prefs.shortest) continue;
+        const k = Math.floor((L + prefs.brk) / (prefs.longest + prefs.brk));
+        const rest = Math.max(0, L - k * (prefs.longest + prefs.brk));
+        const extra = rest >= prefs.shortest ? Math.min(rest, prefs.longest) : 0;
+        const sat = k * prefs.longest + extra;
+        productive += sat;
+        breaks += Math.min(L - sat, (k + (extra ? 1 : 0)) * prefs.brk);
+      }
+      if (prefs.maxPerDay) productive = Math.min(productive, Math.max(0, prefs.maxPerDay - (used.get(d) ?? 0)));
+      const afterBlocks = Math.max(0, windowMinutes - committed - len(open));
+      breaks += afterBlocks;
+      out.push({ day: d, windowMinutes, committedMinutes: committed, breakMinutes: breaks, productiveMinutes: productive, unusableMinutes: Math.max(0, windowMinutes - committed - breaks - productive) });
+    }
+    return out;
+  }
   function schedule(input) {
     const { prefs, now: rawNow, days, weekday0 } = input;
     const now = ceil5(rawNow);
@@ -132,20 +222,10 @@ var somaScheduler = (() => {
     const left = /* @__PURE__ */ new Map();
     const place = [], remove = [], atRisk = [];
     const finishBy = {};
-    let free = [];
-    for (let d = Math.max(0, dayOf(now) - 1); d < days; d++) {
-      const w = prefs.windowFor(((weekday0 + d) % 7 + 7) % 7);
-      if (w) free = union(free, d * DAY + w[0], d * DAY + w[1]);
-    }
-    free = subtract(free, -Infinity, now);
-    free = subtract(free, days * DAY, Infinity);
-    const used = /* @__PURE__ */ new Map();
+    const open0 = openTimeOf(input.busy, prefs, now, days, weekday0);
+    let free = open0.free;
+    const used = open0.used;
     const use = (start, len) => used.set(dayOf(start), (used.get(dayOf(start)) ?? 0) + len);
-    for (const b of input.busy) {
-      free = subtract(free, b.start, ceil5(b.end + (b.study ? brk : 0)));
-      if (b.study) use(b.start, b.end - b.start);
-    }
-    free = free.map(([a, z]) => [ceil5(a), z]).filter(([a, z]) => z > a);
     const reserve = (a, z) => {
       free = subtract(free, a, z + brk);
     };

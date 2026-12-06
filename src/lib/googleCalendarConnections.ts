@@ -102,16 +102,24 @@ export async function startConnectFlow(): Promise<void> {
   window.location.href = `https://accounts.google.com/o/oauth2/v2/auth?${params}`;
 }
 
-export async function fetchAggregatedEvents(timeMin: string, timeMax: string, requireComplete = false): Promise<GoogleCalendarEvent[]> {
+/**
+ * Events from every selected calendar, and how many connected accounts have
+ * calendars selected (`connected`: 0 = none connected, so no events doesn't
+ * mean a free week; null = this server didn't say).
+ */
+export async function fetchCalendar(timeMin: string, timeMax: string, requireComplete = false): Promise<{ events: GoogleCalendarEvent[]; connected: number | null }> {
   const token = await getSupabaseToken();
-  if (!token) return [];
+  if (!token) return { events: [], connected: null };
   const res = await fetch('/api/google-calendar-events', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify({ timeMin, timeMax }),
   });
   if (!res.ok) throw new GoogleCalendarError('fetch_failed');
-  const data = await res.json() as { events: GoogleCalendarEvent[]; incomplete?: boolean };
+  const data = await res.json() as { events: GoogleCalendarEvent[]; incomplete?: boolean; connected?: number };
   if (requireComplete && data.incomplete) throw new GoogleCalendarError('incomplete_calendar');
-  return data.events;
+  return { events: data.events, connected: typeof data.connected === 'number' ? data.connected : null };
+}
+export async function fetchAggregatedEvents(timeMin: string, timeMax: string, requireComplete = false): Promise<GoogleCalendarEvent[]> {
+  return (await fetchCalendar(timeMin, timeMax, requireComplete)).events;
 }

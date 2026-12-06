@@ -39,6 +39,11 @@
     return { rows, complete: false };
   }
 
+  /**
+   * The calendar: { events, connected } (connected 0: no calendar, so no
+   * events isn't a free week; null: the server didn't say), or null when it
+   * couldn't all be read.
+   */
   async function calendar(timeMin, timeMax) {
     try {
       const auth = await session();
@@ -49,9 +54,17 @@
       });
       if (!res.ok) return null;
       const data = await res.json();
-      return data && !data.incomplete && Array.isArray(data.events) ? data.events : null;
+      return data && !data.incomplete && Array.isArray(data.events) ? { events: data.events, connected: typeof data.connected === 'number' ? data.connected : null } : null;
     } catch { return null; }
   }
+  /** The last calendar read that worked, per account, for a few hours (in memory: gone when the worker stops). */
+  const STALE_CALENDAR_MS = 6 * 60 * 60 * 1000;
+  let lastCalendar = null;   // { userId, at, busy }
+  const eventsToBusy = events => events.flatMap(e => {
+    const s = e.start && (e.start.dateTime || (e.start.date && `${e.start.date}T00:00:00`)), z = e.end && (e.end.dateTime || (e.end.date && `${e.end.date}T00:00:00`));
+    const a = s && new Date(s), b = z && new Date(z);
+    return a && b && +b > +a ? [{ start: a.toISOString(), end: b.toISOString(), study: false, label: e.summary || 'Calendar' }] : [];
+  });
 
   const steps = v => Array.isArray(v) ? v.filter(x => x && typeof x.id === 'string' && Number(x.minutes) > 0).map(x => ({ id: x.id, minutes: Number(x.minutes), done: !!x.done })) : null;
 
@@ -80,13 +93,27 @@
       every(`todo_sessions?select=id,todo_id,start_time,end_time,done_at,pinned,step_id&user_id=eq.${id}&end_time=gt.${enc(from)}&start_time=lt.${enc(to)}`),
       every(`timer_sessions?select=*&user_id=eq.${id}`),
       rest(`subjects?select=id,name,canvas_course_id,archived&user_id=eq.${id}`),
-      rest(`settings?select=data&user_id=eq.${id}&limit=1`).catch(() => []),
+      // The account's study hours: a failed read fails the forecast rather than assume Soma's default hours.
+      rest(`settings?select=data&user_id=eq.${id}&limit=1`),
       calendar(new Date(+now - DAY).toISOString(), to),
       rest(`active_timer?select=*&user_id=eq.${id}&limit=1`).catch(() => []),
       chrome.storage.local.get('snapshots').catch(() => ({})),
     ]);
     const data = (settingsRows[0] && settingsRows[0].data) || null;
+    // The same reading of the settings row as the app's (taskScheduler availabilityFrom).
+    const hours = F.availabilityFrom(data);
     const t = timer[0];
+    let cal, busy, calendarReadAt;
+    if (!events) {
+      const last = lastCalendar && lastCalendar.userId === id && +now - lastCalendar.at < STALE_CALENDAR_MS ? lastCalendar : null;
+      cal = last ? 'stale' : 'failed'; busy = last ? last.busy : [];
+      if (last) calendarReadAt = new Date(last.at).toISOString();
+    } else if (events.connected === 0) { cal = 'none'; busy = []; }
+    else {
+      busy = eventsToBusy(events.events);
+      cal = busy.length ? 'ok' : 'empty';
+      lastCalendar = { userId: id, at: +now, busy };
+    }
     return {
       userId: id,
       source: {
@@ -96,13 +123,11 @@
         history: history.rows,
         subjects: subjects.map(s => ({ id: s.id, name: s.name, canvasCourseId: s.canvas_course_id || null, archived: !!s.archived })),
         canvas: Object.values((stored && stored.snapshots) || {}).filter(s => s && s.kind === 'canvas'),
-        settings: data && data.studyWindow && typeof data.studyWindow.start === 'string' ? { studyWindow: data.studyWindow, chunks: data.chunks, schedule: data.schedule } : null,
-        busy: (events || []).flatMap(e => {
-          const s = e.start && (e.start.dateTime || (e.start.date && `${e.start.date}T00:00:00`)), z = e.end && (e.end.dateTime || (e.end.date && `${e.end.date}T00:00:00`));
-          const a = s && new Date(s), b = z && new Date(z);
-          return a && b && +b > +a ? [{ start: a.toISOString(), end: b.toISOString(), study: false, label: e.summary || 'Calendar' }] : [];
-        }),
-        calendar: events ? 'ok' : 'failed',
+        settings: hours,
+        availabilitySource: hours ? 'synced' : 'default',
+        busy,
+        calendar: cal,
+        ...(calendarReadAt ? { calendarReadAt } : {}),
         live: t && t.session_start_time ? { todoId: t.todo_id || null, subjectId: t.subject_id || null, taskText: t.task_text || '', start: iso(t.session_start_time) } : null,
         complete: { todos: todos.complete, sessions: sessions.complete, history: history.complete },
       },
@@ -145,7 +170,7 @@
       workloadRange: f.workloadRange, planningMinutes: f.planningMinutes, availableMinutes: f.availableMinutes,
       scheduledMinutes: f.scheduledMinutes, unallocatedMinutes: f.unallocatedMinutes, laterRisks: f.laterRisks,
       risks: f.taskRisks.slice(0, 5).map(t => ({
-        title: t.title, course: t.courseName, dueAt: t.dueAt, dueDate: t.dueDate, level: t.level, overdue: t.overdue,
+        title: t.title, course: t.courseName, dueAt: t.dueAt, dueDate: t.dueDate, level: t.level, overdue: t.overdue, outside: !!t.outside,
         unallocatedMinutes: t.unallocatedMinutes, unallocatedIfQuickerMinutes: t.unallocatedIfQuickerMinutes, remainingRange: t.remainingRange,
         ...(t.url && sameSite(t.url, site) ? { url: sameSite(t.url, site) } : {}),
       })),
@@ -153,7 +178,7 @@
       courses: f.courseBreakdown.slice(0, 6).map(c => ({ name: c.courseName, lowerMinutes: c.lowerMinutes, upperMinutes: c.upperMinutes, windowMinutes: c.windowMinutes })),
       recommendations: f.recommendations.map(r => ({ kind: r.kind, taskTitle: r.taskTitle || null, weekday: r.weekday ?? null, hours: r.hours || null, previousHours: r.previousHours || null, slot: r.slot || null, date: r.date || null, reducedMinutes: r.reducedMinutes })),
       data: { complete: f.dataStatus.complete, canvas: f.dataStatus.canvas.state, calendar: f.dataStatus.calendar, availability: f.dataStatus.availability,
-        undated: f.dataStatus.undated.count, needsReview: f.dataStatus.needsReview, oldOverdue: f.dataStatus.oldOverdue, history: f.dataStatus.history, tasks: f.dataStatus.tasks },
+        undated: f.dataStatus.undated.count, needsReview: f.dataStatus.needsReview, overdue: f.dataStatus.overdue.actionable, overdueAmbiguous: f.dataStatus.overdue.ambiguous, carry: f.dataStatus.pendingChanges.carry, history: f.dataStatus.history, tasks: f.dataStatus.tasks },
     };
   }
 
@@ -161,15 +186,29 @@
   // Rides the existing 15-minute reminder alarm (background.js); no loop of
   // its own. Only while Chrome is running: a closed browser gets no notice.
   const WEEKLY_FROM_HOUR = 18;
+  // Dedup (Stage 3.1): one record per account + week + notice type, kept in
+  // this browser across sign-out and sign-in. The key is a hash: the record
+  // holds no account id, course, task or workload, only when it was checked
+  // and whether a notice went out. Another browser keeps its own records, so
+  // this doesn't stop a second device from sending its own notice.
+  const NOTICE_TYPE = 'workload-weekly', KEEP_NOTICES = 12;
+  const noticeKey = (userId, week) => {
+    const text = `${userId}|${week}|${NOTICE_TYPE}`;
+    let h = 0x811c9dc5;
+    for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+    return `${NOTICE_TYPE}:${h.toString(16).padStart(8, '0')}`;
+  };
   async function weekly(now = new Date()) {
-    const { somaSignedIn, settings = {}, weeklyNotice = {} } = await chrome.storage.local.get(['somaSignedIn', 'settings', 'weeklyNotice']);
+    const { somaSignedIn, settings = {}, weeklyNotices = {} } = await chrome.storage.local.get(['somaSignedIn', 'settings', 'weeklyNotices']);
     if (!somaSignedIn || settings.weekly === false || settings.reminders === false || !ent()) return null;
     if (now.getDay() !== 0 || now.getHours() < WEEKLY_FROM_HOUR) return null;
     const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
     const week = F.nextMonday(timezone, +now);
-    const key = `${somaSignedIn.gen}|${week}`;
-    if (weeklyNotice.key === key && (weeklyNotice.sent || Date.now() - (weeklyNotice.at || 0) < 60 * 60 * 1000)) return null;
     const userBefore = await uid();
+    const key = noticeKey(userBefore, week);
+    const seen = weeklyNotices[key];
+    // Sent this week already, or checked within the hour (partial data is checked again later).
+    if (seen && (seen.sent || Date.now() - (seen.at || 0) < 60 * 60 * 1000)) return null;
     const { userId, source } = await sourceOf(now, { startDate: week, days: 7 });
     const f = F.forecastFrom(source, { recommendations: false });
     // Signed out or switched meanwhile: nothing about the old account is shown.
@@ -186,13 +225,17 @@
         priority: 0,
       });
     }
-    await chrome.storage.local.set({ weeklyNotice: { key, at: Date.now(), sent: send } });
+    const kept = Object.entries({ ...weeklyNotices, [key]: { at: Date.now(), sent: send } }).sort((a, b) => (b[1].at || 0) - (a[1].at || 0)).slice(0, KEEP_NOTICES);
+    await chrome.storage.local.set({ weeklyNotices: Object.fromEntries(kept) });
+    // The record before Stage 3.1 (keyed by sign-in generation) isn't needed.
+    await chrome.storage.local.remove('weeklyNotice').catch(() => undefined);
     return { sent: send, status: f.status };
   }
 
   chrome.storage.onChanged.addListener((c, area) => {
     if (area !== 'local') return;
     if (c.somaEstimatesRev || c.somaSignedIn || c.snapshots || c.settings) drop();
+    if (c.somaSignedIn) lastCalendar = null;
     // A new account: a notice about the old one's week comes off the screen.
     if (c.somaSignedIn) chrome.notifications.getAll(all => { for (const id of Object.keys(all || {})) if (id.startsWith('somaweek:')) chrome.notifications.clear(id); });
   });

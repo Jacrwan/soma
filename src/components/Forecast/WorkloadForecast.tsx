@@ -37,6 +37,7 @@ export const LEVEL_TEXT: Record<RiskLevel, string> = {
   'overdue': 'Overdue',
   'needs-review': 'Check its length',
   'self-planned': 'You plan this one',
+  'not-planned': 'Not on Soma’s plan',
   'unknown': 'Unknown: calendar unread',
 };
 
@@ -55,11 +56,15 @@ export function dataNotes(f: Forecast): string[] {
   if (d.canvas.state === 'partial') out.push('Some Canvas courses couldn’t be fully read.');
   if (d.canvas.state === 'stale') out.push('Canvas hasn’t synced in a while; open Canvas to refresh.');
   if (d.calendar === 'failed') out.push('Your calendar couldn’t be read, so open time may be less than shown.');
+  if (d.calendar === 'stale') out.push('Your calendar couldn’t be read just now; its last read is used.');
+  if (d.calendar === 'none') out.push('No calendar connected: events outside Soma aren’t included.');
+  if (d.availabilitySource === 'device') out.push('Using this device’s study hours; your account couldn’t be reached.');
   if (d.availability === 'assumed') out.push('Study hours aren’t set; Soma’s default hours are assumed.');
   if (d.tasks === 'partial' || d.history === 'partial') out.push('Not every task or past session could be read.');
   if (d.undated.count) out.push(`${d.undated.count} task${d.undated.count === 1 ? ' has' : 's have'} no due date (${range(d.undated.lowerMinutes, d.undated.upperMinutes)}), not counted.`);
   if (d.needsReview) out.push(`${d.needsReview} task${d.needsReview === 1 ? ' has' : 's have'} more time logged than planned; check ${d.needsReview === 1 ? 'its' : 'their'} length.`);
-  if (d.oldOverdue) out.push(`${d.oldOverdue} Canvas assignment${d.oldOverdue === 1 ? '' : 's'} overdue more than a week, not counted.`);
+  if (d.overdue.actionable) out.push(`${d.overdue.actionable} overdue (${range(d.overdue.lowerMinutes, d.overdue.upperMinutes)}) Soma doesn’t plan, not in this week’s total${d.overdue.ambiguous ? `; ${d.overdue.ambiguous} may be closed on Canvas` : ''}.`);
+  if (d.pendingChanges.carry) out.push('Unfinished work from earlier blocks is included; Soma plans it again when the app next opens.');
   if (d.beyondHorizon) out.push(`${d.beyondHorizon} due more than 60 days out, not counted.`);
   return out;
 }

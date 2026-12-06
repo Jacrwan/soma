@@ -28,11 +28,11 @@
   const DEFAULT_WINDOW = { start: '08:00', end: '23:00' };
 
   /** The student's Soma settings that scheduling reads (synced to the settings row). */
+  // Read as the app reads it (taskScheduler availabilityFrom). A failed read fails the plan: it never
+  // falls back to Soma's default hours in place of the student's (Stage 3.1).
   async function settingsOf(id) {
-    const rows = await rest(`settings?select=data&user_id=eq.${id}&limit=1`).catch(() => []);
-    const d = (rows[0] && rows[0].data) || {};
-    const w = d.studyWindow && typeof d.studyWindow.start === 'string' ? d.studyWindow : DEFAULT_WINDOW;
-    return { studyWindow: w, chunks: d.chunks, schedule: d.schedule };
+    const rows = await rest(`settings?select=data&user_id=eq.${id}&limit=1`);
+    return S.availabilityFrom((rows[0] && rows[0].data) || null) || { studyWindow: DEFAULT_WINDOW };
   }
 
   /** Google Calendar events from Soma's server, or null when they can't all be read. */

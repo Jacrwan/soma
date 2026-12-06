@@ -48,7 +48,8 @@
   }
   function riskLine(r, tz) {
     const due = when(r.dueAt, tz);
-    if (r.level === 'overdue') return `Overdue · about ${range(r.remainingRange.lowerMinutes, r.remainingRange.upperMinutes)} left`;
+    if (r.level === 'overdue') return `Overdue · about ${range(r.remainingRange.lowerMinutes, r.remainingRange.upperMinutes)} left${r.outside ? ' · not in this week’s total' : ''}`;
+    if (r.level === 'not-planned') return `Not on Soma’s plan · about ${range(r.remainingRange.lowerMinutes, r.remainingRange.upperMinutes)}, due ${due}`;
     if (r.level === 'needs-review') return 'Past its estimate and still open: check how much is left';
     if (r.level === 'self-planned') return `You plan this one · about ${h(r.unallocatedMinutes)} not planned before ${due}`;
     if (r.level === 'fits-if-quicker') return `Fits before ${due} only if it goes quicker than planned`;
@@ -68,12 +69,16 @@
   function notes(d) {
     const out = [];
     if (d.calendar === 'failed') out.push('Your calendar didn’t load, so open time is a best case.');
+    if (d.calendar === 'stale') out.push('Your calendar didn’t load just now: its last read is used.');
+    if (d.calendar === 'none') out.push('No calendar connected: events outside Soma aren’t included.');
     if (d.canvas === 'partial') out.push('Some Canvas courses couldn’t be read in full.');
     if (d.canvas === 'stale') out.push('Canvas data is out of date: it refreshes as you browse Canvas.');
     if (d.canvas === 'none') out.push('No Canvas data synced yet: only your Soma tasks are counted.');
     if (d.tasks === 'partial' || d.history === 'partial') out.push('Not all of your Soma data could be read.');
     if (d.availability === 'assumed') out.push('Using Soma’s default study hours (8 AM–11 PM). Set yours in Soma.');
     if (d.needsReview) out.push(`${plural(d.needsReview, 'task')} past ${d.needsReview === 1 ? 'its' : 'their'} estimate ${d.needsReview === 1 ? 'isn’t' : 'aren’t'} counted until you check what’s left.`);
+    if (d.overdue) out.push(`${plural(d.overdue, 'overdue item')} Soma doesn’t plan ${d.overdue === 1 ? 'isn’t' : 'aren’t'} in this week’s total${d.overdueAmbiguous ? ` (${d.overdueAmbiguous} may be closed on Canvas)` : ''}.`);
+    if (d.carry) out.push('Unfinished work from earlier blocks is included; Soma plans it again when the app next opens.');
     if (d.undated) out.push(`${plural(d.undated, 'item')} with no due date ${d.undated === 1 ? 'isn’t' : 'aren’t'} counted.`);
     return out;
   }

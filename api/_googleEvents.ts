@@ -99,5 +99,7 @@ export default async function handler(req: any, res: any) {
     }));
   }));
 
-  return res.status(200).json({ events, incomplete });
+  // How many connected accounts have calendars selected: 0 tells "no calendar" from "a free week".
+  const connected = (connections ?? []).filter((r: { selected_calendars?: SelectedCalendar[] }) => (r.selected_calendars ?? []).length > 0).length;
+  return res.status(200).json({ events, incomplete, connected });
 }

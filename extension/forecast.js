@@ -27,8 +27,8 @@ var somaForecast = (() => {
     LATEST_END: () => LATEST_END,
     MAX_SIM_DAYS: () => MAX_SIM_DAYS,
     MIN_IMPROVEMENT: () => MIN_IMPROVEMENT,
-    OVERDUE_DAYS: () => OVERDUE_DAYS,
     STALE_HOURS: () => STALE_HOURS,
+    availabilityFrom: () => availabilityFrom,
     capacity: () => capacity,
     effectiveRank: () => effectiveRank,
     fingerprintOf: () => fingerprintOf,
@@ -87,6 +87,22 @@ var somaForecast = (() => {
       spread: s.spread === "early" || s.spread === "late" ? s.spread : "even"
     };
   }
+  var DEFAULT_STUDY_WINDOW = { start: "08:00", end: "23:00" };
+  var isWindow = (w) => !!w && typeof w.start === "string" && typeof w.end === "string";
+  function availabilityFrom(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const r = raw;
+    let studyWindow = isWindow(r.studyWindow) ? { start: r.studyWindow.start, end: r.studyWindow.end, ...r.studyWindow.off ? { off: true } : {} } : null;
+    if (!studyWindow && r.personalHoursEnabled !== false) {
+      const week = r.personalHours ?? r.availability;
+      const days = Object.values(week ?? {}).filter((d) => d?.start && d?.end);
+      if (days.length) studyWindow = { start: days.map((d) => d.start).sort()[0], end: days.map((d) => d.end).sort().reverse()[0] };
+    }
+    if (!studyWindow) return null;
+    const chunks = r.chunks && typeof r.chunks.min === "number" ? { min: r.chunks.min } : void 0;
+    const schedule2 = r.schedule && typeof r.schedule === "object" ? r.schedule : void 0;
+    return { studyWindow, ...chunks ? { chunks } : {}, ...schedule2 ? { schedule: schedule2 } : {}, ...typeof r.invadePersonalTime === "boolean" ? { invadePersonalTime: r.invadePersonalTime } : {} };
+  }
   var DAY = 1440;
   var ceil5 = (n) => Math.ceil(n / 5) * 5;
   var round5 = (n) => Math.max(5, Math.round(n / 5) * 5);
@@ -130,6 +146,69 @@ var somaForecast = (() => {
     const lead = prefs.spread === "late" ? sittings : Math.min(14, Math.max(2, sittings * 2));
     return Math.max(today, lastDay - lead + 1);
   }
+  function openTimeOf(busy, prefs, now, days, weekday0) {
+    let hours = [];
+    for (let d = Math.max(0, dayOf(now) - 1); d < days; d++) {
+      const w = prefs.windowFor(((weekday0 + d) % 7 + 7) % 7);
+      if (w) hours = union(hours, d * DAY + w[0], d * DAY + w[1]);
+    }
+    hours = subtract(subtract(hours, -Infinity, now), days * DAY, Infinity);
+    let free = hours;
+    const used = /* @__PURE__ */ new Map();
+    for (const b of busy) {
+      free = subtract(free, b.start, ceil5(b.end + (b.study ? prefs.brk : 0)));
+      if (b.study) used.set(dayOf(b.start), (used.get(dayOf(b.start)) ?? 0) + b.end - b.start);
+    }
+    free = free.map(([a, z]) => [ceil5(a), z]).filter(([a, z]) => z > a);
+    return { free, used };
+  }
+  function firstOpenSlot(busy, prefs, now, days, weekday0, len) {
+    for (const [a, z] of openTimeOf(busy, prefs, ceil5(now), days, weekday0).free) if (z - a >= len) return a;
+    return null;
+  }
+  function capacityOf(input) {
+    const { prefs, from, to } = input;
+    const start = Math.max(input.now, from);
+    const { free, used } = openTimeOf(input.busy, prefs, ceil5(start), input.days, input.weekday0);
+    const clip = (segs, a, z) => segs.map(([x, y]) => [Math.max(x, a), Math.min(y, z)]).filter(([x, y]) => y > x);
+    const len = (segs) => segs.reduce((n, [x, y]) => n + y - x, 0);
+    let busyU = [];
+    for (const b of input.busy) busyU = union(busyU, b.start, b.end);
+    const out = [];
+    for (let d = dayOf(Math.max(from, 0)); d * DAY < to; d++) {
+      const a = Math.max(d * DAY, start), z = Math.min((d + 1) * DAY, to);
+      if (z <= a) {
+        out.push({ day: d, windowMinutes: 0, committedMinutes: 0, breakMinutes: 0, productiveMinutes: 0, unusableMinutes: 0 });
+        continue;
+      }
+      let winU = [];
+      for (let k = d - 1; k <= d; k++) {
+        const w = prefs.windowFor(((input.weekday0 + k) % 7 + 7) % 7);
+        if (w) winU = union(winU, k * DAY + w[0], k * DAY + w[1]);
+      }
+      const window = clip(winU, a, z);
+      const windowMinutes = len(window);
+      let committed = 0;
+      for (const [x, y] of window) committed += len(clip(busyU, x, y));
+      const open = clip(free, a, z);
+      let productive = 0, breaks = 0;
+      for (const [x, y] of open) {
+        const L = y - x;
+        if (L < prefs.shortest) continue;
+        const k = Math.floor((L + prefs.brk) / (prefs.longest + prefs.brk));
+        const rest = Math.max(0, L - k * (prefs.longest + prefs.brk));
+        const extra = rest >= prefs.shortest ? Math.min(rest, prefs.longest) : 0;
+        const sat = k * prefs.longest + extra;
+        productive += sat;
+        breaks += Math.min(L - sat, (k + (extra ? 1 : 0)) * prefs.brk);
+      }
+      if (prefs.maxPerDay) productive = Math.min(productive, Math.max(0, prefs.maxPerDay - (used.get(d) ?? 0)));
+      const afterBlocks = Math.max(0, windowMinutes - committed - len(open));
+      breaks += afterBlocks;
+      out.push({ day: d, windowMinutes, committedMinutes: committed, breakMinutes: breaks, productiveMinutes: productive, unusableMinutes: Math.max(0, windowMinutes - committed - breaks - productive) });
+    }
+    return out;
+  }
   function schedule(input) {
     const { prefs, now: rawNow, days, weekday0 } = input;
     const now = ceil5(rawNow);
@@ -137,20 +216,10 @@ var somaForecast = (() => {
     const left = /* @__PURE__ */ new Map();
     const place = [], remove = [], atRisk = [];
     const finishBy = {};
-    let free = [];
-    for (let d = Math.max(0, dayOf(now) - 1); d < days; d++) {
-      const w = prefs.windowFor(((weekday0 + d) % 7 + 7) % 7);
-      if (w) free = union(free, d * DAY + w[0], d * DAY + w[1]);
-    }
-    free = subtract(free, -Infinity, now);
-    free = subtract(free, days * DAY, Infinity);
-    const used = /* @__PURE__ */ new Map();
+    const open0 = openTimeOf(input.busy, prefs, now, days, weekday0);
+    let free = open0.free;
+    const used = open0.used;
     const use = (start, len) => used.set(dayOf(start), (used.get(dayOf(start)) ?? 0) + len);
-    for (const b of input.busy) {
-      free = subtract(free, b.start, ceil5(b.end + (b.study ? brk : 0)));
-      if (b.study) use(b.start, b.end - b.start);
-    }
-    free = free.map(([a, z]) => [ceil5(a), z]).filter(([a, z]) => z > a);
     const reserve = (a, z) => {
       free = subtract(free, a, z + brk);
     };
@@ -652,12 +721,167 @@ var somaForecast = (() => {
     const soon = !t.dueDate && t.priority && t.priority !== "low" ? now.getTime() / 864e5 + 7 : guessRank(t);
     return soon - (t.auto?.lead ?? 0) - (t.priority ? PRIORITY_LEAD[t.priority] : 0);
   };
+  function isManaged(t, autoImported, today) {
+    if (t.status === "done" || !t.dueDate) return false;
+    if (t.autoSchedule !== void 0) return t.autoSchedule;
+    return autoImported && !!t.kind && t.dueDate.slice(0, 10) >= today;
+  }
   var MISSED_LOOKBACK_MS = 14 * 864e5;
   var plannedOn = (sittings, logged, now = Date.now()) => {
     const minutes = (list) => list.reduce((n, s) => n + Math.round((+s.end - +s.start) / 6e4), 0);
     const owed = sittings.filter((s) => !s.done && !s.started && (+s.end > now || +s.start >= now - MISSED_LOOKBACK_MS));
     return Math.max(logged, minutes(sittings.filter((s) => s.done))) + minutes(owed);
   };
+
+  // src/lib/carryOver.ts
+  var SHORTEST = 15;
+  var RAN_OVER = 30;
+  function carryId(id) {
+    let hex = "";
+    for (let seed = 1; seed <= 4; seed++) {
+      let h = 2166136261 ^ seed * 2654435761;
+      for (const ch of `carry:${id}`) h = Math.imul(h ^ ch.codePointAt(0), 16777619);
+      h = Math.imul(h ^ h >>> 15, 2246822507);
+      h = Math.imul(h ^ h >>> 13, 3266489909);
+      hex += ((h ^ h >>> 16) >>> 0).toString(16).padStart(8, "0");
+    }
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+  }
+  var carriedTo = (s, all) => {
+    const id = carryId(s.id);
+    return all.find((x) => x.id === id && x.todoId === s.todoId && x.stepId === s.stepId);
+  };
+  var carriedFrom = (s, all) => all.find((x) => x.todoId === s.todoId && x.stepId === s.stepId && carryId(x.id) === s.id);
+  function chainOf(s, all) {
+    let first = s;
+    for (let p = carriedFrom(first, all); p; p = carriedFrom(first, all)) first = p;
+    const out = [first];
+    for (let n = carriedTo(first, all); n; n = carriedTo(n, all)) out.push(n);
+    return out;
+  }
+  var ms = (iso) => Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`);
+  function loggedPerBlock(todo, sessions, logs, todos = [todo]) {
+    const same = new Set(todos.filter((t) => t.text === todo.text && t.subjectId === todo.subjectId).map((t) => t.id).concat(todo.id));
+    const mine = sessions.filter((s) => same.has(s.todoId) && s.startTime && s.endTime).map((s) => ({ id: s.id, a: ms(s.startTime), z: ms(s.endTime) })).sort((x, y) => x.a - y.a);
+    const out = new Map(mine.map((s) => [s.id, 0]));
+    const give = (id, minutes) => out.set(id, out.get(id) + minutes);
+    const day = (t) => new Date(t).toDateString();
+    for (const h of logs) {
+      if (h.subject_id !== todo.subjectId || h.task_text !== todo.text || !h.start_time || !(h.duration_seconds > 0)) continue;
+      const a = ms(h.start_time), minutes = h.duration_seconds / 60, z = h.end_time ? ms(h.end_time) : a + minutes * 6e4;
+      const over = (s) => Math.max(0, Math.min(z, s.z) - Math.max(a, s.a)) / 6e4;
+      const inside = mine.filter((s) => over(s) > 0).sort((x, y) => over(y) - over(x));
+      if (inside.length) {
+        const total2 = inside.reduce((n, s) => n + over(s), 0), share = Math.min(1, minutes / total2);
+        for (const s of inside) give(s.id, over(s) * share);
+        give(inside[0].id, Math.max(0, minutes - total2));
+        continue;
+      }
+      const near = mine.filter((s) => day(s.a) === day(a)), to = near.filter((s) => s.a <= a).pop() ?? near[0];
+      if (to) give(to.id, minutes);
+    }
+    return out;
+  }
+  var restOf = (planned, did) => did >= planned ? RAN_OVER : Math.max(SHORTEST, Math.ceil((planned - did) / 5) * 5);
+  var finished = (s, todo) => !!s.doneAt || todo.status === "done" || !!(s.stepId && todo.steps?.find((x) => x.id === s.stepId)?.done);
+  function carryPlan({ sessions, todos, logs, now, since, live, scheduled }) {
+    const plan = { add: [], remove: [], finish: [] };
+    for (const todo of todos) {
+      const mine = sessions.filter((s) => s.todoId === todo.id && s.startTime && s.endTime);
+      if (!mine.length) continue;
+      const running = !!live && live.subjectId === todo.subjectId && live.task === todo.text;
+      const did = loggedPerBlock(todo, sessions, logs, todos);
+      for (const s of mine) {
+        const next = carriedTo(s, mine), over = chainOf(s, mine).some((x) => finished(x, todo));
+        if (next) {
+          if (!over) continue;
+          if ((did.get(next.id) ?? 0) > 0) {
+            if (!next.doneAt && todo.status !== "done") plan.finish.push(next.id);
+          } else if (!running && !next.doneAt) plan.remove.push(next);
+          continue;
+        }
+        const end = ms(s.endTime), worked = did.get(s.id) ?? 0;
+        if (end > now || ms(s.startTime) < since || running || worked <= 0 || over) continue;
+        if (scheduled?.has(todo.id) && mine.some((x) => x.id !== s.id && !x.doneAt && x.stepId === s.stepId && ms(x.endTime) > now)) continue;
+        const planned = Math.round((end - ms(s.startTime)) / 6e4);
+        plan.add.push({ id: carryId(s.id), from: s, todo, planned, did: Math.round(worked), minutes: restOf(planned, worked) });
+      }
+    }
+    const key = (c) => `${c.todo.subjectId}|${c.todo.text}|${c.from.stepId ?? ""}`;
+    plan.add = plan.add.filter((c, i, all) => !all.some((x, j) => j !== i && key(x) === key(c) && (ms(x.from.startTime) > ms(c.from.startTime) || x.from.startTime === c.from.startTime && j > i)));
+    return plan;
+  }
+
+  // src/lib/planPrep.ts
+  var utcMs = (s) => Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : `${s}Z`);
+  var logIsFor = (t) => (h) => h.todo_id ? h.todo_id === t.id : !!t.subjectId && h.subject_id === t.subjectId && h.task_text === t.text;
+  var loggedFor = (t, logs) => Math.round(logs.filter(logIsFor(t)).reduce((n, h) => n + Math.max(0, h.duration_seconds || 0), 0) / 60);
+  var liveIsFor = (t, live) => !!live && (live.todoId ? live.todoId === t.id : !!t.subjectId && live.subjectId === t.subjectId && live.task === t.text);
+  function prepSittings(t, sessions, logs, o) {
+    const mine = logs.filter(logIsFor(t)).filter((h) => h.start_time && h.end_time);
+    const focusing = liveIsFor(t, o.live ?? null);
+    return sessions.filter((s) => s.todoId === t.id && s.startTime && s.endTime).map((s) => {
+      const a = utcMs(s.startTime), z = utcMs(s.endTime);
+      return {
+        id: s.id,
+        start: o.at(a),
+        end: o.at(z),
+        startMs: a,
+        endMs: z,
+        row: s,
+        done: !!s.doneAt,
+        ...s.stepId ? { stepId: s.stepId } : {},
+        pinned: !!s.pinned || !!o.held?.(s),
+        started: mine.some((h) => utcMs(h.start_time) < z && utcMs(h.end_time) > a) || focusing && o.live.start < z && o.now > a
+      };
+    }).sort((p, q) => p.start - q.start);
+  }
+  var openSteps = (t, sittings) => (t.steps ?? []).filter((x) => !x.done && !sittings.some((s) => s.stepId === x.id && s.done));
+  function schedTaskFor(t, o) {
+    const mine = o.sessions.filter((s) => s.todoId === t.id);
+    const sittings = o.sittings.filter((x) => {
+      const s = mine.find((y) => y.id === x.id);
+      return !s || !carriedTo(s, mine);
+    });
+    const isCarry = (id) => {
+      const s = mine.find((y) => y.id === id);
+      return !!s && chainOf(s, mine)[0] !== s;
+    };
+    const ahead = sittings.filter((x) => !x.done && isCarry(x.id));
+    const steps = t.steps?.length ? openSteps(t, o.sittings).map((x) => {
+      const c = ahead.find((y) => y.stepId === x.id);
+      return { id: x.id, minutes: c ? c.end - c.start : x.minutes };
+    }) : void 0;
+    const carryFloor = ahead.length ? o.logged + ahead.reduce((n, x) => n + x.end - x.start, 0) : 0;
+    return {
+      id: t.id,
+      label: t.text,
+      rank: o.rank,
+      total: steps ? steps.reduce((n, x) => n + x.minutes, 0) : Math.max(o.total, carryFloor),
+      logged: o.logged,
+      due: o.due,
+      sittings: sittings.map((s) => ({ id: s.id, start: s.start, end: s.end, done: s.done, pinned: s.pinned, started: s.started, ...isCarry(s.id) ? { soon: true } : {}, ...s.stepId ? { stepId: s.stepId } : {} })),
+      ...steps ? { steps } : {},
+      ...t.sittingCount && !steps ? { count: t.sittingCount } : {},
+      ...t.priority === "high" ? { high: true } : {},
+      ...o.from !== void 0 ? { from: o.from } : {},
+      ...o.until !== void 0 ? { until: o.until } : {},
+      carryFloor
+    };
+  }
+  function pendingCarry(a) {
+    const plan = carryPlan(a);
+    const add = /* @__PURE__ */ new Map();
+    for (const c of plan.add) add.set(c.todo.id, [...add.get(c.todo.id) ?? [], { fromId: c.from.id, minutes: c.minutes, ...c.from.stepId ? { stepId: c.from.stepId } : {} }]);
+    return { add, remove: new Set(plan.remove.map((s) => s.id)), finish: new Set(plan.finish), count: plan.add.length + plan.remove.length + plan.finish.length };
+  }
+  var ADOPT_DAYS = 21;
+  function adoptable(a, autoImported, now) {
+    if (!autoImported || !a.dueAt || a.submitted || a.done || a.linked || !a.hasSubject) return null;
+    const due = Date.parse(a.dueAt);
+    if (!Number.isFinite(due) || due < now) return null;
+    return due > now + ADOPT_DAYS * 864e5 ? "later" : "now";
+  }
 
   // src/lib/estimator.ts
   var METHOD_VERSION = "range-v2";
@@ -703,8 +927,8 @@ var somaForecast = (() => {
   function endOf(s) {
     for (const t of [s.end_time, s.start_time]) {
       if (!t) continue;
-      const ms = Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(t) ? t : `${t}Z`);
-      if (Number.isFinite(ms)) return ms;
+      const ms2 = Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(t) ? t : `${t}Z`);
+      if (Number.isFinite(ms2)) return ms2;
     }
     const d = s.date ? Date.parse(`${s.date}T12:00:00Z`) : NaN;
     return Number.isFinite(d) ? d : 0;
@@ -933,21 +1157,20 @@ var somaForecast = (() => {
   var FORECAST_VERSION = "forecast-v1";
   var HORIZON_DAYS = 7;
   var MAX_SIM_DAYS = 60;
-  var OVERDUE_DAYS = 7;
   var STALE_HOURS = 12;
   var MIN_IMPROVEMENT = 15;
   var EARLIEST_START = 7 * 60;
   var LATEST_END = 23 * 60;
   var DAY2 = 1440;
   var formatters = /* @__PURE__ */ new Map();
-  function partsOf(ms, tz) {
+  function partsOf(ms2, tz) {
     let f = formatters.get(tz);
     if (!f) {
       f = new Intl.DateTimeFormat("en-US", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
       formatters.set(tz, f);
     }
     const p = {};
-    for (const x of f.formatToParts(new Date(ms))) if (x.type !== "literal") p[x.type] = Number(x.value);
+    for (const x of f.formatToParts(new Date(ms2))) if (x.type !== "literal") p[x.type] = Number(x.value);
     return { y: p.year, m: p.month, d: p.day, hh: p.hour % 24, mm: p.minute };
   }
   var dayNumber = (y, m, d) => Math.round(Date.UTC(y, m - 1, d) / 864e5);
@@ -960,8 +1183,8 @@ var somaForecast = (() => {
   function localClock(timezone, nowMs) {
     const now = partsOf(nowMs, timezone);
     const day0 = dayNumber(now.y, now.m, now.d);
-    const wall = (ms) => {
-      const p = partsOf(ms, timezone);
+    const wall = (ms2) => {
+      const p = partsOf(ms2, timezone);
       return (dayNumber(p.y, p.m, p.d) - day0) * DAY2 + p.hh * 60 + p.mm;
     };
     const msOf = (w) => {
@@ -1014,9 +1237,9 @@ var somaForecast = (() => {
   }
   var overlap = (a, z, x, y) => Math.max(0, Math.min(z, y) - Math.max(a, x));
   var total = (segs) => segs.reduce((n, [a, z]) => n + z - a, 0);
-  var DEFAULT_WINDOW = { start: "08:00", end: "23:00" };
   var lower = (s) => (s ?? "").toLowerCase();
-  var utcMs = (s) => Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : `${s}Z`);
+  var utcMs2 = (s) => Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : `${s}Z`);
+  var GRADED = /* @__PURE__ */ new Set(["submitted", "graded", "pending_review", "complete"]);
   function normalize(src) {
     const nowMs = Date.parse(src.now);
     const clock = localClock(src.timezone, nowMs);
@@ -1024,8 +1247,17 @@ var somaForecast = (() => {
     const startDay = src.window ? clock.dayOfDate(src.window.startDate) : 0;
     const days = src.window?.days ?? HORIZON_DAYS;
     const windowStart = Math.max(nowWall, startDay * DAY2), windowEnd = (startDay + days) * DAY2;
-    const settings = { studyWindow: src.settings?.studyWindow && typeof src.settings.studyWindow.start === "string" ? src.settings.studyWindow : DEFAULT_WINDOW, chunks: src.settings?.chunks, schedule: src.settings?.schedule };
+    const studyWindow = src.settings?.studyWindow && typeof src.settings.studyWindow.start === "string" ? src.settings.studyWindow : DEFAULT_STUDY_WINDOW;
+    const settings = {
+      studyWindow,
+      chunks: src.settings?.chunks,
+      schedule: src.settings?.schedule,
+      ...typeof src.settings?.invadePersonalTime === "boolean" ? { invadePersonalTime: src.settings.invadePersonalTime } : {}
+    };
     const prefs = resolvePrefs(settings);
+    const today = clock.dateOf(0);
+    const autoImported = settings.schedule?.autoImported ?? true;
+    const managedOf = (t) => isManaged({ status: t.status, dueDate: t.dueDate ?? void 0, kind: t.kind ?? void 0, autoSchedule: typeof t.autoSchedule === "boolean" ? t.autoSchedule : void 0 }, autoImported, today);
     const sites = src.canvas.filter((s) => !s.kind || s.kind === "canvas");
     const canvasSites = sites.map((s) => {
       const synced = s.syncedAt ? Date.parse(s.syncedAt) : NaN;
@@ -1034,7 +1266,7 @@ var somaForecast = (() => {
     const dir = canvasDirectory(sites);
     const subjects = src.subjects;
     const subjectById = new Map(subjects.map((s) => [s.id, s]));
-    const subjectForCourse = (courseId) => subjects.find((s) => s.canvasCourseId === courseId) ?? null;
+    const subjectForCourse = (courseId, courseName) => subjects.find((s) => s.canvasCourseId === courseId) ?? (courseName ? subjects.find((s) => s.name.trim().toLowerCase() === courseName.trim().toLowerCase()) : void 0) ?? null;
     const byId = /* @__PURE__ */ new Map();
     for (const s of sites) {
       const host = lower(s.host);
@@ -1054,20 +1286,58 @@ var somaForecast = (() => {
       courseName: h.courseName ?? void 0,
       ...h.a.groupId ? { groupId: h.a.groupId } : {},
       dueAt: h.a.dueAt ?? null,
+      ...h.a.lockAt ? { lockAt: h.a.lockAt } : {},
       submission: { state: h.a.workflowState, submittedAt: h.a.submittedAt ?? null, excused: !!h.a.excused, missing: !!h.a.missing },
       ...h.a.submissionTypes?.length ? { submissionTypes: h.a.submissionTypes } : {},
       ...todo ? { todoId: todo.id, todoDone: todo.status === "done" } : {}
     });
     const taskRows = src.todos.map((t) => ({ id: t.id, text: t.text, status: t.status, subjectId: t.subjectId ?? null, assignmentId: t.assignmentId ?? null, canvasHost: t.canvasHost ?? null, canvasCourseId: t.canvasCourseId ?? null }));
     const obs = normalizeHistory(src.history, taskRows, dir.groupOfTask);
-    const mine = (t) => (h) => h.todo_id ? h.todo_id === t.id : !!t.subjectId && h.subject_id === t.subjectId && h.task_text === t.text;
-    const live = src.live ? { ...src.live, startMs: Date.parse(src.live.start) } : null;
+    const logs = src.history;
+    const live = src.live ? { todoId: src.live.todoId ?? null, subjectId: src.live.subjectId ?? null, task: src.live.taskText ?? null, start: Date.parse(src.live.start) } : null;
+    const personal = new Set(subjects.filter((x) => x.name === "Personal commitment").map((x) => x.id));
+    const managedIds = new Set(src.todos.filter(managedOf).map((t) => t.id));
+    const rows = src.sessions.map((s) => ({
+      id: s.id,
+      todoId: s.todoId,
+      ...s.start ? { startTime: s.start } : {},
+      ...s.end ? { endTime: s.end } : {},
+      ...s.done ? { doneAt: src.now } : {},
+      ...s.stepId ? { stepId: s.stepId } : {},
+      ...s.pinned ? { pinned: true } : {}
+    }));
+    const carry = pendingCarry({
+      sessions: rows,
+      logs,
+      now: nowMs,
+      since: clock.msOf(-DAY2),
+      scheduled: managedIds,
+      todos: src.todos.filter((t) => !personal.has(t.subjectId ?? "")).map((t) => ({ id: t.id, text: t.text, status: t.status, ...t.subjectId ? { subjectId: t.subjectId } : {}, steps: t.steps ?? null })),
+      live: live?.subjectId ? { subjectId: live.subjectId, task: live.task ?? "" } : null
+    });
+    const sessions = rows.filter((r) => !carry.remove.has(r.id)).map((r) => carry.finish.has(r.id) ? { ...r, doneAt: src.now } : r);
+    if (carry.add.size) {
+      const taken = [
+        ...src.busy.flatMap((b) => {
+          const a = Date.parse(b.start), z = Date.parse(b.end);
+          return z > a ? [{ start: clock.wall(a), end: clock.wall(z), study: !!b.study }] : [];
+        }),
+        ...sessions.flatMap((r) => !r.doneAt && r.startTime && r.endTime ? [{ start: clock.wall(utcMs2(r.startTime)), end: clock.wall(utcMs2(r.endTime)), study: true }] : [])
+      ];
+      for (const [todoId, adds] of carry.add) for (const c of adds) {
+        const at = firstOpenSlot(taken, prefs, nowWall, MAX_SIM_DAYS, clock.weekdayOf(0), c.minutes) ?? Math.ceil(nowWall / 5) * 5;
+        taken.push({ start: at, end: at + c.minutes, study: true });
+        sessions.push({ id: carryId(c.fromId), todoId, startTime: clock.iso(at), endTime: clock.iso(at + c.minutes), ...c.stepId ? { stepId: c.stepId } : {} });
+      }
+    }
     const tasks = [];
     const linked = /* @__PURE__ */ new Set();
     const undated = [];
-    let beyondHorizon = 0, oldOverdue = 0;
+    let beyondHorizon = 0, missed = 0;
+    const overdueStatus = { actionable: 0, ambiguous: 0, closed: 0, submitted: 0, excused: 0, lowerMinutes: 0, upperMinutes: 0 };
     const horizonEnd = MAX_SIM_DAYS * DAY2;
     const simulated = /* @__PURE__ */ new Set();
+    const missedSince = nowMs - 14 * 864e5;
     for (const t of [...src.todos].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)) {
       const hit = t.assignmentId ? canvasOf(t.canvasHost, t.assignmentId) : void 0;
       const key = hit ? assignmentKey(metaOf(hit)) : void 0;
@@ -1082,18 +1352,13 @@ var somaForecast = (() => {
       const dueStr = t.myDue || hit?.a.dueAt || t.dueDate || null;
       const group = dir.groupOf(t.canvasHost ?? hit?.host, t.assignmentId);
       const est = subject ? estimateAssignment({ taskId: t.id, title: t.text, subjectId: subject.id, subjectName: subject.name, ...group ? { group: group.name, groupKey: group.key } : {} }, obs) : null;
-      const sessions = src.sessions.filter((s) => s.todoId === t.id && s.start && s.end);
-      const hist = src.history.filter(mine(t));
-      const logged = Math.round(hist.reduce((n, h) => n + Math.max(0, h.duration_seconds || 0), 0) / 60);
-      const sittings = sessions.map((s) => {
-        const a = utcMs(s.start), z = utcMs(s.end);
-        const started = hist.some((h) => h.start_time && h.end_time && utcMs(h.start_time) < z && utcMs(h.end_time) > a) || !!live && (live.todoId ? live.todoId === t.id : live.subjectId === t.subjectId && live.taskText === t.text) && live.startMs < z && nowMs > a;
-        return { id: s.id, start: clock.wall(a), end: clock.wall(z), done: !!s.done, pinned: !!s.pinned, started, ...s.stepId ? { stepId: s.stepId } : {}, _a: a, _z: z };
-      }).sort((p, q) => p.start - q.start);
-      const steps = t.steps?.length ? t.steps.filter((x) => !x.done && !sittings.some((s) => s.stepId === x.id && s.done)).map((x) => ({ id: x.id, minutes: x.minutes })) : void 0;
+      const ps = prepSittings(t, sessions, logs, { at: (ms2) => clock.wall(ms2), now: nowMs, live });
+      const logged = loggedFor(t, logs);
+      const managed = managedOf(t);
+      const openSteps2 = t.steps?.length ? t.steps.filter((x) => !x.done && !ps.some((s) => s.stepId === x.id && s.done)) : void 0;
       let planning, lo, hi, source;
-      if (steps) {
-        planning = lo = hi = steps.reduce((n, x) => n + x.minutes, 0);
+      if (openSteps2) {
+        planning = lo = hi = openSteps2.reduce((n, x) => n + x.minutes, 0);
         source = "steps";
       } else if (t.estimatedMinutes) {
         planning = lo = hi = t.estimatedMinutes;
@@ -1102,7 +1367,7 @@ var somaForecast = (() => {
         const guess = est ? est.planningMinutes : 60;
         [lo, hi] = est ? [est.lowerMinutes, est.upperMinutes] : GENERIC_RANGE;
         source = est ? est.source : "guess";
-        const planned = plannedOn(sittings.map((s) => ({ start: new Date(s._a), end: new Date(s._z), done: s.done, started: s.started })), logged, nowMs);
+        const planned = plannedOn(ps.map((s) => ({ start: new Date(s.startMs), end: new Date(s.endMs), done: s.done, started: s.started })), logged, nowMs);
         planning = guess;
         if (planned > guess) {
           planning = planned;
@@ -1120,8 +1385,32 @@ var somaForecast = (() => {
         beyondHorizon++;
         continue;
       }
-      const doneMin = sittings.filter((s) => s.done).reduce((n, s) => n + s.end - s.start, 0);
+      const sched = schedTaskFor(t, {
+        sittings: ps,
+        sessions,
+        logged,
+        total: planning,
+        due,
+        rank: t.rank,
+        ...t.workFrom ? { from: clock.dayOfDate(t.workFrom.slice(0, 10)) * DAY2 } : {},
+        ...t.workUntil ? { until: clock.dayOfDate(t.workUntil.slice(0, 10)) * DAY2 + DAY2 } : {}
+      });
+      if (sched.steps) planning = lo = hi = sched.total;
+      else if (sched.carryFloor) {
+        planning = Math.max(planning, sched.carryFloor);
+        lo = Math.max(lo, sched.carryFloor);
+        hi = Math.max(hi, sched.carryFloor);
+      }
+      const doneMin = sched.sittings.filter((s) => s.done).reduce((n, s) => n + s.end - s.start, 0);
       const progress = Math.max(logged, doneMin);
+      const overdue = due <= nowWall;
+      if (!managed && !overdue && !ps.some((s) => s.endMs > nowMs) && ps.some((s) => !s.done && !s.started && s.endMs <= nowMs && s.startMs >= missedSince)) missed++;
+      const outside = overdue && !managed;
+      if (outside) {
+        overdueStatus.actionable++;
+        overdueStatus.lowerMinutes += Math.max(0, lo - progress);
+        overdueStatus.upperMinutes += Math.max(0, hi - progress);
+      }
       tasks.push({
         id: t.id,
         source: "soma",
@@ -1139,14 +1428,16 @@ var somaForecast = (() => {
         lower: lo,
         upper: hi,
         logged,
-        sittings: sittings.map(({ _a, _z, ...s }) => s),
-        ...steps ? { steps } : {},
-        ...t.sittingCount && !steps ? { count: t.sittingCount } : {},
-        ...t.priority === "high" ? { high: true } : {},
-        ...t.workFrom ? { from: clock.dayOfDate(t.workFrom.slice(0, 10)) * DAY2 } : {},
-        ...t.workUntil ? { until: clock.dayOfDate(t.workUntil.slice(0, 10)) * DAY2 + DAY2 } : {},
-        selfPlanned: t.autoSchedule === false,
-        overEstimate: !steps && progress >= planning
+        sittings: sched.sittings.map((s) => ({ id: s.id, start: s.start, end: s.end, done: !!s.done, pinned: !!s.pinned, started: !!s.started, ...s.stepId ? { stepId: s.stepId } : {}, ...s.soon ? { soon: true } : {} })),
+        ...sched.steps ? { steps: sched.steps } : {},
+        ...sched.count ? { count: sched.count } : {},
+        ...sched.high ? { high: true } : {},
+        ...sched.from !== void 0 ? { from: sched.from } : {},
+        ...sched.until !== void 0 ? { until: sched.until } : {},
+        ...sched.carryFloor ? { carryFloor: sched.carryFloor } : {},
+        selfPlanned: !managed,
+        ...outside ? { outside: true } : {},
+        overEstimate: !sched.steps && progress >= planning
       });
       simulated.add(t.id);
     }
@@ -1157,10 +1448,19 @@ var somaForecast = (() => {
         const h = { host, a, courseName: names.get(a.courseId) ?? null };
         const meta = metaOf(h);
         const key = assignmentKey(meta);
+        const pastDue = !!a.dueAt && Date.parse(a.dueAt) < nowMs;
+        if (!isOutstanding(meta, nowMs)) {
+          if (pastDue && !linked.has(key)) {
+            if (a.excused) overdueStatus.excused++;
+            else if (a.submittedAt || GRADED.has(a.workflowState ?? "")) overdueStatus.submitted++;
+            else if (a.lockAt && Date.parse(a.lockAt) < nowMs) overdueStatus.closed++;
+          }
+          linked.add(key);
+          continue;
+        }
         if (linked.has(key)) continue;
         linked.add(key);
-        if (!isOutstanding(meta, nowMs)) continue;
-        const subject = subjectForCourse(a.courseId);
+        const subject = subjectForCourse(a.courseId, h.courseName);
         if (subject?.archived) continue;
         const est = estimateAssignment(targetOf(meta, subject), obs);
         if (!a.dueAt) {
@@ -1168,13 +1468,17 @@ var somaForecast = (() => {
           continue;
         }
         const due = clock.deadline(a.dueAt);
-        if (due < nowWall - OVERDUE_DAYS * DAY2) {
-          oldOverdue++;
-          continue;
-        }
         if (due > horizonEnd) {
           beyondHorizon++;
           continue;
+        }
+        const adopt = adoptable({ dueAt: a.dueAt, hasSubject: !!subject }, autoImported, nowMs);
+        const overdue = due <= nowWall;
+        if (overdue) {
+          overdueStatus.actionable++;
+          if (!("lockAt" in a)) overdueStatus.ambiguous++;
+          overdueStatus.lowerMinutes += est.lowerMinutes;
+          overdueStatus.upperMinutes += est.upperMinutes;
         }
         tasks.push({
           id: `canvas:${key}`,
@@ -1193,7 +1497,9 @@ var somaForecast = (() => {
           upper: est.upperMinutes,
           logged: 0,
           sittings: [],
-          selfPlanned: false,
+          selfPlanned: !adopt,
+          ...!adopt ? { notPlanned: true } : {},
+          ...overdue ? { outside: true } : {},
           overEstimate: false
         });
       }
@@ -1204,9 +1510,9 @@ var somaForecast = (() => {
       if (!(z > a)) continue;
       busy.push({ start: clock.wall(a), end: clock.wall(z), study: !!b.study, ...b.label ? { label: b.label } : {} });
     }
-    for (const s of src.sessions) {
-      if (simulated.has(s.todoId) || !s.start || !s.end) continue;
-      const a = utcMs(s.start), z = utcMs(s.end);
+    for (const s of sessions) {
+      if (simulated.has(s.todoId) || !s.startTime || !s.endTime || s.doneAt) continue;
+      const a = utcMs2(s.startTime), z = utcMs2(s.endTime);
       if (z > a) busy.push({ start: clock.wall(a), end: clock.wall(z), study: true });
     }
     busy.sort((p, q) => p.start - q.start || p.end - q.end);
@@ -1219,14 +1525,16 @@ var somaForecast = (() => {
       canvas: { state: canvasState, sites: canvasSites },
       calendar: src.calendar,
       availability: src.settings?.studyWindow ? "set" : "assumed",
+      availabilitySource: src.availabilitySource ?? (src.settings?.studyWindow ? "synced" : "default"),
       tasks: src.complete.todos && src.complete.sessions ? "ok" : "partial",
       history: src.complete.history ? "ok" : "partial",
       undated: { count: undated.length, lowerMinutes: lowerSum, upperMinutes: upperSum },
-      oldOverdue,
+      overdue: overdueStatus,
+      pendingChanges: { carry: carry.count, missed },
       beyondHorizon,
       needsReview: tasks.filter((t) => t.overEstimate).length
     };
-    dataStatus.complete = (canvasState === "ok" || canvasState === "none") && src.calendar !== "failed" && dataStatus.tasks === "ok" && dataStatus.history === "ok" && !dataStatus.needsReview;
+    dataStatus.complete = (canvasState === "ok" || canvasState === "none") && (src.calendar === "ok" || src.calendar === "empty" || src.calendar === "none") && dataStatus.tasks === "ok" && dataStatus.history === "ok" && !dataStatus.needsReview;
     tasks.sort((a, b) => a.rank - b.rank || a.due - b.due || (a.id < b.id ? -1 : 1));
     return { nowWall, clock, timezone: src.timezone, windowStart, windowEnd, simDays, prefs, settings, tasks, busy, dataStatus };
   }
@@ -1246,7 +1554,7 @@ var somaForecast = (() => {
         total: t.steps ? t.planning : lengthOf(t, scenario),
         logged: t.logged,
         due: t.due,
-        sittings: t.sittings.map((s) => ({ id: s.id, start: s.start, end: s.end, done: s.done, pinned: s.pinned, started: s.started, ...s.stepId ? { stepId: s.stepId } : {} })),
+        sittings: t.sittings.map((s) => ({ id: s.id, start: s.start, end: s.end, done: s.done, pinned: s.pinned, started: s.started, ...s.soon ? { soon: true } : {}, ...s.stepId ? { stepId: s.stepId } : {} })),
         ...t.steps ? { steps: t.steps } : {},
         ...t.count ? { count: t.count } : {},
         ...t.high ? { high: true } : {},
@@ -1304,17 +1612,8 @@ var somaForecast = (() => {
       if (w) hours.push([d * DAY2 + w[0], d * DAY2 + w[1]]);
     }
     hours = merge(hours).map(([a, z]) => [Math.max(a, windowStart), Math.min(z, windowEnd)]).filter(([a, z]) => z > a);
-    const blocked = merge(input.busy.map((b) => [b.start, b.end]));
-    const segs = minus(hours, blocked);
-    const perDay = [];
-    for (let d = Math.floor(windowStart / DAY2); d < Math.ceil(windowEnd / DAY2); d++) {
-      let open = segs.reduce((n, [a, z]) => n + overlap(a, z, d * DAY2, (d + 1) * DAY2), 0);
-      if (prefs.maxPerDay) {
-        const otherStudy = total(merge(input.busy.filter((b) => b.study).map((b) => [b.start, b.end])).map(([a, z]) => [Math.max(a, d * DAY2), Math.min(z, (d + 1) * DAY2)]).filter(([a, z]) => z > a));
-        open = Math.min(open, Math.max(0, prefs.maxPerDay - otherStudy));
-      }
-      perDay.push(open);
-    }
+    const segs = minus(hours, merge(input.busy.map((b) => [b.start, b.end])));
+    const perDay = capacityOf({ busy: input.busy, prefs, now: input.nowWall, days: Math.max(input.simDays, lastDay), weekday0: clock.weekdayOf(0), from: windowStart, to: windowEnd });
     return { perDay, segs };
   }
   function analyse(input, sims) {
@@ -1330,8 +1629,9 @@ var somaForecast = (() => {
       const share = p.remaining ? windowMinutes / p.remaining : 0;
       let level;
       if (t.overEstimate) level = "needs-review";
-      else if (t.selfPlanned) level = p.unallocated ? "self-planned" : "fits";
       else if (overdue) level = "overdue";
+      else if (t.notPlanned) level = "not-planned";
+      else if (t.selfPlanned) level = p.unallocated ? "self-planned" : "fits";
       else if (!p.unallocated) level = "fits";
       else level = lo.unallocated ? "at-risk" : "fits-if-quicker";
       if (level === "fits" && input.dataStatus.calendar === "failed") level = "unknown";
@@ -1360,7 +1660,9 @@ var somaForecast = (() => {
         windowRange: { lowerMinutes: Math.round(remLo * share), upperMinutes: Math.round(remHi * share) },
         unallocatedMinutes: p.unallocated,
         unallocatedIfQuickerMinutes: lo.unallocated,
-        afterDeadlineMinutes: p.afterDeadline
+        afterDeadlineMinutes: p.afterDeadline,
+        managed: !t.selfPlanned,
+        outside: !!t.outside
       };
     });
     return tasks;
@@ -1372,18 +1674,18 @@ var somaForecast = (() => {
     const cap = capacity(input);
     const firstDay = Math.floor(input.windowStart / DAY2);
     const inWin = (t) => t.overdue || t.dueInWindow;
-    const counted = tasks.filter((t) => t.level !== "needs-review");
+    const counted = tasks.filter((t) => t.level !== "needs-review" && !t.outside);
     const planningMinutes = counted.reduce((n, t) => n + t.windowMinutes, 0);
     const scheduledMinutes = counted.reduce((n, t) => n + t.scheduledInWindowMinutes, 0);
     const unallocatedMinutes = counted.filter(inWin).reduce((n, t) => n + t.unallocatedMinutes, 0);
     const workloadRange = { lowerMinutes: counted.reduce((n, t) => n + t.windowRange.lowerMinutes, 0), upperMinutes: counted.reduce((n, t) => n + t.windowRange.upperMinutes, 0) };
-    const availableMinutes = cap.perDay.reduce((a, b) => a + b, 0);
-    const dailyBreakdown = cap.perDay.map((available, i) => {
+    const availableMinutes = cap.perDay.reduce((a, b) => a + b.productiveMinutes, 0);
+    const dailyBreakdown = cap.perDay.map((c, i) => {
       const d = firstDay + i, a = d * DAY2, z = (d + 1) * DAY2;
       let scheduled = 0;
       for (const t of input.tasks) {
         const o = sims.planning.outcomes.get(t.id);
-        if (t.overEstimate) continue;
+        if (t.overEstimate || t.outside) continue;
         for (const s of o.sittings) {
           if (s.done) continue;
           const from = Math.max(s.start, input.nowWall), to = t.due <= input.nowWall ? s.end : Math.min(s.end, t.due);
@@ -1394,7 +1696,11 @@ var somaForecast = (() => {
       return {
         date: input.clock.dateOf(d),
         weekday: input.clock.weekdayOf(d),
-        availableMinutes: available,
+        availableMinutes: c.productiveMinutes,
+        windowMinutes: c.windowMinutes,
+        committedMinutes: c.committedMinutes,
+        breakMinutes: c.breakMinutes,
+        productiveMinutes: c.productiveMinutes,
         scheduledMinutes: scheduled,
         dueMinutes: due.reduce((n, t) => n + t.remainingMinutes, 0),
         dueRange: { lowerMinutes: due.reduce((n, t) => n + t.remainingRange.lowerMinutes, 0), upperMinutes: due.reduce((n, t) => n + t.remainingRange.upperMinutes, 0) },
@@ -1415,10 +1721,10 @@ var somaForecast = (() => {
       courses.set(k, c);
     }
     const courseBreakdown = [...courses.values()].sort((a, b) => b.windowMinutes - a.windowMinutes || String(a.courseName).localeCompare(String(b.courseName)));
-    const RISKY = ["at-risk", "fits-if-quicker", "overdue", "needs-review", "self-planned"];
+    const RISKY = ["at-risk", "fits-if-quicker", "overdue", "needs-review", "self-planned", "not-planned"];
     const taskRisks = tasks.filter((t) => RISKY.includes(t.level) && (inWin(t) || t.unallocatedMinutes > 0)).sort((a, b) => a.dueAt < b.dueAt ? -1 : a.dueAt > b.dueAt ? 1 : 0);
-    const laterRisks = tasks.filter((t) => !inWin(t) && t.unallocatedMinutes > 0 && t.level !== "needs-review").length;
-    const windowRisk = tasks.some((t) => inWin(t) && (t.unallocatedMinutes > 0 || t.level === "overdue"));
+    const laterRisks = counted.filter((t) => !inWin(t) && t.unallocatedMinutes > 0).length;
+    const windowRisk = counted.some((t) => inWin(t) && (t.unallocatedMinutes > 0 || t.level === "overdue"));
     const status = planningMinutes > availableMinutes && planningMinutes > 0 ? "over-capacity" : windowRisk ? "deadline-risk" : !input.dataStatus.complete ? "incomplete" : planningMinutes === 0 ? "empty" : "on-track";
     const fingerprint = fingerprintOf(input);
     const base = {
@@ -1458,7 +1764,7 @@ var somaForecast = (() => {
   function recommend(input, base, tasks, open) {
     const before = shortfall(base);
     if (!before) return [];
-    const short = tasks.filter((t) => t.unallocatedMinutes > 0 && (t.level === "at-risk" || t.level === "fits-if-quicker" || t.level === "overdue")).sort((a, b) => input.tasks.find((x) => x.id === a.id).due - input.tasks.find((x) => x.id === b.id).due).slice(0, 5);
+    const short = tasks.filter((t) => t.unallocatedMinutes > 0 && !t.outside && (t.level === "at-risk" || t.level === "fits-if-quicker" || t.level === "overdue")).sort((a, b) => input.tasks.find((x) => x.id === a.id).due - input.tasks.find((x) => x.id === b.id).due).slice(0, 5);
     const now = input.nowWall, today = Math.floor(now / DAY2);
     const candidates = [];
     const seen = /* @__PURE__ */ new Set();
@@ -1565,6 +1871,8 @@ var somaForecast = (() => {
         t.until ?? -1,
         t.high ? 1 : 0,
         t.selfPlanned ? 1 : 0,
+        t.notPlanned ? 1 : 0,
+        t.outside ? 1 : 0,
         t.steps?.map((x) => [x.id, x.minutes]) ?? 0,
         t.sittings.map((s) => [s.id, s.start, s.end, s.done ? 1 : 0, s.pinned ? 1 : 0, s.started ? 1 : 0])
       ]),

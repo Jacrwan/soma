@@ -1,3 +1,4 @@
+import { syncAvailability } from './lib/availability';
 import { PanelLeft, LayoutDashboard, CalendarClock, ListTodo, GraduationCap, FileText, Calendar, Sparkles, Lock, ChartColumn, Settings as SettingsIcon, LogOut } from 'lucide-react';
 import { useState, useEffect, useRef, Component, type ReactNode, type ErrorInfo } from 'react';
 import { Routes, Route, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
@@ -441,7 +442,7 @@ export default function App() {
       if (u) lastUid.current = u.id;
       setUser(u);
       // A new account counts for the friend whose invite link brought it here.
-      if (u && (event === 'INITIAL_SESSION' || event === 'SIGNED_IN')) setTimeout(() => { void claimPendingRef(session); void saveSignupSource(session); }, 0);
+      if (u && (event === 'INITIAL_SESSION' || event === 'SIGNED_IN')) setTimeout(() => { void claimPendingRef(session); void saveSignupSource(session); void syncAvailability(u.id).catch(() => null); }, 0);
 
       if (event === 'INITIAL_SESSION') {
         if (u) {

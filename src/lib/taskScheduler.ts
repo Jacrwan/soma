@@ -89,6 +89,43 @@ export function resolvePrefs(settings: { studyWindow: Window; chunks?: { min: nu
   };
 }
 
+/**
+ * Study availability: the settings that decide when study can go (Settings →
+ * Scheduling). One shape for every planner: the app's scheduler, the
+ * extension's, and the workload forecast. For a signed-in student the synced
+ * settings row is the source (availability.ts keeps this device's copy in step).
+ */
+export type Availability = { studyWindow: Window; chunks?: { min: number }; schedule?: SchedulePrefs; invadePersonalTime?: boolean };
+/** Soma's study hours when the student never set any (storage.ts DEFAULT_SETTINGS). */
+export const DEFAULT_STUDY_WINDOW: Window = { start: '08:00', end: '23:00' };
+const isWindow = (w: unknown): w is Window => !!w && typeof (w as Window).start === 'string' && typeof (w as Window).end === 'string';
+/**
+ * The availability in a stored settings object (the synced row's `data`, or
+ * this device's copy), or null when study hours were never set there. Older
+ * accounts' per-day personal hours become the window, as storage.ts reads them.
+ */
+export function availabilityFrom(raw: unknown): Availability | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  let studyWindow: Window | null = isWindow(r.studyWindow) ? { start: r.studyWindow.start, end: r.studyWindow.end, ...(r.studyWindow.off ? { off: true } : {}) } : null;
+  if (!studyWindow && r.personalHoursEnabled !== false) {
+    const week = (r.personalHours ?? r.availability) as Record<string, { start?: string; end?: string }> | undefined;
+    const days = Object.values(week ?? {}).filter(d => d?.start && d?.end);
+    if (days.length) studyWindow = { start: days.map(d => d.start!).sort()[0], end: days.map(d => d.end!).sort().reverse()[0] };
+  }
+  if (!studyWindow) return null;
+  const chunks = r.chunks && typeof (r.chunks as { min?: unknown }).min === 'number' ? { min: (r.chunks as { min: number }).min } : undefined;
+  const schedule = r.schedule && typeof r.schedule === 'object' ? r.schedule as SchedulePrefs : undefined;
+  return { studyWindow, ...(chunks ? { chunks } : {}), ...(schedule ? { schedule } : {}), ...(typeof r.invadePersonalTime === 'boolean' ? { invadePersonalTime: r.invadePersonalTime } : {}) };
+}
+/** Same study rules? (What's compared to tell a real change from a re-read.) */
+export const sameAvailability = (a: Availability | null, b: Availability | null) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
+function canonical(a: Availability | null): unknown {
+  if (!a) return null;
+  const sort = (v: unknown): unknown => Array.isArray(v) ? v.map(sort) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v as object).sort().filter(k => (v as Record<string, unknown>)[k] !== undefined).map(k => [k, sort((v as Record<string, unknown>)[k])])) : v;
+  return sort(a);
+}
+
 export type SchedSitting = {
   id: string; start: number; end: number;
   /** The step it's for, on a task with steps. */
@@ -241,6 +278,105 @@ type State = {
   placedN: number;
 };
 
+/**
+ * Open time as the scheduler sees it: study hours from `now` to the horizon,
+ * less every busy block and the break kept after each study block. `used`:
+ * study minutes already on each day (for the daily limit). `now` is rounded
+ * up to 5 minutes by the caller.
+ */
+function openTimeOf(busy: BusyBlock[], prefs: ResolvedPrefs, now: number, days: number, weekday0: number): { free: Seg[]; used: Map<number, number> } {
+  let hours: Seg[] = [];
+  for (let d = Math.max(0, dayOf(now) - 1); d < days; d++) {
+    const w = prefs.windowFor(((weekday0 + d) % 7 + 7) % 7);
+    if (w) hours = union(hours, d * DAY + w[0], d * DAY + w[1]);
+  }
+  hours = subtract(subtract(hours, -Infinity, now), days * DAY, Infinity);
+  let free = hours;
+  const used = new Map<number, number>();
+  for (const b of busy) {
+    free = subtract(free, b.start, ceil5(b.end + (b.study ? prefs.brk : 0)));
+    if (b.study) used.set(dayOf(b.start), (used.get(dayOf(b.start)) ?? 0) + b.end - b.start);
+  }
+  free = free.map(([a, z]) => [ceil5(a), z] as Seg).filter(([a, z]) => z > a);
+  return { free, used };
+}
+
+/**
+ * The first open time of `len` minutes from `now`, as the scheduler sees open
+ * time (study hours less busy blocks and their breaks), or null. The forecast
+ * places a carried block here, where the runner's first-open rule would.
+ */
+export function firstOpenSlot(busy: BusyBlock[], prefs: ResolvedPrefs, now: number, days: number, weekday0: number, len: number): number | null {
+  for (const [a, z] of openTimeOf(busy, prefs, ceil5(now), days, weekday0).free) if (z - a >= len) return a;
+  return null;
+}
+
+export type DayCapacity = {
+  day: number;
+  /** Study hours left in the day (from now, within the range asked). */
+  windowMinutes: number;
+  /** Of those, taken by calendar events and other blocks (each minute once, however many overlap). */
+  committedMinutes: number;
+  /** Breaks: after each study block already there, and between sittings that would fill the rest. */
+  breakMinutes: number;
+  /** The most study the scheduler could still place: sittings up to the longest allowed, each followed by a break, within the daily limit. */
+  productiveMinutes: number;
+  /** Gaps too short for a sitting, or past the daily limit. */
+  unusableMinutes: number;
+};
+
+/**
+ * Capacity by day, with the scheduler's own rules (openTimeOf): study hours,
+ * less what's already there, less the break kept after each study block;
+ * the open stretches then hold sittings of at most `longest` minutes with a
+ * break after each, no shorter than `shortest`, up to the daily limit. Each
+ * minute of the window is counted once: committed, break, productive or
+ * unusable. Days run from `from` to `to` (absolute minutes).
+ */
+export function capacityOf(input: { busy: BusyBlock[]; prefs: ResolvedPrefs; now: number; days: number; weekday0: number; from: number; to: number }): DayCapacity[] {
+  const { prefs, from, to } = input;
+  const start = Math.max(input.now, from);
+  const { free, used } = openTimeOf(input.busy, prefs, ceil5(start), input.days, input.weekday0);
+  const clip = (segs: Seg[], a: number, z: number) => segs.map(([x, y]) => [Math.max(x, a), Math.min(y, z)] as Seg).filter(([x, y]) => y > x);
+  const len = (segs: Seg[]) => segs.reduce((n, [x, y]) => n + y - x, 0);
+  // Busy time inside study hours, merged, so overlapping events count once.
+  let busyU: Seg[] = [];
+  for (const b of input.busy) busyU = union(busyU, b.start, b.end);
+  const out: DayCapacity[] = [];
+  for (let d = dayOf(Math.max(from, 0)); d * DAY < to; d++) {
+    const a = Math.max(d * DAY, start), z = Math.min((d + 1) * DAY, to);
+    if (z <= a) { out.push({ day: d, windowMinutes: 0, committedMinutes: 0, breakMinutes: 0, productiveMinutes: 0, unusableMinutes: 0 }); continue; }
+    // Study hours that day (last night's may run past midnight).
+    let winU: Seg[] = [];
+    for (let k = d - 1; k <= d; k++) { const w = prefs.windowFor(((input.weekday0 + k) % 7 + 7) % 7); if (w) winU = union(winU, k * DAY + w[0], k * DAY + w[1]); }
+    const window = clip(winU, a, z);
+    const windowMinutes = len(window);
+    let committed = 0;
+    for (const [x, y] of window) committed += len(clip(busyU, x, y));
+    const open = clip(free, a, z);
+    let productive = 0, breaks = 0;
+    for (const [x, y] of open) {
+      const L = y - x;
+      if (L < prefs.shortest) continue;
+      // Whole sittings, each with the break after it, then one shorter sitting if what's left is long enough.
+      const k = Math.floor((L + prefs.brk) / (prefs.longest + prefs.brk));
+      const rest = Math.max(0, L - k * (prefs.longest + prefs.brk));
+      const extra = rest >= prefs.shortest ? Math.min(rest, prefs.longest) : 0;
+      const sat = k * prefs.longest + extra;
+      productive += sat;
+      // The break after each sitting (the last one's only as far as the stretch goes).
+      breaks += Math.min(L - sat, (k + (extra ? 1 : 0)) * prefs.brk);
+    }
+    // Past the daily limit, open time can't take study: it's unusable, not productive.
+    if (prefs.maxPerDay) productive = Math.min(productive, Math.max(0, prefs.maxPerDay - (used.get(d) ?? 0)));
+    // Window time neither busy nor open: the break after each study block (and the scheduler's 5-minute rounding).
+    const afterBlocks = Math.max(0, windowMinutes - committed - len(open));
+    breaks += afterBlocks;
+    out.push({ day: d, windowMinutes, committedMinutes: committed, breakMinutes: breaks, productiveMinutes: productive, unusableMinutes: Math.max(0, windowMinutes - committed - breaks - productive) });
+  }
+  return out;
+}
+
 export function schedule(input: ScheduleInput): ScheduleResult {
   const { prefs, now: rawNow, days, weekday0 } = input;
   const now = ceil5(rawNow);
@@ -251,20 +387,10 @@ export function schedule(input: ScheduleInput): ScheduleResult {
   const finishBy: Record<string, number> = {};
 
   // Open time: study hours from now to the horizon, less every other block.
-  let free: Seg[] = [];
-  for (let d = Math.max(0, dayOf(now) - 1); d < days; d++) {
-    const w = prefs.windowFor(((weekday0 + d) % 7 + 7) % 7);
-    if (w) free = union(free, d * DAY + w[0], d * DAY + w[1]);
-  }
-  free = subtract(free, -Infinity, now);
-  free = subtract(free, days * DAY, Infinity);
-  const used = new Map<number, number>();
+  const open0 = openTimeOf(input.busy, prefs, now, days, weekday0);
+  let free: Seg[] = open0.free;
+  const used = open0.used;
   const use = (start: number, len: number) => used.set(dayOf(start), (used.get(dayOf(start)) ?? 0) + len);
-  for (const b of input.busy) {
-    free = subtract(free, b.start, ceil5(b.end + (b.study ? brk : 0)));
-    if (b.study) use(b.start, b.end - b.start);
-  }
-  free = free.map(([a, z]) => [ceil5(a), z] as Seg).filter(([a, z]) => z > a);
   const reserve = (a: number, z: number) => { free = subtract(free, a, z + brk); };
   const release = (a: number, z: number) => { free = union(free, Math.max(a, now), z); };
   const isFree = (a: number, z: number) => free.some(([x, y]) => x <= a && y >= z);

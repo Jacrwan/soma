@@ -1,5 +1,4 @@
 import { supabase } from './supabase';
-import { storage } from './storage';
 import { readPlan, dateAt, type Snapshot } from '../components/DashboardV2/liveData';
 import { canvasSnapshots } from './canvasDeepSync';
 import { getProposals } from './proposalStore';
@@ -9,6 +8,8 @@ import { rangeOf } from './clockRange';
 import { effectiveRank } from './taskScheduler';
 import { acceptAhead, runScheduler, TASKS_CHANGED } from './taskSchedule';
 import { access } from './entitlements';
+import { availabilityFor, saveAvailability, AVAILABILITY_CHANGED } from './availability';
+import { heldOn, pinnedKeys } from './pinnedBlocks';
 import { forecastFrom, MAX_SIM_DAYS, type ForecastSource, type ForecastRecommendation, type WorkloadForecast } from './forecast';
 import type { Todo } from '../types';
 
@@ -36,45 +37,53 @@ export function invalidateForecast() {
   window.dispatchEvent(new Event(FORECAST_CHANGED));
 }
 if (typeof window !== 'undefined') {
-  for (const e of [TASKS_CHANGED, 'soma_todos_changed']) window.addEventListener(e, () => invalidateForecast());
+  for (const e of [TASKS_CHANGED, 'soma_todos_changed', AVAILABILITY_CHANGED]) window.addEventListener(e, () => invalidateForecast());
   // Signing out leaves nothing of that account's forecast behind (the cache is per account anyway).
-  supabase.auth.onAuthStateChange(event => { if (event === 'SIGNED_OUT') invalidateForecast(); });
+  supabase.auth.onAuthStateChange(event => { if (event === 'SIGNED_OUT') { lastCalendar = null; invalidateForecast(); } });
 }
 
 const timezone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
 type Hours = ForecastSource['settings'];
-/** This device's copy of the study hours, if the student ever set them (else Soma's default is assumed, and said so). */
-function localHours(): Hours {
-  try {
-    const raw = JSON.parse(localStorage.getItem('soma_settings') ?? 'null');
-    if (!raw || !(raw.studyWindow || raw.studyStart)) return null;
-    const s = storage.getSomaSettings();
-    return { studyWindow: s.studyWindow, chunks: s.chunks, schedule: s.schedule };
-  } catch { return null; }
-}
+type HoursSource = NonNullable<ForecastSource['availabilitySource']>;
+
 /**
- * The synced settings row, as the extension reads it, so the app and the
- * Canvas card plan with the same hours. This device's copy if it can't be read.
+ * The last calendar read that worked, per account, for a few hours: when a
+ * read fails, those events still hold their time ('stale') rather than the
+ * week reading as free. In memory only; gone on reload or sign-out.
  */
-async function syncedHours(userId: string): Promise<Hours> {
-  const { data, error } = await supabase.from('settings').select('data').eq('user_id', userId).maybeSingle();
-  const d = (data?.data ?? null) as { studyWindow?: { start?: unknown }; chunks?: { min: number }; schedule?: unknown } | null;
-  if (error) return localHours();
-  return d && d.studyWindow && typeof d.studyWindow.start === 'string' ? { studyWindow: d.studyWindow as never, chunks: d.chunks, schedule: d.schedule as never } : null;
+const STALE_CALENDAR_MS = 6 * 60 * 60 * 1000;
+let lastCalendar: { userId: string; at: number; busy: ForecastSource['busy'] } | null = null;
+/** A sitting held by this browser's day/time holds (the runner's `heldOn`). */
+function heldAt(pins: Set<string>, s: Snapshot['sessions'][number]): boolean {
+  if (!s.startTime) return false;
+  const d = new Date(s.startTime);
+  return heldOn(pins, s.todoId, s.date, `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`);
 }
 
 /** The plan and everything around it, as the forecast's input. */
-export function sourceFrom(snapshot: Snapshot, userId: string, now = new Date(), window?: ForecastSource['window'], hours: Hours = localHours()): ForecastSource {
+export function sourceFrom(snapshot: Snapshot, userId: string, now = new Date(), window?: ForecastSource['window'], hours: Hours = null, hoursSource: HoursSource = hours ? 'synced' : 'default'): ForecastSource {
   const origin = dateAt(now, 0);
   const iso = (day: number, minute: number) => new Date(+dateAt(origin, day) + minute * 60000).toISOString();
   // Other blocks hold their time: calendar events, older Day View plans, Soma's suggestions waiting for a yes.
   // A task's sittings come separately (sessions), so its own blocks aren't in the way of it.
-  const busy = [
-    ...snapshot.blocks.filter(b => b.time && !b.sessionId),
-    ...getProposals(userId).filter(p => p.time),
-  ].map(b => { const [a, z] = rangeOf(b.time); return { start: iso(b.day, a), end: iso(b.day, z), study: !b.external && !String(b.id).startsWith('google:'), label: b.title }; });
+  const toBusy = (b: { day: number; time: string; title: string; external?: boolean; id: string | number }) => { const [a, z] = rangeOf(b.time); return { start: iso(b.day, a), end: iso(b.day, z), study: !b.external && !String(b.id).startsWith('google:'), label: b.title }; };
+  const isEvent = (b: Snapshot['blocks'][number]) => !!b.external || String(b.id).startsWith('google:');
+  const own = [...snapshot.blocks.filter(b => b.time && !b.sessionId && !isEvent(b)), ...getProposals(userId).filter(p => p.time)].map(toBusy);
+  const events = snapshot.blocks.filter(b => b.time && isEvent(b)).map(toBusy);
+  // The calendar's state (forecast.ts CalendarState).
+  let calendar: ForecastSource['calendar'], calendarReadAt: string | undefined, busy: ForecastSource['busy'] = [...own, ...events];
+  if (snapshot.calendarError) {
+    const last = lastCalendar && lastCalendar.userId === userId && +now - lastCalendar.at < STALE_CALENDAR_MS ? lastCalendar : null;
+    calendar = last ? 'stale' : 'failed';
+    if (last) { busy = [...own, ...last.busy]; calendarReadAt = new Date(last.at).toISOString(); }
+  } else if (snapshot.calendarConnected === 0) calendar = 'none';
+  else {
+    calendar = events.length ? 'ok' : 'empty';
+    lastCalendar = { userId, at: +now, busy: events };
+  }
   const live = readMirror();
+  const pins = pinnedKeys(userId);
   const rank = (t: Todo) => effectiveRank({ ...t, dueDate: deadlineOf(t) ?? undefined });
   return {
     now: now.toISOString(), timezone: timezone(), ...(window ? { window } : {}),
@@ -85,13 +94,16 @@ export function sourceFrom(snapshot: Snapshot, userId: string, now = new Date(),
       autoSchedule: t.autoSchedule ?? null, workFrom: t.workFrom ?? null, workUntil: t.workUntil ?? null, sittingCount: t.sittingCount ?? null,
       steps: t.steps?.map(s => ({ id: s.id, minutes: s.minutes, done: !!s.done })) ?? null,
     })),
-    sessions: snapshot.sessions.map(s => ({ id: s.id, todoId: s.todoId, start: s.startTime ?? null, end: s.endTime ?? null, done: !!s.doneAt, pinned: !!s.pinned, stepId: s.stepId ?? null })),
+    // Pinned: on the row, or held by this browser's day/time holds (pinnedBlocks.ts), as the runner reads it.
+    sessions: snapshot.sessions.map(s => ({ id: s.id, todoId: s.todoId, start: s.startTime ?? null, end: s.endTime ?? null, done: !!s.doneAt, pinned: !!s.pinned || heldAt(pins, s), stepId: s.stepId ?? null })),
     history: snapshot.history,
     subjects: snapshot.subjects.map(s => ({ id: s.id, name: s.name, canvasCourseId: s.canvasCourseId ?? null, archived: !!s.archived })),
     canvas: canvasSnapshots(),
     settings: hours,
+    availabilitySource: hoursSource,
     busy,
-    calendar: snapshot.calendarError ? 'failed' : 'ok',
+    calendar,
+    ...(calendarReadAt ? { calendarReadAt } : {}),
     live: live && (!live.userId || live.userId === userId) ? { subjectId: live.subjectId, taskText: live.task, start: live.sessionStartTimeISO } : null,
     // readPlan reads every row (paged) or fails: nothing is cut off.
     complete: { todos: true, sessions: true, history: true },
@@ -99,8 +111,9 @@ export function sourceFrom(snapshot: Snapshot, userId: string, now = new Date(),
 }
 
 async function compute(userId: string, now = new Date(), window?: ForecastSource['window']): Promise<WorkloadForecast> {
-  const [snapshot, hours] = await Promise.all([readPlan(userId, dateAt(now, 0), 0, MAX_SIM_DAYS + 1), syncedHours(userId).catch(localHours)]);
-  return forecastFrom(sourceFrom(snapshot, userId, now, window, hours));
+  // The account's study hours (availability.ts), read without writing: viewing changes nothing.
+  const [snapshot, hours] = await Promise.all([readPlan(userId, dateAt(now, 0), 0, MAX_SIM_DAYS + 1), availabilityFor(userId, { write: false })]);
+  return forecastFrom(sourceFrom(snapshot, userId, now, window, hours.availability, hours.source));
 }
 
 /**
@@ -156,12 +169,14 @@ export async function applyRecommendation(userId: string, seen: WorkloadForecast
     else if (still.kind === 'start-today' && still.todoId && still.slot) {
       await acceptAhead(userId, { todoId: still.todoId, title: still.taskTitle ?? '', start: new Date(still.slot.start), end: new Date(still.slot.end), opened: 0 });
     } else if (still.kind === 'more-hours' && still.hours && still.weekday !== undefined) {
-      // From the synced row (not this device's copy), so nothing else in the schedule is overwritten.
-      const remote = await storage.getSettings();
-      const day = String(still.weekday), days = { ...(remote.schedule?.days ?? {}) } as Record<string, Record<string, unknown>>;
-      const schedule = { ...(remote.schedule ?? {}), days: { ...days, [day]: { ...(days[day] ?? {}), start: still.hours.start, end: still.hours.end } } } as typeof remote.schedule;
-      await storage.saveSettings({ schedule });
-      storage.setSomaSettings({ ...storage.getSomaSettings(), schedule });
+      // Through the one path that writes study hours (availability.ts), from the account's current hours.
+      const cur = await availabilityFor(userId);
+      if (!cur.availability || cur.offline || cur.pending || cur.conflict) return { ok: false, reason: 'unavailable', message: 'Your study hours couldn’t be synced just now. Try again in a moment.' };
+      const a = cur.availability;
+      const day = String(still.weekday), days = { ...(a.schedule?.days ?? {}) } as Record<string, Record<string, unknown>>;
+      const schedule = { ...(a.schedule ?? {}), days: { ...days, [day]: { ...(days[day] ?? {}), start: still.hours.start, end: still.hours.end } } } as NonNullable<typeof a.schedule>;
+      const saved = await saveAvailability(userId, { ...a, schedule });
+      if (!saved.synced) return { ok: false, reason: 'error', message: 'Saved on this device; Soma will sync it to your account when it can.' };
     } else return { ok: false, reason: 'unavailable', message: 'Soma can’t make this change here.' };
     // The plan follows the change through the usual scheduler run.
     await runScheduler(userId).catch(() => undefined);

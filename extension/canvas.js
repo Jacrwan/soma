@@ -102,6 +102,8 @@
               missing: s.missing === true,
               late: s.late === true,
               excused: s.excused === true,
+              // Late work is accepted until then; past it, overdue work is closed (the forecast's overdue rule).
+              lockAt: a.lock_at || null,
             });
           }
         } catch (err) {

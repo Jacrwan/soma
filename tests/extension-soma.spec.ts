@@ -90,6 +90,8 @@ async function worker(page: Page, db: Db, opts: { planner?: boolean; calendar?: 
     db.calls.push(`${req.method()} ${url.pathname}${url.search}`);
     if (url.pathname === '/auth/v1/verify') {
       const body = req.postDataJSON() as Row;
+      // A second account, for account isolation.
+      if (body.token_hash === 'good_code_u2_4567') return route.fulfill({ json: { access_token: 'a1', refresh_token: 'r1', expires_in: 3600, user: { id: 'u2', email: 'friend@example.com' } }, headers });
       if (body.token_hash !== 'good_code_123456') return route.fulfill({ status: 403, json: { msg: 'expired' }, headers });
       return route.fulfill({ json: { access_token: 'a1', refresh_token: 'r1', expires_in: 3600, user: { id: 'u1', email: 'student@example.com' } }, headers });
     }
@@ -1189,7 +1191,7 @@ test.describe('forecast service', () => {
     await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
     const r = await api(page, { type: 'soma_forecast' }, CANVAS) as { ok: boolean; forecast: Row };
     expect(r.ok).toBe(true);
-    expect(r.forecast).toMatchObject({ status: 'deadline-risk', data: { complete: true, calendar: 'ok', availability: 'set', canvas: 'none' } });
+    expect(r.forecast).toMatchObject({ status: 'deadline-risk', data: { complete: true, calendar: 'empty', availability: 'set', canvas: 'none' } });
     expect((r.forecast.risks as Row[])[0]).toMatchObject({ title: 'Project', course: 'CS 61A', level: 'at-risk' });
     const text = JSON.stringify(r.forecast);
     for (const secret of ['"p1"', 'u1', 'a1', 'r1', 'fingerprint', 'todoId', 'anon-key']) expect(text).not.toContain(secret);
@@ -1275,11 +1277,45 @@ test.describe('forecast service', () => {
     await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
     expect(await weekly(page, SUN('19:00'))).toMatchObject({ sent: false, status: 'deadline-risk' });
     const store = (s: Row) => page.evaluate(x => Object.assign((window as unknown as { __store: Row }).__store, x), s);
-    await store({ weeklyNotice: {}, settings: { weekly: false } });
+    await store({ weeklyNotices: {}, settings: { weekly: false } });
     expect(await weekly(page, SUN('20:00'))).toBeNull();
     await store({ settings: { reminders: false } });
     expect(await weekly(page, SUN('20:00'))).toBeNull();
     expect(await notes(page)).toEqual([]);
+  });
+
+  test('weekly (Stage 3.1): one notice per account and week, kept across sign-out and sign-in; another account gets its own; a new week another; the record holds nothing about the work', async ({ page }) => {
+    const db = forecastDb();
+    db.todos = [bigProject('2026-12-07'), { ...bigProject('2026-12-07'), id: 'p2', user_id: 'u2' }];
+    db.subjects.push({ id: 'cs', user_id: 'u2', name: 'CS 61A', color: '#000', canvas_course_id: 61, archived: false });
+    db.settings!.push({ user_id: 'u2', data: db.settings![0].data });
+    await forecastWorker(page, db);
+    await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
+    expect(await weekly(page, SUN('19:00'))).toMatchObject({ sent: true });
+    // Signed out and back in the same evening: no second notice (until 2026-12-06 a new sign-in sent it again).
+    await api(page, { type: 'soma_disconnect' });
+    await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
+    expect(await weekly(page, SUN('20:30'))).toBeNull();
+    expect(await notes(page)).toHaveLength(1);
+    // Another account on this browser: its own week, its own notice.
+    await api(page, { type: 'soma_disconnect' });
+    await connect(page, { tokenHash: 'good_code_u2_4567', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
+    expect(await weekly(page, SUN('20:45'))).toMatchObject({ sent: true });
+    expect(await notes(page)).toHaveLength(2);
+    // What's kept: a hashed key per account + week + type, when, and whether one went out. No ids, titles or minutes.
+    const kept = await page.evaluate(() => (window as unknown as { __store: Row }).__store.weeklyNotices) as Record<string, Row>;
+    expect(Object.keys(kept)).toHaveLength(2);
+    for (const [k, v] of Object.entries(kept)) {
+      expect(k).toMatch(/^workload-weekly:[0-9a-f]{8}$/);
+      expect(Object.keys(v).sort()).toEqual(['at', 'sent']);
+    }
+    expect(JSON.stringify(kept)).not.toMatch(/u1|u2|Project|2026-12-07/);
+    // The next Sunday is a new week: the first account is told again.
+    await api(page, { type: 'soma_disconnect' });
+    await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
+    db.todos = [bigProject('2026-12-14')];
+    expect(await weekly(page, new Date('2026-12-13T19:00:00-08:00'))).toMatchObject({ sent: true });
+    expect(await notes(page)).toHaveLength(3);
   });
 
   test('weekly: a fine week sends nothing', async ({ page }) => {

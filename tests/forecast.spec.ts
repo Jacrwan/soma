@@ -131,21 +131,29 @@ test('acquisition: a Canvas assignment and its Soma task count once; same title 
   expect(taskOf(g, 'hw2').dueAt).toBe(pst('2026-12-09', '23:59'));   // Canvas's deadline, since the task has none
 });
 
-test('acquisition: handed in, graded, excused, done in Soma or closed work isn’t counted; overdue but open is', () => {
+test('acquisition: handed in, graded, excused, done in Soma or closed work isn’t counted; overdue but open is, however old (Stage 3.1)', () => {
   const canvas = [site([
     asg(1, 'Submitted', pst('2026-12-09', '23:59'), { submittedAt: '2026-12-06T10:00:00Z', workflowState: 'submitted' }),
     asg(2, 'Graded', pst('2026-12-09', '23:59'), { workflowState: 'graded' }),
     asg(3, 'Excused', pst('2026-12-09', '23:59'), { excused: true }),
-    asg(4, 'Late but open', pst('2026-12-05', '23:59'), { missing: true }),
+    asg(4, 'Late but open', pst('2026-12-05', '23:59'), { missing: true, lockAt: null }),
     asg(5, 'Long gone', pst('2026-11-01', '23:59'), { missing: true }),
     asg(6, 'On paper, past due', pst('2026-12-05', '23:59'), { submissionTypes: ['on_paper'] }),
     asg(7, 'Done in Soma', pst('2026-12-09', '23:59')),
+    asg(8, 'Closed', pst('2026-11-20', '23:59'), { missing: true, lockAt: pst('2026-11-27', '23:59') }),
+    asg(9, 'Handed in late', pst('2026-12-01', '23:59'), { submittedAt: '2026-12-03T10:00:00Z', workflowState: 'submitted' }),
+    asg(10, 'Excused, past', pst('2026-12-01', '23:59'), { excused: true }),
   ])];
   const f = forecastFrom(source({ canvas, todos: [todo('Done in Soma', pst('2026-12-09', '23:59'), { id: 'd', status: 'done', assignmentId: 7, canvasHost: HOST })] }));
-  expect(f.tasks.map(t => t.title)).toEqual(['Late but open']);
-  expect(f.tasks[0].overdue).toBe(true);
-  expect(f.tasks[0].level).toBe('overdue');
-  expect(f.dataStatus.oldOverdue).toBe(1);
+  // Overdue work isn't dropped for being old (no 7-day cut-off); closed work is.
+  expect(f.tasks.map(t => t.title).sort()).toEqual(['Late but open', 'Long gone']);
+  for (const t of f.tasks) { expect(t.overdue).toBe(true); expect(t.level).toBe('overdue'); expect(t.outside).toBe(true); expect(t.managed).toBe(false); }
+  // Soma doesn't plan past-due imported work (the runner never adopts it): shown apart, not in the week's totals.
+  expect(f.planningMinutes).toBe(0);
+  expect(f.taskRisks.map(t => t.title).sort()).toEqual(['Late but open', 'Long gone']);
+  // "Long gone" came from a sync without lock dates: it may be closed.
+  expect(f.dataStatus.overdue).toMatchObject({ actionable: 2, ambiguous: 1, closed: 1, submitted: 1, excused: 1 });
+  expect(f.dataStatus.overdue.upperMinutes).toBeGreaterThan(0);
 });
 
 test('acquisition: undated work gets no deadline; it is listed apart, with its range', () => {

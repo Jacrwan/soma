@@ -26,6 +26,8 @@ import { comesBefore, UNDATED } from './workOrder';
 import { activeWindow, windowOf } from './clockRange';
 import { loadKept } from './dayVersions';
 import { GRACE_MIN } from './dayReclaim';
+import { syncAvailability } from './availability';
+import { adoptable, loggedFor, openSteps, prepSittings, schedTaskFor } from './planPrep';
 
 /**
  * Runs the task scheduler (lib/taskScheduler.ts) on the student's real plan
@@ -41,7 +43,6 @@ const DAY_MS = 86_400_000;
 /** How far ahead sittings are placed. */
 const MAX_DAYS = 60;
 /** Canvas assignments due within this many days get a task without asking (when the setting is on). */
-const ADOPT_DAYS = 21;
 
 export type TaskSitting = { id: string; date: string; start: Date; end: Date; done: boolean; pinned: boolean; started: boolean; stepId?: string };
 export type TaskInfo = {
@@ -76,10 +77,8 @@ export type RescheduleResult = {
 /** `sessionId` missing: a new sitting for a task that doesn't fit. */
 export type AheadOffer = { todoId: string; title: string; sessionId?: string; from?: Date; start: Date; end: Date; opened: number };
 
-const minutesOf = (seconds: number) => Math.round(seconds / 60);
-/** Focus logged on a task: its title in its course, the way Insights files it. */
-export const loggedOn = (todo: Todo, history: History[]) =>
-  minutesOf(history.filter(h => h.subject_id === todo.subjectId && h.task_text === todo.text).reduce((n, h) => n + Math.max(0, h.duration_seconds || 0), 0));
+/** Focus logged on a task: its own sessions by id, older ones by title in its course (planPrep.ts). */
+export const loggedOn = (todo: Todo, history: History[]) => loggedFor(todo, history);
 
 /**
  * With no length set, time already planned on it counts: blocks the student
@@ -112,20 +111,10 @@ function liveFocus(userId: string): { subjectId: string; task: string; start: nu
 }
 
 function sittingsOf(todo: Todo, sessions: TodoSession[], history: History[], pins: Set<string>, live: ReturnType<typeof liveFocus> = null): TaskSitting[] {
-  const mine = history.filter(h => h.subject_id === todo.subjectId && h.task_text === todo.text && h.start_time && h.end_time);
-  const focusing = !!live && live.subjectId === todo.subjectId && live.task === todo.text;
-  return sessions.filter(s => s.todoId === todo.id && s.startTime && s.endTime).map(s => {
-    const start = new Date(s.startTime!), end = new Date(s.endTime!);
-    const hhmm = `${String(start.getHours()).padStart(2, '0')}:${String(start.getMinutes()).padStart(2, '0')}`;
-    return {
-      id: s.id, date: s.date, start, end, done: !!s.doneAt, ...(s.stepId ? { stepId: s.stepId } : {}),
-      // Kept to a day the student named (dayKey) holds too: the scheduler moves work across days.
-      pinned: !!s.pinned || heldOn(pins, todo.id, s.date, hhmm),
-      // Focus ran during it.
-      started: mine.some(h => +new Date(utcIso(h.start_time!)) < +end && +new Date(utcIso(h.end_time!)) > +start)
-        || (focusing && live!.start < +end && Date.now() > +start),
-    };
-  }).sort((a, b) => +a.start - +b.start);
+  const hm = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  // Shared with the forecast (planPrep.ts). Kept to a day the student named (dayKey) holds too.
+  return prepSittings(todo, sessions, history, { at: ms => ms, now: Date.now(), live, held: s => heldOn(pins, todo.id, s.date, hm(new Date(s.startTime!))) })
+    .map(s => ({ id: s.id, date: s.row.date, start: new Date(s.startMs), end: new Date(s.endMs), done: s.done, pinned: s.pinned, started: s.started, ...(s.stepId ? { stepId: s.stepId } : {}) }));
 }
 
 /** Scheduler ids for blocks moved off a calendar event: `block:<session id>`. */
@@ -201,8 +190,7 @@ function calendarClashes(userId: string, snapshot: Snapshot, managed: Set<string
 /** Priority uses the student's own deadline when there is one. */
 const rankOf = (t: Todo) => effectiveRank({ ...t, dueDate: deadlineOf(t) ?? undefined });
 /** Steps not checked off, and not done through their sitting. */
-export const openSteps = (t: Todo, sittings: { stepId?: string; done: boolean }[]) =>
-  (t.steps ?? []).filter(x => !x.done && !sittings.some(s => s.stepId === x.id && s.done));
+export { openSteps };
 
 /** Every open task with a due date, with its sittings and what's left, in priority order. */
 export function tasksFrom(snapshot: Pick<Snapshot, 'todos' | 'sessions' | 'subjects' | 'history'>, userId: string, now = new Date()): TaskInfo[] {
@@ -235,12 +223,10 @@ async function adoptCanvas(userId: string, todos: Todo[]): Promise<number> {
   const now = Date.now();
   let added = 0;
   for (const a of storage.getCachedAssignments()) {
-    if (!a.dueAt || a.submittedAt || (marked[a.id] ?? a.status) === 'done' || linked.has(a.id)) continue;
-    const due = new Date(a.dueAt).getTime();
-    if (due < now || due > now + ADOPT_DAYS * DAY_MS) continue;
     const subject = subjectForCourse(subjects, a.courseId, a.courseName);
-    if (!subject || subject.archived) continue;
-    await storage.saveTodo({ id: crypto.randomUUID(), text: a.name, status: 'nothing', subjectId: subject.id, assignmentId: a.id, dueDate: a.dueAt, kind: asTodoKind(kindOf(a.name)) ?? 'homework', date: localDate(new Date()) });
+    // The same rule the forecast uses to represent it before it's adopted (planPrep.ts).
+    if (adoptable({ dueAt: a.dueAt, submitted: !!a.submittedAt, done: (marked[a.id] ?? a.status) === 'done', linked: linked.has(a.id), hasSubject: !!subject && !subject.archived }, true, now) !== 'now' || !subject) continue;
+    await storage.saveTodo({ id: crypto.randomUUID(), text: a.name, status: 'nothing', subjectId: subject.id, assignmentId: a.id, dueDate: a.dueAt!, kind: asTodoKind(kindOf(a.name)) ?? 'homework', date: localDate(new Date()) });
     added++;
   }
   void userId;
@@ -609,6 +595,9 @@ async function carryOver(userId: string, snapshot: Snapshot, origin: Date, now: 
  */
 export async function runScheduler(userId: string): Promise<RescheduleResult> {
   const empty: RescheduleResult = { moved: [], created: 0, removed: 0, atRisk: {}, finishBy: {} };
+  // The account's study hours first (availability.ts): the same ones the
+  // extension and the forecast plan with. Can't reach it: this device's copy.
+  await syncAvailability(userId).catch(() => null);
   const settings = storage.getSomaSettings();
   const prefs = resolvePrefs(settings);
   const auto = settings.schedule?.autoImported ?? true;
@@ -651,27 +640,17 @@ export async function runScheduler(userId: string): Promise<RescheduleResult> {
   const live = liveFocus(userId);
   const info = new Map(managed.map(t => [t.id, { todo: t, sittings: sittingsOf(t, snapshot.sessions, snapshot.history, pins, live) }]));
   const dayStart = (date: string) => abs(new Date(`${date}T00:00:00`));
+  // The scheduler's task, built the way the forecast builds it (planPrep.ts).
   const tasks: SchedTask[] = managed.map(t => {
-    const all = info.get(t.id)!.sittings, mine = snapshot.sessions.filter(s => s.todoId === t.id);
-    // A block something carries on from is over: the one after it stands for the work.
-    const sittings = all.filter(x => { const s = mine.find(y => y.id === x.id); return !s || !carriedTo(s, mine); });
-    const isCarry = (id: string) => { const s = mine.find(y => y.id === id); return !!s && chainOf(s, mine)[0] !== s; };
-    const ahead = sittings.filter(x => !x.done && isCarry(x.id));
-    const steps = t.steps?.length ? openSteps(t, all).map(x => { const c = ahead.find(y => y.stepId === x.id); return { id: x.id, minutes: c ? Math.round((+c.end - +c.start) / 60000) : x.minutes }; }) : undefined;
+    const all = info.get(t.id)!.sittings;
     const logged = loggedOn(t, snapshot.history), total = totalFor(t, snapshot, plannedOn(all, logged)).minutes;
-    return {
-      id: t.id, label: t.text,
-      rank: rankOf(t),
-      total: steps ? steps.reduce((n, x) => n + x.minutes, 0) : Math.max(total, ahead.length ? logged + ahead.reduce((n, x) => n + Math.round((+x.end - +x.start) / 60000), 0) : 0),
-      logged,
-      due: abs(dueMoment(deadlineOf(t)!)),
-      sittings: sittings.map(s => ({ id: s.id, start: abs(s.start), end: abs(s.end), done: s.done, pinned: s.pinned, started: s.started, ...(isCarry(s.id) ? { soon: true } : {}), ...(s.stepId ? { stepId: s.stepId } : {}) })),
-      ...(steps ? { steps } : {}),
-      ...(t.sittingCount && !steps ? { count: t.sittingCount } : {}),
-      ...(t.priority === 'high' ? { high: true } : {}),
+    const { carryFloor: _f, ...task } = schedTaskFor(t, {
+      sittings: all.map(s => ({ id: s.id, start: abs(s.start), end: abs(s.end), done: s.done, pinned: s.pinned, started: s.started, ...(s.stepId ? { stepId: s.stepId } : {}) })),
+      sessions: snapshot.sessions, logged, total, due: abs(dueMoment(deadlineOf(t)!)), rank: rankOf(t),
       ...(t.workFrom ? { from: dayStart(t.workFrom) } : {}),
       ...(t.workUntil ? { until: dayStart(t.workUntil) + 1440 } : {}),
-    };
+    });
+    return task;
   });
   // Everything else on the plan holds its time, and so do Soma's suggestions
   // still waiting: new blocks, moves (the time the student asked for), and

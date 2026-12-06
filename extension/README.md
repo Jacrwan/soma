@@ -107,9 +107,22 @@ Canvas tab ── canvas.js ──▶ chrome.storage.local ──▶ bridge.js �
   only, nothing in the message used). Viewing writes nothing. Popup switches
   "This week's workload on the Dashboard" and "Sunday workload heads-up": a
   Sunday-evening (from 6 PM local) notification about the coming Monday to
-  Sunday, sent once per week and sign-in, only when that week is over
-  capacity or has deadline risk and every source read in full; generic text,
-  opens Insights. Only while Chrome is running.
+  Sunday, sent once per account and week (Stage 3.1: the record survives
+  sign-out and sign-in; it's a hashed key per account + week + notice type
+  with only when it was checked and whether one went out; another browser
+  keeps its own), only when that week is over capacity or has deadline risk
+  and every source read in full; generic text, opens Insights. Only while
+  Chrome is running.
+- **Stage 3.1 (2026-12-06):** study hours come from the settings row only,
+  read with the app's `availabilityFrom` (scheduler bundle) in both
+  `schedule.js` and the forecast; a failed read fails the plan instead of
+  using Soma's default hours. The forecast prepares tasks the way the app's
+  scheduler run does (`src/lib/planPrep.ts`): carried blocks, which tasks
+  Soma plans, which Canvas assignments it would adopt. Calendar states:
+  events, connected and empty, not connected (said, not treated as free),
+  failed, stale (the last good read in this worker, up to 6 hours).
+  `canvas.js` now keeps Canvas's `lock_at` (`lockAt`), so overdue work past
+  its lock date counts as closed.
 - **Its own Soma sign-in** (`soma-api.js`, background only): Connect in
   Soma's Settings (or arriving with `?extension=connect`) asks
   `/api/extension-session` for a one-time magic-link code for the signed-in
@@ -162,7 +175,8 @@ reviewer and a checklist; screenshots are in `store/`.
 - The workload card's place (`anchor()` in `forecast-card.js`) is tested on
   the synthetic `tests/fixtures/canvas/dashboard.html`, not a live Canvas.
 - The weekly heads-up rides the 15-minute reminder alarm, so it needs Chrome
-  open on Sunday evening; signing in again resets its once-a-week record.
+  open on Sunday evening. Its once-a-week record is per browser: a second
+  device can send its own.
 
 ## Store build
 

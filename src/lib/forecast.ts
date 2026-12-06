@@ -1,9 +1,11 @@
 // Kept free of runtime imports except the shared estimator and scheduler, so
 // it bundles into the extension (extension/build-forecast.mjs) unchanged.
 import {
-  schedule, resolvePrefs, plannedOn, guessRank,
-  type SchedTask, type BusyBlock, type ResolvedPrefs, type ScheduleResult, type SchedulePrefs, type Window,
+  schedule, resolvePrefs, plannedOn, guessRank, isManaged, capacityOf, firstOpenSlot, DEFAULT_STUDY_WINDOW,
+  type SchedTask, type BusyBlock, type ResolvedPrefs, type ScheduleResult, type SchedulePrefs, type Window, type DayCapacity,
 } from './taskScheduler';
+import { loggedFor, prepSittings, schedTaskFor, pendingCarry, adoptable, type PrepSession, type PrepLog } from './planPrep';
+import { carryId } from './carryOver';
 import {
   canvasDirectory, normalizeHistory, estimateAssignment, targetOf, assignmentKey, isOutstanding, GENERIC_RANGE,
   type SessionRow, type TaskRow, type CanvasSnapshotLike, type AssignmentMeta, type EstimateSource,
@@ -36,9 +38,16 @@ import {
  * 3. risk: remaining work minus planned time before the deadline is what
  *    can't be placed. Run again with every estimate at its low and high end
  *    to tell "fits only if it goes quicker" from "doesn't fit even then".
- * 4. capacity: study hours in the window, less calendar events and other
- *    blocks (merged first, so overlaps count once). A task's own sittings are
- *    not subtracted: they are its work being done, not something in the way.
+ * 4. capacity: the scheduler's own (taskScheduler `capacityOf`): study
+ *    hours in the window, less calendar events and other blocks (merged, so
+ *    overlaps count once), less the break kept after each study block and
+ *    between sittings, within the daily limit. A task's own sittings are not
+ *    subtracted: they are its work being done, not something in the way.
+ *
+ * Stage 3.1 (2026-12-06): what a task looks like to the scheduler comes from
+ * planPrep.ts, shared with the runner that saves the plan: the same Focus
+ * matching, carried blocks, open steps, and which tasks Soma plans at all
+ * (`isManaged`) and which Canvas assignments it would adopt (`adoptable`).
  * 5. recommendations: each candidate change is run through the same
  *    simulation and kept only if it lowers what can't be placed.
  *
@@ -53,8 +62,6 @@ export const FORECAST_VERSION = 'forecast-v1';
 export const HORIZON_DAYS = 7;
 /** The scheduler looks this far ahead (as the app's runner does). */
 export const MAX_SIM_DAYS = 60;
-/** Canvas work overdue by more than this isn't counted: without Canvas's lock date it may be closed. */
-export const OVERDUE_DAYS = 7;
 /** A Canvas sync older than this is stale: deadlines or new work may have changed since. */
 export const STALE_HOURS = 12;
 /** A change must free at least this much before deadlines to be suggested. */
@@ -89,12 +96,22 @@ export type RawTodo = {
 };
 export type RawSession = { id: string; todoId: string; start?: string | null; end?: string | null; done?: boolean; pinned?: boolean; stepId?: string | null };
 export type RawBusy = { start: string; end: string; label?: string; /** Counts toward the daily study limit (another study block). */ study?: boolean };
+/**
+ * The calendar as read: events came back ('ok'), connected with nothing in
+ * the window ('empty'), no calendar connected ('none': external conflicts
+ * aren't included, which isn't the same as none), the read failed with
+ * nothing to fall back on ('failed'), or it failed and the last good read is
+ * used ('stale').
+ */
+export type CalendarState = 'ok' | 'empty' | 'none' | 'failed' | 'stale';
 export type CanvasSource = CanvasSnapshotLike & {
   syncedAt?: string;
   courses?: { id: number; name: string; courseCode?: string }[];
   assignments?: {
     id: number; courseId: number; name?: string; groupId: number | null; dueAt?: string | null; htmlUrl?: string;
     submittedAt?: string | null; workflowState?: string; excused?: boolean; missing?: boolean; submissionTypes?: string[];
+    /** Canvas's lock date (late work accepted until then). Absent in snapshots synced before 2026-12-06. */
+    lockAt?: string | null;
   }[];
   /** Courses whose assignments couldn't all be read (canvas.js). */
   incomplete?: { courseId: number; reason: string }[];
@@ -109,11 +126,15 @@ export type ForecastSource = {
   history: SessionRow[];
   subjects: { id: string; name: string; canvasCourseId?: number | null; archived?: boolean }[];
   canvas: CanvasSource[];
-  /** The synced settings; null when the student never set study hours (the default is assumed). */
-  settings: { studyWindow?: Window; chunks?: { min: number }; schedule?: SchedulePrefs } | null;
+  /** The study availability (availability.ts: the synced settings for a signed-in student); null when never set (the default is assumed). */
+  settings: { studyWindow?: Window; chunks?: { min: number }; schedule?: SchedulePrefs; invadePersonalTime?: boolean } | null;
+  /** Where `settings` came from: the account, this device (couldn't reach the account), or Soma's default. */
+  availabilitySource?: 'synced' | 'device' | 'default';
   /** Calendar events and every block that isn't a task's sitting. */
   busy: RawBusy[];
-  calendar: 'ok' | 'failed' | 'none';
+  calendar: CalendarState;
+  /** When the events used were read ('stale': the last good read). */
+  calendarReadAt?: string;
   /** The Focus timer running now. */
   live?: { todoId?: string | null; subjectId?: string | null; taskText?: string | null; start: string } | null;
   /** Whether every row was read (a capped or failed read is partial). */
@@ -122,7 +143,7 @@ export type ForecastSource = {
 
 // ── Output ────────────────────────────────────────────────────────────────
 
-export type RiskLevel = 'fits' | 'fits-if-quicker' | 'at-risk' | 'overdue' | 'needs-review' | 'self-planned' | 'unknown';
+export type RiskLevel = 'fits' | 'fits-if-quicker' | 'at-risk' | 'overdue' | 'needs-review' | 'self-planned' | 'not-planned' | 'unknown';
 export type TaskForecast = {
   id: string;
   source: 'soma' | 'canvas';
@@ -158,11 +179,20 @@ export type TaskForecast = {
   unallocatedIfQuickerMinutes: number;
   /** Sittings after the deadline (kept there by the student): not counted as on-time work. */
   afterDeadlineMinutes: number;
+  /** Soma plans it (the runner's `isManaged`, or a Canvas assignment it would adopt). */
+  managed: boolean;
+  /** Past due and Soma doesn't plan it: in `dataStatus.overdue`, not in the week's totals. */
+  outside: boolean;
 };
 export type DailyForecast = {
   date: string; weekday: number;
-  /** Open study time that day (study hours less events and other blocks). */
+  /** Study the scheduler could place that day (= productiveMinutes). */
   availableMinutes: number;
+  /** Study hours that day (from now on today), and how they split: each minute once. */
+  windowMinutes: number;
+  committedMinutes: number;
+  breakMinutes: number;
+  productiveMinutes: number;
   /** Forecast work the plan puts on that day. */
   scheduledMinutes: number;
   /** Remaining work of tasks due that day (not when it's done). */
@@ -202,13 +232,28 @@ export type ForecastStatus = 'empty' | 'on-track' | 'deadline-risk' | 'over-capa
 export type ForecastDataStatus = {
   complete: boolean;
   canvas: { state: 'ok' | 'partial' | 'stale' | 'none'; sites: { host: string; syncedAt: string | null; stale: boolean; incompleteCourses: number }[] };
-  calendar: 'ok' | 'failed' | 'none';
+  calendar: CalendarState;
   availability: 'set' | 'assumed';
+  /** Where the study hours came from (ForecastSource.availabilitySource). */
+  availabilitySource: 'synced' | 'device' | 'default';
   tasks: 'ok' | 'partial';
   history: 'ok' | 'partial';
   undated: { count: number; lowerMinutes: number; upperMinutes: number };
-  /** Canvas work overdue longer than OVERDUE_DAYS, not counted. */
-  oldOverdue: number;
+  /**
+   * Past-due work. actionable: still open and Soma doesn't plan it (shown,
+   * not in the week's totals); ambiguous: of those, Canvas assignments from a
+   * sync without lock dates (may be closed); closed: past the lock date, not
+   * handed in; submitted / excused: on Canvas, nothing left. Minutes: the
+   * actionable ones' remaining range.
+   */
+  overdue: { actionable: number; ambiguous: number; closed: number; submitted: number; excused: number; lowerMinutes: number; upperMinutes: number };
+  /**
+   * Changes the runner makes before it schedules, applied here virtually:
+   * carry: blocks worked on and not checked off (what's left is planned
+   * again); missed: missed blocks of tasks Soma doesn't plan, which the
+   * runner moves forward (not represented: counted as not planned here).
+   */
+  pendingChanges: { carry: number; missed: number };
   /** Due after the scheduler's 60 days. */
   beyondHorizon: number;
   needsReview: number;
@@ -324,11 +369,17 @@ export type ForecastTaskInput = {
   /** Whole-task lengths: planning, low and high (equal when the student set it). */
   planning: number; lower: number; upper: number;
   logged: number;
-  sittings: { id: string; start: number; end: number; done: boolean; pinned: boolean; started: boolean; stepId?: string }[];
+  sittings: { id: string; start: number; end: number; done: boolean; pinned: boolean; started: boolean; stepId?: string; soon?: boolean }[];
   steps?: { id: string; minutes: number }[];
   count?: number; high?: boolean; from?: number; until?: number;
-  /** The student plans it themselves (Schedule it turned off): Soma adds no sittings. */
+  /** Logged plus what's carried on from a block that ran out: the total never goes below it (planPrep `schedTaskFor`). */
+  carryFloor?: number;
+  /** Soma doesn't plan it (the runner's `isManaged` says no): its own sittings hold their time, Soma adds none. */
   selfPlanned: boolean;
+  /** A Canvas assignment Soma won't adopt (imported work not scheduled, no matching course, or past due). */
+  notPlanned?: boolean;
+  /** Past due and not planned by Soma: shown, not in the week's totals. */
+  outside?: boolean;
   /** Logged at least the whole estimate and still open: how much is left isn't known. */
   overEstimate: boolean;
 };
@@ -339,15 +390,15 @@ export type ForecastInput = {
   windowStart: number; windowEnd: number;
   simDays: number;
   prefs: ResolvedPrefs;
-  settings: { studyWindow: Window; chunks?: { min: number }; schedule?: SchedulePrefs };
+  settings: { studyWindow: Window; chunks?: { min: number }; schedule?: SchedulePrefs; invadePersonalTime?: boolean };
   tasks: ForecastTaskInput[];
   busy: BusyBlock[];
   dataStatus: ForecastDataStatus;
 };
 
-const DEFAULT_WINDOW: Window = { start: '08:00', end: '23:00' };
 const lower = (s: string | null | undefined) => (s ?? '').toLowerCase();
 const utcMs = (s: string) => Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : `${s}Z`);
+const GRADED = new Set(['submitted', 'graded', 'pending_review', 'complete']);
 
 export function normalize(src: ForecastSource): ForecastInput {
   const nowMs = Date.parse(src.now);
@@ -356,8 +407,16 @@ export function normalize(src: ForecastSource): ForecastInput {
   const startDay = src.window ? clock.dayOfDate(src.window.startDate) : 0;
   const days = src.window?.days ?? HORIZON_DAYS;
   const windowStart = Math.max(nowWall, startDay * DAY), windowEnd = (startDay + days) * DAY;
-  const settings = { studyWindow: src.settings?.studyWindow && typeof src.settings.studyWindow.start === 'string' ? src.settings.studyWindow : DEFAULT_WINDOW, chunks: src.settings?.chunks, schedule: src.settings?.schedule };
+  const studyWindow = src.settings?.studyWindow && typeof src.settings.studyWindow.start === 'string' ? src.settings.studyWindow : DEFAULT_STUDY_WINDOW;
+  const settings = {
+    studyWindow, chunks: src.settings?.chunks, schedule: src.settings?.schedule,
+    ...(typeof src.settings?.invadePersonalTime === 'boolean' ? { invadePersonalTime: src.settings.invadePersonalTime } : {}),
+  };
   const prefs = resolvePrefs(settings);
+  const today = clock.dateOf(0);
+  // Which tasks Soma plans at all: the runner's rule, with the same setting.
+  const autoImported = settings.schedule?.autoImported ?? true;
+  const managedOf = (t: RawTodo) => isManaged({ status: t.status, dueDate: t.dueDate ?? undefined, kind: t.kind ?? undefined, autoSchedule: typeof t.autoSchedule === 'boolean' ? t.autoSchedule : undefined }, autoImported, today);
 
   // Canvas: every site's assignments, and how complete each site's data is.
   const sites = src.canvas.filter(s => !s.kind || s.kind === 'canvas');
@@ -368,7 +427,9 @@ export function normalize(src: ForecastSource): ForecastInput {
   const dir = canvasDirectory(sites);
   const subjects = src.subjects;
   const subjectById = new Map(subjects.map(s => [s.id, s]));
-  const subjectForCourse = (courseId: number) => subjects.find(s => s.canvasCourseId === courseId) ?? null;
+  // As the runner matches a course (canvasDeepSync subjectForCourse): linked id, else the same name.
+  const subjectForCourse = (courseId: number, courseName: string | null) =>
+    subjects.find(s => s.canvasCourseId === courseId) ?? (courseName ? subjects.find(s => s.name.trim().toLowerCase() === courseName.trim().toLowerCase()) : undefined) ?? null;
 
   type Hit = { host: string; a: NonNullable<CanvasSource['assignments']>[number]; courseName: string | null };
   const byId = new Map<number, Hit[]>();
@@ -386,6 +447,7 @@ export function normalize(src: ForecastSource): ForecastInput {
     host: h.host, courseId: h.a.courseId, assignmentId: h.a.id, title: h.a.name ?? '', courseName: h.courseName ?? undefined,
     ...(h.a.groupId ? { groupId: h.a.groupId } : {}),
     dueAt: h.a.dueAt ?? null,
+    ...(h.a.lockAt ? { lockAt: h.a.lockAt } : {}),
     submission: { state: h.a.workflowState, submittedAt: h.a.submittedAt ?? null, excused: !!h.a.excused, missing: !!h.a.missing },
     ...(h.a.submissionTypes?.length ? { submissionTypes: h.a.submissionTypes } : {}),
     ...(todo ? { todoId: todo.id, todoDone: todo.status === 'done' } : {}),
@@ -395,16 +457,46 @@ export function normalize(src: ForecastSource): ForecastInput {
   const taskRows: TaskRow[] = src.todos.map(t => ({ id: t.id, text: t.text, status: t.status, subjectId: t.subjectId ?? null, assignmentId: t.assignmentId ?? null, canvasHost: t.canvasHost ?? null, canvasCourseId: t.canvasCourseId ?? null }));
   const obs = normalizeHistory(src.history, taskRows, dir.groupOfTask);
 
-  // Focus time on a task: its own sessions by id, and older ones (no task id) by course and title.
-  const mine = (t: RawTodo) => (h: SessionRow) => h.todo_id ? h.todo_id === t.id : !!t.subjectId && h.subject_id === t.subjectId && h.task_text === t.text;
-  const live = src.live ? { ...src.live, startMs: Date.parse(src.live.start) } : null;
+  const logs = src.history as unknown as PrepLog[];
+  const live = src.live ? { todoId: src.live.todoId ?? null, subjectId: src.live.subjectId ?? null, task: src.live.taskText ?? null, start: Date.parse(src.live.start) } : null;
+  const personal = new Set(subjects.filter(x => x.name === 'Personal commitment').map(x => x.id));
+  const managedIds = new Set(src.todos.filter(managedOf).map(t => t.id));
+
+  // The rows as the runner reads them, then what its carry-over would change
+  // before it schedules (planPrep `pendingCarry`), applied to this copy only.
+  const rows: PrepSession[] = src.sessions.map(s => ({
+    id: s.id, todoId: s.todoId, ...(s.start ? { startTime: s.start } : {}), ...(s.end ? { endTime: s.end } : {}),
+    ...(s.done ? { doneAt: src.now } : {}), ...(s.stepId ? { stepId: s.stepId } : {}), ...(s.pinned ? { pinned: true } : {}),
+  }));
+  const carry = pendingCarry({
+    sessions: rows, logs, now: nowMs, since: clock.msOf(-DAY), scheduled: managedIds,
+    todos: src.todos.filter(t => !personal.has(t.subjectId ?? '')).map(t => ({ id: t.id, text: t.text, status: t.status, ...(t.subjectId ? { subjectId: t.subjectId } : {}), steps: t.steps ?? null })),
+    live: live?.subjectId ? { subjectId: live.subjectId, task: live.task ?? '' } : null,
+  });
+  // A carried block goes at the first open time around everything already
+  // there (the runner's firstOpen; it may also go ahead of less urgent work
+  // by priority, which isn't simulated): the scheduler then keeps or moves it.
+  const sessions: PrepSession[] = rows.filter(r => !carry.remove.has(r.id)).map(r => carry.finish.has(r.id) ? { ...r, doneAt: src.now } : r);
+  if (carry.add.size) {
+    const taken: BusyBlock[] = [
+      ...src.busy.flatMap(b => { const a = Date.parse(b.start), z = Date.parse(b.end); return z > a ? [{ start: clock.wall(a), end: clock.wall(z), study: !!b.study }] : []; }),
+      ...sessions.flatMap(r => !r.doneAt && r.startTime && r.endTime ? [{ start: clock.wall(utcMs(r.startTime)), end: clock.wall(utcMs(r.endTime)), study: true }] : []),
+    ];
+    for (const [todoId, adds] of carry.add) for (const c of adds) {
+      const at = firstOpenSlot(taken, prefs, nowWall, MAX_SIM_DAYS, clock.weekdayOf(0), c.minutes) ?? Math.ceil(nowWall / 5) * 5;
+      taken.push({ start: at, end: at + c.minutes, study: true });
+      sessions.push({ id: carryId(c.fromId), todoId, startTime: clock.iso(at), endTime: clock.iso(at + c.minutes), ...(c.stepId ? { stepId: c.stepId } : {}) });
+    }
+  }
 
   const tasks: ForecastTaskInput[] = [];
   const linked = new Set<string>();
   const undated: { lower: number; upper: number }[] = [];
-  let beyondHorizon = 0, oldOverdue = 0;
+  let beyondHorizon = 0, missed = 0;
+  const overdueStatus = { actionable: 0, ambiguous: 0, closed: 0, submitted: 0, excused: 0, lowerMinutes: 0, upperMinutes: 0 };
   const horizonEnd = MAX_SIM_DAYS * DAY;
   const simulated = new Set<string>();
+  const missedSince = nowMs - 14 * 86_400_000;
 
   for (const t of [...src.todos].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)) {
     const hit = t.assignmentId ? canvasOf(t.canvasHost, t.assignmentId) : undefined;
@@ -415,7 +507,7 @@ export function normalize(src: ForecastSource): ForecastInput {
       linked.add(key);
     }
     if (t.status === 'done') continue;
-    // Handed in, graded or excused on Canvas: nothing left, whatever the task says.
+    // Handed in, graded, excused or closed on Canvas: nothing left, whatever the task says.
     if (hit && !isOutstanding(metaOf(hit, t), nowMs)) continue;
     const subject = t.subjectId ? subjectById.get(t.subjectId) ?? null : null;
     if (subject?.archived) continue;
@@ -424,25 +516,20 @@ export function normalize(src: ForecastSource): ForecastInput {
     const est = subject
       ? estimateAssignment({ taskId: t.id, title: t.text, subjectId: subject.id, subjectName: subject.name, ...(group ? { group: group.name, groupKey: group.key } : {}) }, obs)
       : null;
-    const sessions = src.sessions.filter(s => s.todoId === t.id && s.start && s.end);
-    const hist = src.history.filter(mine(t));
-    const logged = Math.round(hist.reduce((n, h) => n + Math.max(0, h.duration_seconds || 0), 0) / 60);
-    const sittings = sessions.map(s => {
-      const a = utcMs(s.start!), z = utcMs(s.end!);
-      const started = hist.some(h => h.start_time && h.end_time && utcMs(h.start_time) < z && utcMs(h.end_time) > a)
-        || (!!live && (live.todoId ? live.todoId === t.id : live.subjectId === t.subjectId && live.taskText === t.text) && live.startMs < z && nowMs > a);
-      return { id: s.id, start: clock.wall(a), end: clock.wall(z), done: !!s.done, pinned: !!s.pinned, started, ...(s.stepId ? { stepId: s.stepId } : {}), _a: a, _z: z };
-    }).sort((p, q) => p.start - q.start);
-    const steps = t.steps?.length ? t.steps.filter(x => !x.done && !sittings.some(s => s.stepId === x.id && s.done)).map(x => ({ id: x.id, minutes: x.minutes })) : undefined;
+    // Sittings and Focus time exactly as the runner reads them (planPrep.ts).
+    const ps = prepSittings(t, sessions, logs, { at: ms => clock.wall(ms), now: nowMs, live });
+    const logged = loggedFor(t, logs);
+    const managed = managedOf(t);
+    const openSteps = t.steps?.length ? t.steps.filter(x => !x.done && !ps.some(s => s.stepId === x.id && s.done)) : undefined;
     // Lengths as the app's runner works them out (taskSchedule totalFor).
     let planning: number, lo: number, hi: number, source: TaskForecast['estimateSource'];
-    if (steps) { planning = lo = hi = steps.reduce((n, x) => n + x.minutes, 0); source = 'steps'; }
+    if (openSteps) { planning = lo = hi = openSteps.reduce((n, x) => n + x.minutes, 0); source = 'steps'; }
     else if (t.estimatedMinutes) { planning = lo = hi = t.estimatedMinutes; source = 'set'; }
     else {
       const guess = est ? est.planningMinutes : 60;
       [lo, hi] = est ? [est.lowerMinutes, est.upperMinutes] : GENERIC_RANGE;
       source = est ? est.source : 'guess';
-      const planned = plannedOn(sittings.map(s => ({ start: new Date(s._a), end: new Date(s._z), done: s.done, started: s.started })), logged, nowMs);
+      const planned = plannedOn(ps.map(s => ({ start: new Date(s.startMs), end: new Date(s.endMs), done: s.done, started: s.started })), logged, nowMs);
       planning = guess;
       if (planned > guess) { planning = planned; source = 'planned'; }
       lo = Math.min(lo, planning); hi = Math.max(hi, planning);
@@ -450,26 +537,46 @@ export function normalize(src: ForecastSource): ForecastInput {
     if (!dueStr) { undated.push({ lower: lo, upper: hi }); continue; }
     const due = clock.deadline(dueStr);
     if (due > horizonEnd) { beyondHorizon++; continue; }
-    const doneMin = sittings.filter(s => s.done).reduce((n, s) => n + s.end - s.start, 0);
+    const sched = schedTaskFor(t, {
+      sittings: ps, sessions, logged, total: planning, due, rank: t.rank,
+      ...(t.workFrom ? { from: clock.dayOfDate(t.workFrom.slice(0, 10)) * DAY } : {}),
+      ...(t.workUntil ? { until: clock.dayOfDate(t.workUntil.slice(0, 10)) * DAY + DAY } : {}),
+    });
+    // What carries on from a block that ran out: the runner's total never goes below it.
+    if (sched.steps) planning = lo = hi = sched.total;
+    else if (sched.carryFloor) { planning = Math.max(planning, sched.carryFloor); lo = Math.max(lo, sched.carryFloor); hi = Math.max(hi, sched.carryFloor); }
+    const doneMin = sched.sittings.filter(s => s.done).reduce((n, s) => n + s.end - s.start, 0);
     const progress = Math.max(logged, doneMin);
+    const overdue = due <= nowWall;
+    // Missed blocks of work Soma doesn't plan: the runner moves them forward (missedGoesNext); not represented here.
+    if (!managed && !overdue && !ps.some(s => s.endMs > nowMs) && ps.some(s => !s.done && !s.started && s.endMs <= nowMs && s.startMs >= missedSince)) missed++;
+    const outside = overdue && !managed;
+    if (outside) {
+      overdueStatus.actionable++;
+      overdueStatus.lowerMinutes += Math.max(0, lo - progress); overdueStatus.upperMinutes += Math.max(0, hi - progress);
+    }
     tasks.push({
       id: t.id, source: 'soma', todoId: t.id, ...(key ? { assignmentKey: key } : {}),
       title: t.text, courseKey: subject?.id ?? (hit ? `canvas:${hit.host}|${hit.a.courseId}` : null), courseName: subject?.name ?? hit?.courseName ?? null,
       ...(hit?.a.htmlUrl ? { url: hit.a.htmlUrl } : {}),
       dueAt: dueStr, due, rank: t.rank, estimateSource: source, planning, lower: lo, upper: hi, logged,
-      sittings: sittings.map(({ _a, _z, ...s }) => s),
-      ...(steps ? { steps } : {}),
-      ...(t.sittingCount && !steps ? { count: t.sittingCount } : {}),
-      ...(t.priority === 'high' ? { high: true } : {}),
-      ...(t.workFrom ? { from: clock.dayOfDate(t.workFrom.slice(0, 10)) * DAY } : {}),
-      ...(t.workUntil ? { until: clock.dayOfDate(t.workUntil.slice(0, 10)) * DAY + DAY } : {}),
-      selfPlanned: t.autoSchedule === false,
-      overEstimate: !steps && progress >= planning,
+      sittings: sched.sittings.map(s => ({ id: s.id, start: s.start, end: s.end, done: !!s.done, pinned: !!s.pinned, started: !!s.started, ...(s.stepId ? { stepId: s.stepId } : {}), ...(s.soon ? { soon: true } : {}) })),
+      ...(sched.steps ? { steps: sched.steps } : {}),
+      ...(sched.count ? { count: sched.count } : {}),
+      ...(sched.high ? { high: true } : {}),
+      ...(sched.from !== undefined ? { from: sched.from } : {}),
+      ...(sched.until !== undefined ? { until: sched.until } : {}),
+      ...(sched.carryFloor ? { carryFloor: sched.carryFloor } : {}),
+      selfPlanned: !managed,
+      ...(outside ? { outside: true } : {}),
+      overEstimate: !sched.steps && progress >= planning,
     });
     simulated.add(t.id);
   }
 
-  // Canvas work with no Soma task: each outstanding assignment once.
+  // Canvas work with no Soma task: each outstanding assignment once, as the
+  // task the runner would adopt (virtual: nothing is created), or as work
+  // Soma won't plan.
   for (const s of sites) {
     const host = lower(s.host);
     const names = new Map((s.courses ?? []).map(c => [c.id, c.name]));
@@ -477,23 +584,39 @@ export function normalize(src: ForecastSource): ForecastInput {
       const h: Hit = { host, a, courseName: names.get(a.courseId) ?? null };
       const meta = metaOf(h);
       const key = assignmentKey(meta);
+      const pastDue = !!a.dueAt && Date.parse(a.dueAt) < nowMs;
+      if (!isOutstanding(meta, nowMs)) {
+        if (pastDue && !linked.has(key)) {
+          if (a.excused) overdueStatus.excused++;
+          else if (a.submittedAt || GRADED.has(a.workflowState ?? '')) overdueStatus.submitted++;
+          else if (a.lockAt && Date.parse(a.lockAt) < nowMs) overdueStatus.closed++;
+        }
+        linked.add(key);
+        continue;
+      }
       if (linked.has(key)) continue;
       linked.add(key);
-      if (!isOutstanding(meta, nowMs)) continue;
-      const subject = subjectForCourse(a.courseId);
+      const subject = subjectForCourse(a.courseId, h.courseName);
       if (subject?.archived) continue;
       const est = estimateAssignment(targetOf(meta, subject), obs);
       if (!a.dueAt) { undated.push({ lower: est.lowerMinutes, upper: est.upperMinutes }); continue; }
       const due = clock.deadline(a.dueAt);
-      if (due < nowWall - OVERDUE_DAYS * DAY) { oldOverdue++; continue; }
       if (due > horizonEnd) { beyondHorizon++; continue; }
+      const adopt = adoptable({ dueAt: a.dueAt, hasSubject: !!subject }, autoImported, nowMs);
+      const overdue = due <= nowWall;
+      if (overdue) {
+        overdueStatus.actionable++;
+        // Synced before lock dates were read: it may be closed.
+        if (!('lockAt' in a)) overdueStatus.ambiguous++;
+        overdueStatus.lowerMinutes += est.lowerMinutes; overdueStatus.upperMinutes += est.upperMinutes;
+      }
       tasks.push({
         id: `canvas:${key}`, source: 'canvas', assignmentKey: key, title: a.name ?? '',
         courseKey: subject?.id ?? `canvas:${host}|${a.courseId}`, courseName: subject?.name ?? h.courseName,
         ...(a.htmlUrl ? { url: a.htmlUrl } : {}),
         dueAt: a.dueAt, due, rank: guessRank({ dueDate: a.dueAt, text: a.name ?? '' }), estimateSource: est.source,
         planning: est.planningMinutes, lower: est.lowerMinutes, upper: est.upperMinutes, logged: 0, sittings: [],
-        selfPlanned: false, overEstimate: false,
+        selfPlanned: !adopt, ...(!adopt ? { notPlanned: true } : {}), ...(overdue ? { outside: true } : {}), overEstimate: false,
       });
     }
   }
@@ -505,9 +628,9 @@ export function normalize(src: ForecastSource): ForecastInput {
     if (!(z > a)) continue;
     busy.push({ start: clock.wall(a), end: clock.wall(z), study: !!b.study, ...(b.label ? { label: b.label } : {}) });
   }
-  for (const s of src.sessions) {
-    if (simulated.has(s.todoId) || !s.start || !s.end) continue;
-    const a = utcMs(s.start), z = utcMs(s.end);
+  for (const s of sessions) {
+    if (simulated.has(s.todoId) || !s.startTime || !s.endTime || s.doneAt) continue;
+    const a = utcMs(s.startTime), z = utcMs(s.endTime);
     if (z > a) busy.push({ start: clock.wall(a), end: clock.wall(z), study: true });
   }
   busy.sort((p, q) => p.start - q.start || p.end - q.end);
@@ -522,14 +645,20 @@ export function normalize(src: ForecastSource): ForecastInput {
     canvas: { state: canvasState, sites: canvasSites },
     calendar: src.calendar,
     availability: src.settings?.studyWindow ? 'set' : 'assumed',
+    availabilitySource: src.availabilitySource ?? (src.settings?.studyWindow ? 'synced' : 'default'),
     tasks: src.complete.todos && src.complete.sessions ? 'ok' : 'partial',
     history: src.complete.history ? 'ok' : 'partial',
     undated: { count: undated.length, lowerMinutes: lowerSum, upperMinutes: upperSum },
-    oldOverdue, beyondHorizon,
+    overdue: overdueStatus,
+    pendingChanges: { carry: carry.count, missed },
+    beyondHorizon,
     needsReview: tasks.filter(t => t.overEstimate).length,
   };
   // A task past its estimate and still open: what's left isn't known, so "on track" can't be said either.
-  dataStatus.complete = (canvasState === 'ok' || canvasState === 'none') && src.calendar !== 'failed' && dataStatus.tasks === 'ok' && dataStatus.history === 'ok' && !dataStatus.needsReview;
+  // No calendar connected is complete (nothing to read; the card says external conflicts aren't included);
+  // a failed or stale read isn't.
+  dataStatus.complete = (canvasState === 'ok' || canvasState === 'none') && (src.calendar === 'ok' || src.calendar === 'empty' || src.calendar === 'none')
+    && dataStatus.tasks === 'ok' && dataStatus.history === 'ok' && !dataStatus.needsReview;
   tasks.sort((a, b) => a.rank - b.rank || a.due - b.due || (a.id < b.id ? -1 : 1));
   return { nowWall, clock, timezone: src.timezone, windowStart, windowEnd, simDays, prefs, settings, tasks, busy, dataStatus };
 }
@@ -562,7 +691,7 @@ export function schedulerInput(input: ForecastInput, scenario: Scenario = 'plann
     tasks.push({
       id: t.id, label: t.title, rank: t.rank,
       total: t.steps ? t.planning : lengthOf(t, scenario), logged: t.logged, due: t.due,
-      sittings: t.sittings.map(s => ({ id: s.id, start: s.start, end: s.end, done: s.done, pinned: s.pinned, started: s.started, ...(s.stepId ? { stepId: s.stepId } : {}) })),
+      sittings: t.sittings.map(s => ({ id: s.id, start: s.start, end: s.end, done: s.done, pinned: s.pinned, started: s.started, ...(s.soon ? { soon: true } : {}), ...(s.stepId ? { stepId: s.stepId } : {}) })),
       ...(t.steps ? { steps: t.steps } : {}),
       ...(t.count ? { count: t.count } : {}),
       ...(t.high ? { high: true } : {}),
@@ -614,8 +743,15 @@ export function simulate(input: ForecastInput, scenario: Scenario = 'planning'):
 
 // ── 4. Capacity ──────────────────────────────────────────────────────────
 
-/** Open study time per window day: study hours, less events and other blocks (merged), less the daily limit. */
-export function capacity(input: ForecastInput): { perDay: number[]; segs: Seg[] } {
+/**
+ * Capacity per window day, by the scheduler's own rules (taskScheduler
+ * `capacityOf`): study hours split into commitments (events and other
+ * blocks, each minute once), breaks (after each study block and between the
+ * sittings that would fill the rest), productive time (what the scheduler
+ * could still place, within the daily limit) and unusable gaps. `segs`:
+ * study hours less events and blocks, for placing a suggested sitting.
+ */
+export function capacity(input: ForecastInput): { perDay: DayCapacity[]; segs: Seg[] } {
   const { windowStart, windowEnd, prefs, clock } = input;
   const firstDay = Math.floor(windowStart / DAY), lastDay = Math.ceil(windowEnd / DAY);
   let hours: Seg[] = [];
@@ -624,17 +760,8 @@ export function capacity(input: ForecastInput): { perDay: number[]; segs: Seg[] 
     if (w) hours.push([d * DAY + w[0], d * DAY + w[1]]);
   }
   hours = merge(hours).map(([a, z]) => [Math.max(a, windowStart), Math.min(z, windowEnd)] as Seg).filter(([a, z]) => z > a);
-  const blocked = merge(input.busy.map(b => [b.start, b.end] as Seg));
-  const segs = minus(hours, blocked);
-  const perDay: number[] = [];
-  for (let d = Math.floor(windowStart / DAY); d < Math.ceil(windowEnd / DAY); d++) {
-    let open = segs.reduce((n, [a, z]) => n + overlap(a, z, d * DAY, (d + 1) * DAY), 0);
-    if (prefs.maxPerDay) {
-      const otherStudy = total(merge(input.busy.filter(b => b.study).map(b => [b.start, b.end] as Seg)).map(([a, z]) => [Math.max(a, d * DAY), Math.min(z, (d + 1) * DAY)] as Seg).filter(([a, z]) => z > a));
-      open = Math.min(open, Math.max(0, prefs.maxPerDay - otherStudy));
-    }
-    perDay.push(open);
-  }
+  const segs = minus(hours, merge(input.busy.map(b => [b.start, b.end] as Seg)));
+  const perDay = capacityOf({ busy: input.busy, prefs, now: input.nowWall, days: Math.max(input.simDays, lastDay), weekday0: clock.weekdayOf(0), from: windowStart, to: windowEnd });
   return { perDay, segs };
 }
 
@@ -653,8 +780,9 @@ function analyse(input: ForecastInput, sims: Record<Scenario, Simulation>) {
     const share = p.remaining ? windowMinutes / p.remaining : 0;
     let level: RiskLevel;
     if (t.overEstimate) level = 'needs-review';
-    else if (t.selfPlanned) level = p.unallocated ? 'self-planned' : 'fits';
     else if (overdue) level = 'overdue';
+    else if (t.notPlanned) level = 'not-planned';
+    else if (t.selfPlanned) level = p.unallocated ? 'self-planned' : 'fits';
     else if (!p.unallocated) level = 'fits';
     else level = lo.unallocated ? 'at-risk' : 'fits-if-quicker';
     // Without the whole calendar, "fits" can't be confirmed; "doesn't fit" stands (events only take time away).
@@ -670,6 +798,7 @@ function analyse(input: ForecastInput, sims: Record<Scenario, Simulation>) {
       scheduledOnTimeMinutes: p.onTime, scheduledInWindowMinutes: p.inWindow,
       windowMinutes, windowRange: { lowerMinutes: Math.round(remLo * share), upperMinutes: Math.round(remHi * share) },
       unallocatedMinutes: p.unallocated, unallocatedIfQuickerMinutes: lo.unallocated, afterDeadlineMinutes: p.afterDeadline,
+      managed: !t.selfPlanned, outside: !!t.outside,
     };
   });
   return tasks;
@@ -685,19 +814,20 @@ export function forecast(input: ForecastInput, opts: { recommendations?: boolean
   const firstDay = Math.floor(input.windowStart / DAY);
   const inWin = (t: TaskForecast) => t.overdue || t.dueInWindow;
 
-  const counted = tasks.filter(t => t.level !== 'needs-review');
+  // Past-due work Soma doesn't plan is shown on its own (dataStatus.overdue), not in the week's totals.
+  const counted = tasks.filter(t => t.level !== 'needs-review' && !t.outside);
   const planningMinutes = counted.reduce((n, t) => n + t.windowMinutes, 0);
   const scheduledMinutes = counted.reduce((n, t) => n + t.scheduledInWindowMinutes, 0);
   const unallocatedMinutes = counted.filter(inWin).reduce((n, t) => n + t.unallocatedMinutes, 0);
   const workloadRange = { lowerMinutes: counted.reduce((n, t) => n + t.windowRange.lowerMinutes, 0), upperMinutes: counted.reduce((n, t) => n + t.windowRange.upperMinutes, 0) };
-  const availableMinutes = cap.perDay.reduce((a, b) => a + b, 0);
+  const availableMinutes = cap.perDay.reduce((a, b) => a + b.productiveMinutes, 0);
 
-  const dailyBreakdown: DailyForecast[] = cap.perDay.map((available, i) => {
+  const dailyBreakdown: DailyForecast[] = cap.perDay.map((c, i) => {
     const d = firstDay + i, a = d * DAY, z = (d + 1) * DAY;
     let scheduled = 0;
     for (const t of input.tasks) {
       const o = sims.planning.outcomes.get(t.id)!;
-      if (t.overEstimate) continue;
+      if (t.overEstimate || t.outside) continue;
       for (const s of o.sittings) {
         if (s.done) continue;
         const from = Math.max(s.start, input.nowWall), to = t.due <= input.nowWall ? s.end : Math.min(s.end, t.due);
@@ -706,7 +836,9 @@ export function forecast(input: ForecastInput, opts: { recommendations?: boolean
     }
     const due = counted.filter(t => !t.overdue && t.dueDate === input.clock.dateOf(d));
     return {
-      date: input.clock.dateOf(d), weekday: input.clock.weekdayOf(d), availableMinutes: available, scheduledMinutes: scheduled,
+      date: input.clock.dateOf(d), weekday: input.clock.weekdayOf(d), availableMinutes: c.productiveMinutes,
+      windowMinutes: c.windowMinutes, committedMinutes: c.committedMinutes, breakMinutes: c.breakMinutes, productiveMinutes: c.productiveMinutes,
+      scheduledMinutes: scheduled,
       dueMinutes: due.reduce((n, t) => n + t.remainingMinutes, 0),
       dueRange: { lowerMinutes: due.reduce((n, t) => n + t.remainingRange.lowerMinutes, 0), upperMinutes: due.reduce((n, t) => n + t.remainingRange.upperMinutes, 0) },
       dueCount: due.length,
@@ -724,10 +856,10 @@ export function forecast(input: ForecastInput, opts: { recommendations?: boolean
   }
   const courseBreakdown = [...courses.values()].sort((a, b) => b.windowMinutes - a.windowMinutes || String(a.courseName).localeCompare(String(b.courseName)));
 
-  const RISKY: RiskLevel[] = ['at-risk', 'fits-if-quicker', 'overdue', 'needs-review', 'self-planned'];
+  const RISKY: RiskLevel[] = ['at-risk', 'fits-if-quicker', 'overdue', 'needs-review', 'self-planned', 'not-planned'];
   const taskRisks = tasks.filter(t => RISKY.includes(t.level) && (inWin(t) || t.unallocatedMinutes > 0)).sort((a, b) => a.dueAt < b.dueAt ? -1 : a.dueAt > b.dueAt ? 1 : 0);
-  const laterRisks = tasks.filter(t => !inWin(t) && t.unallocatedMinutes > 0 && t.level !== 'needs-review').length;
-  const windowRisk = tasks.some(t => inWin(t) && (t.unallocatedMinutes > 0 || t.level === 'overdue'));
+  const laterRisks = counted.filter(t => !inWin(t) && t.unallocatedMinutes > 0).length;
+  const windowRisk = counted.some(t => inWin(t) && (t.unallocatedMinutes > 0 || t.level === 'overdue'));
   const status: ForecastStatus = planningMinutes > availableMinutes && planningMinutes > 0 ? 'over-capacity'
     : windowRisk ? 'deadline-risk'
     : !input.dataStatus.complete ? 'incomplete'
@@ -780,7 +912,7 @@ function withHours(input: ForecastInput, weekday: number, w: Window): ForecastIn
 function recommend(input: ForecastInput, base: Simulation, tasks: TaskForecast[], open: Seg[]): ForecastRecommendation[] {
   const before = shortfall(base);
   if (!before) return [];
-  const short = tasks.filter(t => t.unallocatedMinutes > 0 && (t.level === 'at-risk' || t.level === 'fits-if-quicker' || t.level === 'overdue'))
+  const short = tasks.filter(t => t.unallocatedMinutes > 0 && !t.outside && (t.level === 'at-risk' || t.level === 'fits-if-quicker' || t.level === 'overdue'))
     .sort((a, b) => input.tasks.find(x => x.id === a.id)!.due - input.tasks.find(x => x.id === b.id)!.due).slice(0, 5);
   const now = input.nowWall, today = Math.floor(now / DAY);
   const candidates: Candidate[] = [];
@@ -857,7 +989,7 @@ export function fingerprintOf(input: ForecastInput): string {
   const shape = {
     day: input.clock.dateOf(0), tz: input.timezone, w: [input.windowEnd - Math.floor(input.windowStart / DAY) * DAY],
     s: input.settings,
-    t: input.tasks.map(t => [t.id, t.due, t.planning, t.lower, t.upper, t.logged, t.count ?? 0, t.from ?? -1, t.until ?? -1, t.high ? 1 : 0, t.selfPlanned ? 1 : 0,
+    t: input.tasks.map(t => [t.id, t.due, t.planning, t.lower, t.upper, t.logged, t.count ?? 0, t.from ?? -1, t.until ?? -1, t.high ? 1 : 0, t.selfPlanned ? 1 : 0, t.notPlanned ? 1 : 0, t.outside ? 1 : 0,
       t.steps?.map(x => [x.id, x.minutes]) ?? 0, t.sittings.map(s => [s.id, s.start, s.end, s.done ? 1 : 0, s.pinned ? 1 : 0, s.started ? 1 : 0])]),
     b: input.busy.map(b => [b.start, b.end, b.study ? 1 : 0]),
   };
@@ -878,3 +1010,6 @@ export function nextMonday(timezone: string, nowMs: number): string {
   const wd = c.weekdayOf(0);
   return c.dateOf(wd === 0 ? 1 : 8 - wd);
 }
+
+/** How a stored settings object reads as study availability (the extension reads the synced row through this). */
+export { availabilityFrom } from './taskScheduler';
