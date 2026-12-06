@@ -2,7 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import { triaged } from './triage';
 
 // A Monday at 12:28 like the one reported on 2026-10-05: classes all day, and
-// "Physics HW 5: KK-5" on the plan with no time yet. Shared by the mocked
+// "Physics HW 5: KK-5" with no time yet (on Tasks, not the day view, since 2026-12-05). Shared by the mocked
 // tests (ai-event-times) and the real-model check (ai-real-model).
 const account = { id: '11111111-1111-4111-8111-111111111111', email: 'student@example.com', aud: 'authenticated', role: 'authenticated', created_at: '2025-01-01T00:00:00Z', app_metadata: {}, user_metadata: {} };
 const key = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -27,7 +27,7 @@ const events = [
 export async function setup(page: Page, reply: (ctx: Ctx, body: Record<string, unknown>) => unknown | Promise<unknown>, seed?: (db: Record<string, Row[]>) => void, clock = '12:28') {
   const db: Record<string, Row[]> = {
     subjects: [{ id: 'phys', user_id: account.id, name: 'Physics 5A', color: '#ab47bc', archived: false }],
-    // The homework is on today's plan with no time yet.
+    // The homework has no time yet and no due date: it is in Soma's tasks.
     todos: [{ id: 't-kk5', user_id: account.id, text: 'Physics HW 5: KK-5', subject_id: 'phys', status: 'nothing', date: TODAY }],
     todo_sessions: [],
     timer_sessions: [],
@@ -63,7 +63,8 @@ export async function setup(page: Page, reply: (ctx: Ctx, body: Record<string, u
     return route.fulfill({ json: typeof out === 'string' ? { content: [{ text: out }] } : { content: [{ text: JSON.stringify(out) }] } });
   });
   await page.goto('/dashboard');
-  await expect(page.getByText('Physics HW 5: KK-5')).toBeVisible();
+  // The plan has loaded (a task with no time and no due date isn't on the day view).
+  await expect(page.getByText('Physics 5A Discussion').first()).toBeVisible();
   return db;
 }
 export const idOf = (ctx: Ctx, title: string) => lineOf(ctx, title)!.split(' ')[0];

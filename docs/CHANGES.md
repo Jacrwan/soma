@@ -243,6 +243,14 @@ still needed.
 - Guard: tests/onboarding.spec.ts, the last three tests (fail without the change).
 - Setup: run signup_survey_migration.sql in the Supabase SQL editor before merging. The mailing-list query is at its end.
 
+## 2026-12-05 — Tasks with no time stay off the day view unless due that day (branch claude/project-thread-8on9jz)
+
+- Reported: "schedule 2 to watch today and keep the rest only in tasks, they're not due today". Soma scheduled two and saved the other three as tasks with no time, as it said (checked in the database: 3 todos, no sessions, no due date). But the day view lists any task with no session on its stored `date`, which is just the day it was made (or taken off the clock), so all three showed under Any time today.
+- Fix (owner's rule): a task with no time shows on the day view only on the day it's due (`dueOn` in `liveData.ts` readPlan). Otherwise it's on Tasks and in Soma's tasks, nowhere on a day. This also covers work taken off the clock: it now leaves the day view unless due that day; the Remove time confirm and Soma's prompt say so.
+- Soma's reply was truthful: the bug was in the day view, not what it sent.
+- Guard: tests/live-dashboard.spec.ts, "tasks with no time stay off the day view unless they are due that day" (fails without the fix).
+- Tests changed on purpose (behaviour changed): the shared event-day fixture (ai-event-times and 16 other specs) waited for its no-time, no-due homework to show on the day view; it now waits for a class instead, and the homework is in Soma's tasks. live-dashboard "reopening an unscheduled task" and missing-table give their no-time task a due date of today so it is still on the day.
+
 ## 2026-12-05 — See which channel sign-ups come from (branch claude/project-thread-lj4rkg)
 
 - Why: the owner shares links like somastudy.app/?ref=reddit and ?ref=ig and wants sign-ups and activation broken down by channel.

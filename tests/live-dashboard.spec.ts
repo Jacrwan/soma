@@ -105,7 +105,7 @@ test('desktop integrated dashboard uses text branding and live plan',async({page
 });
 
 test('reopening an unscheduled task does not create a time slot',async({page})=>{
- const state=await setup(page);state.tables.todos.push({id:'unscheduled',user_id:account.id,text:'Email professor',subject_id:'biology',status:'done',date});await page.goto('/dashboard');await page.getByRole('button', { name: 'Plan options' }).click(); await page.getByRole('menuitem', { name: 'Edit plan' }).click();await page.getByRole('button',{name:'Edit: Email professor',exact:true}).click();await expect(page.getByRole('checkbox',{name:'Schedule a time'})).not.toBeChecked();await page.getByLabel('Status',{exact:true}).selectOption('Planned');await page.getByRole('button',{name:'Save block',exact:true}).click();await expect(page.getByLabel('Block editor')).toHaveCount(0);expect(state.tables.todo_sessions).toHaveLength(2);expect(state.tables.todos.find(t=>t.id==='unscheduled')?.status).toBe('nothing');
+ const state=await setup(page);state.tables.todos.push({id:'unscheduled',user_id:account.id,text:'Email professor',subject_id:'biology',status:'done',date,due_date:date});await page.goto('/dashboard');await page.getByRole('button', { name: 'Plan options' }).click(); await page.getByRole('menuitem', { name: 'Edit plan' }).click();await page.getByRole('button',{name:'Edit: Email professor',exact:true}).click();await expect(page.getByRole('checkbox',{name:'Schedule a time'})).not.toBeChecked();await page.getByLabel('Status',{exact:true}).selectOption('Planned');await page.getByRole('button',{name:'Save block',exact:true}).click();await expect(page.getByLabel('Block editor')).toHaveCount(0);expect(state.tables.todo_sessions).toHaveLength(2);expect(state.tables.todos.find(t=>t.id==='unscheduled')?.status).toBe('nothing');
 });
 
 test('recovered timer retries after history saved but active-record deletion failed',async({page})=>{
@@ -227,4 +227,24 @@ test('a focus session saves the task it was for (estimation foundations, 2026-12
  expect(state.tables.timer_sessions[0]).toMatchObject({task_text:'Cell review',todo_id:'review'});
  // Not a Canvas assignment: no Canvas link.
  expect(state.tables.timer_sessions[0].canvas_assignment_id).toBeUndefined();
+});
+
+// 2026-12-05: "schedule 2 today and keep the rest only in tasks". Soma saved
+// the rest as tasks with no time, but a task's stored date is the day it was
+// made, so all three showed under Any time today. No time and not due that
+// day: on Tasks (and in Soma's tasks), never on the day view.
+test('tasks with no time stay off the day view unless they are due that day',async({page})=>{
+ const state=await setup(page);
+ state.tables.todos.push(
+  {id:'later',user_id:account.id,text:'Lecture review from Fri 12-04',subject_id:'biology',status:'nothing',date,estimated_minutes:50},
+  {id:'due',user_id:account.id,text:'Problem set 4',subject_id:'biology',status:'nothing',date,due_date:date,estimated_minutes:40});
+ await page.goto('/dashboard');
+ await expect(page.getByRole('button',{name:'Complete: Cell review',exact:true})).toBeVisible();
+ await expect(page.getByText('Problem set 4').first()).toBeVisible();
+ await expect(page.getByText('Lecture review from Fri 12-04')).toHaveCount(0);
+ await page.getByLabel('What do you need to work on?').fill('What should I do next?');
+ await page.getByRole('button',{name:'Send to Soma',exact:true}).click();
+ await expect.poll(()=>state.prompt).toContain('Lecture review from Fri 12-04');
+ const plan=state.prompt.split('Lecture review from Fri 12-04')[0];
+ expect(plan.slice(-80)).not.toContain('unscheduled');
 });

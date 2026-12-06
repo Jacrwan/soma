@@ -1,5 +1,5 @@
 import { withAuto } from '../../lib/priorityContext';
-import { detailsFromRow } from '../../lib/taskDetails';
+import { detailsFromRow, deadlineOf } from '../../lib/taskDetails';
 import { supabase } from '../../lib/supabase';
 import { storage } from '../../lib/storage';
 import { fetchCalendar } from '../../lib/googleCalendarConnections';
@@ -9,7 +9,7 @@ import type { PlanBlock } from './PlanEditor';
 import { loadCourseItems, coveredBy, markDone, renameLoggedTime, moveLoggedTime, type CourseItem } from '../../lib/courseItems';
 import { rangeOf, spanMinutes } from '../../lib/clockRange';
 import { sameWork, subjectForCourse } from '../../lib/canvasDeepSync';
-import { isManaged } from '../../lib/taskScheduler';
+import { isManaged, dueMoment } from '../../lib/taskScheduler';
 import { dismissedInSoma, doneInSoma } from '../../lib/canvasCompletion';
 import { linksTo } from '../../lib/assignmentIdentity';
 import { carriedFrom, carriedTo, loggedPerBlock } from '../../lib/carryOver';
@@ -26,6 +26,8 @@ const timeLabel = (d:Date) => `${String(d.getHours()).padStart(2,'0')}:${String(
 export const utcIso = (s:string) => /Z$|[+-]\d\d:\d\d$/.test(s) ? s : `${s}Z`;
 const utc = utcIso;
 const commitmentSubject = 'Personal commitments';
+/** Due on that local day (its own deadline first). */
+const dueOn = (t:Todo,date:string) => {const d=deadlineOf(t);return !!d && localDate(dueMoment(d))===date;};
 async function rows(table:string,userId:string) {
  const all:Record<string,unknown>[]=[];
  for(let offset=0;;offset+=1000){const {data,error}=await supabase.from(table).select('*').eq('user_id',userId).order('id').range(offset,offset+999);if(error)throw new Error(`Could not load ${table.replace(/_/g,' ')}. Please retry.`);all.push(...(data??[]));if(!data || data.length<1000)return all;}
@@ -93,7 +95,11 @@ export async function readPlan(userId:string,origin:Date,startDay=0,days=7):Prom
   };
   for(const session of scheduled){const todo=todos.find(t=>t.id===session.todoId);if(todo)add(todo,session);}
   // Canvas work checked off with no sittings is shown by its due card (doneDueItems), not a second card (Stage 4E D3).
-  for(const todo of todos.filter(t=>t.date===date && !sessions.some(s=>s.todoId===t.id) && !(t.status==='done' && t.assignmentId!=null && canvasWork.some(a=>linksTo(t,a)))))add(todo);
+  // A task with no time is on Tasks, not on a day: it shows here only on the day
+ // it is due (owner, 2026-12-05). Its stored date is just the day it was made
+ // or taken off the clock, so "keep the rest only in tasks" used to put them
+ // under Any time today anyway.
+ for(const todo of todos.filter(t=>t.date===date && !sessions.some(s=>s.todoId===t.id) && dueOn(t,date) && !(t.status==='done' && t.assignmentId!=null && canvasWork.some(a=>linksTo(t,a)))))add(todo);
   for(const event of google.events){
    const start=new Date(event.start.dateTime??`${event.start.date}T00:00:00`);const end=new Date(event.end.dateTime??`${event.end.date}T00:00:00`);
    const dayStart=dateAt(origin,day),dayEnd=dateAt(origin,day+1);
