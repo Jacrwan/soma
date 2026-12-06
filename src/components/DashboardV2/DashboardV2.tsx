@@ -367,7 +367,7 @@ export default function DashboardV2({runtime}:{runtime?:DashboardRuntime}) {
     if (!runtime?.onDelete) return;
     const logged = Math.round((b.actualSeconds ?? 0) / 60);
     const ask = task ? `Delete "${b.title}" for good? It comes off your plan and your Tasks list.${logged ? ` Its ${logged} min of recorded study time stays in Insights.` : ''}`
-      : `Take "${b.title}" off the clock? It stays on your list: under Any time that day, and on your Tasks page.`;
+      : `Take "${b.title}" off the clock? It stays on your list: on your Tasks page, and on the day view only if it’s due that day.`;
     if (!window.confirm(ask)) return;
     try { await runtime.onDelete(b.id, { task }); if (editor?.block?.id === b.id) setEditor(null); setMessage(task ? `Deleted "${b.title}".` : `Took "${b.title}" off the clock. It's still on your list.`); }
     catch (err) { setMessage(err instanceof Error ? err.message : 'Could not delete the block.'); }

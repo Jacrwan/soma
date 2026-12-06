@@ -15,7 +15,7 @@ test('a table that isn’t there is asked for once, not on every refresh', async
   const asked: Record<string, number> = {};
   const tables: Record<string, unknown[]> = {
     subjects: [{ id: 'math', user_id: account.id, name: 'MATH 221', color: '#42a5f5', archived: false }],
-    todos: [{ id: 't1', user_id: account.id, text: 'Reading 5', subject_id: 'math', status: 'nothing', date: today, estimated_minutes: 60 }],
+    todos: [{ id: 't1', user_id: account.id, text: 'Reading 5', subject_id: 'math', status: 'nothing', date: today, due_date: today, estimated_minutes: 60 }],
     todo_sessions: [], timer_sessions: [], active_timer: [],
   };
   await page.clock.setFixedTime(now);
