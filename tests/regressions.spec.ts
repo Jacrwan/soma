@@ -180,6 +180,9 @@ test('onboarding explains the Canvas extension, then lands on the app', async ({
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await page.getByRole('button', { name: /College \/ University/ }).click();
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  // How they heard about Soma (optional, 2026-12-05): nothing picked, Continue goes on.
+  await expect(page.getByRole('heading', { name: 'How did you hear about Soma?' })).toBeVisible();
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
   // Canvas comes in through the extension: the first thing asked is to add it.
   await expect(page.getByRole('heading', { name: 'Bring in Canvas' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Add to Chrome' })).toHaveAttribute('href', /chromewebstore\.google\.com\/detail\/soma-for-canvas\/hfiggdemebihcchcinhdmenhdebioanm/);
