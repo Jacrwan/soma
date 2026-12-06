@@ -1,7 +1,7 @@
 import { supabase } from './supabase';
 import { readPlan, dateAt, type Snapshot } from '../components/DashboardV2/liveData';
 import { canvasSnapshots } from './canvasDeepSync';
-import { contentAwareNow } from './estimateAccess';
+import { estimateModeNow } from './estimateAccess';
 import { getProposals } from './proposalStore';
 import { readMirror } from './activeTimerMirror';
 import { deadlineOf } from './taskDetails';
@@ -92,6 +92,7 @@ export function sourceFrom(snapshot: Snapshot, userId: string, now = new Date(),
       id: t.id, text: t.text, status: t.status, subjectId: t.subjectId ?? null, dueDate: t.dueDate ?? null, myDue: t.myDue ?? null,
       kind: t.kind ?? null, assignmentId: t.assignmentId ?? null, canvasHost: t.canvasHost ?? null, canvasCourseId: t.canvasCourseId ?? null,
       estimatedMinutes: t.estimatedMinutes ?? null, rank: rank(t), priority: t.priority ?? null,
+      ...(t.originalEstimate ? { original: t.originalEstimate } : {}),
       autoSchedule: t.autoSchedule ?? null, workFrom: t.workFrom ?? null, workUntil: t.workUntil ?? null, sittingCount: t.sittingCount ?? null,
       steps: t.steps?.map(s => ({ id: s.id, minutes: s.minutes, done: !!s.done })) ?? null,
     })),
@@ -114,8 +115,8 @@ export function sourceFrom(snapshot: Snapshot, userId: string, now = new Date(),
 async function compute(userId: string, now = new Date(), window?: ForecastSource['window']): Promise<WorkloadForecast> {
   // The account's study hours (availability.ts), read without writing: viewing changes nothing.
   const [snapshot, hours] = await Promise.all([readPlan(userId, dateAt(now, 0), 0, MAX_SIM_DAYS + 1), availabilityFor(userId, { write: false })]);
-  // Pro's content-aware estimates: entitlements decide (estimateAccess.ts), never the engine.
-  return forecastFrom({ ...sourceFrom(snapshot, userId, now, window, hours.availability, hours.source), contentAware: contentAwareNow() });
+  // Pro's content-aware and adaptive estimates: entitlements decide (estimateAccess.ts), never the engine.
+  return forecastFrom({ ...sourceFrom(snapshot, userId, now, window, hours.availability, hours.source), ...estimateModeNow() });
 }
 
 /**

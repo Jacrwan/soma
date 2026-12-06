@@ -76,11 +76,14 @@
       dueDate: r.due_date || null, myDue: r.my_due || null, kind: r.kind || null,
       assignmentId: r.assignment_id || null, canvasHost: r.canvas_host || null, canvasCourseId: r.canvas_course_id || null,
       estimatedMinutes: r.estimated_minutes || null,
+      ...originalOf(r),
       rank: F.effectiveRank({ rank: r.rank ?? null, priority: r.priority || null, dueDate: due, kind: r.kind || undefined, text: String(r.text || '') }),
       priority: r.priority || null, autoSchedule: typeof r.auto_schedule === 'boolean' ? r.auto_schedule : null,
       workFrom: r.work_from || null, workUntil: r.work_until || null, sittingCount: r.sitting_count || null, steps: steps(r.steps),
     };
   }
+  /** A row's first saved prediction (calibration), read the same way as soma-api.js. */
+  const originalOf = r => self.somaApi.internals.originalOf(r);
   const iso = v => typeof v === 'string' && v ? (/(Z|[+-]\d\d:?\d\d)$/.test(v) ? v : `${v}Z`) : null;
 
   /** Everything the forecast needs, read once. `window`: the weekly notice's Monday to Sunday. */
@@ -99,8 +102,8 @@
       rest(`active_timer?select=*&user_id=eq.${id}&limit=1`).catch(() => []),
       chrome.storage.local.get('snapshots').catch(() => ({})),
     ]);
-    // Pro's content-aware estimates: the same entitlement answer the card uses (soma-api.js).
-    const contentAware = await self.somaApi.internals.contentAware(id).catch(() => false);
+    // Pro's content-aware and adaptive estimates: the same entitlement answers the card uses (soma-api.js).
+    const mode = await self.somaApi.internals.estimateMode(id).catch(() => ({ contentAware: false, adaptive: false }));
     const data = (settingsRows[0] && settingsRows[0].data) || null;
     // The same reading of the settings row as the app's (taskScheduler availabilityFrom).
     const hours = F.availabilityFrom(data);
@@ -128,7 +131,7 @@
         settings: hours,
         availabilitySource: hours ? 'synced' : 'default',
         busy,
-        contentAware,
+        contentAware: !!mode.contentAware, adaptive: !!mode.adaptive,
         calendar: cal,
         ...(calendarReadAt ? { calendarReadAt } : {}),
         live: t && t.session_start_time ? { todoId: t.todo_id || null, subjectId: t.subject_id || null, taskText: t.task_text || '', start: iso(t.session_start_time) } : null,

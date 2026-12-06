@@ -39,11 +39,11 @@ import UpdateCard from './components/shared/UpdateCard';
 import { captureRef, claimPendingRef } from './lib/referrals';
 import { captureSignupSource, saveSignupSource } from './lib/signupSource';
 import styles from './App.module.css';
-import { setContentAwareSource } from './lib/estimates';
-import { contentAwareNow } from './lib/estimateAccess';
+import { setEstimateModeSource } from './lib/estimates';
+import { estimateModeNow } from './lib/estimateAccess';
 
-// Pro's content-aware estimates (Stage 4A): entitlements decide, read when each estimate is made.
-setContentAwareSource(contentAwareNow);
+// Pro's content-aware (4A) and adaptive (4B) estimates: entitlements decide, read when each estimate is made.
+setEstimateModeSource(estimateModeNow);
 
 function getSemesterKey(): string | null {
   const now = new Date();

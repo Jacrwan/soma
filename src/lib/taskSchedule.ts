@@ -4,7 +4,8 @@ import { storage } from './storage';
 import { readPlan, dateAt, localDate, utcIso, type History, type Snapshot } from '../components/DashboardV2/liveData';
 import { getProposals } from './proposalStore';
 import { kindOf } from './planIt';
-import { estimateFor, planningAndLine } from './estimates';
+import { estimateFor, originalFor, planningAndLine } from './estimates';
+import type { AssignmentEstimate } from './estimator';
 import { rangeOf } from './clockRange';
 import { placeInSeries, reorderSeries } from './series';
 import { heldOn, pinBlock, pinKey, pinnedKeys } from './pinnedBlocks';
@@ -90,10 +91,29 @@ export function totalFor(todo: Todo, snapshot: Pick<Snapshot, 'subjects' | 'hist
   return planned > g.minutes ? { minutes: planned, basis: 'the time already planned for it' } : g;
 }
 function guessFor(todo: Todo, snapshot: Pick<Snapshot, 'subjects' | 'history'> & { todos?: Todo[] }): { minutes: number; basis?: string } {
-  const subject = snapshot.subjects.find(s => s.id === todo.subjectId);
-  if (!subject) return { minutes: 60, basis: 'a guess' };
+  const e = estimateOf(todo, snapshot);
+  if (!e) return { minutes: 60, basis: 'a guess' };
   // The shared estimator's planning length; the basis is its range and explanation.
-  return planningAndLine(estimateFor({ taskId: todo.id, title: todo.text, subjectId: subject.id, subjectName: subject.name, assignmentId: todo.assignmentId, canvasHost: todo.canvasHost }, { history: snapshot.history, todos: snapshot.todos ?? EMPTY }, canvasSnapshots()));
+  return planningAndLine(e);
+}
+/** The shared estimator's answer for a task in a Soma course; none without one (the 60-minute guess). */
+function estimateOf(todo: Todo, snapshot: Pick<Snapshot, 'subjects' | 'history'> & { todos?: Todo[] }): AssignmentEstimate | null {
+  const subject = snapshot.subjects.find(s => s.id === todo.subjectId);
+  if (!subject) return null;
+  return estimateFor({ taskId: todo.id, title: todo.text, subjectId: subject.id, subjectName: subject.name, assignmentId: todo.assignmentId, canvasHost: todo.canvasHost }, { history: snapshot.history, todos: snapshot.todos ?? EMPTY }, canvasSnapshots());
+}
+
+/**
+ * Stage 4B: a task Soma plans gets its first prediction when it is first
+ * committed to the plan (this run), if none was kept and no work has
+ * happened: nothing logged, no sitting done or started, no length the
+ * student set (that length is theirs, not a prediction), no steps (their
+ * minutes are the student's). Written once (storage keeps it only while the
+ * column is empty); never from viewing, never after work began.
+ */
+export function needsFirstPrediction(todo: Todo, sittings: { done?: boolean; started?: boolean }[], logged: number): boolean {
+  return todo.status !== 'done' && !todo.originalEstimate && !todo.estimatedMinutes && !todo.steps?.length
+    && logged <= 0 && !sittings.some(s => s.done || s.started);
 }
 const EMPTY: Todo[] = [];
 
@@ -644,6 +664,10 @@ export async function runScheduler(userId: string): Promise<RescheduleResult> {
   const tasks: SchedTask[] = managed.map(t => {
     const all = info.get(t.id)!.sittings;
     const logged = loggedOn(t, snapshot.history), total = totalFor(t, snapshot, plannedOn(all, logged)).minutes;
+    if (needsFirstPrediction(t, all, logged)) {
+      const e = estimateOf(t, snapshot);
+      if (e) { t.originalEstimate = originalFor(e); void storage.recordOriginalEstimate(t.id, t.originalEstimate).catch(() => {}); }
+    }
     const { carryFloor: _f, ...task } = schedTaskFor(t, {
       sittings: all.map(s => ({ id: s.id, start: abs(s.start), end: abs(s.end), done: s.done, pinned: s.pinned, started: s.started, ...(s.stepId ? { stepId: s.stepId } : {}) })),
       sessions: snapshot.sessions, logged, total, due: abs(dueMoment(deadlineOf(t)!)), rank: rankOf(t),

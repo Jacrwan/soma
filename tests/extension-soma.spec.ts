@@ -190,7 +190,7 @@ test('estimate and Add to Soma: history in the course, a linked task, scheduled 
   expect(db.todos).toHaveLength(1);
   expect(db.todos[0]).toMatchObject({ user_id: 'u1', text: 'Homework 3', subject_id: 'cs', assignment_id: 900, due_date: '2026-12-09T07:59:00Z', kind: 'homework', status: 'nothing', auto_schedule: true });
   // The estimate the card showed is kept as its first prediction; no length is set for the student.
-  expect(db.todos[0]).toMatchObject({ original_estimate_low_minutes: expected.lowerMinutes, original_estimate_high_minutes: expected.upperMinutes, original_estimate_planning_minutes: expected.planningMinutes, estimate_method: `${METHOD_VERSION}:course-type` });
+  expect(db.todos[0]).toMatchObject({ original_estimate_low_minutes: expected.lowerMinutes, original_estimate_high_minutes: expected.upperMinutes, original_estimate_planning_minutes: expected.planningMinutes, estimate_method: `${METHOD_VERSION}:course-type;pre=${expected.lowerMinutes}/${expected.upperMinutes}/${expected.planningMinutes}` });
   expect(db.todos[0].estimated_minutes).toBeUndefined();
   // Pressed twice (two tabs): still one task.
   expect(await api(page, { type: 'soma_add', assignmentId: 900, title: 'Homework 3', dueAt: '2026-12-09T07:59:00Z', subjectId: 'cs' })).toMatchObject({ ok: true, already: true });
@@ -429,6 +429,39 @@ for (const plan of ['active', 'free', 'fail'] as const) {
     expect(card.estimate.minutes).toBe(app.planningMinutes);
     // The plan is asked once for all of it (kept 10 minutes), and viewing wrote nothing.
     expect(db.calls.filter(c => c === 'POST plan')).toHaveLength(1);
+    expect(db.calls.filter(c => c.startsWith('PATCH') || c.startsWith('POST /rest'))).toHaveLength(0);
+  });
+}
+
+for (const plan of ['active', 'free', 'fail'] as const) {
+  test(`adaptive (Stage 4B, plan ${plan}): card, chips, scheduler and app agree; only Pro gets the correction; viewing writes nothing`, async ({ page }) => {
+    const db = emptyDb();
+    const host = 'school.instructure.com';
+    db.subjects = [{ id: 'cs', user_id: 'u1', name: 'CS 61A', color: '#000', canvas_course_id: 61, archived: false }];
+    // Eight finished homework sets, each predicted 60–90 before its work began, each taking 105 (steady under-prediction).
+    const T = Date.UTC(2026, 10, 1, 17);
+    const done = Array.from({ length: 8 }, (_, i) => ({ id: `h${i}`, text: `Homework ${i + 1}`, assignment_id: 300 + i, start: T + i * 86_400_000 }));
+    db.todos = [
+      ...done.map(t => ({ id: t.id, user_id: 'u1', text: t.text, status: 'done', subject_id: 'cs', assignment_id: t.assignment_id, canvas_host: host,
+        original_estimate_low_minutes: 60, original_estimate_high_minutes: 90, original_estimate_planning_minutes: 85, estimate_method: 'range-v3:course-type', estimated_at: new Date(t.start - 3_600_000).toISOString() })),
+      { id: 'target', user_id: 'u1', text: 'Homework 9', status: 'nothing', subject_id: 'cs', assignment_id: 309, canvas_host: host, due_date: '2026-12-20T07:59:00Z' },
+    ];
+    db.timer_sessions = done.map((t, i) => ({ id: `s${i}`, user_id: 'u1', subject_id: 'cs', task_text: t.text, todo_id: t.id, duration_seconds: 105 * 60, date: new Date(t.start).toISOString().slice(0, 10), start_time: new Date(t.start).toISOString().replace('Z', '') }));
+    await worker(page, db, { plan });
+    await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
+    const meta = { courseId: 61, assignmentId: 309, title: 'Homework 9', courseName: 'COMPSCI 61A', dueAt: '2026-12-20T07:59:00Z' };
+    const card = await api(page, { type: 'soma_info', assignmentId: 309, courseId: 61, courseName: 'COMPSCI 61A', title: 'Homework 9', meta }, CANVAS) as { estimate: Row };
+    const chips = ((await batch(page, [meta])) as { results: Record<string, Row> }).results['61:309'];
+    const scheduler = await page.evaluate(() => (self as unknown as { somaApi: { internals: { estimateForTodo: (t: unknown, s: unknown) => Promise<unknown> } } }).somaApi.internals.estimateForTodo(
+      { id: 'target', text: 'Homework 9', subject_id: 'cs', assignment_id: 309, canvas_host: 'school.instructure.com' }, { id: 'cs', name: 'CS 61A' })) as Row;
+    const pro = plan === 'active';
+    const todos = db.todos.map(t => ({ id: String(t.id), text: String(t.text), status: t.status, subjectId: 'cs', date: '', assignmentId: Number(t.assignment_id), canvasHost: host,
+      ...(t.original_estimate_planning_minutes ? { originalEstimate: { low: t.original_estimate_low_minutes, high: t.original_estimate_high_minutes, planning: t.original_estimate_planning_minutes, method: t.estimate_method, at: t.estimated_at } } : {}) }));
+    const app = estimateFor({ taskId: 'target', title: 'Homework 9', subjectId: 'cs', subjectName: 'CS 61A', assignmentId: 309, canvasHost: host },
+      { history: db.timer_sessions as never, todos: todos as never }, [], { contentAware: pro, adaptive: pro });
+    expect(!!app.adaptive?.applied).toBe(pro);
+    for (const e of [card.estimate, chips]) expect(e).toMatchObject({ lower: app.lowerMinutes, upper: app.upperMinutes, explanation: app.explanation });
+    expect(scheduler).toMatchObject({ lowerMinutes: app.lowerMinutes, upperMinutes: app.upperMinutes, planningMinutes: app.planningMinutes });
     expect(db.calls.filter(c => c.startsWith('PATCH') || c.startsWith('POST /rest'))).toHaveLength(0);
   });
 }

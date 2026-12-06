@@ -1,7 +1,7 @@
 // Kept free of runtime imports except the shared estimator and scheduler, so
 // it bundles into the extension (extension/build-forecast.mjs) unchanged.
 import {
-  schedule, resolvePrefs, plannedOn, guessRank, isManaged, capacityOf, firstOpenSlot, DEFAULT_STUDY_WINDOW,
+  schedule, resolvePrefs, plannedOn, guessRank, isManaged, capacityOf, firstOpenSlot, remainingEffort, DEFAULT_STUDY_WINDOW,
   type SchedTask, type BusyBlock, type ResolvedPrefs, type ScheduleResult, type SchedulePrefs, type Window, type DayCapacity,
 } from './taskScheduler';
 import { loggedFor, prepSittings, schedTaskFor, pendingCarry, adoptable, type PrepSession, type PrepLog } from './planPrep';
@@ -85,6 +85,8 @@ export type RawTodo = {
   canvasCourseId?: number | null;
   /** A length the student set. */
   estimatedMinutes?: number | null;
+  /** Its first saved prediction (calibration, Stage 4B). */
+  original?: { low: number; high: number; planning: number; method: string; at: string } | null;
   /** Its place in the priority list as the app works it out (effectiveRank). */
   rank: number;
   priority?: string | null;
@@ -134,8 +136,9 @@ export type ForecastSource = {
   availabilitySource?: 'synced' | 'device' | 'default';
   /** Calendar events and every block that isn't a task's sitting. */
   busy: RawBusy[];
-  /** Content-aware estimates (Pro): decided by the caller from entitlements, never here. */
+  /** Content-aware (4A) and adaptive (4B) estimates (Pro): decided by the caller from entitlements, never here. */
   contentAware?: boolean;
+  adaptive?: boolean;
   calendar: CalendarState;
   /** When the events used were read ('stale': the last good read). */
   calendarReadAt?: string;
@@ -460,9 +463,10 @@ export function normalize(src: ForecastSource): ForecastInput {
   });
 
   // Estimates: the shared estimator on this student's history, one normalization.
-  const taskRows: TaskRow[] = src.todos.map(t => ({ id: t.id, text: t.text, status: t.status, subjectId: t.subjectId ?? null, assignmentId: t.assignmentId ?? null, canvasHost: t.canvasHost ?? null, canvasCourseId: t.canvasCourseId ?? null }));
+  const taskRows: TaskRow[] = src.todos.map(t => ({ id: t.id, text: t.text, status: t.status, subjectId: t.subjectId ?? null, assignmentId: t.assignmentId ?? null, canvasHost: t.canvasHost ?? null, canvasCourseId: t.canvasCourseId ?? null,
+    ...(t.original ? { original: t.original } : {}), ...(t.estimatedMinutes ? { estimatedMinutes: t.estimatedMinutes } : {}) }));
   const obs = normalizeHistory(src.history, taskRows, dir.infoOfTask);
-  const estOpts = { contentAware: !!src.contentAware };
+  const estOpts = { contentAware: !!src.contentAware, adaptive: !!src.adaptive };
 
   const logs = src.history as unknown as PrepLog[];
   const live = src.live ? { todoId: src.live.todoId ?? null, subjectId: src.live.subjectId ?? null, task: src.live.taskText ?? null, start: Date.parse(src.live.start) } : null;
@@ -580,7 +584,7 @@ export function normalize(src: ForecastSource): ForecastInput {
       ...(sched.carryFloor ? { carryFloor: sched.carryFloor } : {}),
       selfPlanned: !managed,
       ...(outside ? { outside: true } : {}),
-      overEstimate: !sched.steps && progress >= planning,
+      overEstimate: !sched.steps && remainingEffort({ total: planning, logged, doneMinutes: doneMin }).state === 'exhausted',
     });
     simulated.add(t.id);
   }
@@ -732,7 +736,8 @@ export function simulate(input: ForecastInput, scenario: Scenario = 'planning'):
     ];
     const len = t.steps ? t.planning : lengthOf(t, scenario);
     const doneMin = t.sittings.filter(s => s.done).reduce((n, s) => n + s.end - s.start, 0);
-    const remaining = t.steps ? t.planning : t.overEstimate && scenario === 'planning' ? 0 : Math.max(0, len - Math.max(t.logged, doneMin));
+    // The shared rule (taskScheduler.remainingEffort); steps: their open minutes, already t.planning.
+    const remaining = t.steps ? t.planning : remainingEffort({ total: len, logged: t.logged, doneMinutes: doneMin }).minutes;
     const overdue = t.due <= now;
     let onTime = 0, inWindow = 0, afterDeadline = 0;
     for (const s of after) {

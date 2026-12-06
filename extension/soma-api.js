@@ -171,7 +171,7 @@
   // Each drop bumps `somaEstimatesRev` (a counter, nothing personal) so
   // chips already on screen ask again.
   const HISTORY_TTL = 2 * 60 * 1000;
-  let historyCache = null; // { userId, method, at, pro, sessions, tasks, subjects, dir, obs, estimates }
+  let historyCache = null; // { userId, method, at, mode, sessions, tasks, subjects, dir, obs, estimates }
   const lastEstimate = new Map(); // `${userId}|${assignmentId}` → the estimate the card showed
   function dropHistory() {
     historyCache = null; lastEstimate.clear();
@@ -182,17 +182,17 @@
     const c = historyCache;
     if (c && c.userId === userId && c.method === E.METHOD_VERSION && Date.now() - c.at < HISTORY_TTL) return c;
     // select=* : the link columns exist only after the migration.
-    const [sessions, todos, subjects, stored, pro] = await Promise.all([
+    const [sessions, todos, subjects, stored, mode] = await Promise.all([
       rest(`timer_sessions?select=*&user_id=eq.${userId}&order=date.desc&limit=3000`),
       rest(`todos?select=*&user_id=eq.${userId}&limit=5000`),
       rest(`subjects?select=id,name,color,canvas_course_id,archived&user_id=eq.${userId}`),
       chrome.storage.local.get('snapshots').catch(() => ({})),
-      contentAware(userId),
+      estimateMode(userId),
     ]);
-    const tasks = todos.map(t => ({ id: t.id, text: t.text || '', status: t.status, subjectId: t.subject_id || null, assignmentId: t.assignment_id || null, canvasHost: t.canvas_host || null, canvasCourseId: t.canvas_course_id || null, estimatedMinutes: t.estimated_minutes || null }));
+    const tasks = todos.map(t => ({ id: t.id, text: t.text || '', status: t.status, subjectId: t.subject_id || null, assignmentId: t.assignment_id || null, canvasHost: t.canvas_host || null, canvasCourseId: t.canvas_course_id || null, estimatedMinutes: t.estimated_minutes || null, ...originalOf(t) }));
     // Canvas groups and content counts by assignment id, from the synced Canvas data: the same directory the app builds.
     const dir = E.canvasDirectory(Object.values((stored && stored.snapshots) || {}));
-    historyCache = { userId, method: E.METHOD_VERSION, at: Date.now(), pro, sessions, tasks, subjects, dir, obs: E.normalizeHistory(sessions, tasks, dir.infoOfTask), estimates: new Map() };
+    historyCache = { userId, method: E.METHOD_VERSION, at: Date.now(), mode, sessions, tasks, subjects, dir, obs: E.normalizeHistory(sessions, tasks, dir.infoOfTask), estimates: new Map() };
     return historyCache;
   }
 
@@ -220,13 +220,20 @@
     planCache = { userId, at: Date.now(), status };
     return status;
   }
-  /** Whether this account gets the content-aware adjustment (entitlements.js decides, never this file). */
-  async function contentAware(userId) {
-    if (!self.somaEntitlements) return false;
+  /** Which Pro steps this account gets: content-aware (4A) and adaptive (4B). entitlements.js decides, never this file. */
+  async function estimateMode(userId) {
+    if (!self.somaEntitlements) return { contentAware: false, adaptive: false };
     const status = await planStatus(userId).catch(() => null);
-    return self.somaEntitlements.decide('adaptiveEstimates', { signedIn: true, status: status || undefined }) === 'ok';
+    const who = { signedIn: true, status: status || undefined };
+    return { contentAware: self.somaEntitlements.decide('contentEstimates', who) === 'ok', adaptive: self.somaEntitlements.decide('adaptiveEstimates', who) === 'ok' };
   }
-  const options = cache => ({ contentAware: !!cache.pro });
+  const options = cache => ({ contentAware: !!(cache.mode && cache.mode.contentAware), adaptive: !!(cache.mode && cache.mode.adaptive) });
+  /** A todos row's first saved prediction, as the estimator's TaskRow.original (calibration, Stage 4B). */
+  const originalOf = r => typeof r.original_estimate_planning_minutes === 'number' ? { original: {
+    low: typeof r.original_estimate_low_minutes === 'number' ? r.original_estimate_low_minutes : r.original_estimate_planning_minutes,
+    high: typeof r.original_estimate_high_minutes === 'number' ? r.original_estimate_high_minutes : r.original_estimate_planning_minutes,
+    planning: r.original_estimate_planning_minutes, method: String(r.estimate_method || ''), at: String(r.estimated_at || ''),
+  } } : {};
 
   /** The shared estimator on this student's history, for a target from E.targetOf. Signed in only. */
   async function estimateFor(target) {
@@ -305,7 +312,7 @@
         const todo = todoFor(cache.tasks, site, meta.assignmentId);
         const info = cache.dir.infoOf(site, meta.assignmentId) || {};
         // Everything an answer depends on: method, account (the cache is per account), plan, content revision, override.
-        const memo = `${E.METHOD_VERSION}|${cache.pro ? 'pro' : 'free'}|${site}|${key}|${meta.title}|${meta.groupId || ''}|${meta.courseName || ''}|${info.features ? info.features.rev : '-'}|${todo ? `${todo.id}:${todo.estimatedMinutes || ''}` : '-'}`;
+        const memo = `${E.METHOD_VERSION}|${cache.mode && cache.mode.contentAware ? 'c' : '-'}${cache.mode && cache.mode.adaptive ? 'a' : '-'}|${site}|${key}|${meta.title}|${meta.groupId || ''}|${meta.courseName || ''}|${info.features ? info.features.rev : '-'}|${todo ? `${todo.id}:${todo.estimatedMinutes || ''}` : '-'}`;
         if (cache.estimates.has(memo)) { results[key] = cache.estimates.get(memo); continue; }
         let out;
         if (todo && todo.status === 'done') out = { kind: 'done' };
@@ -607,5 +614,5 @@
     }
   }
 
-  self.somaApi = { connect, disconnect, account, handle, elapsedOf, internals: { rest, uid, session, contentAware, estimateFor, estimateForTodo, estimateBatch, cleanMeta, subjectForCourse, readAuth, writeAuth, dropHistory, historyCache: () => historyCache } };
+  self.somaApi = { connect, disconnect, account, handle, elapsedOf, internals: { rest, uid, session, estimateMode, originalOf, estimateFor, estimateForTodo, estimateBatch, cleanMeta, subjectForCourse, readAuth, writeAuth, dropHistory, historyCache: () => historyCache } };
 })();

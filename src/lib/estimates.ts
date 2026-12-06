@@ -28,6 +28,8 @@ const memo = new WeakMap<History[], WeakMap<Todo[], Normalized>>();
 const taskRow = (t: Todo): TaskRow => ({
   id: t.id, text: t.text, status: t.status, subjectId: t.subjectId ?? null,
   assignmentId: t.assignmentId ?? null, canvasHost: t.canvasHost ?? null, canvasCourseId: t.canvasCourseId ?? null,
+  // Stage 4B calibration: its first saved prediction, and whether the student set a length.
+  ...(t.originalEstimate ? { original: t.originalEstimate } : {}), ...(t.estimatedMinutes ? { estimatedMinutes: t.estimatedMinutes } : {}),
 });
 
 function normalized({ history, todos }: Rows) {
@@ -43,12 +45,12 @@ function normalized({ history, todos }: Rows) {
 }
 
 /**
- * Whether estimates are content-aware (Pro). Set once by the app shell from
- * entitlements (App.tsx → estimateAccess.contentAwareNow); free until then,
- * and in tests. Kept as a setter so this module never imports billing code.
+ * Which Pro steps estimates get (content-aware, adaptive). Set once by the
+ * app shell from entitlements (App.tsx → estimateAccess.estimateModeNow);
+ * Free until then, and in tests. A setter, so this module never imports billing code.
  */
-let contentAware: () => boolean = () => false;
-export const setContentAwareSource = (fn: () => boolean) => { contentAware = fn; };
+let estimateMode: () => EstimateOptions = () => ({});
+export const setEstimateModeSource = (fn: () => EstimateOptions) => { estimateMode = fn; };
 
 export const observationsOf = (rows: Rows): Observation[] => normalized(rows).obs;
 
@@ -86,7 +88,7 @@ export function estimateFor(target: AppTarget, rows: Rows, snapshots: CanvasSnap
     ...(g ? { group: g.name, groupKey: g.key } : {}),
     ...(info?.features ? { features: info.features } : {}),
     ...(info?.submissionTypes ? { submissionTypes: info.submissionTypes } : {}),
-  }, obs, undefined, options ?? { contentAware: contentAware() });
+  }, obs, undefined, options ?? estimateMode());
 }
 
 /** Old callers' shape: the planning length, and the line the student reads. */

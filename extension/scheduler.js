@@ -35,6 +35,7 @@ var somaScheduler = (() => {
     plannedOn: () => plannedOn,
     priorityWhy: () => priorityWhy,
     rankBetween: () => rankBetween,
+    remainingEffort: () => remainingEffort,
     resolvePrefs: () => resolvePrefs,
     sameAvailability: () => sameAvailability,
     schedule: () => schedule,
@@ -145,6 +146,15 @@ var somaScheduler = (() => {
     const early = (dayOf(deadline - 1) - finishEarly + 1) * DAY;
     return early - now >= shortest ? early : deadline;
   }
+  function remainingEffort(input) {
+    const progress = Math.max(0, input.logged || 0, input.doneMinutes || 0);
+    if (input.steps) {
+      const minutes = input.steps.reduce((n, x) => n + Math.max(0, x.minutes), 0);
+      return { state: "steps", minutes, total: minutes, progress };
+    }
+    const total = Math.max(0, input.total || 0);
+    return progress >= total && total > 0 ? { state: "exhausted", minutes: 0, total, progress } : { state: "estimated", minutes: Math.max(0, total - progress), total, progress };
+  }
   function startDayOf(remaining, lastT, now, prefs, count) {
     const today = dayOf(now), lastDay = dayOf(lastT - 1);
     if (prefs.spread === "early") return today;
@@ -252,7 +262,7 @@ var somaScheduler = (() => {
       const lastT = task.until !== void 0 ? Math.max(task.until, Math.min(now + prefs.shortest, task.due)) : finishByOf(task.due, now, prefs.finishEarly, prefs.shortest);
       finishBy[task.id] = lastT;
       const dueT = task.until !== void 0 ? lastT : Math.max(lastT, finishByOf(task.due, now, 0, prefs.shortest));
-      const remaining = task.steps ? task.steps.reduce((n, x) => n + x.minutes, 0) : Math.max(0, task.total - Math.max(task.logged, doneMin));
+      const remaining = remainingEffort({ total: task.total, logged: task.logged, doneMinutes: doneMin, steps: task.steps }).minutes;
       const startT = task.from !== void 0 ? Math.max(now, task.from) : task.high ? now : Math.max(now, startDayOf(remaining, lastT, now, prefs, task.steps?.length || task.count) * DAY);
       return { task, order, lastT, dueT, startT, remaining, covered: 0, movable: [], pool: [], days: /* @__PURE__ */ new Set(), stepEnd: /* @__PURE__ */ new Map(), placedN: 0 };
     });

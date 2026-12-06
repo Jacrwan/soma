@@ -169,9 +169,10 @@ test('fixture 1: six vs twelve problems; Free keeps the baseline, Pro scales it 
   expect(twelve.lowerMinutes % 15 + twelve.upperMinutes % 15 + twelve.planningMinutes % 5).toBe(0);
   expect(twelve.explanation).toBe('12 problems; your last 5 in Problem Sets had about 6');
   expect(twelve.source).toBe('course-group');
-  expect(methodOf(twelve)).toBe(`${METHOD_VERSION}:course-group+content`);
-  expect(methodOf(six)).toBe(`${METHOD_VERSION}:course-group`);
-  expect(originalEstimateOf(twelve, 'at').method).toBe(`${METHOD_VERSION}:course-group+content`);
+  // range-v4 (Stage 4B) adds the pre-adaptive range after ';pre=' (no adaptive step here, so it's the range itself).
+  expect(methodOf(twelve)).toBe(`${METHOD_VERSION}:course-group+content;pre=${twelve.lowerMinutes}/${twelve.upperMinutes}/${twelve.planningMinutes}`);
+  expect(methodOf(six)).toBe(`${METHOD_VERSION}:course-group;pre=${six.lowerMinutes}/${six.upperMinutes}/${six.planningMinutes}`);
+  expect(originalEstimateOf(twelve, 'at').method).toBe(methodOf(twelve));
   // Pro without content: the baseline, unchanged.
   expect(estimateAssignment(target(), history, undefined, PRO)).toEqual(free);
 });

@@ -9,6 +9,23 @@ still needed.
 
 ---
 
+## 2026-12-06 — Stage 4B: deterministic adaptive personalization (branch claude/project-thread-9djtfl)
+
+- Asked (Stage 4B brief): a conservative, deterministic, Pro-only residual correction learned from the student's own prediction errors (original prediction made before work began vs. actual logged time), in the shared estimator; one shared remaining-effort calculation; silent (no dashboard, scores, badges, tables, notifications, settings); no AI, no migration, no deploy; Free keeps the basic estimate; ranges always; manual overrides stay authoritative.
+- **Root instructions:** new root `CLAUDE.md` imports `docs/CLAUDE.md` and `docs/PRODUCT_DESIGN_PRINCIPLES.md`, so the design principles load from the repository root.
+- **Decomposition (no double counting):** range-v4 = baseline (history/typical, steps 1–8) → content ratio (4A, Pro) → adaptive residual (4B, Pro, steps 11–13) → shape range. The residual is actual ÷ centre of the saved *pre-adaptive* range (not the planning length, which is biased high), so it measures only what baseline + content missed. Only history-based predictions (course-group, course-type, type) in the same content context as the current estimate count; earlier adaptive factors are never fed back in (residuals use `pre=`).
+- **Saved prediction:** `estimate_method` is now `range-v4:<source>[+content][+adaptive];pre=L/H/P` (existing TEXT column, no migration). range-v2/v3 stay compatible (pre = saved numbers). Originals stay write-once (`storage.recordOriginalEstimate` writes only while null).
+- **First-prediction audit:** extension add (the estimate the card showed), Plan It (LiveDashboard), and new: `runScheduler` records the original when it first commits a managed task that has no original, no hand length, no steps and no work (`taskSchedule.needsFirstPrediction`). Brain Dump/AI tasks with a length or steps, manual tasks and undated (unmanaged) tasks get none. Viewing writes nothing; no retrospective predictions.
+- **Eligibility (`estimateCalibration.calibrationOf`):** done; valid original; compatible method; no manual override (a length equal to the original planning, i.e. Plan It's default accepted, is not an override); actual > 0; first work time known; predicted at or before first work; ratio within 0.25–4×. One observation per task.
+- **Correction (`residualCorrection`):** recency-weighted (0.92 per step) median of ln ratios over the newest ≤ 20, needs ≥ 5, shrunk by n/(n+5), bounded 0.75–1.5×, ±8% neutral band. Levels course+group → course+kind → kind → none; never account-wide. Recomputed from observations each time. The explanation gains "adjusted using your recent completion times" only when the visible range changed.
+- **Remaining effort:** `taskScheduler.remainingEffort` (progress = max(logged, done sittings), steps win, future sittings not subtracted, explicit `exhausted` state at 0 that saves nothing); used by the scheduler and the forecast.
+- **Entitlements:** `contentEstimates` (4A) and `adaptiveEstimates` (4B), both Pro. App `estimateAccess.estimateModeNow()` → `estimates.setEstimateModeSource`; extension `soma-api.estimateMode` (plan via /api/stripe get-subscription, 10 min cache, unknown = Free). Cache keys include both flags.
+- **Evaluation:** `src/lib/estimateEvaluation.ts` `evaluateChronologically` replays tasks by first work time using only earlier-finished history. Synthetic scenarios are mixed (steady improves, noisy/regime change slightly worse); no real eligible history exists yet (originals only since 2026-12-05). No tuning on evaluation data.
+- Guard: tests/adaptive-estimates.spec.ts (14: method parsing, first-prediction rules, no fabricated predictions, eligibility, bounds/shrinkage/neutral band, similarity levels, remaining effort, parity, evaluation) + tests/extension-soma.spec.ts adaptive ×3 (plan active / free / failed). content-estimates and extension-soma expectations updated for `;pre=` (intended change).
+- Not verified on a live Canvas or with real completion history. No migration, nothing deployed.
+
+---
+
 ## 2026-12-06 — Stage 4A: deterministic content-aware estimation (branch claude/project-thread-9djtfl)
 
 - Asked (Stage 4A brief): extend the shared estimator with content-aware estimation, deterministic, explainable, no AI, no paid API, no new widgets/tables, no UI redesign, no migration, no deploy. Free keeps the Stage 1 historical estimate (classification fixes shared); the content adjustment is Pro through the existing entitlements. Ranges always; a length the student set stays authoritative.

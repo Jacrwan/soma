@@ -1,10 +1,15 @@
 import { access } from './entitlements';
 import { subscriptionStatusNow } from './subscription';
+import type { EstimateOptions } from './estimator';
 
 /**
- * Whether the app's estimates get Stage 4A's content-aware adjustment: Pro
- * only, decided by the shared entitlement table, never inside the estimator.
- * Unknown plan ('loading', 'unavailable') is the free estimate.
+ * Which Pro estimate steps the app's estimates get, decided by the shared
+ * entitlement table, never inside the estimator: Stage 4A content-aware
+ * (`contentEstimates`) and Stage 4B adaptive correction (`adaptiveEstimates`).
+ * Two flags so each stage can be reasoned about (and changed) on its own;
+ * both are Pro today. Unknown plan ('loading', 'unavailable') is Free.
  */
-export const contentAwareNow = (): boolean =>
-  access('adaptiveEstimates', { signedIn: true, status: subscriptionStatusNow() }) === 'ok';
+export function estimateModeNow(): Pick<EstimateOptions, 'contentAware' | 'adaptive'> {
+  const who = { signedIn: true, status: subscriptionStatusNow() };
+  return { contentAware: access('contentEstimates', who) === 'ok', adaptive: access('adaptiveEstimates', who) === 'ok' };
+}

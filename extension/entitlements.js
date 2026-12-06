@@ -27,7 +27,8 @@
   const FEATURES = {
     estimates: 'account',           // estimate ranges on the card and across Canvas
     workloadForecast: 'account',    // basic weekly forecast
-    adaptiveEstimates: 'pro',       // personal pace, content-aware and adaptive estimation
+    contentEstimates: 'pro',        // Stage 4A: content-aware adjustment (problems, words, pages…)
+    adaptiveEstimates: 'pro',       // Stage 4B: adaptive correction from the student's own prediction errors
     continuousReplanning: 'pro',    // replanning when work runs longer than predicted
   };
 

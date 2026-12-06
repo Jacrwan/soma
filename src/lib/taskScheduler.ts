@@ -242,6 +242,33 @@ export function finishByOf(due: number, now: number, finishEarly: number, shorte
 }
 
 /**
+ * Remaining effort (Stage 4B): the one rule the scheduler, the forecast and
+ * (later) replanning use, so no consumer works out its own.
+ *   total     the current applicable total: a length the student set, else the
+ *             estimate's planning length (or a scenario's bound), raised by a
+ *             carried block's floor; never the original prediction
+ *   progress  max(Focus time logged, minutes of sittings marked done): they
+ *             overlap (a sitting is usually Focused), so never added together
+ *   steps     open steps are an explicit remaining amount and win
+ * Sittings still ahead are plans, not progress: never subtracted.
+ * Logged time at or past the total on an unfinished task is 'exhausted':
+ * minutes 0 so nothing more is placed automatically (the existing policy:
+ * the forecast marks it needs-review), never "done", and nothing is saved.
+ */
+export type RemainingEffort = { state: 'steps' | 'estimated' | 'exhausted'; minutes: number; total: number; progress: number };
+export function remainingEffort(input: { total: number; logged: number; doneMinutes: number; steps?: { minutes: number }[] }): RemainingEffort {
+  const progress = Math.max(0, input.logged || 0, input.doneMinutes || 0);
+  if (input.steps) {
+    const minutes = input.steps.reduce((n, x) => n + Math.max(0, x.minutes), 0);
+    return { state: 'steps', minutes, total: minutes, progress };
+  }
+  const total = Math.max(0, input.total || 0);
+  return progress >= total && total > 0
+    ? { state: 'exhausted', minutes: 0, total, progress }
+    : { state: 'estimated', minutes: Math.max(0, total - progress), total, progress };
+}
+
+/**
  * The first day a task's sittings go on. Evenly: about two days per sitting
  * before the finish day (2 to 14 days), so a 45-minute quiz starts two days
  * out and a six-hour project two weeks out. As late as safe: one day per
@@ -414,7 +441,7 @@ export function schedule(input: ScheduleInput): ScheduleResult {
     // "Work on it until" is the student's own choice and holds; only Soma's
     // finish-a-day-early guide gives way to the real deadline.
     const dueT = task.until !== undefined ? lastT : Math.max(lastT, finishByOf(task.due, now, 0, prefs.shortest));
-    const remaining = task.steps ? task.steps.reduce((n, x) => n + x.minutes, 0) : Math.max(0, task.total - Math.max(task.logged, doneMin));
+    const remaining = remainingEffort({ total: task.total, logged: task.logged, doneMinutes: doneMin, steps: task.steps }).minutes;
     const startT = task.from !== undefined ? Math.max(now, task.from) : task.high ? now : Math.max(now, startDayOf(remaining, lastT, now, prefs, task.steps?.length || task.count) * DAY);
     return { task, order, lastT, dueT, startT, remaining, covered: 0, movable: [], pool: [], days: new Set(), stepEnd: new Map(), placedN: 0 };
   });

@@ -21,6 +21,9 @@ var somaEstimator = (() => {
   // src/lib/estimator.ts
   var estimator_exports = {};
   __export(estimator_exports, {
+    ADAPTIVE_CONFIG: () => ADAPTIVE_CONFIG,
+    ADAPTIVE_VERSION: () => ADAPTIVE_VERSION,
+    COMPATIBLE_METHODS: () => COMPATIBLE_METHODS,
     CONTENT_CONFIG: () => CONTENT_CONFIG,
     ESTIMATOR_CONFIG: () => ESTIMATOR_CONFIG,
     FEATURE_VERSION: () => FEATURE_VERSION,
@@ -31,9 +34,11 @@ var somaEstimator = (() => {
     adjustmentLine: () => adjustmentLine,
     assignmentKey: () => assignmentKey,
     attachmentCount: () => attachmentCount,
+    calibrationOf: () => calibrationOf,
     canvasDirectory: () => canvasDirectory,
     classify: () => classify,
     cleanFeatures: () => cleanFeatures,
+    comparableContext: () => comparableContext,
     contentAdjustment: () => contentAdjustment,
     contentText: () => contentText,
     deliverablesIn: () => deliverablesIn,
@@ -53,8 +58,10 @@ var somaEstimator = (() => {
     normalizeHistory: () => normalizeHistory,
     originalEstimateOf: () => originalEstimateOf,
     pageRequirements: () => pageRequirements,
+    parseMethod: () => parseMethod,
     problemCount: () => problemCount,
     recencyWeights: () => recencyWeights,
+    residualCorrection: () => residualCorrection,
     revisionOf: () => revisionOf,
     shapeRange: () => shapeRange,
     targetOf: () => targetOf,
@@ -387,8 +394,106 @@ ${text}`);
   var shown = (n) => n >= 1e3 ? n.toLocaleString("en-US", { maximumFractionDigits: 0 }) : String(Math.round(n));
   var adjustmentLine = (a, scope = "your recent ones") => `${shown(a.targetValue)} ${unit(a.measure, a.targetValue)}; ${scope} had about ${shown(a.referenceValue)}`;
 
+  // src/lib/estimateCalibration.ts
+  var ADAPTIVE_VERSION = 1;
+  var ADAPTIVE_CONFIG = {
+    /** Comparable finished predictions needed before any correction. */
+    minSample: 5,
+    /** The most recent this many are used. */
+    maxSample: 20,
+    /** Recency weight: newest 1, each older one this times the next (gentler than the baseline's 0.85: 20 points). */
+    recencyDecay: 0.92,
+    /** Strength n / (n + k) in log space: 5 → half, 20 → 0.8. */
+    shrinkK: 5,
+    minFactor: 0.75,
+    maxFactor: 1.5,
+    /** A factor this close to 1 is left out (noise, not a pattern). */
+    neutralBand: 0.08,
+    /** A single task whose actual/predicted is beyond these is untrustworthy (timer left running, most work untimed). */
+    minRatio: 0.25,
+    maxRatio: 4
+  };
+  var COMPATIBLE_METHODS = ["range-v2", "range-v3", "range-v4"];
+  var HISTORY_SOURCES = /* @__PURE__ */ new Set(["course-group", "course-type", "type"]);
+  function parseMethod(method) {
+    const m = /^(range-v\d+):([a-z-]+)((?:\+[a-z]+)*)(?:;pre=(\d{1,4})\/(\d{1,4})\/(\d{1,4}))?$/.exec(String(method ?? ""));
+    if (!m) return void 0;
+    const flags = m[3].split("+").filter(Boolean);
+    return {
+      version: m[1],
+      source: m[2],
+      contentAdjusted: flags.includes("content"),
+      adaptiveApplied: flags.includes("adaptive"),
+      ...m[4] ? { pre: { lower: Number(m[4]), upper: Number(m[5]), planning: Number(m[6]) } } : {}
+    };
+  }
+  function calibrationOf(t, config = ADAPTIVE_CONFIG) {
+    const o = t.original;
+    if (!o) return "no-prediction";
+    const at = Date.parse(o.at);
+    if (![o.low, o.high, o.planning].every((n) => Number.isFinite(n) && n > 0) || o.low > o.high || !Number.isFinite(at)) return "invalid-prediction";
+    const parsed = parseMethod(o.method);
+    if (!parsed || !COMPATIBLE_METHODS.includes(parsed.version)) return "incompatible-method";
+    if (parsed.adaptiveApplied && !parsed.pre) return "incompatible-method";
+    if (t.estimatedMinutes && t.estimatedMinutes > 0 && Math.round(t.estimatedMinutes) !== Math.round(o.planning)) return "manual-override";
+    if (!(t.actualMinutes > 0) || !Number.isFinite(t.actualMinutes)) return "no-actual";
+    if (!t.firstWorkAt) return "unknown-timing";
+    if (at > t.firstWorkAt) return "predicted-after-work";
+    const pre = parsed.pre ?? { lower: o.low, upper: o.high, planning: o.planning };
+    if (!(pre.lower > 0) || pre.lower > pre.upper) return "invalid-prediction";
+    const ratio = t.actualMinutes / ((pre.lower + pre.upper) / 2);
+    if (ratio < config.minRatio || ratio > config.maxRatio) return "implausible-ratio";
+    return {
+      assignmentKey: t.assignmentKey ?? t.taskId,
+      taskId: t.taskId,
+      subjectId: t.subjectId,
+      ...t.kind ? { kind: t.kind } : {},
+      ...t.groupKey ? { groupKey: t.groupKey } : {},
+      predictedLowerMinutes: o.low,
+      predictedUpperMinutes: o.high,
+      preAdaptiveLowerMinutes: pre.lower,
+      preAdaptiveUpperMinutes: pre.upper,
+      preAdaptivePlanningMinutes: pre.planning,
+      actualCompletedMinutes: t.actualMinutes,
+      predictedAt: at,
+      firstWorkAt: t.firstWorkAt,
+      completedAt: t.completedAt,
+      methodologyVersion: parsed.version,
+      source: parsed.source,
+      contentAdjusted: parsed.contentAdjusted,
+      adaptiveApplied: parsed.adaptiveApplied,
+      ratio
+    };
+  }
+  var comparableContext = (o, contentAdjusted) => HISTORY_SOURCES.has(o.source) && o.contentAdjusted === contentAdjusted;
+  function weightedMedian2(values, weights) {
+    const pts = values.map((v, i) => [v, weights[i]]).sort((a, b) => a[0] - b[0]);
+    const total = pts.reduce((n, [, w]) => n + w, 0);
+    let cum = 0;
+    for (let i = 0; i < pts.length; i++) {
+      cum += pts[i][1];
+      if (Math.abs(cum - total / 2) < 1e-9 && i + 1 < pts.length) return (pts[i][0] + pts[i + 1][0]) / 2;
+      if (cum > total / 2) return pts[i][0];
+    }
+    return pts[pts.length - 1][0];
+  }
+  function residualCorrection(obs, level, config = ADAPTIVE_CONFIG) {
+    const byTask = /* @__PURE__ */ new Map();
+    for (const o of obs) if (!byTask.has(o.taskId)) byTask.set(o.taskId, o);
+    const pool = [...byTask.values()].sort((a, b) => b.completedAt - a.completedAt || (a.taskId < b.taskId ? -1 : a.taskId > b.taskId ? 1 : 0)).slice(0, config.maxSample);
+    if (pool.length < config.minSample) return null;
+    const logs = pool.map((o) => Math.log(o.ratio));
+    const weights = pool.map((_, i) => config.recencyDecay ** i);
+    const med = weightedMedian2(logs, weights);
+    const n = pool.length;
+    const raw = Math.exp(med * n / (n + config.shrinkK));
+    const bounded = Math.min(config.maxFactor, Math.max(config.minFactor, raw));
+    const applied = Math.abs(bounded - 1) > config.neutralBand;
+    return { version: ADAPTIVE_VERSION, level, sample: n, medianRatio: Math.exp(med), factor: applied ? bounded : 1, applied };
+  }
+
   // src/lib/estimator.ts
-  var METHOD_VERSION = "range-v3";
+  var METHOD_VERSION = "range-v4";
   var ESTIMATOR_CONFIG = {
     minSessionMinutes: 5,
     maxSample: 8,
@@ -426,6 +531,18 @@ ${text}`);
     const d = s.date ? Date.parse(`${s.date}T12:00:00Z`) : NaN;
     return Number.isFinite(d) ? d : 0;
   }
+  function startOf(s, minutes) {
+    const parse = (t) => Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(t) ? t : `${t}Z`);
+    if (s.start_time) {
+      const ms = parse(s.start_time);
+      if (Number.isFinite(ms)) return ms;
+    }
+    if (s.end_time) {
+      const ms = parse(s.end_time);
+      if (Number.isFinite(ms)) return ms - minutes * 6e4;
+    }
+    return 0;
+  }
   function normalizeHistory(sessions, tasks, infoOf, config = ESTIMATOR_CONFIG) {
     const byId = new Map(tasks.map((t) => [t.id, t]));
     const byCanvas = /* @__PURE__ */ new Map();
@@ -461,30 +578,47 @@ ${text}`);
       const task = taskFor(s);
       if (!task) continue;
       const at = endOf(s);
+      const start = startOf(s, minutes);
       const cur = sums.get(task.id);
       if (cur) {
         cur.minutes += minutes;
         cur.sessions += 1;
         cur.lastAt = Math.max(cur.lastAt, at);
-      } else sums.set(task.id, { task, minutes, sessions: 1, lastAt: at });
+        cur.firstAt = cur.firstAt && start ? Math.min(cur.firstAt, start) : 0;
+      } else sums.set(task.id, { task, minutes, sessions: 1, lastAt: at, firstAt: start });
     }
     const out = [];
-    for (const { task, minutes, sessions: n, lastAt } of sums.values()) {
+    for (const { task, minutes, sessions: n, lastAt, firstAt } of sums.values()) {
       if (task.status !== "done") continue;
       const title = baseTitle(task.text);
       const raw = infoOf?.(task);
       const info = raw && "key" in raw ? { group: raw } : raw;
       const group = info?.group;
+      const kind = classify({ title, group: group?.name, userKind: task.kind, submissionTypes: info?.submissionTypes, features: info?.features });
+      const cal = calibrationOf({
+        taskId: task.id,
+        subjectId: task.subjectId ?? null,
+        ...kind ? { kind } : {},
+        ...group ? { groupKey: group.key } : {},
+        ...task.assignmentId && task.canvasHost ? { assignmentKey: `${task.canvasHost.toLowerCase()}|${task.canvasCourseId ?? ""}|${task.assignmentId}` } : {},
+        original: task.original,
+        estimatedMinutes: task.estimatedMinutes,
+        actualMinutes: minutes,
+        firstWorkAt: firstAt,
+        completedAt: lastAt
+      });
       out.push({
         taskId: task.id,
         subjectId: task.subjectId ?? null,
         title,
-        kind: classify({ title, group: group?.name, userKind: task.kind, submissionTypes: info?.submissionTypes, features: info?.features }),
+        kind,
         ...group ? { group: group.name, groupKey: group.key } : {},
         ...info?.features ? { features: info.features } : {},
         minutes,
         sessions: n,
-        lastAt
+        lastAt,
+        ...firstAt ? { firstWorkAt: firstAt } : {},
+        ...typeof cal === "string" ? task.original ? { calibrationIssue: cal } : {} : { calibration: cal }
       });
     }
     return out.sort(byRecency);
@@ -592,7 +726,8 @@ ${text}`);
         ...kind ? { kind } : {},
         methodologyVersion: METHOD_VERSION
       };
-      return options.contentAware ? withContent(base, p25, p75, target, kind, group, levels, config, options.content) : base;
+      const withC = options.contentAware ? withContent(base, p25, p75, target, kind, group, levels, config, options.content) : { e: base, lo: p25, hi: p75 };
+      return options.adaptive ? withAdaptive(withC.e, withC.lo, withC.hi, target, kind, group, pool, inCourse, config, options.adaptiveConfig) : withC.e;
     }
     const [lo, hi] = kind ? TYPICAL_RANGES[kind] : GENERIC_RANGE;
     const source = kind ? "typical" : "generic";
@@ -607,7 +742,8 @@ ${text}`);
     };
   }
   function withContent(base, p25, p75, target, kind, group, levels, config, content = CONTENT_CONFIG) {
-    if (!target.features) return base;
+    const same = { e: base, lo: p25, hi: p75 };
+    if (!target.features) return same;
     for (const [source, obs] of levels) {
       const recent = [...obs].sort(byRecency);
       const m = recent.length ? median(recent.slice(0, config.maxSample).map((o) => o.minutes)) : 0;
@@ -615,11 +751,32 @@ ${text}`);
       const adj = contentAdjustment(target.features, kind, pool, config.recencyDecay, content);
       if (!adj) continue;
       const baseline = { lowerMinutes: base.lowerMinutes, upperMinutes: base.upperMinutes, planningMinutes: base.planningMinutes };
-      if (!adj.applied) return { ...base, baseline, content: adj };
+      if (!adj.applied) return { e: { ...base, baseline, content: adj }, lo: p25, hi: p75 };
       const shaped = shapeRange(p25 * adj.ratio, p75 * adj.ratio, config);
-      return { ...base, ...shaped, baseline, content: adj, explanation: adjustmentLine(adj, scopeOf(source, adj.comparable, target, kind, group)) };
+      return { e: { ...base, ...shaped, baseline, content: adj, explanation: adjustmentLine(adj, scopeOf(source, adj.comparable, target, kind, group)) }, lo: p25 * adj.ratio, hi: p75 * adj.ratio };
     }
-    return base;
+    return same;
+  }
+  function withAdaptive(pre, lo, hi, target, kind, group, pool, inCourse, config, adaptive = ADAPTIVE_CONFIG) {
+    if (pre.source !== "course-group" && pre.source !== "course-type" && pre.source !== "type") return pre;
+    const contentAdjusted = !!pre.content?.applied;
+    const usable = (obs) => obs.flatMap((o) => o.calibration && comparableContext(o.calibration, contentAdjusted) ? [o.calibration] : []);
+    const levels = [];
+    if (group && target.subjectId && target.groupKey) levels.push(["course-group", usable(inCourse.filter((o) => o.groupKey === target.groupKey))]);
+    if (kind) {
+      if (target.subjectId) levels.push(["course-type", usable(inCourse.filter((o) => o.kind === kind))]);
+      levels.push(["type", usable(pool.filter((o) => o.kind === kind))]);
+    }
+    const preAdaptive = { lowerMinutes: pre.lowerMinutes, upperMinutes: pre.upperMinutes, planningMinutes: pre.planningMinutes };
+    for (const [level, obs] of levels) {
+      const c = residualCorrection(obs, level, adaptive);
+      if (!c) continue;
+      if (!c.applied) return { ...pre, preAdaptive, adaptive: c };
+      const shaped = shapeRange(lo * c.factor, hi * c.factor, config);
+      const changed = shaped.lowerMinutes !== pre.lowerMinutes || shaped.upperMinutes !== pre.upperMinutes || shaped.planningMinutes !== pre.planningMinutes;
+      return { ...pre, ...shaped, preAdaptive, adaptive: c, ...changed ? { explanation: `${pre.explanation}; adjusted using your recent completion times` } : {} };
+    }
+    return pre;
   }
   function scopeOf(source, n, target, kind, group) {
     switch (source) {
@@ -719,6 +876,9 @@ ${text}`);
     method: methodOf(e),
     at
   });
-  var methodOf = (e) => `${e.methodologyVersion}:${e.source}${e.content?.applied ? "+content" : ""}`;
+  var methodOf = (e) => {
+    const pre = e.preAdaptive ?? { lowerMinutes: e.lowerMinutes, upperMinutes: e.upperMinutes, planningMinutes: e.planningMinutes };
+    return `${e.methodologyVersion}:${e.source}${e.content?.applied ? "+content" : ""}${e.adaptive?.applied ? "+adaptive" : ""};pre=${pre.lowerMinutes}/${pre.upperMinutes}/${pre.planningMinutes}`;
+  };
   return __toCommonJS(estimator_exports);
 })();

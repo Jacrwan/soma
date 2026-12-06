@@ -6,7 +6,7 @@ import type { SubscriptionStatus } from './subscription';
  * and the extension decide the same way. Components and estimators ask here;
  * none checks a subscription status itself.
  */
-export type Feature = 'estimates' | 'workloadForecast' | 'adaptiveEstimates' | 'continuousReplanning';
+export type Feature = 'estimates' | 'workloadForecast' | 'contentEstimates' | 'adaptiveEstimates' | 'continuousReplanning';
 export type Access = 'ok' | 'signin' | 'pro';
 
 type Shared = {

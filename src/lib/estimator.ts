@@ -10,6 +10,12 @@ export {
   revisionOf, measureFor, KNOWN_KINDS,
 } from './estimateContent';
 export type { ComplexityFeatures, ContentAdjustment, ContentInput, FeatureStatus, Measure, ClassifyInput } from './estimateContent';
+import {
+  ADAPTIVE_CONFIG, calibrationOf, comparableContext, residualCorrection,
+  type AdaptiveConfig, type AdaptiveCorrection, type CalibrationObservation, type Ineligible, type SavedPrediction,
+} from './estimateCalibration';
+export { ADAPTIVE_CONFIG, ADAPTIVE_VERSION, COMPATIBLE_METHODS, calibrationOf, comparableContext, parseMethod, residualCorrection } from './estimateCalibration';
+export type { AdaptiveConfig, AdaptiveCorrection, CalibrationObservation, CalibrationInput, Ineligible, ParsedMethod, SavedPrediction } from './estimateCalibration';
 
 /**
  * Soma's assignment estimator (Stage 1, 2026-12-05). No AI: the same inputs
@@ -64,9 +70,36 @@ export type { ComplexityFeatures, ContentAdjustment, ContentInput, FeatureStatus
  *    0.5×–2.5×; within ±10% it does nothing. The baseline's lower and upper
  *    are multiplied by it, then step 7–8 shape the range as before. The
  *    baseline is kept beside it (AssignmentEstimate.baseline).
+ *
+ * range-v4 (Stage 4B, 2026-12-06) adds, only with { adaptive: true } (Pro,
+ * decided outside), one residual correction (estimateCalibration.ts):
+ * 11. Calibration observations: finished tasks whose first prediction was
+ *     saved before any of their logged work began, by a compatible method
+ *     (range-v2/v3/v4), without a length the student set, actual / predicted
+ *     centre within 0.25×–4×. One per task. The target never counts.
+ * 12. Only predictions made the way the current one is: history-based (the
+ *     baseline's own levels; never typical/generic) and with the same content
+ *     context (a content ratio applied, or not). Levels: same course + group →
+ *     course + kind → kind; ≥5; newest 20.
+ * 13. factor = exp(weighted median of ln(actual / centre) × n / (n + 5)),
+ *     within 0.75×–1.5×, neutral within ±8%. The pre-adaptive p25/p75 (after
+ *     step 10) × factor, shaped by steps 7–8.
+ *
+ * Why nothing is counted twice: the baseline (steps 3–6) learns how long work
+ * like this takes; the content ratio (9–10) scales for this assignment's size
+ * against that same history; the correction (11–13) learns only how far
+ * predictions made by those two steps missed, measured against the very
+ * prediction that was shown (its pre-adaptive centre, which already contained
+ * any content ratio). A student who is simply slow is already in the baseline,
+ * so their past predictions were already slow and their residuals sit near 1:
+ * no correction. Residuals of typical/generic predictions (which would mostly
+ * say "you differ from typical", which history already knows) and of the
+ * other content context are never used. The factor is recomputed from the
+ * observations each time, applied once, and saved with the pre-adaptive range
+ * (methodOf: ";pre=L/H/P") so later residuals are measured before it.
  */
 
-export const METHOD_VERSION = 'range-v3';
+export const METHOD_VERSION = 'range-v4';
 
 /** Every tunable number, in one place. */
 export const ESTIMATOR_CONFIG = {
@@ -133,6 +166,10 @@ export type TaskRow = {
   canvasCourseId?: number | null;
   /** A category the student chose (classify step 1). Not todos.kind, which importers default to "homework". */
   kind?: string | null;
+  /** Its first saved prediction (todos.original_estimate_*), for calibration (Stage 4B). */
+  original?: SavedPrediction | null;
+  /** A length the student set (todos.estimated_minutes). */
+  estimatedMinutes?: number | null;
 };
 
 /** One finished task's total time: what the estimator learns from. */
@@ -148,8 +185,13 @@ export type Observation = {
   sessions: number;
   /** When its last session ended, ms since 1970 (UTC). Newer = more weight. */
   lastAt: number;
+  /** When its logged work began (ms); absent when a session's time is only a day. */
+  firstWorkAt?: number;
   /** What its Canvas content said (derived counts only), when synced. */
   features?: ComplexityFeatures;
+  /** Stage 4B: its prediction-versus-actual, when eligible; else why not. */
+  calibration?: CalibrationObservation;
+  calibrationIssue?: Ineligible;
 };
 
 /** What is being estimated. */
@@ -191,6 +233,9 @@ export type AssignmentEstimate = {
   baseline?: { lowerMinutes: number; upperMinutes: number; planningMinutes: number };
   /** Content-aware only: the comparison behind it, applied or not. */
   content?: ContentAdjustment;
+  /** Adaptive only: the range before the correction (baseline + content), and the correction, applied or not. */
+  preAdaptive?: { lowerMinutes: number; upperMinutes: number; planningMinutes: number };
+  adaptive?: AdaptiveCorrection;
 };
 
 /** What the canvas directory knows about an assignment. */
@@ -207,6 +252,14 @@ function endOf(s: SessionRow): number {
   }
   const d = s.date ? Date.parse(`${s.date}T12:00:00Z`) : NaN;
   return Number.isFinite(d) ? d : 0;
+}
+
+/** When a session's work began, ms; 0 when only its day is known. */
+function startOf(s: SessionRow, minutes: number): number {
+  const parse = (t: string) => Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(t) ? t : `${t}Z`);
+  if (s.start_time) { const ms = parse(s.start_time); if (Number.isFinite(ms)) return ms; }
+  if (s.end_time) { const ms = parse(s.end_time); if (Number.isFinite(ms)) return ms - minutes * 60_000; }
+  return 0;
 }
 
 /**
@@ -244,7 +297,7 @@ export function normalizeHistory(
   };
 
   const seen = new Set<string>();
-  const sums = new Map<string, { task: TaskRow; minutes: number; sessions: number; lastAt: number }>();
+  const sums = new Map<string, { task: TaskRow; minutes: number; sessions: number; lastAt: number; firstAt: number }>();
   for (const s of sessions) {
     const minutes = Number(s.duration_seconds) / 60;
     if (!Number.isFinite(minutes) || minutes < config.minSessionMinutes) continue;
@@ -257,24 +310,32 @@ export function normalizeHistory(
     const task = taskFor(s);
     if (!task) continue;
     const at = endOf(s);
+    const start = startOf(s, minutes);
     const cur = sums.get(task.id);
-    if (cur) { cur.minutes += minutes; cur.sessions += 1; cur.lastAt = Math.max(cur.lastAt, at); }
-    else sums.set(task.id, { task, minutes, sessions: 1, lastAt: at });
+    // firstAt: when its logged work began; 0 once any session's time is only a day (unknown).
+    if (cur) { cur.minutes += minutes; cur.sessions += 1; cur.lastAt = Math.max(cur.lastAt, at); cur.firstAt = cur.firstAt && start ? Math.min(cur.firstAt, start) : 0; }
+    else sums.set(task.id, { task, minutes, sessions: 1, lastAt: at, firstAt: start });
   }
 
   const out: Observation[] = [];
-  for (const { task, minutes, sessions: n, lastAt } of sums.values()) {
+  for (const { task, minutes, sessions: n, lastAt, firstAt } of sums.values()) {
     if (task.status !== 'done') continue;
     const title = baseTitle(task.text);
     const raw = infoOf?.(task);
     const info: AssignmentInfo | undefined = raw && 'key' in raw ? { group: raw } : raw;
     const group = info?.group;
+    const kind = classify({ title, group: group?.name, userKind: task.kind, submissionTypes: info?.submissionTypes, features: info?.features });
+    const cal = calibrationOf({
+      taskId: task.id, subjectId: task.subjectId ?? null, ...(kind ? { kind } : {}), ...(group ? { groupKey: group.key } : {}),
+      ...(task.assignmentId && task.canvasHost ? { assignmentKey: `${task.canvasHost.toLowerCase()}|${task.canvasCourseId ?? ''}|${task.assignmentId}` } : {}),
+      original: task.original, estimatedMinutes: task.estimatedMinutes, actualMinutes: minutes, firstWorkAt: firstAt, completedAt: lastAt,
+    });
     out.push({
-      taskId: task.id, subjectId: task.subjectId ?? null, title,
-      kind: classify({ title, group: group?.name, userKind: task.kind, submissionTypes: info?.submissionTypes, features: info?.features }),
+      taskId: task.id, subjectId: task.subjectId ?? null, title, kind,
       ...(group ? { group: group.name, groupKey: group.key } : {}),
       ...(info?.features ? { features: info.features } : {}),
-      minutes, sessions: n, lastAt,
+      minutes, sessions: n, lastAt, ...(firstAt ? { firstWorkAt: firstAt } : {}),
+      ...(typeof cal === 'string' ? (task.original ? { calibrationIssue: cal } : {}) : { calibration: cal }),
     });
   }
   return out.sort(byRecency);
@@ -376,9 +437,12 @@ function explain(source: EstimateSource, n: number, target: EstimateTarget, kind
  * output (or any observations). Deterministic: no clock, no randomness.
  */
 export type EstimateOptions = {
-  /** Content-aware adjustment (Pro). The caller decides entitlement; the estimator never checks it. */
+  /** Content-aware adjustment (Pro, Stage 4A). The caller decides entitlement; the estimator never checks it. */
   contentAware?: boolean;
+  /** Adaptive residual correction (Pro, Stage 4B). Same: decided by the caller. */
+  adaptive?: boolean;
   content?: ContentConfig;
+  adaptiveConfig?: AdaptiveConfig;
 };
 
 export function estimateAssignment(target: EstimateTarget, history: Observation[], config: EstimatorConfig = ESTIMATOR_CONFIG, options: EstimateOptions = {}): AssignmentEstimate {
@@ -408,7 +472,8 @@ export function estimateAssignment(target: EstimateTarget, history: Observation[
       explanation: explain(source, sample.length, target, kind, group),
       ...(kind ? { kind } : {}), methodologyVersion: METHOD_VERSION,
     };
-    return options.contentAware ? withContent(base, p25, p75, target, kind, group, levels, config, options.content) : base;
+    const withC = options.contentAware ? withContent(base, p25, p75, target, kind, group, levels, config, options.content) : { e: base, lo: p25, hi: p75 };
+    return options.adaptive ? withAdaptive(withC.e, withC.lo, withC.hi, target, kind, group, pool, inCourse, config, options.adaptiveConfig) : withC.e;
   }
   const [lo, hi] = kind ? TYPICAL_RANGES[kind] : GENERIC_RANGE;
   const source: EstimateSource = kind ? 'typical' : 'generic';
@@ -429,8 +494,9 @@ export function estimateAssignment(target: EstimateTarget, history: Observation[
 function withContent(
   base: AssignmentEstimate, p25: number, p75: number, target: EstimateTarget, kind: string | undefined, group: string | undefined,
   levels: [EstimateSource, Observation[]][], config: EstimatorConfig, content: ContentConfig = CONTENT_CONFIG,
-): AssignmentEstimate {
-  if (!target.features) return base;
+): { e: AssignmentEstimate; lo: number; hi: number } {
+  const same = { e: base, lo: p25, hi: p75 };
+  if (!target.features) return same;
   for (const [source, obs] of levels) {
     const recent = [...obs].sort(byRecency);
     const m = recent.length ? median(recent.slice(0, config.maxSample).map(o => o.minutes)) : 0;
@@ -438,11 +504,43 @@ function withContent(
     const adj = contentAdjustment(target.features, kind, pool, config.recencyDecay, content);
     if (!adj) continue;
     const baseline = { lowerMinutes: base.lowerMinutes, upperMinutes: base.upperMinutes, planningMinutes: base.planningMinutes };
-    if (!adj.applied) return { ...base, baseline, content: adj };
+    if (!adj.applied) return { e: { ...base, baseline, content: adj }, lo: p25, hi: p75 };
     const shaped = shapeRange(p25 * adj.ratio, p75 * adj.ratio, config);
-    return { ...base, ...shaped, baseline, content: adj, explanation: adjustmentLine(adj, scopeOf(source, adj.comparable, target, kind, group)) };
+    return { e: { ...base, ...shaped, baseline, content: adj, explanation: adjustmentLine(adj, scopeOf(source, adj.comparable, target, kind, group)) }, lo: p25 * adj.ratio, hi: p75 * adj.ratio };
   }
-  return base;
+  return same;
+}
+
+/**
+ * Stage 4B step 11–13: one residual correction on the pre-adaptive estimate
+ * (baseline + content, unrounded p25/p75). Only for history-based estimates;
+ * calibration observations from the same levels, same content context.
+ * Not enough: the estimate as it was, with the (neutral) reason kept.
+ */
+function withAdaptive(
+  pre: AssignmentEstimate, lo: number, hi: number, target: EstimateTarget, kind: string | undefined, group: string | undefined,
+  pool: Observation[], inCourse: Observation[], config: EstimatorConfig, adaptive: AdaptiveConfig = ADAPTIVE_CONFIG,
+): AssignmentEstimate {
+  if (pre.source !== 'course-group' && pre.source !== 'course-type' && pre.source !== 'type') return pre;
+  const contentAdjusted = !!pre.content?.applied;
+  const usable = (obs: Observation[]) => obs.flatMap(o => o.calibration && comparableContext(o.calibration, contentAdjusted) ? [o.calibration] : []);
+  const levels: [AdaptiveCorrection['level'], CalibrationObservation[]][] = [];
+  if (group && target.subjectId && target.groupKey) levels.push(['course-group', usable(inCourse.filter(o => o.groupKey === target.groupKey))]);
+  if (kind) {
+    if (target.subjectId) levels.push(['course-type', usable(inCourse.filter(o => o.kind === kind))]);
+    levels.push(['type', usable(pool.filter(o => o.kind === kind))]);
+  }
+  const preAdaptive = { lowerMinutes: pre.lowerMinutes, upperMinutes: pre.upperMinutes, planningMinutes: pre.planningMinutes };
+  for (const [level, obs] of levels) {
+    const c = residualCorrection(obs, level, adaptive);
+    if (!c) continue;
+    if (!c.applied) return { ...pre, preAdaptive, adaptive: c };
+    const shaped = shapeRange(lo * c.factor, hi * c.factor, config);
+    // Rounding can absorb a small factor: then nothing visible changed, so the reason doesn't claim it.
+    const changed = shaped.lowerMinutes !== pre.lowerMinutes || shaped.upperMinutes !== pre.upperMinutes || shaped.planningMinutes !== pre.planningMinutes;
+    return { ...pre, ...shaped, preAdaptive, adaptive: c, ...(changed ? { explanation: `${pre.explanation}; adjusted using your recent completion times` } : {}) };
+  }
+  return pre;
 }
 
 function scopeOf(source: EstimateSource, n: number, target: EstimateTarget, kind?: string, group?: string): string {
@@ -624,5 +722,8 @@ export const originalEstimateOf = (e: AssignmentEstimate, at: string) => ({
 });
 
 /** What a stored estimate says it came from: "range-v3:course-group", "+content" when the ratio was applied. */
-export const methodOf = (e: Pick<AssignmentEstimate, 'methodologyVersion' | 'source' | 'content'>) =>
-  `${e.methodologyVersion}:${e.source}${e.content?.applied ? '+content' : ''}`;
+export const methodOf = (e: Pick<AssignmentEstimate, 'methodologyVersion' | 'source' | 'content' | 'adaptive' | 'preAdaptive' | 'lowerMinutes' | 'upperMinutes' | 'planningMinutes'>) => {
+  const pre = e.preAdaptive ?? { lowerMinutes: e.lowerMinutes, upperMinutes: e.upperMinutes, planningMinutes: e.planningMinutes };
+  // range-v4 always carries its pre-adaptive range, so a later residual is measured before any correction.
+  return `${e.methodologyVersion}:${e.source}${e.content?.applied ? '+content' : ''}${e.adaptive?.applied ? '+adaptive' : ''};pre=${pre.lowerMinutes}/${pre.upperMinutes}/${pre.planningMinutes}`;
+};
