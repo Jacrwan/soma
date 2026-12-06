@@ -100,7 +100,8 @@
       rest(`settings?select=data&user_id=eq.${id}&limit=1`),
       calendar(new Date(+now - DAY).toISOString(), to),
       rest(`active_timer?select=*&user_id=eq.${id}&limit=1`).catch(() => []),
-      chrome.storage.local.get('snapshots').catch(() => ({})),
+      // Only Canvas sites this account connected in Soma (soma-api accountSnapshots).
+      self.somaApi.internals.accountSnapshots(id),
     ]);
     // Pro's content-aware and adaptive estimates: the same entitlement answers the card uses (soma-api.js).
     const mode = await self.somaApi.internals.estimateMode(id).catch(() => ({ contentAware: false, adaptive: false }));
@@ -127,7 +128,7 @@
         sessions: sessions.rows.map(s => ({ id: String(s.id), todoId: String(s.todo_id), start: iso(s.start_time), end: iso(s.end_time), done: !!s.done_at, pinned: !!s.pinned, stepId: s.step_id || null })),
         history: history.rows,
         subjects: subjects.map(s => ({ id: s.id, name: s.name, canvasCourseId: s.canvas_course_id || null, archived: !!s.archived })),
-        canvas: Object.values((stored && stored.snapshots) || {}).filter(s => s && s.kind === 'canvas'),
+        canvas: (stored || []).filter(s => s && s.kind === 'canvas'),
         settings: hours,
         availabilitySource: hours ? 'synced' : 'default',
         busy,

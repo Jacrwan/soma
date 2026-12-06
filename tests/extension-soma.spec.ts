@@ -79,7 +79,7 @@ test('the sign-in code is only for the caller’s own verified account', async (
 
 // ── soma-api.js in the background worker ────────────────────────────────────
 
-type Db = { todos: Row[]; todo_sessions: Row[]; subjects: Row[]; timer_sessions: Row[]; active_timer: Row[]; settings?: Row[]; calls: string[]; refreshes: number; revoked: boolean; noLinkColumns?: boolean };
+type Db = { todos: Row[]; todo_sessions: Row[]; subjects: Row[]; timer_sessions: Row[]; active_timer: Row[]; settings?: Row[]; canvas_snapshots?: Row[]; calls: string[]; refreshes: number; revoked: boolean; noLinkColumns?: boolean };
 
 /** A page standing in for the service worker: chrome.storage stubbed, Supabase routed to an in-memory db. */
 async function worker(page: Page, db: Db, opts: { planner?: boolean; calendar?: Row[] | 'fail'; beforeApi?: string; plan?: string | 'fail' } = {}) {
@@ -155,7 +155,7 @@ async function worker(page: Page, db: Db, opts: { planner?: boolean; calendar?: 
 }
 const api = (page: Page, msg: Row, sender?: Row) => page.evaluate(([m, s]) => (self as unknown as { somaApi: { handle: (m: unknown, s: unknown) => Promise<Row> } }).somaApi.handle(m, s), [msg, sender ?? null] as const);
 const connect = (page: Page, args: Row) => page.evaluate(a => (self as unknown as { somaApi: { connect: (a: unknown) => Promise<Row> } }).somaApi.connect(a).then(r => ({ ok: true, r }), e => ({ ok: false, e: String(e) })), args);
-const emptyDb = (): Db => ({ todos: [], todo_sessions: [], subjects: [], timer_sessions: [], active_timer: [], settings: [], calls: [], refreshes: 0, revoked: false });
+const emptyDb = (): Db => ({ todos: [], todo_sessions: [], subjects: [], timer_sessions: [], active_timer: [], settings: [], canvas_snapshots: [], calls: [], refreshes: 0, revoked: false });
 
 test('connect: a good code from Soma signs the extension in; a bad one or a strange address does not', async ({ page }) => {
   const db = emptyDb();
@@ -262,7 +262,11 @@ const CANVAS = { tab: { id: 1, url: 'https://school.instructure.com/' }, url: 'h
 const batch = (page: Page, items: unknown, sender: Row | null = CANVAS) => api(page, { type: 'soma_estimates', items }, sender ?? undefined);
 const item = (assignmentId: number, title: string, more: Row = {}) => ({ courseId: 61, assignmentId, title, courseName: 'COMPSCI 61A', dueAt: '2026-12-09T07:59:00Z', ...more });
 const historyReads = (db: Db) => db.calls.filter(c => c.startsWith('GET /rest/v1/timer_sessions')).length;
-const setSnapshots = (page: Page, snapshots: unknown) => page.evaluate(s => { (window as unknown as { __store: Record<string, unknown> }).__store.snapshots = s; }, snapshots);
+/** Canvas data this browser synced; `db` also connects those sites to the account (canvas_snapshots rows), as the app does on Connect. */
+const setSnapshots = (page: Page, snapshots: Record<string, unknown>, db?: Db) => {
+  if (db) db.canvas_snapshots = Object.keys(snapshots).map(host => ({ user_id: 'u1', host }));
+  return page.evaluate(s => { (window as unknown as { __store: Record<string, unknown> }).__store.snapshots = s; }, snapshots);
+};
 
 test('batch: twenty assignments, one history read; each once, keyed by course + assignment; same titles in two courses stay apart', async ({ page }) => {
   const db = emptyDb();
@@ -379,7 +383,7 @@ test('same assignment, same history: the card, the scheduler, the chips and the 
   const snapshots = { [host]: { kind: 'canvas', host, groups: [{ id: 10, courseId: 61, name: 'Problem Sets' }, { id: 11, courseId: 61, name: 'Homework' }],
     assignments: [...[101, 102, 103, 109].map(id => ({ id, courseId: 61, groupId: 10 })), ...[201, 202, 203].map(id => ({ id, courseId: 61, groupId: 11 }))] } };
   await worker(page, db);
-  await setSnapshots(page, snapshots);
+  await setSnapshots(page, snapshots, db);
   await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
   const meta = { courseId: 61, assignmentId: 109, title: 'Homework 9', courseName: 'COMPSCI 61A', groupId: 10, groupName: 'Problem Sets', dueAt: '2026-12-20T07:59:00Z' };
   const card = await api(page, { type: 'soma_info', assignmentId: 109, courseId: 61, courseName: 'COMPSCI 61A', title: 'Homework 9', meta }, CANVAS) as { estimate: Row };
@@ -394,6 +398,31 @@ test('same assignment, same history: the card, the scheduler, the chips and the 
   for (const e of [card.estimate, chips]) expect(e).toMatchObject({ source: 'course-group', lower: app.lowerMinutes, upper: app.upperMinutes, explanation: app.explanation });
   expect(scheduler).toMatchObject({ source: app.source, lowerMinutes: app.lowerMinutes, upperMinutes: app.upperMinutes, planningMinutes: app.planningMinutes });
   expect(card.estimate.minutes).toBe(app.planningMinutes);
+});
+
+test('another person’s Canvas in this browser is not counted: only sites the account connected in Soma', async ({ page }) => {
+  // The extension belongs to the browser. A friend's school synced here (the app holds it as pending, never saved)
+  // must not shape this account's estimates, chips or forecast.
+  const db = emptyDb();
+  const mine = 'school.instructure.com', theirs = 'friend.instructure.com';
+  db.subjects = [{ id: 'cs', user_id: 'u1', name: 'CS 61A', color: '#000', canvas_course_id: 61, archived: false }];
+  db.todos = [1, 2, 3].map(i => ({ id: `g${i}`, user_id: 'u1', text: `Set ${i}`, status: 'done', subject_id: 'cs', assignment_id: 100 + i, canvas_host: mine }));
+  db.timer_sessions = [1, 2, 3].map(i => ({ id: `s${i}`, user_id: 'u1', subject_id: 'cs', task_text: `Set ${i}`, todo_id: `g${i}`, duration_seconds: 1800, date: `2026-11-1${i}` }));
+  const snap = (host: string) => ({ kind: 'canvas', host, groups: [{ id: 10, courseId: 61, name: 'Problem Sets' }], assignments: [101, 102, 103, 109].map(id => ({ id, courseId: 61, groupId: 10 })) });
+  await worker(page, db);
+  await setSnapshots(page, { [mine]: snap(mine), [theirs]: snap(theirs) });
+  db.canvas_snapshots = [{ user_id: 'u1', host: mine }, { user_id: 'u2', host: theirs }];
+  await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
+  const hosts = () => page.evaluate(() => (self as unknown as { somaApi: { internals: { accountSnapshots: (u: string) => Promise<{ host: string }[]> } } }).somaApi.internals.accountSnapshots('u1').then(r => r.map(s => s.host)));
+  expect(await hosts()).toEqual([mine]);
+  // Nothing connected: no Canvas site counts (the app holds them all as pending).
+  db.canvas_snapshots = [];
+  expect(await hosts()).toEqual([]);
+  // A failed read counts none either, never everything in the browser.
+  await page.route(`${SUPA}/rest/v1/canvas_snapshots**`, r => r.fulfill({ status: 500, json: { message: 'x' }, headers: { 'Access-Control-Allow-Origin': '*' } }));
+  expect(await hosts()).toEqual([]);
+  // Read-only: checking never writes.
+  expect(db.calls.filter(c => c.includes('/rest/v1/') && !c.startsWith('GET'))).toEqual([]);
 });
 
 for (const plan of ['active', 'free', 'fail'] as const) {
@@ -411,7 +440,7 @@ for (const plan of ['active', 'free', 'fail'] as const) {
     const snapshots = { [host]: { kind: 'canvas', host, groups: [{ id: 10, courseId: 61, name: 'Problem Sets' }],
       assignments: [...[101, 102, 103, 104].map(id => ({ id, courseId: 61, groupId: 10, features: feats(6) })), { id: 109, courseId: 61, groupId: 10, features: feats(12) }] } };
     await worker(page, db, { plan });
-    await setSnapshots(page, snapshots);
+    await setSnapshots(page, snapshots, db);
     await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
     const meta = { courseId: 61, assignmentId: 109, title: 'Set 9', courseName: 'COMPSCI 61A', groupId: 10, groupName: 'Problem Sets', dueAt: '2026-12-20T07:59:00Z' };
     const card = await api(page, { type: 'soma_info', assignmentId: 109, courseId: 61, courseName: 'COMPSCI 61A', title: 'Set 9', meta }, CANVAS) as { estimate: Row };

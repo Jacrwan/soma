@@ -178,6 +178,23 @@
     try { chrome.storage.local.set({ somaEstimatesRev: Date.now() }); } catch { /* no storage (tests) */ }
   }
 
+  /**
+   * The Canvas sites this browser synced that the signed-in account has
+   * connected in Soma (its canvas_snapshots rows, read under RLS). The
+   * extension belongs to the browser, so it can hold another person's Canvas;
+   * the app keeps such a site pending and never saves it, and estimates, chips
+   * and the forecast must not count it either. A failed read counts no site,
+   * as the app does.
+   */
+  async function accountSnapshots(userId) {
+    const [stored, rows] = await Promise.all([
+      chrome.storage.local.get('snapshots').catch(() => ({})),
+      rest(`canvas_snapshots?select=host&user_id=eq.${userId}`).catch(() => null),
+    ]);
+    const hosts = new Set((Array.isArray(rows) ? rows : []).map(r => r && r.host).filter(h => typeof h === 'string'));
+    return Object.values((stored && stored.snapshots) || {}).filter(s => s && hosts.has(s.host));
+  }
+
   async function historyRows(userId) {
     const c = historyCache;
     if (c && c.userId === userId && c.method === E.METHOD_VERSION && Date.now() - c.at < HISTORY_TTL) return c;
@@ -186,12 +203,12 @@
       rest(`timer_sessions?select=*&user_id=eq.${userId}&order=date.desc&limit=3000`),
       rest(`todos?select=*&user_id=eq.${userId}&limit=5000`),
       rest(`subjects?select=id,name,color,canvas_course_id,archived&user_id=eq.${userId}`),
-      chrome.storage.local.get('snapshots').catch(() => ({})),
+      accountSnapshots(userId),
       estimateMode(userId),
     ]);
     const tasks = todos.map(t => ({ id: t.id, text: t.text || '', status: t.status, subjectId: t.subject_id || null, assignmentId: t.assignment_id || null, canvasHost: t.canvas_host || null, canvasCourseId: t.canvas_course_id || null, estimatedMinutes: t.estimated_minutes || null, ...originalOf(t) }));
     // Canvas groups and content counts by assignment id, from the synced Canvas data: the same directory the app builds.
-    const dir = E.canvasDirectory(Object.values((stored && stored.snapshots) || {}));
+    const dir = E.canvasDirectory(stored);
     historyCache = { userId, method: E.METHOD_VERSION, at: Date.now(), mode, sessions, tasks, subjects, dir, obs: E.normalizeHistory(sessions, tasks, dir.infoOfTask), estimates: new Map() };
     return historyCache;
   }
@@ -614,5 +631,5 @@
     }
   }
 
-  self.somaApi = { connect, disconnect, account, handle, elapsedOf, internals: { rest, uid, session, estimateMode, originalOf, estimateFor, estimateForTodo, estimateBatch, cleanMeta, subjectForCourse, readAuth, writeAuth, dropHistory, historyCache: () => historyCache } };
+  self.somaApi = { connect, disconnect, account, handle, elapsedOf, internals: { rest, uid, session, estimateMode, accountSnapshots, originalOf, estimateFor, estimateForTodo, estimateBatch, cleanMeta, subjectForCourse, readAuth, writeAuth, dropHistory, historyCache: () => historyCache } };
 })();

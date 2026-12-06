@@ -217,7 +217,7 @@ async function renderAccount() {
   if (r && r.ok && r.account) {
     const dot = document.createElement('span');
     dot.className = 'dot';
-    el.replaceChildren(dot, document.createTextNode('Connected'));
+    el.replaceChildren(dot, document.createTextNode('Signed in'));
     el.title = r.account.email ? `Signed in to Soma as ${r.account.email}` : 'Signed in to Soma';
     await renderFocus();
   } else {

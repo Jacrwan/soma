@@ -9,6 +9,15 @@ still needed.
 
 ---
 
+## 2026-12-06 — Extension counts only the account's own Canvas sites (branch claude/project-thread-9djtfl)
+
+- Found (Juwan's coverage check): the extension had synced a friend's Canvas (djusd.instructure.com) in his browser; his Soma account only has bcourses.berkeley.edu (the app held djusd as pending and never saved it), yet the extension's estimates, chips and forecast read every snapshot in browser storage. The popup's "Connected" (meaning signed in to Soma) sat next to that site and read as if djusd were connected.
+- Fix: `extension/soma-api.js` `accountSnapshots(userId)` keeps only snapshots whose host has a `canvas_snapshots` row for the signed-in account (read under RLS); a failed read counts no site, like the app. Used by estimates (historyRows) and `forecast-service.js`. Popup label "Connected" → "Signed in". Reminders/popup due lists stay browser-level (unchanged).
+- Guard: tests/extension-soma.spec.ts "another person's Canvas in this browser is not counted" (own site kept, other account's and unconnected dropped, failed read → none, no writes); estimate parity tests now connect their site.
+- Limit: bCourses still needs "Use Soma on this site" in the popup before the extension can sync it. No migration, nothing deployed.
+
+---
+
 ## 2026-12-06 — Stage 4B: deterministic adaptive personalization (branch claude/project-thread-9djtfl)
 
 - Asked (Stage 4B brief): a conservative, deterministic, Pro-only residual correction learned from the student's own prediction errors (original prediction made before work began vs. actual logged time), in the shared estimator; one shared remaining-effort calculation; silent (no dashboard, scores, badges, tables, notifications, settings); no AI, no migration, no deploy; Free keeps the basic estimate; ranges always; manual overrides stay authoritative.
