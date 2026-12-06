@@ -10,3 +10,5 @@ export * from './taskScheduler';
 export { loggedFor, logIsFor, prepSittings } from './planPrep';
 export { pinKey, dayKey, heldOn } from './pinKeys';
 export { sittingIdFor, basisOfRows } from './sittingIds';
+// Stage 4E Phase B: the extension checks a snapshot exactly as the app does before uploading it.
+export { normalizeSnapshot, sameCanvasStudent } from './canvasDeepSync';

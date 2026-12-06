@@ -307,9 +307,8 @@
     };
   }
 
-  const TODO_COLS = 'id,text,status,subject_id,due_date,my_due,estimated_minutes,auto_schedule,kind,sitting_count,work_from,work_until,priority,steps,assignment_id,canvas_host';
   async function todoById(id, todoId) {
-    const rows = await rest(`todos?select=${TODO_COLS}&user_id=eq.${id}&id=eq.${enc(todoId)}&limit=1`).catch(() =>
+    const rows = await rest(`todos?select=*&user_id=eq.${id}&id=eq.${enc(todoId)}&limit=1`).catch(() =>
       // Before task_details_migration.sql, the detail columns don't exist.
       rest(`todos?select=id,text,status,subject_id,due_date,estimated_minutes,auto_schedule,kind,assignment_id&user_id=eq.${id}&id=eq.${enc(todoId)}&limit=1`));
     return rows[0] || null;
@@ -322,7 +321,8 @@
   async function refresh(todoId, subject, { force = false, guess } = {}) {
     const id = await uid();
     const todo = await todoById(id, todoId);
-    if (!todo || todo.status === 'done') return null;
+    // Deleted by the student (Stage 4E D4): not planned.
+    if (!todo || todo.status === 'done' || todo.dismissed_at) return null;
     const managed = S.isManaged({ status: todo.status, dueDate: todo.my_due || todo.due_date || undefined, kind: todo.kind || undefined, autoSchedule: todo.auto_schedule == null ? undefined : todo.auto_schedule }, true, localDate());
     const recent = Date.now() - (lastRun.get(todoId) || 0) < 60000;
     const write = managed && (force || !recent);

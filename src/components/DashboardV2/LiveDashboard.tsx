@@ -209,10 +209,10 @@ export default function LiveDashboard({userId}:{userId:string}) {
  // What the Canvas extension synced, kept current as syncs land and subjects load.
  const [due,setDue]=useState(()=>dueItems(origin));
  // Read again with each plan load too: the course match needs the courses, which may arrive after the first read.
- useEffect(()=>{setDue(dueItems(origin,snapshot?.todos));setDoneDue(doneDueItems(origin,snapshot?.todos));},[origin,snapshot?.subjects,snapshot?.todos]); // eslint-disable-line react-hooks/exhaustive-deps
+ useEffect(()=>{setDue(dueItems(origin,snapshot?.todos,snapshot?.dismissed));setDoneDue(doneDueItems(origin,snapshot?.todos));},[origin,snapshot?.subjects,snapshot?.todos,snapshot?.dismissed]); // eslint-disable-line react-hooks/exhaustive-deps
  // Canvas work checked off here: kept on its day, checked (2026-11-15), not removed.
  const [doneDue,setDoneDue]=useState(()=>doneDueItems(origin));
- useEffect(()=>{const refresh=()=>{setDue(dueItems(origin,snapshotRef.current?.todos));setDoneDue(doneDueItems(origin,snapshotRef.current?.todos));};refresh();const events=[CANVAS_CHANGED,'soma_subjects_changed'];for(const e of events)window.addEventListener(e,refresh);return()=>{for(const e of events)window.removeEventListener(e,refresh);};},[origin]);
+ useEffect(()=>{const refresh=()=>{setDue(dueItems(origin,snapshotRef.current?.todos,snapshotRef.current?.dismissed));setDoneDue(doneDueItems(origin,snapshotRef.current?.todos));};refresh();const events=[CANVAS_CHANGED,'soma_subjects_changed'];for(const e of events)window.addEventListener(e,refresh);return()=>{for(const e of events)window.removeEventListener(e,refresh);};},[origin]);
  const rangeRef=useRef(0);rangeRef.current=rangeStart;
  const timer=useTimerContext();
  const generation=useRef(0),mounted=useRef(true),writing=useRef(false);
@@ -823,7 +823,10 @@ export default function LiveDashboard({userId}:{userId:string}) {
    // Schedule it: the assignment becomes (or already is) a task Soma schedules, with this length.
    const todos=await storage.fetchAllTodos();
    const assignmentId=target.key.startsWith('canvas-') ? Number(target.key.slice(7)) : undefined;
-   const existing=todos.find(t=>t.status!=='done' && (assignmentId ? t.assignmentId===assignmentId : t.subjectId===subject.id && t.text===target.title && !!t.dueDate));
+   let existing=todos.find(t=>t.status!=='done' && (assignmentId ? t.assignmentId===assignmentId : t.subjectId===subject.id && t.text===target.title && !!t.dueDate));
+   // Deleted earlier (Stage 4E D4): planning it again brings that task back, with its Focus time and first estimate.
+   const gone=!existing && assignmentId ? storage.getDismissedTodos().find(t=>t.assignmentId===assignmentId && t.status!=='done') : undefined;
+   if(gone){await storage.restoreTodo(gone.id);existing=storage.getTodos().find(t=>t.id===gone.id);}
    const todo=existing ? {...existing,estimatedMinutes:choice.minutes,dueDate:existing.dueDate ?? target.due,autoSchedule:true}
     : {id:crypto.randomUUID(),text:target.title,status:'nothing' as const,subjectId:subject.id,dueDate:target.due,estimatedMinutes:choice.minutes,autoSchedule:true,date:localDate(origin),kind:asTodoKind(kindOf(target.title)) ?? 'homework',...(assignmentId ? {assignmentId} : {})};
    await storage.saveTodo(todo);

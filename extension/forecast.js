@@ -1621,7 +1621,7 @@ var somaForecast = (() => {
     const prefs = resolvePrefs(settings);
     const today = clock.dateOf(0);
     const autoImported = settings.schedule?.autoImported ?? true;
-    const managedOf = (t) => isManaged({ status: t.status, dueDate: t.dueDate ?? void 0, kind: t.kind ?? void 0, autoSchedule: typeof t.autoSchedule === "boolean" ? t.autoSchedule : void 0 }, autoImported, today);
+    const managedOf = (t) => !t.dismissed && isManaged({ status: t.status, dueDate: t.dueDate ?? void 0, kind: t.kind ?? void 0, autoSchedule: typeof t.autoSchedule === "boolean" ? t.autoSchedule : void 0 }, autoImported, today);
     const sites = src.canvas.filter((s) => !s.kind || s.kind === "canvas");
     const canvasSites = sites.map((s) => {
       const synced = s.syncedAt ? Date.parse(s.syncedAt) : NaN;
@@ -1687,7 +1687,7 @@ var somaForecast = (() => {
       now: nowMs,
       since: clock.msOf(-DAY2),
       scheduled: managedIds,
-      todos: src.todos.filter((t) => !personal.has(t.subjectId ?? "")).map((t) => ({ id: t.id, text: t.text, status: t.status, ...t.subjectId ? { subjectId: t.subjectId } : {}, steps: t.steps ?? null })),
+      todos: src.todos.filter((t) => !t.dismissed && !personal.has(t.subjectId ?? "")).map((t) => ({ id: t.id, text: t.text, status: t.status, ...t.subjectId ? { subjectId: t.subjectId } : {}, steps: t.steps ?? null })),
       live: live?.subjectId ? { subjectId: live.subjectId, task: live.task ?? "" } : null
     });
     const sessions = rows.filter((r) => !carry.remove.has(r.id)).map((r) => carry.finish.has(r.id) ? { ...r, doneAt: src.now } : r);
@@ -1720,7 +1720,7 @@ var somaForecast = (() => {
         if (linked.has(key) && t.status !== "done") continue;
         linked.add(key);
       }
-      if (t.status === "done") continue;
+      if (t.status === "done" || t.dismissed) continue;
       if (hit && !isOutstanding(metaOf(hit, t), nowMs)) continue;
       const subject = t.subjectId ? subjectById.get(t.subjectId) ?? null : null;
       if (subject?.archived) continue;

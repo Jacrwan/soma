@@ -197,6 +197,52 @@
     return Object.values((stored && stored.snapshots) || {}).filter(s => s && owners.has(s.host) && (!owners.get(s.host) || (typeof s.owner === 'string' && s.owner === owners.get(s.host))));
   }
 
+  /**
+   * Stage 4E Phase B: put a site's new snapshot on the account from the
+   * extension itself, so other devices have it without a Soma tab open.
+   * The same rules the app's bridge saves by (canvasExtension.ts receive):
+   * - only a site the account already connected (a conditional PATCH: it
+   *   can't create a row, so a site is never connected from here);
+   * - only the Canvas student the account connected there, when it knows
+   *   (sameCanvasStudent; checked again in the same statement);
+   * - only newer than the account's copy (synced_at in the statement; the
+   *   database guard in stage4e_dismissal_migration.sql enforces it too);
+   * - only what normalizeSnapshot accepts (lockAt, submissionTypes,
+   *   features and owner kept, as the app keeps them).
+   * Can't read the account's sites: nothing is sent (fail closed).
+   */
+  async function uploadSnapshots(hosts) {
+    let id;
+    try { id = (await session()).user.id; } catch { return { skipped: 'signed out' }; }
+    const S = self.somaScheduler;
+    if (!S || !S.normalizeSnapshot) return { skipped: 'unavailable' };
+    let rows;
+    try { rows = await rest(`canvas_snapshots?select=host,synced_at,owner:payload->>owner&user_id=eq.${id}`); }
+    catch { return { skipped: 'unreadable' }; }
+    if (!Array.isArray(rows)) return { skipped: 'unreadable' };
+    const { snapshots = {} } = await chrome.storage.local.get('snapshots').catch(() => ({}));
+    const results = [];
+    for (const host of [...new Set(hosts || [])]) {
+      const row = rows.find(r => r && r.host === host);
+      const snap = snapshots[host] ? S.normalizeSnapshot(snapshots[host]) : null;
+      let result;
+      if (!row) result = 'not connected';
+      else if (!snap || snap.host !== host) result = 'invalid';
+      else if (!S.sameCanvasStudent(typeof row.owner === 'string' && row.owner ? row.owner : undefined, snap)) result = 'other student';
+      else if (!(Date.parse(snap.syncedAt) > Date.parse(row.synced_at))) result = 'not newer';
+      else if ((await uid().catch(() => null)) !== id) return { skipped: 'account', results };
+      else {
+        const who = snap.owner ? `&or=(payload->>owner.is.null,payload->>owner.eq.${enc(snap.owner)})` : '&payload->>owner=is.null';
+        const done = await rest(`canvas_snapshots?select=host&user_id=eq.${id}&host=eq.${enc(host)}&synced_at=lt.${enc(snap.syncedAt)}${who}`, {
+          method: 'PATCH', body: { payload: snap, synced_at: snap.syncedAt, updated_at: new Date().toISOString() }, prefer: 'return=representation',
+        }).catch(() => null);
+        result = done === null ? 'failed' : Array.isArray(done) && done.length ? 'uploaded' : 'refused';
+      }
+      results.push({ host, result });
+    }
+    return { results };
+  }
+
   async function historyRows(userId) {
     const c = historyCache;
     if (c && c.userId === userId && c.method === E.METHOD_VERSION && Date.now() - c.at < HISTORY_TTL) return c;
@@ -390,7 +436,8 @@
       rest(`subjects?select=id,name,color,canvas_course_id,archived&user_id=eq.${id}`),
       rest(`todos?select=*&user_id=eq.${id}&assignment_id=eq.${enc(assignmentId)}&limit=20`),
     ]);
-    const todo = linkedRow(linked, site);
+    // A task the student deleted (Stage 4E D4, dismissed_at) isn't added: the card offers Add again.
+    const todo = linkedRow(linked.filter(r => !r.dismissed_at), site);
     const subject = (todo && subjects.find(s => s.id === todo.subject_id)) || subjectForCourse(subjects, courseId, courseName) || null;
     const task = (todo && todo.text) || title;
     // The same canonical record the chips send (canvas-meta.js), on this tab's site.
@@ -478,10 +525,20 @@
   async function addTask({ assignmentId, courseId, title, dueAt, subjectId, minutes, plan = true }, site = null) {
     const id = await uid();
     // Already in Soma for this site (or a legacy task with no site, never copied twice); another school's assignment with this id isn't it.
-    const rows = await rest(`todos?select=id,canvas_host&user_id=eq.${id}&assignment_id=eq.${enc(assignmentId)}&limit=20`);
+    const rows = await rest(`todos?select=*&user_id=eq.${id}&assignment_id=eq.${enc(assignmentId)}&limit=20`);
     const host = site ? String(site).toLowerCase() : null;
     const candidates = rows.filter(r => !host || !r.canvas_host || String(r.canvas_host).toLowerCase() === host);
-    if (candidates.length) return { id: (linkedRow(rows, site) || candidates[0]).id, already: true };
+    const open = candidates.filter(r => !r.dismissed_at);
+    if (open.length) return { id: (linkedRow(open, site) || open[0]).id, already: true };
+    // Deleted earlier (Stage 4E D4): adding it again brings that task back, with its Focus time and estimate, rather than a copy.
+    if (candidates.length) {
+      const back = linkedRow(candidates, site) || candidates[0];
+      const restored = await write(`todos?id=eq.${enc(back.id)}&user_id=eq.${id}&dismissed_at=not.is.null`, { method: 'PATCH', body: { dismissed_at: null }, prefer: 'return=representation' });
+      if (!Array.isArray(restored) || !restored.length) return { id: back.id, already: true };
+      dropHistory();
+      const placed = plan && (back.due_date || dueAt) && self.somaPlanner ? await self.somaPlanner.refresh(back.id, null, { force: true, guess: Number(minutes) || undefined }).catch(() => null) : null;
+      return { id: back.id, already: false, restored: true, nextAt: placed && placed.planned ? placed.nextAt : null, short: placed ? placed.short || 0 : 0 };
+    }
     const kind = kindOf(title);
     const row = {
       id: crypto.randomUUID(), user_id: id, text: title, status: 'nothing',
@@ -654,5 +711,5 @@
     }
   }
 
-  self.somaApi = { connect, disconnect, account, handle, elapsedOf, internals: { rest, uid, session, estimateMode, accountSnapshots, originalOf, remainingOf, estimateFor, estimateForTodo, estimateBatch, cleanMeta, subjectForCourse, readAuth, writeAuth, dropHistory, historyCache: () => historyCache } };
+  self.somaApi = { connect, disconnect, account, handle, elapsedOf, uploadSnapshots, internals: { rest, uid, session, estimateMode, accountSnapshots, originalOf, remainingOf, estimateFor, estimateForTodo, estimateBatch, cleanMeta, subjectForCourse, readAuth, writeAuth, dropHistory, historyCache: () => historyCache } };
 })();

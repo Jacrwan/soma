@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { linksTo, assignmentRefKey } from '../src/lib/assignmentIdentity';
-import { completionIdFor, doneInSoma, recordCanvasDone } from '../src/lib/canvasCompletion';
+import { completionIdFor, dismissedInSoma, doneInSoma, recordCanvasDone } from '../src/lib/canvasCompletion';
 import { mergeDeepSync, SNAPSHOT_VERSION, type CanvasSnapshot } from '../src/lib/canvasDeepSync';
 import { forecastFrom, type ForecastSource, type CanvasSource } from '../src/lib/forecast';
 import type { CanvasAssignment, Todo } from '../src/types';
@@ -114,9 +114,12 @@ async function device(page: Page, tables: Record<string, Row[]>, autoImported: b
     const req = route.request(), url = new URL(req.url()), table = url.pathname.split('/').pop()!;
     if (url.pathname.includes('/auth/v1/')) return route.fulfill({ json: account });
     if (table === 'settings') return route.fulfill({ json: { data: { onboardingCompleted: true, walkthroughCompleted: true, theme: 'light', studyWindow: { start: '08:00', end: '23:00' }, schedule: { autoImported } } } });
-    const id = url.searchParams.get('id')?.replace(/^eq\./, '') ?? '';
-    if (req.method() === 'DELETE') { tables[table] = (tables[table] ?? []).filter(r => String(r.id) !== id); return route.fulfill({ json: null }); }
-    if (req.method() === 'PATCH') { const body = req.postDataJSON() as Row; tables[table] = (tables[table] ?? []).map(r => String(r.id) === id ? { ...r, ...body } : r); return route.fulfill({ json: null }); }
+    // eq, is.null and not.is.null on any column, as PostgREST filters a write (Stage 4E D4 needs the last two).
+    const conds = [...url.searchParams].filter(([k]) => !['select', 'order', 'limit', 'on_conflict', 'offset'].includes(k));
+    const hit = (r: Row) => conds.every(([k, v]) => v.startsWith('eq.') ? String(r[k]) === v.slice(3) : v === 'is.null' ? r[k] == null : v === 'not.is.null' ? r[k] != null : true);
+    const list = (rows: Row[]) => req.headers().prefer?.includes('return=representation') || url.searchParams.has('select') ? rows : null;
+    if (req.method() === 'DELETE') { const gone = (tables[table] ?? []).filter(hit); tables[table] = (tables[table] ?? []).filter(r => !hit(r)); return route.fulfill({ json: list(gone) }); }
+    if (req.method() === 'PATCH') { const body = req.postDataJSON() as Row; const changed: Row[] = []; tables[table] = (tables[table] ?? []).map(r => hit(r) ? (changed.push({ ...r, ...body }), { ...r, ...body }) : r); return route.fulfill({ json: list(changed) }); }
     if (req.method() === 'GET') {
       let rows = tables[table] ?? [];
       for (const key of ['id', 'todo_id', 'date']) { const f = url.searchParams.get(key); if (f?.startsWith('eq.')) rows = rows.filter(r => String(r[key]) === f.slice(3)); }
@@ -154,5 +157,66 @@ test('D3 (browser): Canvas work checked off on device A is not adopted or shown 
   // Not asked again as a loose end, not adopted as a task, nothing scheduled.
   await expect(b.getByRole('button', { name: /loose end/ })).toHaveCount(0);
   expect(tables.todos.filter(t => t.assignment_id === 7).map(t => t.id)).toEqual([rec.id]);
+  expect(tables.todo_sessions).toEqual([]);
+});
+
+// ── Stage 4E Phase B: D4, a deleted Canvas-linked task stays deleted ─────────
+
+test('D4: dismissed is handled, not done; the forecast neither counts it nor adopts it again', () => {
+  const a = work(7, { host: A });
+  expect(dismissedInSoma(a, [{ assignmentId: 7, canvasHost: A, dismissedAt: '2026-12-07T00:00:00Z' }])).toBe(true);
+  expect(dismissedInSoma(a, [{ assignmentId: 7, canvasHost: B, dismissedAt: '2026-12-07T00:00:00Z' }])).toBe(false);
+  expect(dismissedInSoma(a, [{ assignmentId: 7, canvasHost: A }])).toBe(false);
+  expect(doneInSoma(a, [{ assignmentId: 7, canvasHost: A, status: 'nothing' }])).toBe(false);
+  const gone = { id: 'gone', text: 'Homework 7', status: 'nothing', subjectId: 'cs', assignmentId: 7, canvasHost: A, dueDate: '2026-12-09T07:59:00.000Z', autoSchedule: true, dismissed: true };
+  const f = forecastFrom(source({ canvas: [site(A)], todos: [gone] }));
+  expect(f.tasks.filter(t => t.id === 'gone' || t.id.startsWith('canvas:'))).toEqual([]);
+  expect(f.planningMinutes).toBe(0);
+});
+
+test('D4 (browser): deleting a Canvas-linked task keeps a tombstone; another device doesn’t adopt or show it; a plain task is still deleted', async ({ browser }) => {
+  const future = (h: number) => new Date(2026, 11, 7, h, 0).toISOString();
+  const tables: Record<string, Row[]> = {
+    subjects: [{ id: 'cs', user_id: account.id, name: 'COMPSCI 61A', color: '#42a5f5', archived: false, canvas_course_id: 61 }],
+    todos: [
+      { id: 'hw7', user_id: account.id, text: 'Homework 7', status: 'nothing', subject_id: 'cs', assignment_id: 7, canvas_host: A, due_date: dueTonight, date: '2026-12-07', auto_schedule: true, kind: 'homework', original_estimate_planning_minutes: 45 },
+      { id: 'mine', user_id: account.id, text: 'Read notes', status: 'nothing', subject_id: 'cs', date: '2026-12-07', kind: 'reading' },
+    ],
+    todo_sessions: [
+      { id: 'done1', todo_id: 'hw7', user_id: account.id, date: '2026-12-07', start_time: future(9), end_time: future(10), done_at: future(10) },
+      { id: 'next1', todo_id: 'hw7', user_id: account.id, date: '2026-12-07', start_time: future(18), end_time: future(19), done_at: null },
+    ],
+    timer_sessions: [{ id: 'f1', user_id: account.id, subject_id: 'cs', task_text: 'Homework 7', todo_id: 'hw7', duration_seconds: 1800, date: '2026-12-07' }],
+    active_timer: [], brain_dump_items: [],
+  };
+  const a = await (await browser.newContext(fresh)).newPage();
+  await device(a, tables, true);
+  a.on('dialog', d => void d.accept());
+  await a.goto('/tasks');
+  const later = a.getByRole('button', { name: 'Maybe later' });
+  await a.getByRole('button', { name: 'Details: Homework 7' }).waitFor();
+  if (await later.isVisible()) await later.click();
+  await a.getByRole('button', { name: 'Details: Homework 7' }).click();
+  await a.getByRole('button', { name: 'Delete task' }).click();
+  await expect.poll(() => tables.todos.find(t => t.id === 'hw7')?.dismissed_at ?? null).not.toBeNull();
+  // Kept, as it was: status, first estimate and Focus time. Its blocks go, as Delete task always took them (unchanged).
+  expect(tables.todos.find(t => t.id === 'hw7')).toMatchObject({ status: 'nothing', original_estimate_planning_minutes: 45 });
+  expect(tables.timer_sessions).toHaveLength(1);
+  expect(tables.todo_sessions).toEqual([]);
+  await expect(a.getByRole('button', { name: 'Details: Homework 7' })).toHaveCount(0);
+
+  // A plain task is deleted for good, as before.
+  await a.getByRole('button', { name: 'Details: Read notes' }).click();
+  await a.getByRole('button', { name: 'Delete task' }).click();
+  await expect.poll(() => tables.todos.some(t => t.id === 'mine')).toBe(false);
+
+  // Another device that imports assignments: not adopted again, not a loose end, nothing planned.
+  const b = await (await browser.newContext(fresh)).newPage();
+  await device(b, tables, true);
+  await b.goto('/dashboard');
+  await expect(b.getByRole('heading', { name: 'Monday, December 7, 2026' })).toBeVisible();
+  await b.waitForTimeout(1500);
+  await expect(b.getByRole('button', { name: /loose end/ })).toHaveCount(0);
+  expect(tables.todos.filter(t => t.assignment_id === 7).map(t => t.id)).toEqual(['hw7']);
   expect(tables.todo_sessions).toEqual([]);
 });

@@ -106,11 +106,16 @@ async function worker(page: Page, db: Db, opts: { planner?: boolean; calendar?: 
     // A table the database doesn't have (a migration not run): PostgREST answers 404 PGRST205.
     if (!Array.isArray(db[table])) return route.fulfill({ status: 404, json: { code: 'PGRST205', message: `Could not find the table 'public.${String(table)}' in the schema cache` }, headers });
     const rows = db[table] as Row[];
-    const eq = [...url.searchParams].filter(([, v]) => v.startsWith('eq.')).map(([k, v]) => [k, v.slice(3)]);
-    const isNull = [...url.searchParams].filter(([, v]) => v === 'is.null').map(([k]) => k);
-    const match = (r: Row) => eq.every(([k, v]) => String(r[k]) === v) && isNull.every(k => r[k] == null);
+    // Filters as PostgREST reads them: eq, is.null, not.is.null, lt (timestamps), or=(…), and JSON paths (payload->>owner).
+    const val = (r: Row, k: string) => k.includes('->>') ? ((r[k.split('->>')[0]] ?? {}) as Row)[k.split('->>')[1]] : r[k];
+    const test1 = (r: Row, k: string, v: string) => v.startsWith('eq.') ? String(val(r, k)) === v.slice(3) : v === 'is.null' ? val(r, k) == null
+      : v === 'not.is.null' ? val(r, k) != null : v.startsWith('lt.') ? Date.parse(String(val(r, k))) < Date.parse(v.slice(3)) : true;
+    const conds = [...url.searchParams].filter(([k]) => !['select', 'order', 'limit', 'on_conflict', 'or'].includes(k));
+    const ors = (url.searchParams.get('or') ?? '').replace(/^\(|\)$/g, '').split(',').filter(Boolean).map(c => { const m = /^(.+?)\.(eq\..*|is\.null)$/.exec(c)!; return [m[1], m[2]] as [string, string]; });
+    const match = (r: Row) => conds.every(([k, v]) => test1(r, k, v)) && (!ors.length || ors.some(([k, v]) => test1(r, k, v)));
     if (db.failTables?.includes(String(table))) return route.fulfill({ status: 500, json: { message: 'boom' }, headers });
-    if (req.method() === 'GET') return route.fulfill({ json: rows.filter(match), headers });
+    const aliased = (r: Row) => (url.searchParams.get('select') ?? '').includes('owner:payload->>owner') ? { ...r, owner: val(r, 'payload->>owner') ?? r.owner ?? null } : r;
+    if (req.method() === 'GET') return route.fulfill({ json: rows.filter(match).map(aliased), headers });
     // Another client writing between this one's read and its write (Stage 4E D1).
     if (req.method() !== 'GET') db.beforeWrite?.(req.method(), String(table), url);
     const representation = (req.headers().prefer ?? '').includes('return=representation');
@@ -1640,5 +1645,93 @@ test.describe('forecast service', () => {
     await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
     expect(await weekly(page, SUN('19:00'))).toMatchObject({ sent: false, status: 'on-track' });
     expect(await notes(page)).toEqual([]);
+  });
+});
+
+// ── Stage 4E Phase B ─────────────────────────────────────────────────────────
+test.describe('4E Phase B', () => {
+  const A = 'a'.repeat(32), B = 'b'.repeat(32);
+  const site = 'school.instructure.com', other = 'second.instructure.com', friend = 'friend.instructure.com';
+  const snapOf = (host: string, syncedAt: string, owner?: string) => ({
+    v: 1, kind: 'canvas', host, syncedAt, ...(owner ? { owner } : {}),
+    courses: [{ id: 61, name: 'CS 61A', weighted: false }], groups: [], announcements: [],
+    assignments: [{ id: 7, courseId: 61, name: 'Homework 7', dueAt: '2026-12-10T07:59:00Z', lockAt: '2026-12-12T07:59:00Z', submissionTypes: ['online_upload'], features: { v: 1, rev: 'r1', problems: 6 } }],
+  });
+  const upload = (page: Page, hosts: string[]) => page.evaluate(h => (self as unknown as { somaApi: { uploadSnapshots: (h: string[]) => Promise<Row> } }).somaApi.uploadSnapshots(h), hosts);
+  const row = (db: Db, host: string) => db.canvas_snapshots!.find(r => r.host === host)!;
+
+  test('upload: a connected site reaches the account with no Soma tab; unconnected, another student, older or unreadable send nothing', async ({ page }) => {
+    const db = emptyDb();
+    db.canvas_snapshots = [
+      { user_id: 'u1', host: site, synced_at: '2026-12-06T08:00:00Z', payload: { host: site, owner: A, v: 1 } },
+      { user_id: 'u1', host: other, synced_at: '2026-12-06T08:00:00Z', payload: { host: other, v: 1 } },
+    ];
+    await worker(page, db, { planner: true });
+    await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
+    await page.evaluate(s => { (window as unknown as { __store: Record<string, unknown> }).__store.snapshots = s; }, {
+      [site]: snapOf(site, '2026-12-06T10:00:00Z', A), [other]: snapOf(other, '2026-12-06T10:00:00Z', B), [friend]: snapOf(friend, '2026-12-06T10:00:00Z', B),
+    });
+    const r = await upload(page, [site, other, friend]);
+    expect(r.results).toEqual([{ host: site, result: 'uploaded' }, { host: other, result: 'uploaded' }, { host: friend, result: 'not connected' }]);
+    // Both sources kept, with what the forecast and estimates need.
+    const a = (row(db, site).payload as Row).assignments as Row[];
+    expect(a[0]).toMatchObject({ lockAt: '2026-12-12T07:59:00.000Z', submissionTypes: ['online_upload'], features: { v: 1, rev: 'r1', problems: 6 } });
+    expect(row(db, site).synced_at).toBe('2026-12-06T10:00:00.000Z');
+    expect((row(db, other).payload as Row).owner).toBe(B);
+    // Never connects a site: no insert, no row for the friend's school.
+    expect(db.calls.filter(c => c.startsWith('POST /rest/v1/canvas_snapshots'))).toEqual([]);
+    expect(db.canvas_snapshots!.map(x => x.host).sort()).toEqual([site, other]);
+
+    // Another Canvas student on the connected site: refused before writing.
+    await page.evaluate(s => { (window as unknown as { __store: Record<string, unknown> }).__store.snapshots = s; }, { [site]: snapOf(site, '2026-12-06T11:00:00Z', B) });
+    expect((await upload(page, [site])).results).toEqual([{ host: site, result: 'other student' }]);
+    // The account knows its student, this snapshot doesn't say: fail closed.
+    await page.evaluate(s => { (window as unknown as { __store: Record<string, unknown> }).__store.snapshots = s; }, { [site]: snapOf(site, '2026-12-06T11:00:00Z') });
+    expect((await upload(page, [site])).results).toEqual([{ host: site, result: 'other student' }]);
+    // Older than the account's copy: not sent.
+    await page.evaluate(s => { (window as unknown as { __store: Record<string, unknown> }).__store.snapshots = s; }, { [site]: snapOf(site, '2026-12-06T09:00:00Z', A) });
+    expect((await upload(page, [site])).results).toEqual([{ host: site, result: 'not newer' }]);
+    // Another device saved a newer one between the read and the write: the statement refuses it.
+    await page.evaluate(s => { (window as unknown as { __store: Record<string, unknown> }).__store.snapshots = s; }, { [site]: snapOf(site, '2026-12-06T12:00:00Z', A) });
+    db.beforeWrite = (method, table) => { if (table === 'canvas_snapshots') row(db, site).synced_at = '2026-12-06T13:00:00Z'; };
+    expect((await upload(page, [site])).results).toEqual([{ host: site, result: 'refused' }]);
+    expect(row(db, site).synced_at).toBe('2026-12-06T13:00:00Z');
+    db.beforeWrite = undefined;
+    // Can't read which sites are connected: nothing is sent.
+    db.failTables = ['canvas_snapshots'];
+    const before = db.calls.length;
+    expect(await upload(page, [site])).toEqual({ skipped: 'unreadable' });
+    expect(db.calls.slice(before).filter(c => !c.startsWith('GET'))).toEqual([]);
+  });
+
+  test('upload: before canvas_snapshots exists, or signed out, nothing is sent', async ({ page }) => {
+    const db = emptyDb();
+    delete db.canvas_snapshots;
+    await worker(page, db, { planner: true });
+    expect(await upload(page, [site])).toEqual({ skipped: 'signed out' });
+    await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
+    await page.evaluate(s => { (window as unknown as { __store: Record<string, unknown> }).__store.snapshots = s; }, { [site]: snapOf(site, '2026-12-06T10:00:00Z', A) });
+    expect(await upload(page, [site])).toEqual({ skipped: 'unreadable' });
+    expect(db.calls.filter(c => /^(PATCH|POST) \/rest\/v1\/canvas_snapshots/.test(c))).toEqual([]);
+  });
+
+  test('D4: a deleted Canvas task shows as not added; Add brings that task back (no copy) and plans it; the planner skips it while deleted', async ({ page }) => {
+    const db = emptyDb();
+    db.subjects = [{ id: 'cs', user_id: 'u1', name: 'CS 61A', color: '#000', canvas_course_id: 61, archived: false }];
+    db.todos = [{ id: 'gone', user_id: 'u1', text: 'Homework 7', status: 'nothing', subject_id: 'cs', assignment_id: 7, canvas_host: site, due_date: new Date(Date.now() + 3 * 86400000).toISOString(), auto_schedule: true, kind: 'homework', dismissed_at: '2026-12-06T09:00:00Z', original_estimate_planning_minutes: 50 }];
+    await worker(page, db, { planner: true });
+    await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
+    const planned = await page.evaluate(() => (self as unknown as { somaPlanner: { refresh: (id: string, s: unknown, o: unknown) => Promise<unknown> } }).somaPlanner.refresh('gone', null, { force: true }));
+    expect(planned).toBeNull();
+    expect(db.todo_sessions).toEqual([]);
+    const sender = { tab: { id: 1, url: `https://${site}/courses/61/assignments/7` } };
+    const info = await api(page, { type: 'soma_info', assignmentId: 7, courseId: 61, courseName: 'CS 61A', title: 'Homework 7' }, sender);
+    expect(info.ok).toBe(true);
+    expect((info as Row).task ?? null).toBeNull();
+    const added = await api(page, { type: 'soma_add', assignmentId: 7, courseId: 61, title: 'Homework 7', dueAt: db.todos[0].due_date, subjectId: 'cs' }, sender);
+    expect(added).toMatchObject({ ok: true });
+    expect(db.todos).toHaveLength(1);
+    expect(db.todos[0]).toMatchObject({ id: 'gone', dismissed_at: null, original_estimate_planning_minutes: 50 });
+    expect(db.calls.filter(c => c.startsWith('POST /rest/v1/todos'))).toEqual([]);
   });
 });

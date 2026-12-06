@@ -245,3 +245,22 @@ function schedule() {
 
 chrome.runtime.onInstalled.addListener(() => { void catchUp(); schedule(); void remind(); });
 chrome.runtime.onStartup.addListener(() => { void catchUp(); schedule(); void remind(); });
+
+// Stage 4E Phase B: a site's new snapshot goes to the account straight from
+// here (soma-api uploadSnapshots: connected sites only, the same Canvas
+// student, newer only), whichever tab or alarm synced it. Coalesced: a burst
+// of syncs is one upload a few seconds later. Nothing runs while Chrome is closed.
+const pendingUploads = new Set();
+let uploadTimer = null;
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local' || !changes.snapshots) return;
+  const before = changes.snapshots.oldValue || {}, after = changes.snapshots.newValue || {};
+  for (const host of Object.keys(after)) if (!before[host] || (after[host] && after[host].syncedAt !== before[host].syncedAt)) pendingUploads.add(host);
+  if (!pendingUploads.size || uploadTimer) return;
+  uploadTimer = setTimeout(() => {
+    uploadTimer = null;
+    const hosts = [...pendingUploads];
+    pendingUploads.clear();
+    self.somaApi.uploadSnapshots(hosts).catch(() => null);
+  }, 3000);
+});

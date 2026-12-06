@@ -9,6 +9,16 @@ still needed.
 
 ---
 
+## 2026-12-06 — Stage 4E Phase B: deleted Canvas work stays deleted; the extension saves synced Canvas data itself (branch claude/project-thread-9djtfl)
+
+- Asked (Stage 4E brief, Phase B): D4 `dismissed_at`; direct snapshot upload from the extension, connected sources only, fail closed.
+- **Migration (NOT run anywhere but a local Postgres; production not authorized):** `stage4e_dismissal_migration.sql` (+ `_check`, `_rollback`): `todos.dismissed_at` (nullable, nothing backfilled) and a `canvas_snapshots` BEFORE UPDATE guard (an update not newer than the stored `synced_at` is skipped silently; user/site can't change; payload host must match). Tested by `tests/sql/stage4e_dismissal.test.sql` on `tests/sql/supabase_shim.sql` (auth.uid from JWT claims, RLS as `authenticated`): stale/equal/upsert-stale skipped, newer applied, other student 0 rows, unconnected site 0 rows, mismatch/site change raise, cross-user nothing; migration twice is a no-op; rollback clean.
+- **D4** (`storage.deleteTodo`): a task linked to a Canvas assignment is dismissed (dismissed_at set, decided by the row in the same statement: `assignment_id not null`), its not-done sittings removed; status, estimates and Focus time kept. `hard` deletes (Soma's own D3 done record being unmarked). Before the migration: deleted, as before. Non-Canvas tasks: unchanged. `getTodos()` leaves dismissed rows out (`getDismissedTodos()` has them), so every view is unchanged; `readPlan` skips them (and returns `dismissed`); the runner keeps them only for adoption (`linksTo`), not for closing or planning; Loose Ends/Catch-Up, due cards, the brief: `dismissedInSoma`; forecast (app and extension): `RawTodo.dismissed` marks the assignment handled, counted nowhere. Restore: Plan it (dashboard) and the extension's Add bring the same row back (`restoreTodo`, `dismissed_at=null`), never a copy. Extension card shows a dismissed task as not added; its planner skips one.
+- **Direct upload** (`extension/soma-api.js uploadSnapshots`, `background.js` storage listener, coalesced 3 s): after any sync (tab or alarm) the changed sites go to the account by conditional PATCH: only rows that exist (connected sites; never inserts), `synced_at=lt.<new>`, owner condition in the statement, after the app's own `normalizeSnapshot` + `sameCanvasStudent` (bundled into `scheduler.js` via `schedulerBundle.ts`). Can't read the account's sites (error, 404, signed out): nothing sent. The e9dd7e7 read filter is unchanged. Subjects for new Canvas courses are still created only by the website (limitation).
+- Guard: tests/extension-soma.spec.ts "4E Phase B" (3), tests/shared-state.spec.ts "D4" (2, incl. a two-device browser test), tests/sql/stage4e_dismissal.test.sql.
+
+---
+
 ## 2026-12-06 — Stage 4E Phase A: shared account state, no schema change (branch claude/project-thread-9djtfl)
 
 - Asked (Stage 4E brief, Phase A): fix the Stage 4D confirmed defects that need no schema, keep them reviewable, enable no new whole-plan path in the extension.

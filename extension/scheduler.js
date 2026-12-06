@@ -37,6 +37,7 @@ var somaScheduler = (() => {
     isManaged: () => isManaged,
     logIsFor: () => logIsFor,
     loggedFor: () => loggedFor,
+    normalizeSnapshot: () => normalizeSnapshot,
     pinKey: () => pinKey,
     plannedOn: () => plannedOn,
     prepSittings: () => prepSittings,
@@ -45,6 +46,7 @@ var somaScheduler = (() => {
     remainingEffort: () => remainingEffort,
     resolvePrefs: () => resolvePrefs,
     sameAvailability: () => sameAvailability,
+    sameCanvasStudent: () => sameCanvasStudent,
     schedule: () => schedule,
     sittingIdFor: () => sittingIdFor,
     startDayOf: () => startDayOf,
@@ -294,12 +296,12 @@ var somaScheduler = (() => {
     const sittingsSettled = (st) => st.task.sittings.filter((s) => s.done || s.started || s.end > now && (s.pinned || s.start < now)).length + st.pool.filter((p) => p.asap).length;
     const joined = /* @__PURE__ */ new Set();
     const joinPieces = (st) => {
-      const list = st.task.sittings.map((x) => ({ ...x })).sort((a, b) => a.start - b.start || Number(!!b.soon) - Number(!!a.soon));
-      if (st.task.steps || st.task.count) return list;
+      const list2 = st.task.sittings.map((x) => ({ ...x })).sort((a, b) => a.start - b.start || Number(!!b.soon) - Number(!!a.soon));
+      if (st.task.steps || st.task.count) return list2;
       const loose = (x) => !x.done && !x.pinned && !x.started && x.end > now;
       const out = [];
       let lastEnd = -Infinity;
-      for (const s of list) {
+      for (const s of list2) {
         const prev = out[out.length - 1];
         if (prev && loose(prev) && loose(s) && dayOf(prev.start) === dayOf(s.start) && s.start - lastEnd <= brk + 5 && prev.end - prev.start + s.end - s.start <= prefs.longest) {
           prev.end += s.end - s.start;
@@ -789,7 +791,7 @@ var somaScheduler = (() => {
   }
   var MISSED_LOOKBACK_MS = 14 * 864e5;
   var plannedOn = (sittings, logged, now = Date.now()) => {
-    const minutes = (list) => list.reduce((n, s) => n + Math.round((+s.end - +s.start) / 6e4), 0);
+    const minutes = (list2) => list2.reduce((n, s) => n + Math.round((+s.end - +s.start) / 6e4), 0);
     const owed = sittings.filter((s) => !s.done && !s.started && (+s.end > now || +s.start >= now - MISSED_LOOKBACK_MS));
     return Math.max(logged, minutes(sittings.filter((s) => s.done))) + minutes(owed);
   };
@@ -832,5 +834,229 @@ var somaScheduler = (() => {
   }
   var iso = (s) => s ? new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : `${s}Z`).toISOString() : "";
   var basisOfRows = (rows, taskId) => rows.filter((s) => s.todoId === taskId).map((s) => `${s.id}@${iso(s.startTime)}-${iso(s.endTime)}${s.doneAt ? ":d" : ""}`).sort().join(",");
+
+  // src/lib/estimateContent.ts
+  var FEATURE_VERSION = 1;
+  var CONTENT_CONFIG = {
+    /** Characters of HTML read at most, and of text kept after conversion. */
+    maxHtml: 1e5,
+    maxText: 2e4,
+    /** A count above this is not believed (a range "1-500" is a page range or a typo). */
+    maxProblems: 200,
+    maxWords: 2e4,
+    maxPages: 400,
+    /** Comparable finished work needed before the ratio is used. */
+    minComparable: 3,
+    maxComparable: 8,
+    /** Shrinkage: ratio^(n / (n + k)). k = 3: three comparables move halfway (in log terms). */
+    shrinkK: 3,
+    minRatio: 0.5,
+    maxRatio: 2.5,
+    /** Ratios this close to 1 leave the estimate as it is (noise, not a difference). */
+    deadBand: 0.1
+  };
+  var DASH = "(?:-|–|—|to|through|thru|a|al|hasta|~|부터)";
+  var ITEM = `\\d{1,3}(?![.]\\d)[a-z]?(?:\\s*${DASH}\\s*\\d{1,3}[a-z]?)?`;
+  var PROBLEM_WORD = "(?:problems?|exercises?|questions?|qs?|probs?|exs?|problemas?|ejercicios?|preguntas?|actividades|문제|문항)";
+  var PARITY = "(?:(odd|even|odd-numbered|even-numbered|impares|pares|홀수|짝수)\\s+(?:numbered\\s+)?)?";
+  var LIST_RE = new RegExp(`${PARITY}(?:(?<![A-Za-z])${PROBLEM_WORD}\\s*(?:#|nos?\\.?|numbers?|n[uú]meros?)?|#)\\s*:?\\s*(?:\\d{1,2}\\.\\d{1,2}\\s*:?\\s*(?:#\\s*)?)?(${ITEM}(?:\\s*(?:,|and|y|&|및)\\s*(?:#\\s*)?${ITEM})*)(?:\\s*\\(?(odd|even|odds|evens|impares|pares|홀수|짝수)\\)?(?:\\s+only)?)?`, "giu");
+  var QTY_RE = new RegExp(`(?<![\\d.])(\\d{1,3})\\s+(?:short\\s+|practice\\s+|word\\s+|review\\s+)?${PROBLEM_WORD}(?![A-Za-z])|문제\\s*(\\d{1,3})\\s*개|(\\d{1,3})\\s*개(?:의)?\\s*(?:문제|문항)`, "giu");
+  var DELIVERABLES = [
+    ["video", /\b(videos?|v[ií]deos?|film|filmar|grabar un v[ií]deo)\b|영상|동영상/iu],
+    ["presentation", /\b(presentations?|presentaci[oó]n|presentar|slides?|diapositivas|powerpoint|google slides)\b|발표|프레젠테이션/iu],
+    ["poster", /\b(posters?|p[oó]ster|cartel|infographic|infograf[ií]a)\b|포스터/iu],
+    ["podcast", /\b(podcasts?)\b|팟캐스트/iu],
+    ["model", /\b(maqueta|diorama|prototype|prototipo)\b|모형/iu],
+    ["website", /\b(website|sitio web|p[aá]gina web)\b|웹사이트/iu]
+  ];
+  function cleanFeatures(raw) {
+    if (!raw || typeof raw !== "object") return void 0;
+    const r = raw;
+    if (r.v !== FEATURE_VERSION || typeof r.rev !== "string" || r.rev.length > 40) return void 0;
+    const f = { v: FEATURE_VERSION, rev: r.rev };
+    const n = (k, max, nullable = false) => {
+      const v = r[k];
+      if (v === null && nullable) f[k] = null;
+      else if (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= max) f[k] = Math.round(v);
+    };
+    n("problems", CONTENT_CONFIG.maxProblems);
+    n("words", CONTENT_CONFIG.maxWords);
+    n("pages", CONTENT_CONFIG.maxPages);
+    n("readingPages", CONTENT_CONFIG.maxPages);
+    n("quizQuestions", 999, true);
+    n("quizMinutes", 999, true);
+    n("rubricCriteria", 200);
+    n("attachments", 200);
+    if (Array.isArray(r.deliverables)) {
+      const d = r.deliverables.filter((x) => typeof x === "string" && DELIVERABLES.some(([k]) => k === x));
+      if (d.length) f.deliverables = [...new Set(d)];
+    }
+    if (r.text === true) f.text = true;
+    return f;
+  }
+
+  // src/lib/canvasDeepSync.ts
+  var SNAPSHOT_VERSION = 1;
+  var ownerOk = (v) => typeof v === "string" && /^[a-f0-9]{16,64}$/.test(v);
+  function sameCanvasStudent(connectedOwner, offered) {
+    if (!connectedOwner) return true;
+    const o = offered.owner;
+    return !!o && o === connectedOwner;
+  }
+  var MAX = { courses: 30, groups: 300, assignments: 3e3, announcements: 60, description: 2e3, message: 1500, name: 300 };
+  var num = (v) => typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" && /^\d+$/.test(v) ? Number(v) : null;
+  var str = (v, max) => typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "";
+  var iso2 = (v) => typeof v === "string" && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : null;
+  var link = (v, host) => {
+    try {
+      const u = new URL(String(v));
+      return u.protocol === "https:" && u.host === host ? u.href : "";
+    } catch {
+      return "";
+    }
+  };
+  var list = (v, max) => Array.isArray(v) ? v.filter((x) => !!x && typeof x === "object" && !Array.isArray(x)).slice(0, max) : [];
+  var GRADESCOPE_HOST = "www.gradescope.com";
+  var WEBASSIGN_HOST = "www.webassign.net";
+  function normalizeSnapshot(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const r = raw;
+    const host = typeof r.host === "string" && /^[a-z0-9.-]+(:\d+)?$/i.test(r.host) ? r.host.toLowerCase() : "";
+    const syncedAt = iso2(r.syncedAt);
+    if (r.v !== SNAPSHOT_VERSION || !host || !syncedAt) return null;
+    if (r.kind === "gradescope") return host === GRADESCOPE_HOST ? normalizeGradescope(r, syncedAt) : null;
+    if (r.kind === "webassign") return host === WEBASSIGN_HOST ? normalizeWebassign(r, syncedAt) : null;
+    if (r.kind !== void 0 && r.kind !== "canvas") return null;
+    const courses = list(r.courses, MAX.courses).flatMap((c) => {
+      const id = num(c.id), name = str(c.name, MAX.name);
+      if (id === null || !name) return [];
+      const score = num(c.currentScore);
+      return [{
+        id,
+        name,
+        courseCode: str(c.courseCode, MAX.name) || name,
+        ...str(c.term, 100) ? { term: str(c.term, 100) } : {},
+        ...score !== null ? { currentScore: Math.round(score * 10) / 10 } : {},
+        ...str(c.currentGrade, 10) ? { currentGrade: str(c.currentGrade, 10) } : {},
+        weighted: c.weighted === true
+      }];
+    });
+    const courseIds = new Set(courses.map((c) => c.id));
+    const groups = list(r.groups, MAX.groups).flatMap((g) => {
+      const id = num(g.id), courseId = num(g.courseId), weight = num(g.weight);
+      return id !== null && courseId !== null && courseIds.has(courseId) ? [{ id, courseId, name: str(g.name, 120), weight: weight ?? 0 }] : [];
+    });
+    const assignments = list(r.assignments, MAX.assignments).flatMap((a) => {
+      const id = num(a.id), courseId = num(a.courseId), name = str(a.name, MAX.name);
+      if (id === null || courseId === null || !courseIds.has(courseId) || !name) return [];
+      return [{
+        id,
+        courseId,
+        name,
+        dueAt: iso2(a.dueAt),
+        htmlUrl: link(a.htmlUrl, host),
+        description: str(a.description, MAX.description),
+        pointsPossible: num(a.pointsPossible),
+        groupId: num(a.groupId),
+        submittedAt: iso2(a.submittedAt),
+        workflowState: str(a.workflowState, 30) || "unsubmitted",
+        score: num(a.score),
+        grade: str(a.grade, 20) || null,
+        missing: a.missing === true,
+        late: a.late === true,
+        excused: a.excused === true,
+        ..."lockAt" in a ? { lockAt: iso2(a.lockAt) } : {},
+        ...Array.isArray(a.submissionTypes) ? { submissionTypes: a.submissionTypes.filter((t) => typeof t === "string").slice(0, 6).map((t) => t.slice(0, 40)) } : {},
+        ...cleanFeatures(a.features) ? { features: cleanFeatures(a.features) } : {}
+      }];
+    });
+    const announcements = list(r.announcements, MAX.announcements).flatMap((n) => {
+      const id = num(n.id), courseId = num(n.courseId), postedAt = iso2(n.postedAt);
+      if (id === null || courseId === null || !courseIds.has(courseId) || !postedAt) return [];
+      return [{ id, courseId, title: str(n.title, MAX.name), message: str(n.message, MAX.message), postedAt, htmlUrl: link(n.htmlUrl, host) }];
+    });
+    const incomplete = list(r.incomplete, MAX.courses).flatMap((x) => {
+      const courseId = num(x.courseId);
+      return courseId !== null && courseIds.has(courseId) ? [{ courseId, reason: str(x.reason, 20) || "partial" }] : [];
+    });
+    if (list(r.assignments, Infinity).length > MAX.assignments) {
+      for (const c of courses) if (!incomplete.some((x) => x.courseId === c.id)) incomplete.push({ courseId: c.id, reason: "too-many" });
+    }
+    return { kind: "canvas", v: SNAPSHOT_VERSION, host, syncedAt, courses, groups, assignments, announcements, changes: normalizeChanges(r.changes, host, "canvas"), ...incomplete.length ? { incomplete } : {}, ...ownerOk(r.owner) ? { owner: r.owner } : {} };
+  }
+  var CHANGE_TYPES = ["new", "due_moved", "graded", "announcement"];
+  function normalizeChanges(raw, host, site) {
+    return list(raw, 50).flatMap((c) => {
+      const at = iso2(c.at), name = str(c.name, MAX.name);
+      if (!at || !name || !CHANGE_TYPES.includes(c.type)) return [];
+      const assignmentId = num(c.assignmentId), score = num(c.score), maxScore = num(c.maxScore);
+      return [{
+        at,
+        site,
+        type: c.type,
+        name,
+        course: str(c.course, 60),
+        url: link(c.url, host),
+        ...assignmentId !== null ? { assignmentId } : {},
+        ...c.from !== void 0 ? { from: iso2(c.from) } : {},
+        ...c.to !== void 0 ? { to: iso2(c.to) } : {},
+        ...score !== null ? { score } : {},
+        ...maxScore !== null ? { maxScore } : {}
+      }];
+    });
+  }
+  function normalizeGradescope(r, syncedAt) {
+    const host = GRADESCOPE_HOST;
+    const courses = list(r.courses, MAX.courses).flatMap((c) => {
+      const id = num(c.id), shortName = str(c.shortName, MAX.name), name = str(c.name, MAX.name);
+      if (id === null || !(shortName || name)) return [];
+      return [{ id, shortName: shortName || name, name: name || shortName, ...str(c.term, 100) ? { term: str(c.term, 100) } : {} }];
+    });
+    const courseIds = new Set(courses.map((c) => c.id));
+    const STATUSES = ["not_submitted", "submitted", "graded"];
+    const assignments = list(r.assignments, MAX.assignments).flatMap((a) => {
+      const id = num(a.id), courseId = num(a.courseId), name = str(a.name, MAX.name);
+      if (id === null || courseId === null || !courseIds.has(courseId) || !name) return [];
+      return [{
+        id,
+        courseId,
+        name,
+        dueAt: iso2(a.dueAt),
+        lateDueAt: iso2(a.lateDueAt),
+        htmlUrl: link(a.htmlUrl, host),
+        status: STATUSES.includes(a.status) ? a.status : "not_submitted",
+        score: num(a.score),
+        maxScore: num(a.maxScore)
+      }];
+    });
+    return { kind: "gradescope", v: SNAPSHOT_VERSION, host, syncedAt, courses, assignments, changes: normalizeChanges(r.changes, host, "gradescope") };
+  }
+  function normalizeWebassign(r, syncedAt) {
+    const host = WEBASSIGN_HOST;
+    const courses = list(r.courses, MAX.courses).flatMap((c) => {
+      const id = num(c.id), name = str(c.name, MAX.name);
+      return id !== null && name ? [{ id, name }] : [];
+    });
+    const courseIds = new Set(courses.map((c) => c.id));
+    const STATUSES = ["not_started", "in_progress", "complete"];
+    const assignments = list(r.assignments, MAX.assignments).flatMap((a) => {
+      const id = num(a.id), courseId = num(a.courseId), name = str(a.name, MAX.name);
+      if (id === null || courseId === null || !courseIds.has(courseId) || !name) return [];
+      const parts = Math.max(0, num(a.parts) ?? 0), answered = Math.min(parts, Math.max(0, num(a.answered) ?? 0));
+      return [{
+        id,
+        courseId,
+        name,
+        dueAt: iso2(a.dueAt),
+        htmlUrl: link(a.htmlUrl, host),
+        status: STATUSES.includes(a.status) ? a.status : "not_started",
+        parts,
+        answered,
+        score: num(a.score),
+        maxScore: num(a.maxScore)
+      }];
+    });
+    return { kind: "webassign", v: SNAPSHOT_VERSION, host, syncedAt, courses, assignments, changes: normalizeChanges(r.changes, host, "webassign") };
+  }
   return __toCommonJS(schedulerBundle_exports);
 })();

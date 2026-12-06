@@ -50,12 +50,12 @@ export function doneDueItems(origin:Date,todos:Todo[]=storage.getTodos()):DueIte
   return [{id:a.id,day:Math.round((due.getTime()-start)/86_400_000),subject:subject?.name ?? a.courseName,subjectId:subject?.id,color:toneOf(subject?.color),title:a.name,dueAt:a.dueAt}];
  });
 }
-export function dueItems(origin:Date,todos:Todo[]=storage.getTodos()):DueItem[] {
+export function dueItems(origin:Date,todos:Todo[]=storage.getTodos(),dismissed:Todo[]=storage.getDismissedTodos()):DueItem[] {
  const subjects=storage.getSubjects();
  const marked=storage.getAssignmentStatus();
  const start=dateAt(origin,0).getTime();
  return storage.getCachedAssignments().flatMap(a=>{
-  if(!a.dueAt || doneInSoma(a,todos,marked) || dismissedInSoma(a,storage.getDismissedTodos())) return [];
+  if(!a.dueAt || doneInSoma(a,todos,marked) || dismissedInSoma(a,dismissed)) return [];
   const due=new Date(a.dueAt); due.setHours(0,0,0,0);
   const day=Math.round((due.getTime()-start)/86_400_000);
   const subject=subjectForCourse(subjects,a.courseId,a.courseName);
