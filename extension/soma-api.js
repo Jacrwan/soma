@@ -308,6 +308,17 @@
   }
 
   /** A Soma task for this Canvas assignment: same site, else the assignment id on no other site. */
+  /**
+   * The task row for a Canvas assignment on this site (Stage 4E H2): ids
+   * repeat across Canvas sites, so a task saved for another site isn't it.
+   * A legacy row with no site still counts when it's the only candidate.
+   */
+  function linkedRow(rows, site) {
+    const host = site ? String(site).toLowerCase() : null;
+    const same = (rows || []).filter(r => !host || !r.canvas_host || String(r.canvas_host).toLowerCase() === host);
+    const exact = same.filter(r => host && r.canvas_host && String(r.canvas_host).toLowerCase() === host);
+    return exact[0] || (same.length === 1 ? same[0] : null);
+  }
   function todoFor(tasks, site, assignmentId) {
     const same = tasks.filter(t => t.assignmentId === assignmentId && (!site || !t.canvasHost || t.canvasHost === site));
     const exact = same.filter(t => t.canvasHost === site);
@@ -377,9 +388,9 @@
     const id = await uid();
     const [subjects, linked] = await Promise.all([
       rest(`subjects?select=id,name,color,canvas_course_id,archived&user_id=eq.${id}`),
-      rest(`todos?select=*&user_id=eq.${id}&assignment_id=eq.${enc(assignmentId)}&limit=1`),
+      rest(`todos?select=*&user_id=eq.${id}&assignment_id=eq.${enc(assignmentId)}&limit=20`),
     ]);
-    const todo = linked[0] || null;
+    const todo = linkedRow(linked, site);
     const subject = (todo && subjects.find(s => s.id === todo.subject_id)) || subjectForCourse(subjects, courseId, courseName) || null;
     const task = (todo && todo.text) || title;
     // The same canonical record the chips send (canvas-meta.js), on this tab's site.
@@ -466,8 +477,11 @@
 
   async function addTask({ assignmentId, courseId, title, dueAt, subjectId, minutes, plan = true }, site = null) {
     const id = await uid();
-    const existing = await rest(`todos?select=id&user_id=eq.${id}&assignment_id=eq.${enc(assignmentId)}&limit=1`);
-    if (existing.length) return { id: existing[0].id, already: true };
+    // Already in Soma for this site (or a legacy task with no site, never copied twice); another school's assignment with this id isn't it.
+    const rows = await rest(`todos?select=id,canvas_host&user_id=eq.${id}&assignment_id=eq.${enc(assignmentId)}&limit=20`);
+    const host = site ? String(site).toLowerCase() : null;
+    const candidates = rows.filter(r => !host || !r.canvas_host || String(r.canvas_host).toLowerCase() === host);
+    if (candidates.length) return { id: (linkedRow(rows, site) || candidates[0]).id, already: true };
     const kind = kindOf(title);
     const row = {
       id: crypto.randomUUID(), user_id: id, text: title, status: 'nothing',

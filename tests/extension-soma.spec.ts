@@ -79,10 +79,10 @@ test('the sign-in code is only for the caller’s own verified account', async (
 
 // ── soma-api.js in the background worker ────────────────────────────────────
 
-type Db = { todos: Row[]; todo_sessions: Row[]; subjects: Row[]; timer_sessions: Row[]; active_timer: Row[]; settings?: Row[]; canvas_snapshots?: Row[]; calls: string[]; refreshes: number; revoked: boolean; noLinkColumns?: boolean };
+type Db = { todos: Row[]; todo_sessions: Row[]; subjects: Row[]; timer_sessions: Row[]; active_timer: Row[]; settings?: Row[]; canvas_snapshots?: Row[]; user_marks?: Row[]; calls: string[]; beforeWrite?: (method: string, table: string, url: URL) => void; failTables?: string[]; refreshes: number; revoked: boolean; noLinkColumns?: boolean };
 
 /** A page standing in for the service worker: chrome.storage stubbed, Supabase routed to an in-memory db. */
-async function worker(page: Page, db: Db, opts: { planner?: boolean; calendar?: Row[] | 'fail'; beforeApi?: string; plan?: string | 'fail' } = {}) {
+async function worker(page: Page, db: Db, opts: { planner?: boolean; calendar?: Row[] | 'fail'; beforeApi?: string; plan?: string | 'fail'; onCalendar?: () => Promise<void> } = {}) {
   await page.route('https://ext.test/**', r => r.fulfill({ contentType: 'text/html', body: '<html><body></body></html>' }));
   await page.route(`${SUPA}/**`, async route => {
     const req = route.request(), url = new URL(req.url());
@@ -103,12 +103,22 @@ async function worker(page: Page, db: Db, opts: { planner?: boolean; calendar?: 
     if (url.pathname === '/auth/v1/logout') return route.fulfill({ status: 204, body: '', headers });
     expect(req.headers().authorization).toMatch(/^Bearer a[12]$/);
     const table = url.pathname.split('/').pop() as keyof Db;
+    // A table the database doesn't have (a migration not run): PostgREST answers 404 PGRST205.
+    if (!Array.isArray(db[table])) return route.fulfill({ status: 404, json: { code: 'PGRST205', message: `Could not find the table 'public.${String(table)}' in the schema cache` }, headers });
     const rows = db[table] as Row[];
     const eq = [...url.searchParams].filter(([, v]) => v.startsWith('eq.')).map(([k, v]) => [k, v.slice(3)]);
     const isNull = [...url.searchParams].filter(([, v]) => v === 'is.null').map(([k]) => k);
     const match = (r: Row) => eq.every(([k, v]) => String(r[k]) === v) && isNull.every(k => r[k] == null);
+    if (db.failTables?.includes(String(table))) return route.fulfill({ status: 500, json: { message: 'boom' }, headers });
     if (req.method() === 'GET') return route.fulfill({ json: rows.filter(match), headers });
-    if (req.method() === 'DELETE') { db[table] = rows.filter(r => !match(r)) as never; return route.fulfill({ status: 204, body: '', headers }); }
+    // Another client writing between this one's read and its write (Stage 4E D1).
+    if (req.method() !== 'GET') db.beforeWrite?.(req.method(), String(table), url);
+    const representation = (req.headers().prefer ?? '').includes('return=representation');
+    if (req.method() === 'DELETE') {
+      const gone = rows.filter(match);
+      db[table] = rows.filter(r => !match(r)) as never;
+      return representation ? route.fulfill({ json: gone, headers }) : route.fulfill({ status: 204, body: '', headers });
+    }
     if (req.method() === 'PATCH') {
       const patch = req.postDataJSON() as Row; const hit = rows.filter(match); for (const r of hit) Object.assign(r, patch);
       return (req.headers().prefer ?? '').includes('return=representation') ? route.fulfill({ json: hit, headers }) : route.fulfill({ status: 204, body: '', headers });
@@ -119,8 +129,9 @@ async function worker(page: Page, db: Db, opts: { planner?: boolean; calendar?: 
     if (db.noLinkColumns && added) return route.fulfill({ status: 400, json: { code: 'PGRST204', message: `Could not find the '${added}' column of '${table}' in the schema cache` }, headers });
     const conflict = url.searchParams.get('on_conflict');
     const at = conflict ? rows.findIndex(r => r[conflict] === body[conflict]) : -1;
-    if (at >= 0) { if (!(req.headers().prefer ?? '').includes('ignore-duplicates')) rows[at] = { ...rows[at], ...body }; } else rows.push(body);
-    return route.fulfill({ status: 201, body: '', headers });
+    const ignored = at >= 0 && (req.headers().prefer ?? '').includes('ignore-duplicates');
+    if (at >= 0) { if (!ignored) rows[at] = { ...rows[at], ...body }; } else rows.push(body);
+    return representation ? route.fulfill({ status: 201, json: ignored ? [] : [body], headers }) : route.fulfill({ status: 201, body: '', headers });
   });
   await page.addInitScript(() => {
     const store: Record<string, unknown> = {};
@@ -132,10 +143,11 @@ async function worker(page: Page, db: Db, opts: { planner?: boolean; calendar?: 
     (window as unknown as { __store: unknown }).__store = store;
   });
   // Soma's calendar route (the worker reaches it with its host permission; here, CORS stands in).
-  await page.route('https://somastudy.app/api/google-calendar-events', route => {
+  await page.route('https://somastudy.app/api/google-calendar-events', async route => {
     const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, body: '', headers });
     db.calls.push('POST calendar');
+    if (opts.onCalendar) await opts.onCalendar();
     if (opts.calendar === 'fail') return route.fulfill({ status: 500, json: { error: 'x' }, headers });
     return route.fulfill({ json: { events: opts.calendar ?? [] }, headers });
   });
@@ -643,12 +655,203 @@ const day = (n: number, hh: number, mm = 0) => { const d = new Date(); d.setHour
 const mins = (r: Row) => (Date.parse(String(r.end_time)) - Date.parse(String(r.start_time))) / 60000;
 const sched = (db: Db) => db.todo_sessions.filter(s => s.todo_id === db.todos[0]?.id);
 
-async function plannerWorld(page: Page, db: Db, calendar?: Row[] | 'fail') {
+async function plannerWorld(page: Page, db: Db, calendar?: Row[] | 'fail', onCalendar?: () => Promise<void>) {
   db.subjects = [{ id: 'cs', user_id: 'u1', name: 'CS 61A', color: '#000', canvas_course_id: 61, archived: false }];
   db.settings = [{ user_id: 'u1', data: { studyWindow: { start: '08:00', end: '23:00' }, schedule: { finishEarly: 0 } } }];
-  await worker(page, db, { planner: true, calendar });
+  await worker(page, db, { planner: true, calendar, onCalendar });
   await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
 }
+
+test('4E H2: another school’s task with the same assignment id is not this one; a legacy task with no site still counts', async ({ page }) => {
+  const db = emptyDb();
+  db.subjects = [{ id: 'cs', user_id: 'u1', name: 'CS 61A', color: '#000', canvas_course_id: 61, archived: false }];
+  await worker(page, db);
+  await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
+  const tab = { tab: { url: 'https://school.instructure.com/courses/61/assignments/900' } };
+  db.todos = [{ id: 'theirs', user_id: 'u1', text: 'Lab 900', status: 'done', subject_id: 'cs', assignment_id: 900, canvas_host: 'other.instructure.com' }];
+  const info = await api(page, { type: 'soma_info', assignmentId: 900, courseId: 61, courseName: 'COMPSCI 61A', title: 'Homework 3' }, tab);
+  expect(info).toMatchObject({ ok: true, todo: null });
+  const added = await api(page, { type: 'soma_add', assignmentId: 900, courseId: 61, title: 'Homework 3', dueAt: null, subjectId: 'cs' }, tab);
+  expect(added).toMatchObject({ ok: true, already: false });
+  expect(db.todos.find(t => t.id === added.id)).toMatchObject({ assignment_id: 900, canvas_host: 'school.instructure.com' });
+  // Now this site's task is found, done or not, and adding again is "already".
+  expect(await api(page, { type: 'soma_add', assignmentId: 900, courseId: 61, title: 'Homework 3', dueAt: null, subjectId: 'cs' }, tab)).toMatchObject({ ok: true, already: true, id: added.id });
+  expect(await api(page, { type: 'soma_info', assignmentId: 900, courseId: 61, courseName: 'COMPSCI 61A', title: 'Homework 3' }, tab)).toMatchObject({ ok: true, todo: { id: added.id } });
+
+  // A legacy task (saved before sites were recorded) is never copied.
+  const db2 = emptyDb();
+  db2.subjects = db.subjects;
+  const page2 = await page.context().newPage();
+  await worker(page2, db2);
+  await connect(page2, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
+  db2.todos = [{ id: 'old', user_id: 'u1', text: 'Homework 3', status: 'nothing', subject_id: 'cs', assignment_id: 900 }];
+  expect(await api(page2, { type: 'soma_add', assignmentId: 900, courseId: 61, title: 'Homework 3', dueAt: null, subjectId: 'cs' }, tab)).toMatchObject({ ok: true, already: true, id: 'old' });
+});
+
+test('4E D3: Canvas work marked done in Soma on another device shows done on its Canvas page', async ({ page }) => {
+  const db = emptyDb();
+  db.subjects = [{ id: 'cs', user_id: 'u1', name: 'CS 61A', color: '#000', canvas_course_id: 61, archived: false }];
+  await worker(page, db);
+  await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
+  // The record the app keeps when there was no task (canvasCompletion.recordCanvasDone).
+  db.todos = [{ id: 'rec', user_id: 'u1', text: 'Homework 3', status: 'done', subject_id: 'cs', assignment_id: 900, canvas_host: 'school.instructure.com', auto_schedule: false }];
+  const info = await api(page, { type: 'soma_info', assignmentId: 900, courseId: 61, courseName: 'COMPSCI 61A', title: 'Homework 3' }, { tab: { url: 'https://school.instructure.com/courses/61/assignments/900' } });
+  expect(info).toMatchObject({ ok: true, todo: { id: 'rec', done: true } });
+});
+
+// ── Stage 4E Phase A: the extension's planner writes like the app's runner ──
+
+const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const hw3 = (extra: Row = {}): Row => ({ id: 't1', user_id: 'u1', text: 'Homework 3', status: 'nothing', subject_id: 'cs', assignment_id: 900, due_date: day(3, 23, 59).toISOString(), estimated_minutes: 60, auto_schedule: true, kind: 'homework', ...extra });
+const info3 = (page: Page, dueAt = day(3, 23, 59).toISOString()) => api(page, { type: 'soma_info', assignmentId: 900, courseId: 61, courseName: 'COMPSCI 61A', title: 'Homework 3', dueAt });
+/** The planner's own answer (the panel only gets a summary of it). */
+const plan3 = (page: Page) => page.evaluate(() => (self as unknown as { somaPlanner: { refresh: (id: string, s: null, o: unknown) => Promise<Row> } }).somaPlanner.refresh('t1', null, { force: true }));
+
+test('4E D1: a sitting checked off on another device between the read and the write is never moved or deleted', async ({ page }) => {
+  const db = emptyDb();
+  await plannerWorld(page, db);
+  db.todos = [hw3()];
+  const was = { start_time: day(-1, 10).toISOString(), end_time: day(-1, 11).toISOString() };
+  db.todo_sessions = [{ id: 's1', user_id: 'u1', todo_id: 't1', date: ymd(day(-1, 0)), ...was, done_at: null, pinned: false }];
+  // The planner read s1 as missed; the app checks it off before the move lands.
+  db.beforeWrite = (method, table) => { if (table === 'todo_sessions') { const s = db.todo_sessions.find(x => x.id === 's1'); if (s && !s.done_at) s.done_at = new Date().toISOString(); } };
+  const r = await plan3(page);
+  const s1 = db.todo_sessions.find(x => x.id === 's1')!;
+  expect(s1).toMatchObject({ ...was });
+  expect(s1.done_at).toBeTruthy();
+  expect(r).toMatchObject({ planned: true, wrote: true });
+  expect(r.stale).toBeGreaterThanOrEqual(1);
+  // Every move and delete was conditional on the row as read.
+  const writes = db.calls.filter(c => /^(PATCH|DELETE) \/rest\/v1\/todo_sessions/.test(c));
+  expect(writes.length).toBeGreaterThan(0);
+  for (const w of writes) expect(w).toContain('done_at=is.null');
+});
+
+test('4E D1: an extra sitting checked off meanwhile is not deleted; one moved elsewhere meanwhile is not moved back', async ({ page }) => {
+  const db = emptyDb();
+  await plannerWorld(page, db);
+  db.todos = [hw3()];
+  // Two upcoming hours for a one-hour task: the planner takes one off.
+  db.todo_sessions = [
+    { id: 'a', user_id: 'u1', todo_id: 't1', date: ymd(day(1, 0)), start_time: day(1, 10).toISOString(), end_time: day(1, 11).toISOString(), done_at: null, pinned: false },
+    { id: 'b', user_id: 'u1', todo_id: 't1', date: ymd(day(2, 0)), start_time: day(2, 10).toISOString(), end_time: day(2, 11).toISOString(), done_at: null, pinned: false },
+  ];
+  db.beforeWrite = (method, table, url) => {
+    if (table !== 'todo_sessions' || method !== 'DELETE') return;
+    const id = (url.searchParams.get('id') ?? '').replace('eq.', '');
+    const s = db.todo_sessions.find(x => x.id === id);
+    if (s) s.done_at = new Date().toISOString();
+  };
+  await info3(page);
+  expect(db.todo_sessions.map(s => s.id).sort()).toEqual(['a', 'b']);
+
+  // Moved by the app meanwhile: the start no longer matches, so the planner's move is refused.
+  const db2 = emptyDb();
+  const page2 = await page.context().newPage();
+  await plannerWorld(page2, db2);
+  db2.todos = [hw3()];
+  db2.todo_sessions = [{ id: 's1', user_id: 'u1', todo_id: 't1', date: ymd(day(-1, 0)), start_time: day(-1, 10).toISOString(), end_time: day(-1, 11).toISOString(), done_at: null, pinned: false }];
+  const theirs = day(2, 15).toISOString();
+  db2.beforeWrite = (method, table) => { if (table === 'todo_sessions' && method === 'PATCH') { const s = db2.todo_sessions.find(x => x.id === 's1')!; if (s.start_time !== theirs) { s.start_time = theirs; s.end_time = day(2, 16).toISOString(); } } };
+  await info3(page2);
+  expect(db2.todo_sessions.find(x => x.id === 's1')!.start_time).toBe(theirs);
+});
+
+test('4E D1: two clients planning the same new task at once leave one set of sittings, not two', async ({ page }) => {
+  const db = emptyDb();
+  await plannerWorld(page, db);
+  const page2 = await page.context().newPage();
+  await plannerWorld(page2, db);
+  db.todos = [hw3()];
+  await Promise.all([info3(page), info3(page2)]);
+  const mine = sched(db);
+  expect(mine.reduce((n, s) => n + mins(s), 0)).toBe(60);
+  expect(new Set(mine.map(s => s.id)).size).toBe(mine.length);
+  // New sittings carry the runner's deterministic id (v5-shaped), not a random one.
+  for (const s of mine) expect(String(s.id)).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-a[0-9a-f]{3}-[0-9a-f]{12}$/);
+});
+
+test('4E D1: signed out while planning, nothing of that plan is written', async ({ page }) => {
+  const db = emptyDb();
+  await plannerWorld(page, db, [], async () => { await page.evaluate(() => (self as unknown as { somaApi: { handle: (m: unknown) => Promise<unknown> } }).somaApi.handle({ type: 'soma_disconnect' })); });
+  db.todos = [hw3()];
+  await info3(page);
+  expect(sched(db)).toEqual([]);
+});
+
+test('4E D2: the account’s day holds and pins (user_marks) keep a sitting where the student put it', async ({ page }) => {
+  const db = emptyDb();
+  await plannerWorld(page, db);
+  // Due tomorrow night now; its sitting is on day 4, which the student named ("do it Thursday").
+  const due = day(1, 23, 59).toISOString();
+  db.todos = [hw3({ due_date: due })];
+  const at = { start_time: day(4, 10).toISOString(), end_time: day(4, 11).toISOString() };
+  db.todo_sessions = [{ id: 's1', user_id: 'u1', todo_id: 't1', date: ymd(day(4, 0)), ...at, done_at: null, pinned: false }];
+  db.user_marks = [{ user_id: 'u1', kind: 'pin', key: `t1@${ymd(day(4, 0))}`, on_date: ymd(day(4, 0)) }];
+  await info3(page, due);
+  expect(db.todo_sessions.find(x => x.id === 's1')).toMatchObject(at);
+
+  // A time pin (key with the time) holds the same way.
+  db.user_marks = [{ user_id: 'u1', kind: 'pin', key: `t1@${ymd(day(4, 0))}T10:00`, on_date: ymd(day(4, 0)) }];
+  const page2 = await page.context().newPage();
+  await plannerWorld(page2, db);
+  await info3(page2, due);
+  expect(db.todo_sessions.find(x => x.id === 's1')).toMatchObject(at);
+
+  // Without a hold it moves before the due date (the control).
+  db.user_marks = [];
+  const page3 = await page.context().newPage();
+  await plannerWorld(page3, db);
+  await info3(page3, due);
+  expect(Date.parse(String(db.todo_sessions.find(x => x.id === 's1')!.end_time))).toBeLessThanOrEqual(Date.parse(due));
+});
+
+test('4E D2: holds that can’t be read: the plan is worked out but nothing is written; no holds table: plans as before', async ({ page }) => {
+  const db = emptyDb();
+  db.user_marks = [];
+  db.failTables = ['user_marks'];
+  await plannerWorld(page, db);
+  db.todos = [hw3()];
+  const was = { start_time: day(-1, 10).toISOString(), end_time: day(-1, 11).toISOString() };
+  db.todo_sessions = [{ id: 's1', user_id: 'u1', todo_id: 't1', date: ymd(day(-1, 0)), ...was, done_at: null, pinned: false }];
+  const r = await plan3(page);
+  expect(db.todo_sessions.find(x => x.id === 's1')).toMatchObject(was);
+  expect(r).toMatchObject({ planned: true, wrote: false, skipped: 'holds' });
+
+  const db2 = emptyDb(); // no user_marks table at all (404)
+  const page2 = await page.context().newPage();
+  await plannerWorld(page2, db2);
+  db2.todos = [hw3()];
+  db2.todo_sessions = [{ id: 's1', user_id: 'u1', todo_id: 't1', date: ymd(day(-1, 0)), ...was, done_at: null, pinned: false }];
+  await info3(page2);
+  expect(Date.parse(String(db2.todo_sessions.find(x => x.id === 's1')!.start_time))).toBeGreaterThan(Date.now() - 60000);
+});
+
+test('4E D6: Focus logged under the task’s id counts after a rename; old sessions without an id still count by title', async ({ page }) => {
+  const db = emptyDb();
+  await plannerWorld(page, db);
+  db.todos = [hw3()];
+  db.todo_sessions = [{ id: 's1', user_id: 'u1', todo_id: 't1', date: ymd(day(-1, 0)), start_time: day(-1, 10).toISOString(), end_time: day(-1, 11).toISOString(), done_at: null, pinned: false }];
+  // 30 minutes two days ago under the task's old name, saved with its id.
+  db.timer_sessions = [{ user_id: 'u1', subject_id: 'cs', todo_id: 't1', task_text: 'HW three', start_time: day(-2, 9).toISOString(), end_time: day(-2, 9, 30).toISOString(), duration_seconds: 1800 }];
+  await info3(page);
+  const ahead = sched(db).filter(s => !s.done_at && Date.parse(String(s.end_time)) > Date.now());
+  expect(ahead.reduce((n, s) => n + mins(s), 0)).toBe(30);
+
+  // A legacy session (no todo_id) under the current title counts; one for another task's id doesn't.
+  const db2 = emptyDb();
+  const page2 = await page.context().newPage();
+  await plannerWorld(page2, db2);
+  db2.todos = [hw3()];
+  db2.todo_sessions = [{ ...db.todo_sessions[0], start_time: day(-1, 10).toISOString(), end_time: day(-1, 11).toISOString() }];
+  db2.timer_sessions = [
+    { user_id: 'u1', subject_id: 'cs', todo_id: null, task_text: 'Homework 3', start_time: day(-2, 9).toISOString(), end_time: day(-2, 9, 30).toISOString(), duration_seconds: 1800 },
+    { user_id: 'u1', subject_id: 'cs', todo_id: 'other', task_text: 'Homework 3', start_time: day(-3, 9).toISOString(), end_time: day(-3, 9, 30).toISOString(), duration_seconds: 1800 },
+  ];
+  await info3(page2);
+  const ahead2 = sched(db2).filter(s => !s.done_at && Date.parse(String(s.end_time)) > Date.now());
+  expect(ahead2.reduce((n, s) => n + mins(s), 0)).toBe(30);
+});
 
 test('schedule: Add to Soma places its sittings before it’s due, around the calendar and other blocks', async ({ page }) => {
   const db = emptyDb();

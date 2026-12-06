@@ -376,6 +376,7 @@ function enrich(base: CanvasAssignment | undefined, a: DeepAssignment, s: Canvas
   const group = s.groups.find(g => g.id === a.groupId);
   return {
     id: a.id,
+    host: s.host.toLowerCase(),
     name: base?.name ?? a.name,
     courseId: a.courseId,
     // The feed's course name is the one Subjects were made from; keep it.
@@ -403,13 +404,30 @@ function enrich(base: CanvasAssignment | undefined, a: DeepAssignment, s: Canvas
 export function mergeDeepSync(feed: CanvasAssignment[], snapshots = getLocalSnapshots(), now = new Date()): CanvasAssignment[] {
   const all = Object.values(snapshots);
   if (!all.length) return feed;
-  const deep = new Map<number, { a: DeepAssignment; s: CanvasSnapshot }>();
-  for (const s of canvasSnapshots(snapshots)) for (const a of s.assignments) deep.set(a.id, { a, s });
-  const merged = feed.map(f => { const d = deep.get(f.id); return d ? enrich(f, d.a, d.s) : f; });
-  const known = new Set(feed.map(f => f.id));
+  // One entry per site and assignment (Stage 4E H2): the same id on two
+  // schools' Canvas sites is two assignments. The calendar feed names no
+  // site, so a feed item is enriched only when one site has its id.
+  const deep = new Map<string, { a: DeepAssignment; s: CanvasSnapshot }>();
+  const byId = new Map<number, string[]>();
+  for (const s of canvasSnapshots(snapshots)) for (const a of s.assignments) {
+    const key = `${s.host.toLowerCase()}|${a.id}`;
+    if (!deep.has(key)) byId.set(a.id, [...(byId.get(a.id) ?? []), key]);
+    deep.set(key, { a, s });
+  }
+  // With two sites for its id the feed item can't say which it is: the sites'
+  // own entries stand for it (each with its site), never merged into one.
+  const used = new Set<string>();
+  const merged = feed.flatMap(f => {
+    const keys = byId.get(f.id) ?? [];
+    if (!keys.length) return [f];
+    if (keys.length > 1) return [];
+    used.add(keys[0]);
+    const d = deep.get(keys[0])!;
+    return [enrich(f, d.a, d.s)];
+  });
   const since = now.getTime() - 14 * 86_400_000;
-  for (const { a, s } of deep.values()) {
-    if (known.has(a.id) || !a.dueAt || Date.parse(a.dueAt) < since) continue;
+  for (const [key, { a, s }] of deep) {
+    if (used.has(key) || !a.dueAt || Date.parse(a.dueAt) < since) continue;
     merged.push(enrich(undefined, a, s));
   }
   const courses = canvasCoursesIn(merged, canvasSnapshots(snapshots));

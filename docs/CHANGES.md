@@ -9,6 +9,21 @@ still needed.
 
 ---
 
+## 2026-12-06 — Stage 4E Phase A: shared account state, no schema change (branch claude/project-thread-9djtfl)
+
+- Asked (Stage 4E brief, Phase A): fix the Stage 4D confirmed defects that need no schema, keep them reviewable, enable no new whole-plan path in the extension.
+- **D1 extension write safety** (`extension/schedule.js`): the single-task planner now writes as the app's runner (Stage 4C): moves and deletes only `done_at is null` and the start as read (`return=representation`; none back = refused, counted in `stale`, the sitting kept where the database has it); new sittings under the runner's deterministic id (`sittingIds.ts`, shared) with `on_conflict=id` + ignore-duplicates; Pick a time and Split use deterministic ids too; a plan whose account changed meanwhile writes nothing (`skipped: 'account'`). Whole-plan concurrency is NOT covered by this (Phase D).
+- **D2 account holds** (`schedule.js holdsOf`): reads `user_marks` kind `pin` (on_date ≥ today), the keys the app's pin list keeps (`pinKeys.ts`, now pure and shared; `pinnedBlocks.ts` re-exports): a time pin or a day hold holds the sitting (planPrep.prepSittings `held`, as the app). No table (404): none. Any other failure: planned, nothing written (`skipped: 'holds'`). Skipped calendar events: the app's scheduler also treats them as busy, so no change (parity). Device-local only, still: proposals waiting in the app, seen-event times.
+- **D6 Focus attribution** (`schedule.js logsOf`, `loggedFor`): Focus by `todo_id` first, legacy rows (no id) by course and title (`planPrep.logIsFor`); before the todo_id column exists, course+title as before.
+- **Bundle**: `extension/scheduler.js` is now built from `src/lib/schedulerBundle.ts` (taskScheduler + planPrep loggedFor/logIsFor/prepSittings + pinKeys + sittingIds); parity test unchanged.
+- **D3 Canvas completion on the account** (`src/lib/canvasCompletion.ts`): done in Soma = handed in, marked here, or its linked task is done (`doneInSoma`). Checking off Canvas work with no task saves a done record (deterministic id per account+site+assignment, status done, auto_schedule off, no length/estimate/Focus, nothing sent to Canvas); unmarking deletes only that record. Used by Loose Ends/Catch-Up, the due card, Deadlines, the brief, adoption; the forecast and the extension already read linked done tasks. A done record with no sittings isn't drawn as a second card (`readPlan`); due cards read the plan's tasks (`dueItems(origin, todos)`), and a linked task is no longer counted as a Plan-it sitting.
+- **D5** checked: not a defect. A yesterday row already hides once its work is back on the plan (by task or by name in the course) or its blocks are checked off, read from the account; the browser's handled list is only a quick copy. Stage 4D's report was wrong here. Guarded now.
+- **H2 assignment identity** (`src/lib/assignmentIdentity.ts linksTo`): site + id; a task or feed item with no site still matches by id (never a second copy, never a guessed site). Adoption (`adoptCanvas`, new tasks carry `canvas_host`), handed-in closing (a site-less task closes only when every candidate is handed in), Catch-Up, Deadlines, the due card, the extension (`soma_info`, `soma_add`: another site's task isn't this one). `mergeDeepSync` keeps one entry per site+id and sets `CanvasAssignment.host`; a feed item two sites share isn't merged into either.
+- Guard: tests/extension-soma.spec.ts "4E D1/D2/D6/H2/D3" (9; the D1/D2/D6 ones fail on the old planner), tests/shared-state.spec.ts (6, incl. a two-device dashboard test), tests/catch-up.spec.ts "settled on another device".
+- No migration. Nothing deployed.
+
+---
+
 ## 2026-12-06 — Stage 4C: continuous replanning and remaining-effort reconciliation (branch claude/project-thread-9djtfl)
 
 - Asked (Stage 4C brief): connect actual progress, remaining effort and the future schedule through the one scheduler; silent by default; ask only when the plan can't tell; Pro for the advanced part, basic correctness for everyone; no AI, no new surfaces, no deploy; additive dev schema only.

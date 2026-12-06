@@ -10,6 +10,8 @@ import { loadCourseItems, coveredBy, markDone, renameLoggedTime, moveLoggedTime,
 import { rangeOf, spanMinutes } from '../../lib/clockRange';
 import { sameWork, subjectForCourse } from '../../lib/canvasDeepSync';
 import { isManaged } from '../../lib/taskScheduler';
+import { doneInSoma } from '../../lib/canvasCompletion';
+import { linksTo } from '../../lib/assignmentIdentity';
 import { carriedFrom, carriedTo, loggedPerBlock } from '../../lib/carryOver';
 
 /** `sitting`: one sitting of a task Soma schedules (lib/taskScheduler.ts); checked off on its own. */
@@ -37,22 +39,23 @@ export const toneOf = (hex?:string) => TONES[hex??'']??'blue';
 /** Synced Canvas work not yet handed in, by day from `origin`, for the week strip and the subject bar. */
 export type DueItem = { id:number; day:number; subject:string; subjectId?:string; color:string; title:string; dueAt:string };
 /** Canvas work the student checked off themselves: it stays on its day, checked, and can be unchecked. */
-export function doneDueItems(origin:Date):DueItem[] {
+export function doneDueItems(origin:Date,todos:Todo[]=storage.getTodos()):DueItem[] {
  const subjects=storage.getSubjects(),marked=storage.getAssignmentStatus(),start=dateAt(origin,0).getTime();
  return storage.getCachedAssignments().flatMap(a=>{
-  if(!a.dueAt || a.submittedAt || marked[a.id]!=='done') return [];
+  // Checked off in Soma: here, or (Stage 4E D3) on the account, from any device.
+  if(!a.dueAt || a.submittedAt || !doneInSoma({...a,status:'not_started'},todos,marked)) return [];
   const due=new Date(a.dueAt); due.setHours(0,0,0,0);
   const subject=subjectForCourse(subjects,a.courseId,a.courseName);
   if(subject?.archived) return [];
   return [{id:a.id,day:Math.round((due.getTime()-start)/86_400_000),subject:subject?.name ?? a.courseName,subjectId:subject?.id,color:toneOf(subject?.color),title:a.name,dueAt:a.dueAt}];
  });
 }
-export function dueItems(origin:Date):DueItem[] {
+export function dueItems(origin:Date,todos:Todo[]=storage.getTodos()):DueItem[] {
  const subjects=storage.getSubjects();
  const marked=storage.getAssignmentStatus();
  const start=dateAt(origin,0).getTime();
  return storage.getCachedAssignments().flatMap(a=>{
-  if(!a.dueAt || a.submittedAt || (marked[a.id] ?? a.status)==='done') return [];
+  if(!a.dueAt || doneInSoma(a,todos,marked)) return [];
   const due=new Date(a.dueAt); due.setHours(0,0,0,0);
   const day=Math.round((due.getTime()-start)/86_400_000);
   const subject=subjectForCourse(subjects,a.courseId,a.courseName);
@@ -69,6 +72,7 @@ export async function readPlan(userId:string,origin:Date,startDay=0,days=7):Prom
  const sessions:TodoSession[]=sessionRows.map(r=>({id:String(r.id),todoId:String(r.todo_id),date:String(r.date),startTime:r.start_time ? utc(String(r.start_time)) : undefined,endTime:r.end_time ? utc(String(r.end_time)) : undefined,...(r.done_at ? {doneAt:utc(String(r.done_at))} : {}),...(r.pinned ? {pinned:true} : {}),...(typeof r.step_id==='string' && r.step_id ? {stepId:r.step_id} : {})}));
  const history=historyRows as unknown as History[];
  const todos=withAuto(rawTodos,sessions,history);
+ const canvasWork=storage.getCachedAssignments();
  const blocks:LiveBlock[]=[];
  const color=(subjectId?:string)=>toneOf(subjects.find(s=>s.id===subjectId)?.color);
  // A scheduled task's sittings are checked off one at a time, not with the task.
@@ -86,7 +90,8 @@ export async function readPlan(userId:string,origin:Date,startDay=0,days=7):Prom
    blocks.push({id:session?.id??todo.id,todoId:todo.id,sessionId:session?.id,subjectId:todo.subjectId,title:todo.text,subject:external ? 'Personal commitment' : subject?.name??'Personal',time:start && end ? `${timeLabel(start)}–${localDate(end)!==date && end.getTime()-start.getTime()>=86400000 ? '23:59' : timeLabel(end)}` : '',minutes,color:external ? 'neutral' : color(todo.subjectId),state:todo.status==='done' || (sitting && session?.doneAt) ? 'Completed' : todo.status==='in_progress' && !sitting ? 'Partially completed' : 'Planned',day,external,manual:external,...(sitting ? {sitting:true} : {}),...(sitting && session?.stepId && todo.steps?.some(x=>x.id===session.stepId) ? {step:todo.steps.find(x=>x.id===session.stepId)!.title} : {})});
   };
   for(const session of scheduled){const todo=todos.find(t=>t.id===session.todoId);if(todo)add(todo,session);}
-  for(const todo of todos.filter(t=>t.date===date && !sessions.some(s=>s.todoId===t.id)))add(todo);
+  // Canvas work checked off with no sittings is shown by its due card (doneDueItems), not a second card (Stage 4E D3).
+  for(const todo of todos.filter(t=>t.date===date && !sessions.some(s=>s.todoId===t.id) && !(t.status==='done' && t.assignmentId!=null && canvasWork.some(a=>linksTo(t,a)))))add(todo);
   for(const event of google.events){
    const start=new Date(event.start.dateTime??`${event.start.date}T00:00:00`);const end=new Date(event.end.dateTime??`${event.end.date}T00:00:00`);
    const dayStart=dateAt(origin,day),dayEnd=dateAt(origin,day+1);

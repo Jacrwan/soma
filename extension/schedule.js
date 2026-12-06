@@ -60,17 +60,55 @@
     const days = Math.min(MAX_DAYS, Math.max(7, Math.ceil((+due - +origin) / DAY) + 1));
     const end = new Date(+origin + days * DAY);
     const from = new Date(+origin - 14 * DAY);
-    const [settings, sessions, history, events] = await Promise.all([
+    const [settings, sessions, history, events, holds] = await Promise.all([
       settingsOf(id),
       rest(`todo_sessions?select=id,todo_id,date,start_time,end_time,done_at,pinned,step_id&user_id=eq.${id}&end_time=gt.${enc(from.toISOString())}&start_time=lt.${enc(end.toISOString())}`),
-      todo && todo.subject_id ? rest(`timer_sessions?select=subject_id,task_text,start_time,end_time,duration_seconds&user_id=eq.${id}&subject_id=eq.${enc(todo.subject_id)}&limit=2000`) : Promise.resolve([]),
+      logsOf(id, todo),
       calendar(origin.toISOString(), end.toISOString()),
+      holdsOf(id),
     ]);
     // The other blocks' names, for the calendar in Pick a time.
     const others = [...new Set(sessions.filter(s => !todo || s.todo_id !== todo.id).map(s => s.todo_id))].slice(0, 150);
     const names = others.length ? await rest(`todos?select=id,text&user_id=eq.${id}&id=in.(${others.map(enc).join(',')})`).catch(() => []) : [];
-    return { id, origin, days, settings, sessions, history, events, names: new Map(names.map(n => [n.id, n.text])) };
+    return { id, origin, days, settings, sessions, history, events, holds, names: new Map(names.map(n => [n.id, n.text])) };
   }
+
+  /**
+   * Focus logged on a task, read the way the app's runner reads it
+   * (planPrep.loggedFor, Stage 4E D6): its own sessions by task id, older
+   * ones (no task id) by course and title. So a renamed task keeps its time.
+   * Before estimation_foundations_migration.sql there is no todo_id column:
+   * course and title only, as before.
+   */
+  async function logsOf(id, todo) {
+    if (!todo || (!todo.subject_id && !todo.id)) return [];
+    const cols = 'subject_id,task_text,start_time,end_time,duration_seconds';
+    const by = [todo.subject_id ? `subject_id.eq.${todo.subject_id}` : null, todo.id ? `todo_id.eq.${todo.id}` : null].filter(Boolean).join(',');
+    try {
+      return await rest(`timer_sessions?select=${cols},todo_id&user_id=eq.${id}&or=${enc(`(${by})`)}&limit=2000`);
+    } catch (err) {
+      if (!todo.subject_id || !/todo_id|column/i.test(String(err && err.message))) throw err;
+      return rest(`timer_sessions?select=${cols}&user_id=eq.${id}&subject_id=eq.${enc(todo.subject_id)}&limit=2000`);
+    }
+  }
+
+  /**
+   * The account's pins and day holds (user_marks kind 'pin', Stage 4E D2):
+   * the keys the app's pin list keeps (pinKeys.ts). A sitting they hold is
+   * never moved, and a day-held one never leaves its day. No such table yet
+   * (block_moves_migration.sql not run): there are none. Any other failure:
+   * null, and the plan is worked out but nothing is written.
+   */
+  async function holdsOf(id) {
+    try {
+      const rows = await rest(`user_marks?select=key&user_id=eq.${id}&kind=eq.pin&on_date=gte.${localDate()}`);
+      return new Set((Array.isArray(rows) ? rows : []).map(r => r && r.key).filter(k => typeof k === 'string'));
+    } catch (err) {
+      return err && err.status === 404 ? new Set() : null;
+    }
+  }
+  const hm = d => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const rowsOf = sessions => sessions.map(s => ({ id: s.id, todoId: s.todo_id, date: s.date, startTime: s.start_time, endTime: s.end_time, doneAt: s.done_at, pinned: !!s.pinned, ...(s.step_id ? { stepId: s.step_id } : {}) }));
 
   const absOf = origin => d => Math.round((+d - +origin) / 60000);
 
@@ -91,21 +129,22 @@
     return out;
   }
 
-  /** This task's sittings, as the app's sittingsOf reads them (done, pinned, Focus ran). */
+  /**
+   * This task's sittings, as the app's sittingsOf reads them (planPrep.prepSittings):
+   * done, pinned on the row or held by the account's pins and day holds, Focus ran.
+   * The row as read is kept (`row`): writes are conditional on it (Stage 4E D1).
+   */
   function sittingsOf(ctx, todo) {
-    const mine = ctx.history.filter(h => h.task_text === todo.text && h.start_time && h.end_time);
-    return ctx.sessions.filter(s => s.todo_id === todo.id && s.start_time && s.end_time).map(s => {
-      const start = new Date(utc(s.start_time)), end = new Date(utc(s.end_time));
-      return {
-        id: s.id, start, end, done: !!s.done_at, pinned: !!s.pinned, ...(s.step_id ? { stepId: s.step_id } : {}),
-        started: mine.some(h => +new Date(utc(h.start_time)) < +end && +new Date(utc(h.end_time)) > +start),
-      };
-    }).sort((a, b) => +a.start - +b.start);
+    const t = { id: todo.id, text: todo.text, status: todo.status, subjectId: todo.subject_id || null };
+    const holds = ctx.holds || new Set();
+    const raw = new Map(ctx.sessions.map(s => [s.id, s]));
+    return S.prepSittings(t, rowsOf(ctx.sessions), ctx.history, { at: ms => ms, now: Date.now(), held: s => S.heldOn(holds, todo.id, s.date, hm(new Date(utc(s.startTime)))) })
+      .map(s => ({ id: s.id, start: new Date(s.startMs), end: new Date(s.endMs), done: s.done, pinned: s.pinned, started: s.started, ...(s.stepId ? { stepId: s.stepId } : {}), row: raw.get(s.id) }));
   }
 
   /** How long it takes in all, as the app's totalFor: the length set, else the estimate or what's planned. */
   function totalOf(ctx, todo, subject, sittings, guessed) {
-    const logged = Math.round(ctx.history.filter(h => h.task_text === todo.text).reduce((n, h) => n + Math.max(0, h.duration_seconds || 0), 0) / 60);
+    const logged = S.loggedFor({ id: todo.id, text: todo.text, subjectId: todo.subject_id || null }, ctx.history);
     if (todo.estimated_minutes) return { total: todo.estimated_minutes, logged };
     const guess = guessed || 60;
     return { total: Math.max(guess, S.plannedOn(sittings, logged)), logged };
@@ -157,22 +196,44 @@
     }
     after.sort((a, b) => +a.start - +b.start);
 
-    if (write && todo.id && (result.remove.length || result.place.length)) {
-      for (const r of result.remove) await rest(`todo_sessions?id=eq.${enc(r.id)}&user_id=eq.${ctx.id}`, { method: 'DELETE', prefer: 'return=minimal' });
+    // Writes as the app's runner makes them (Stage 4C, here since 4E D1): each
+    // only if the row is still as it was read (same start, not checked off),
+    // new sittings under the runner's deterministic id with ignore-duplicates,
+    // and only for the account the plan was read for. Unknown holds (the
+    // account's pins couldn't be read): worked out, nothing written.
+    let stale = 0, wrote = false, skipped = null;
+    const changes = result.remove.length || result.place.length;
+    if (write && todo.id && changes && !ctx.holds) skipped = 'holds';
+    else if (write && todo.id && changes && await uid().catch(() => null) !== ctx.id) skipped = 'account';
+    else if (write && todo.id && changes) {
+      wrote = true;
+      const refused = rows => Array.isArray(rows) && rows.length === 0;
+      const was = id => sittings.find(s => s.id === id);
+      const still = s => `&done_at=is.null${s && s.row && s.row.start_time ? `&start_time=eq.${enc(s.row.start_time)}` : ''}`;
+      for (const r of result.remove) {
+        const gone = await rest(`todo_sessions?id=eq.${enc(r.id)}&user_id=eq.${ctx.id}${still(was(r.id))}`, { method: 'DELETE', prefer: 'return=representation' });
+        if (refused(gone)) { stale++; const w = was(r.id); if (w && !after.some(x => x.id === r.id)) after.push({ ...w }); }
+      }
+      const basis = S.basisOfRows(rowsOf(ctx.sessions), todo.id);
       for (const p of result.place) {
         const start = moment(p.start), end = moment(p.end);
         const row = { date: localDate(start), start_time: start.toISOString(), end_time: end.toISOString() };
-        if (p.id) await rest(`todo_sessions?id=eq.${enc(p.id)}&user_id=eq.${ctx.id}`, { method: 'PATCH', body: row, prefer: 'return=minimal' });
-        else {
-          const id = crypto.randomUUID();
-          await rest('todo_sessions', { method: 'POST', body: { id, user_id: ctx.id, todo_id: todo.id, ...row }, prefer: 'return=minimal' });
+        if (p.id) {
+          const hit = await rest(`todo_sessions?id=eq.${enc(p.id)}&user_id=eq.${ctx.id}${still(was(p.id))}`, { method: 'PATCH', body: row, prefer: 'return=representation' });
+          if (refused(hit)) { stale++; const s = after.find(x => x.id === p.id), w = was(p.id); if (s && w) { s.start = w.start; s.end = w.end; s.moved = false; } }
+        } else {
+          const id = await S.sittingIdFor(ctx.id, todo.id, basis, row.start_time, row.end_time);
+          const added = await rest('todo_sessions?on_conflict=id', { method: 'POST', body: { id, user_id: ctx.id, todo_id: todo.id, ...row }, prefer: 'resolution=ignore-duplicates,return=representation' });
           const s = after.find(x => x.fresh && !x.id && +x.start === +start);
           if (s) s.id = id;
+          // Already saved by another client planning from the same rows: one row, not two.
+          if (refused(added)) stale++;
         }
       }
+      after.sort((a, b) => +a.start - +b.start);
     }
     return {
-      planned: true, wrote: !!(write && todo.id && (result.remove.length || result.place.length)),
+      planned: true, wrote, stale, ...(skipped ? { skipped } : {}),
       moved: result.place.filter(p => p.id).length, total, logged, short,
       finishBy: result.finishBy[taskId] != null ? moment(result.finishBy[taskId]).toISOString() : null,
       ...summary(after, ctx, now, { busy, prefs, minutes: Math.max(prefs.shortest, Math.min(prefs.longest, total - logged || prefs.usual)), dueAbs: abs(due) }),
@@ -284,8 +345,9 @@
     // Never on top of another block (placementRules: nothing overlaps).
     const clash = await rest(`todo_sessions?select=id&user_id=eq.${id}&start_time=lt.${enc(end.toISOString())}&end_time=gt.${enc(at.toISOString())}&limit=1`);
     if (clash.length) throw Object.assign(new Error('Something else is planned then.'), { status: 409, say: true });
-    const sid = crypto.randomUUID();
-    await rest('todo_sessions', { method: 'POST', body: { id: sid, user_id: id, todo_id: todoId, date: localDate(at), start_time: at.toISOString(), end_time: end.toISOString(), pinned: true }, prefer: 'return=minimal' });
+    // The same pick sent twice (a retry, two clicks) is one sitting: a deterministic id, kept once (Stage 4E D1).
+    const sid = await S.sittingIdFor(id, todoId, 'pick', at.toISOString(), end.toISOString());
+    await rest('todo_sessions?on_conflict=id', { method: 'POST', body: { id: sid, user_id: id, todo_id: todoId, date: localDate(at), start_time: at.toISOString(), end_time: end.toISOString(), pinned: true }, prefer: 'resolution=ignore-duplicates,return=minimal' });
     lastRun.delete(todoId);
     return { id: sid, after: await refresh(todoId, subject, { force: true, guess }).catch(() => null) };
   }
@@ -316,8 +378,8 @@
       if (around.some(o => o.todo_id !== todoId && +new Date(utc(o.start_time)) < +s.end && +new Date(utc(o.end_time)) > +s.start)) throw say('Something else is planned then.');
     }
     const todo = await todoById(id, todoId);
-    const history = todo && todo.subject_id ? await rest(`timer_sessions?select=task_text,duration_seconds&user_id=eq.${id}&subject_id=eq.${enc(todo.subject_id)}&limit=2000`).catch(() => []) : [];
-    const logged = Math.round(history.filter(h => todo && h.task_text === todo.text).reduce((n, h) => n + Math.max(0, h.duration_seconds || 0), 0) / 60);
+    const history = todo ? await logsOf(id, todo).catch(() => []) : [];
+    const logged = todo ? S.loggedFor({ id: todo.id, text: todo.text, subjectId: todo.subject_id || null }, history) : 0;
     const named = split && list.some(s => s.title);
     const steps = named ? list.map((s, i) => ({ id: crypto.randomUUID(), title: s.title || `Session ${i + 1}`, minutes: s.minutes })) : null;
     const patch = { estimated_minutes: logged + list.reduce((n, s) => n + s.minutes, 0), sitting_count: list.length, steps };
@@ -325,11 +387,18 @@
       // Before task_details_migration.sql there are no sitting_count / steps columns.
       .catch(() => rest(`todos?id=eq.${enc(todoId)}&user_id=eq.${id}`, { method: 'PATCH', body: { estimated_minutes: patch.estimated_minutes }, prefer: 'return=minimal' }));
     const keep = new Set(list.map(s => s.id).filter(Boolean));
-    for (const s of mineNow) if (!s.done_at && !keep.has(s.id)) await rest(`todo_sessions?id=eq.${enc(s.id)}&user_id=eq.${id}`, { method: 'DELETE', prefer: 'return=minimal' });
+    // Only sittings still as read and not checked off since (Stage 4E D1): one
+    // finished on another device meanwhile stays, and is never moved.
+    const still = s => `&done_at=is.null${s.start_time ? `&start_time=eq.${enc(s.start_time)}` : ''}`;
+    for (const s of mineNow) if (!s.done_at && !keep.has(s.id)) await rest(`todo_sessions?id=eq.${enc(s.id)}&user_id=eq.${id}${still(s)}`, { method: 'DELETE', prefer: 'return=minimal' });
     for (const [i, s] of list.entries()) {
       const row = { date: localDate(s.start), start_time: s.start.toISOString(), end_time: s.end.toISOString(), pinned: true, ...(steps ? { step_id: steps[i].id } : {}) };
-      if (s.id && mineNow.some(m => m.id === s.id)) await rest(`todo_sessions?id=eq.${enc(s.id)}&user_id=eq.${id}`, { method: 'PATCH', body: row, prefer: 'return=minimal' });
-      else await rest('todo_sessions', { method: 'POST', body: { id: crypto.randomUUID(), user_id: id, todo_id: todoId, ...row }, prefer: 'return=minimal' });
+      const mine = s.id && mineNow.find(m => m.id === s.id);
+      if (mine) await rest(`todo_sessions?id=eq.${enc(s.id)}&user_id=eq.${id}${still(mine)}`, { method: 'PATCH', body: row, prefer: 'return=minimal' });
+      else {
+        const sid = await S.sittingIdFor(id, todoId, `sessions:${i}`, row.start_time, row.end_time);
+        await rest('todo_sessions?on_conflict=id', { method: 'POST', body: { id: sid, user_id: id, todo_id: todoId, ...row }, prefer: 'resolution=ignore-duplicates,return=minimal' });
+      }
     }
     lastRun.delete(todoId);
     return { saved: list.length, after: await refresh(todoId, null, { force: true }).catch(() => null) };

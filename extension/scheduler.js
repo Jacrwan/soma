@@ -1,4 +1,4 @@
-// GENERATED from src/lib/taskScheduler.ts by extension/build-scheduler.mjs. Do not edit by hand.
+// GENERATED from src/lib/schedulerBundle.ts (taskScheduler.ts + planPrep, pinKeys, sittingIds) by extension/build-scheduler.mjs. Do not edit by hand.
 var somaScheduler = (() => {
   var __defProp = Object.defineProperty;
   var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -18,27 +18,35 @@ var somaScheduler = (() => {
   };
   var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-  // src/lib/taskScheduler.ts
-  var taskScheduler_exports = {};
-  __export(taskScheduler_exports, {
+  // src/lib/schedulerBundle.ts
+  var schedulerBundle_exports = {};
+  __export(schedulerBundle_exports, {
     DEFAULT_SCHEDULE: () => DEFAULT_SCHEDULE,
     DEFAULT_STUDY_WINDOW: () => DEFAULT_STUDY_WINDOW,
     autoPriority: () => autoPriority,
     availabilityFrom: () => availabilityFrom,
+    basisOfRows: () => basisOfRows,
     capacityOf: () => capacityOf,
+    dayKey: () => dayKey,
     dueMoment: () => dueMoment,
     effectiveRank: () => effectiveRank,
     finishByOf: () => finishByOf,
     firstOpenSlot: () => firstOpenSlot,
     guessRank: () => guessRank,
+    heldOn: () => heldOn,
     isManaged: () => isManaged,
+    logIsFor: () => logIsFor,
+    loggedFor: () => loggedFor,
+    pinKey: () => pinKey,
     plannedOn: () => plannedOn,
+    prepSittings: () => prepSittings,
     priorityWhy: () => priorityWhy,
     rankBetween: () => rankBetween,
     remainingEffort: () => remainingEffort,
     resolvePrefs: () => resolvePrefs,
     sameAvailability: () => sameAvailability,
     schedule: () => schedule,
+    sittingIdFor: () => sittingIdFor,
     startDayOf: () => startDayOf,
     unresolved: () => unresolved
   });
@@ -785,5 +793,44 @@ var somaScheduler = (() => {
     const owed = sittings.filter((s) => !s.done && !s.started && (+s.end > now || +s.start >= now - MISSED_LOOKBACK_MS));
     return Math.max(logged, minutes(sittings.filter((s) => s.done))) + minutes(owed);
   };
-  return __toCommonJS(taskScheduler_exports);
+
+  // src/lib/planPrep.ts
+  var utcMs = (s) => Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : `${s}Z`);
+  var logIsFor = (t) => (h) => h.todo_id ? h.todo_id === t.id : !!t.subjectId && h.subject_id === t.subjectId && h.task_text === t.text;
+  var loggedFor = (t, logs) => Math.round(logs.filter(logIsFor(t)).reduce((n, h) => n + Math.max(0, h.duration_seconds || 0), 0) / 60);
+  var liveIsFor = (t, live) => !!live && (live.todoId ? live.todoId === t.id : !!t.subjectId && live.subjectId === t.subjectId && live.task === t.text);
+  function prepSittings(t, sessions, logs, o) {
+    const mine = logs.filter(logIsFor(t)).filter((h) => h.start_time && h.end_time);
+    const focusing = liveIsFor(t, o.live ?? null);
+    return sessions.filter((s) => s.todoId === t.id && s.startTime && s.endTime).map((s) => {
+      const a = utcMs(s.startTime), z = utcMs(s.endTime);
+      return {
+        id: s.id,
+        start: o.at(a),
+        end: o.at(z),
+        startMs: a,
+        endMs: z,
+        row: s,
+        done: !!s.doneAt,
+        ...s.stepId ? { stepId: s.stepId } : {},
+        pinned: !!s.pinned || !!o.held?.(s),
+        started: mine.some((h) => utcMs(h.start_time) < z && utcMs(h.end_time) > a) || focusing && o.live.start < z && o.now > a
+      };
+    }).sort((p, q) => p.start - q.start);
+  }
+
+  // src/lib/pinKeys.ts
+  var pinKey = (todoId, date, start) => `${todoId}@${date}T${start}`;
+  var dayKey = (todoId, date) => `${todoId}@${date}`;
+  var heldOn = (keys, todoId, date, start) => keys.has(pinKey(todoId, date, start)) || keys.has(dayKey(todoId, date));
+
+  // src/lib/sittingIds.ts
+  async function sittingIdFor(userId, taskId, basis, start, end) {
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${userId}|${taskId}|${basis}|${start}|${end}`)));
+    const hex = Array.from(digest.slice(0, 16), (b) => b.toString(16).padStart(2, "0")).join("");
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+  }
+  var iso = (s) => s ? new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : `${s}Z`).toISOString() : "";
+  var basisOfRows = (rows, taskId) => rows.filter((s) => s.todoId === taskId).map((s) => `${s.id}@${iso(s.startTime)}-${iso(s.endTime)}${s.doneAt ? ":d" : ""}`).sort().join(",");
+  return __toCommonJS(schedulerBundle_exports);
 })();

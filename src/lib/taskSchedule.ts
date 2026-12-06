@@ -10,6 +10,8 @@ import { rangeOf } from './clockRange';
 import { placeInSeries, reorderSeries } from './series';
 import { heldOn, pinBlock, pinKey, pinnedKeys } from './pinnedBlocks';
 import { eventKey, skippedKeys } from './skippedEvents';
+import { basisOfRows, sittingIdFor } from './sittingIds';
+import { linksTo } from './assignmentIdentity';
 import { canvasSnapshots, subjectForCourse } from './canvasDeepSync';
 import { readMirror } from './activeTimerMirror';
 import { asTodoKind, type Todo, type TodoSession } from '../types';
@@ -252,14 +254,19 @@ export function tasksFrom(snapshot: Pick<Snapshot, 'todos' | 'sessions' | 'subje
  */
 async function adoptCanvas(userId: string, todos: Todo[]): Promise<number> {
   const subjects = storage.getSubjects(), marked = storage.getAssignmentStatus();
-  const linked = new Set(todos.map(t => t.assignmentId).filter(Boolean));
   const now = Date.now();
   let added = 0;
   for (const a of storage.getCachedAssignments()) {
     const subject = subjectForCourse(subjects, a.courseId, a.courseName);
+    // Linked by site and id (Stage 4E H2); a legacy task with no site still counts, so no second copy is made.
+    const linked = todos.some(t => linksTo(t, a));
+    // Done in Soma: marked here, or (Stage 4E D3) a linked task is done, on any device.
+    const done = (marked[a.id] ?? a.status) === 'done';
     // The same rule the forecast uses to represent it before it's adopted (planPrep.ts).
-    if (adoptable({ dueAt: a.dueAt, submitted: !!a.submittedAt, done: (marked[a.id] ?? a.status) === 'done', linked: linked.has(a.id), hasSubject: !!subject && !subject.archived }, true, now) !== 'now' || !subject) continue;
-    await storage.saveTodo({ id: crypto.randomUUID(), text: a.name, status: 'nothing', subjectId: subject.id, assignmentId: a.id, dueDate: a.dueAt!, kind: asTodoKind(kindOf(a.name)) ?? 'homework', date: localDate(new Date()) });
+    if (adoptable({ dueAt: a.dueAt, submitted: !!a.submittedAt, done, linked, hasSubject: !!subject && !subject.archived }, true, now) !== 'now' || !subject) continue;
+    const task: Todo = { id: crypto.randomUUID(), text: a.name, status: 'nothing', subjectId: subject.id, assignmentId: a.id, dueDate: a.dueAt!, kind: asTodoKind(kindOf(a.name)) ?? 'homework', date: localDate(new Date()), ...(a.host ? { canvasHost: a.host, canvasCourseId: a.courseId } : {}) };
+    await storage.saveTodo(task);
+    todos.push(task);
     added++;
   }
   void userId;
@@ -285,10 +292,15 @@ export { plannedOn } from './taskScheduler';
  */
 async function closeHandedIn(userId: string, todos: Todo[]): Promise<{ closed: number; cleared: Omit<MoveEntry, 'id' | 'at'>[] }> {
   const cleared: Omit<MoveEntry, 'id' | 'at'>[] = [];
-  const handedIn = new Set(storage.getCachedAssignments().filter(a => a.submittedAt).map(a => a.id));
+  const cached = storage.getCachedAssignments();
   let closed = 0;
   for (const t of todos) {
-    if (t.status === 'done' || t.assignmentId == null || !handedIn.has(t.assignmentId)) continue;
+    if (t.status === 'done' || t.assignmentId == null) continue;
+    // The same assignment on the same site (Stage 4E H2): another school's
+    // assignment with this id isn't it. A task with no site closes only when
+    // every assignment it could be is handed in.
+    const hits = cached.filter(a => linksTo(t, a));
+    if (!hits.length || !hits.every(a => a.submittedAt)) continue;
     const { error } = await supabase.from('todos').update({ status: 'done' }).eq('id', t.id).eq('user_id', userId);
     if (error) throw new Error(error.message);
     t.status = 'done';
@@ -320,6 +332,7 @@ async function readTodos(userId: string): Promise<Todo[]> {
       subjectId: (r.subject_id as string | null) ?? undefined, dueDate: (r.due_date as string | null) ?? undefined,
       estimatedMinutes: (r.estimated_minutes as number | null) ?? undefined, kind: asTodoKind(r.kind),
       assignmentId: (r.assignment_id as number | null) ?? undefined, rank: (r.rank as number | null) ?? undefined,
+      ...(typeof r.canvas_host === 'string' && r.canvas_host ? { canvasHost: r.canvas_host } : {}),
       autoSchedule: (r.auto_schedule as boolean | null) ?? undefined, ...detailsFromRow(r),
     });
     if (!data || data.length < 1000) return out;
@@ -635,14 +648,9 @@ async function carryOver(userId: string, snapshot: Snapshot, origin: Date, now: 
  * sittings as read; any change gives new ids, and the run after it sees the
  * rows already saved.
  */
-export async function sittingIdFor(userId: string, taskId: string, basis: string, start: string, end: string): Promise<string> {
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${userId}|${taskId}|${basis}|${start}|${end}`)));
-  const hex = Array.from(digest.slice(0, 16), b => b.toString(16).padStart(2, '0')).join('');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
-}
-/** The rows a task's plan was made from: ids, times and check-offs, in order. */
-export const basisOf = (sessions: TodoSession[], taskId: string) => sessions.filter(s => s.todoId === taskId)
-  .map(s => `${s.id}@${s.startTime ? new Date(s.startTime).toISOString() : ''}-${s.endTime ? new Date(s.endTime).toISOString() : ''}${s.doneAt ? ':d' : ''}`).sort().join(',');
+export { sittingIdFor } from './sittingIds';
+/** The rows a task's plan was made from: ids, times and check-offs, in order (sittingIds.basisOfRows). */
+export const basisOf = (sessions: TodoSession[], taskId: string) => basisOfRows(sessions, taskId);
 
 export async function runScheduler(userId: string): Promise<RescheduleResult> {
   const empty: RescheduleResult = { moved: [], created: 0, removed: 0, atRisk: {}, finishBy: {} };

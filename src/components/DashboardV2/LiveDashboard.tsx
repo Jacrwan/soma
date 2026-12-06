@@ -36,7 +36,9 @@ import { useProposals, updateProposals, getProposals } from '../../lib/proposalS
 import { isSittingOf, kindOf, type PlanTarget } from '../../lib/planIt';
 import { estimateFor, originalFor } from '../../lib/estimates';
 import { formatRange } from '../../lib/estimator';
-import { canvasSnapshots } from '../../lib/canvasDeepSync';
+import { canvasSnapshots, subjectForCourse } from '../../lib/canvasDeepSync';
+import { completionIdFor, recordCanvasDone } from '../../lib/canvasCompletion';
+import { linksTo } from '../../lib/assignmentIdentity';
 import { freeTime } from '../../lib/aiPlanning';
 import { clockOf, rangeOf, windowOf } from '../../lib/clockRange';
 /** How many days the brain-dump calendar can step through. */
@@ -171,6 +173,7 @@ export default function LiveDashboard({userId}:{userId:string}) {
  const today=useCallback(()=>{const now=dateAt(new Date(),0);setOrigin(o=>+o===+now ? o : now);return now;},[]);
  useEffect(()=>{const id=window.setInterval(today,60_000);window.addEventListener('focus',today);document.addEventListener('visibilitychange',today);return()=>{window.clearInterval(id);window.removeEventListener('focus',today);document.removeEventListener('visibilitychange',today);};},[today]);
  const [snapshot,setSnapshot]=useState<Snapshot|null>(null);
+ const snapshotRef=useRef<Snapshot|null>(null);snapshotRef.current=snapshot;
  // The widgets: this browser's copy at once, then the account's (another device may have changed them).
  const [layout,setLayout]=useState<DashboardLayout>(()=>{const s=storage.getSomaSettings();return withBrief(readLayout(s.dashboardLayout),s.dashboardBrief);});
  useEffect(()=>{let gone=false;storage.getSettings().then(s=>{if(!gone && s.dashboardLayout!==undefined)setLayout(withBrief(readLayout(s.dashboardLayout),s.dashboardBrief));}).catch(()=>{});return()=>{gone=true;};},[userId]);
@@ -206,10 +209,10 @@ export default function LiveDashboard({userId}:{userId:string}) {
  // What the Canvas extension synced, kept current as syncs land and subjects load.
  const [due,setDue]=useState(()=>dueItems(origin));
  // Read again with each plan load too: the course match needs the courses, which may arrive after the first read.
- useEffect(()=>{setDue(dueItems(origin));setDoneDue(doneDueItems(origin));},[origin,snapshot?.subjects]); // eslint-disable-line react-hooks/exhaustive-deps
+ useEffect(()=>{setDue(dueItems(origin,snapshot?.todos));setDoneDue(doneDueItems(origin,snapshot?.todos));},[origin,snapshot?.subjects,snapshot?.todos]); // eslint-disable-line react-hooks/exhaustive-deps
  // Canvas work checked off here: kept on its day, checked (2026-11-15), not removed.
  const [doneDue,setDoneDue]=useState(()=>doneDueItems(origin));
- useEffect(()=>{const refresh=()=>{setDue(dueItems(origin));setDoneDue(doneDueItems(origin));};refresh();const events=[CANVAS_CHANGED,'soma_subjects_changed'];for(const e of events)window.addEventListener(e,refresh);return()=>{for(const e of events)window.removeEventListener(e,refresh);};},[origin]);
+ useEffect(()=>{const refresh=()=>{setDue(dueItems(origin,snapshotRef.current?.todos));setDoneDue(doneDueItems(origin,snapshotRef.current?.todos));};refresh();const events=[CANVAS_CHANGED,'soma_subjects_changed'];for(const e of events)window.addEventListener(e,refresh);return()=>{for(const e of events)window.removeEventListener(e,refresh);};},[origin]);
  const rangeRef=useRef(0);rangeRef.current=rangeStart;
  const timer=useTimerContext();
  const generation=useRef(0),mounted=useRef(true),writing=useRef(false);
@@ -685,7 +688,8 @@ export default function LiveDashboard({userId}:{userId:string}) {
   const course=filed?.subjectId ? snapshot.subjects.find(sb=>sb.id===filed.subjectId) : undefined;
   const x=course ? {...raw,subject:course.name,subjectId:course.id,color:toneOf(course.color)} : raw;
   // Plan it's sittings for this assignment, and the time logged on them (or on the assignment itself).
-  const mine=snapshot.todos.filter(t=>t.subjectId===x.subjectId && isSittingOf(t.text,x.title));
+  // Older Plan it sittings (tasks named after it); a task linked to the assignment itself isn't one (Stage 4E D3: its done record).
+  const mine=snapshot.todos.filter(t=>t.subjectId===x.subjectId && t.assignmentId!==x.id && isSittingOf(t.text,x.title));
   const seconds=snapshot.history.filter(h=>h.subject_id===x.subjectId && isSittingOf(h.task_text??'',x.title)).reduce((n,h)=>n+(h.duration_seconds||0),0);
   // A scheduled task's sittings are its sessions; older Plan it sittings were tasks named "· 1 of 3".
   const task=snapshot.todos.find(t=>t.assignmentId===x.id && t.status!=='done');
@@ -876,8 +880,11 @@ export default function LiveDashboard({userId}:{userId:string}) {
      const marks={...storage.getAssignmentStatus()},done=marks[id]!=='done';
      if(done)marks[id]='done';else delete marks[id];
      storage.setAssignmentStatus(marks);
-     const linked=snapshot.todos.find(t=>t.assignmentId===id);
-     if(linked && (linked.status==='done')!==done)await finish(linked,done);
+     // On the account too (Stage 4E D3): a task the student has is checked off; with none, Soma keeps a done record for it.
+     const work=storage.getCachedAssignments().find(a=>a.id===id);
+     const linked=work ? snapshot.todos.find(t=>linksTo(t,work)) : snapshot.todos.find(t=>t.assignmentId===id);
+     if(linked && linked.id!==(work ? await completionIdFor(userId,work) : '') && (linked.status==='done')!==done)await finish(linked,done);
+     else if(work)await recordCanvasDone(storage,userId,work,subjectForCourse(snapshot.subjects,work.courseId,work.courseName)?.id,done,snapshot.todos,localDate(origin));
      setDue(dueItems(origin));setDoneDue(doneDueItems(origin));window.dispatchEvent(new Event(CANVAS_CHANGED));
     }
     await storage.fetchAllTodos();await reload();runSchedule(300);

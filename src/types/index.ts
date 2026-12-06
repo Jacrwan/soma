@@ -86,6 +86,8 @@ export interface CanvasAssignment {
   score?: number | null;
   pointsPossible?: number | null;
   /** From deep sync (src/lib/canvasDeepSync.ts); the calendar feed has none of these. */
+  /** The Canvas site it's from (Stage 4E H2): ids repeat across sites. */
+  host?: string;
   groupName?: string;
   /** Percent of the course grade this assignment's group is worth, when the course weights groups. */
   groupWeight?: number;

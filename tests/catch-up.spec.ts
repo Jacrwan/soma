@@ -164,3 +164,29 @@ test('days that already took a few of them are passed over', () => {
   const plan = buildCatchUp({ snapshot: snap([block('s1', 't1', 'Work 1', -1)], [todo('t1', 'Work 1')]), assignments: [], settings, origin, now: morning, usedOn: [3, 3, 0, 0, 0] });
   expect(plan.planned[0].day).toBe(2);
 });
+
+// Stage 4E D5 (2026-12-06): a yesterday row settled on one device must not be
+// offered again on another, whose browser never saw that tap. Verified that
+// the plan itself says so: "Add" puts a block for the work on today or
+// tomorrow, "It's done" checks the blocks off, and both are read back from the
+// account. The handled list in this browser is only a quick copy.
+test('yesterday card: settled on another device (empty handled list here), it stays settled; unrelated new work doesn’t hide it', () => {
+  const y = block('s1', 't1', 'HW 4', -1, { minutes: 60, actualSeconds: 40 * 60 });
+  const fresh = new Set<string>();
+  // Not settled anywhere: offered.
+  expect(buildYesterday(snap([y], [todo('t1', 'HW 4')]), origin, settings, fresh, morning).map(r => r.title)).toEqual(['HW 4']);
+  // "Add 20 min today" on device A saved a block for the same work: device B, with nothing in its handled list, offers nothing.
+  const added = block('n1', 't1', 'HW 4', 0, { time: '09:00–09:20', minutes: 20 });
+  expect(buildYesterday(snap([y, added], [todo('t1', 'HW 4')]), origin, settings, fresh, morning)).toEqual([]);
+  // The same, saved by title in the course (no task link yet), also counts.
+  const byName = block('n2', '', 'HW 4', 1, { todoId: undefined, time: '10:00–10:20', minutes: 20 });
+  expect(buildYesterday(snap([y, byName], [todo('t1', 'HW 4')]), origin, settings, fresh, morning)).toEqual([]);
+  // "It's done" on device A checked the block off: nothing here either.
+  expect(buildYesterday(snap([{ ...y, state: 'Completed' }], [todo('t1', 'HW 4')]), origin, settings, fresh, morning)).toEqual([]);
+  // A new block for other work (another task, another name) doesn't hide it.
+  const other = block('o1', 't9', 'Lab 7', 0, { time: '11:00–12:00' });
+  expect(buildYesterday(snap([y, other], [todo('t1', 'HW 4'), todo('t9', 'Lab 7')]), origin, settings, fresh, morning).map(r => r.title)).toEqual(['HW 4']);
+  // Nor does the same name in another course.
+  const otherCourse = block('o2', 't8', 'HW 4', 0, { subjectId: 'phys', subject: 'PHYSICS 5A', time: '13:00–14:00' });
+  expect(buildYesterday(snap([y, otherCourse], [todo('t1', 'HW 4'), todo('t8', 'HW 4', { subjectId: 'phys' })]), origin, settings, fresh, morning).map(r => r.title)).toEqual(['HW 4']);
+});

@@ -1,6 +1,7 @@
 import { storage } from './storage';
 import { canvasCourseOfChange, recentChanges, subjectForChange, subjectForCourse, type SnapshotChange } from './canvasDeepSync';
 import { isSubmittable } from '../types';
+import { doneInSoma } from './canvasCompletion';
 
 /**
  * What's due today and tomorrow and not done, what changed in the last day,
@@ -26,7 +27,8 @@ export function buildBrief(now = new Date(), worked?: Set<string>): Brief {
   for (const a of storage.getCachedAssignments()) {
     const course = subjectForCourse(storage.getSubjects(), a.courseId, a.courseName);
     if (!a.dueAt || course?.archived) continue;
-    const done = (status[String(a.id)] ?? (a.status === 'done' ? 'done' : '')) === 'done';
+    // Done in Soma on any device too (Stage 4E D3: a linked task that's done).
+    const done = (status[String(a.id)] ?? (a.status === 'done' ? 'done' : '')) === 'done' || doneInSoma({ ...a, status: 'not_started', submittedAt: null }, storage.getTodos());
     if (done) continue;
     const d = new Date(a.dueAt);
     // Due at 12:30 AM on Friday is Thursday night's work: count it for Thursday.

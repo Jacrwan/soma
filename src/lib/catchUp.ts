@@ -11,6 +11,7 @@ import { deadlineOf } from './taskDetails';
 import { heldOn } from './pinnedBlocks';
 import { comesBefore, priorityOf, UNDATED } from './workOrder';
 import { placeInSeries, reorderSeries } from './series';
+import { linksTo } from './assignmentIdentity';
 
 /**
  * Catch-Up: a plan for a student who has fallen behind, worked out here with
@@ -25,7 +26,7 @@ import { placeInSeries, reorderSeries } from './series';
  */
 
 /** Canvas work not handed in, already matched to the student's course. */
-export type CatchUpAssignment = { auto?: { lead: number; why: string[] }; id: number; title: string; subjectId: string; subject: string; color: string; dueAt: string; groupName?: string; groupWeight?: number; lateDueAt?: string };
+export type CatchUpAssignment = { auto?: { lead: number; why: string[] }; id: number; /** Its Canvas site (Stage 4E H2), when known. */ host?: string; title: string; subjectId: string; subject: string; color: string; dueAt: string; groupName?: string; groupWeight?: number; lateDueAt?: string };
 
 export type CatchUpItem = {
   key: string; title: string; subject: string; subjectId?: string; color: string; minutes: number; why: string;
@@ -137,7 +138,7 @@ function candidates({ snapshot, assignments, origin, now = new Date() }: CatchUp
   for (const a of assignments) {
     const due = dueDay(a.dueAt, origin);
     if (due < -14 || due >= DAYS) continue;
-    if (snapshot.todos.some(t => t.assignmentId === a.id || (t.subjectId === a.subjectId && isSittingOf(t.text, a.title)))) continue;
+    if (snapshot.todos.some(t => linksTo(t, a) || (t.subjectId === a.subjectId && isSittingOf(t.text, a.title)))) continue;
     const lateOpen = !!a.lateDueAt && new Date(a.lateDueAt) > now;
     // Over a week late with no late window: probably not worth it, but it's their call.
     const old = due <= -7 && !lateOpen;
