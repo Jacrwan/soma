@@ -1851,3 +1851,33 @@ test.describe('4E reconcile', () => {
     }
   });
 });
+
+test('4E overlap: two tasks planned at the same moment in this browser never take the same time (planner runs one at a time)', async ({ page }) => {
+  const db = emptyDb();
+  await plannerWorld(page, db);
+  db.todos = [hw3({ id: 'ta', text: 'Homework A', assignment_id: 901 }), hw3({ id: 'tb', text: 'Homework B', assignment_id: 902 })];
+  await page.evaluate(() => {
+    const p = (self as unknown as { somaPlanner: { refresh: (id: string, s: null, o: unknown) => Promise<unknown> } }).somaPlanner;
+    return Promise.all([p.refresh('ta', null, { force: true }), p.refresh('tb', null, { force: true })]);
+  });
+  const a = db.todo_sessions.filter(s => s.todo_id === 'ta'), b = db.todo_sessions.filter(s => s.todo_id === 'tb');
+  expect(a.length).toBeGreaterThan(0);
+  expect(b.length).toBeGreaterThan(0);
+  const span = (s: Row) => [Date.parse(String(s.start_time)), Date.parse(String(s.end_time))];
+  for (const x of a) for (const y of b) { const [a0, a1] = span(x), [b0, b1] = span(y); expect(a0 < b1 && b0 < a1, `${x.start_time} overlaps ${y.start_time}`).toBe(false); }
+});
+
+test('4E overlap: one left by another device is moved off by the next plan of that task; a pinned sitting is never moved', async ({ page }) => {
+  const db = emptyDb();
+  await plannerWorld(page, db);
+  const at = { start_time: day(1, 15).toISOString(), end_time: day(1, 16).toISOString(), date: ymd(day(1, 0)) };
+  db.todos = [hw3(), hw3({ id: 'other', text: 'Lab 2', assignment_id: 950 })];
+  db.todo_sessions = [
+    { id: 'theirs', user_id: 'u1', todo_id: 'other', ...at, done_at: null, pinned: true },
+    { id: 'mine', user_id: 'u1', todo_id: 't1', ...at, done_at: null, pinned: false },
+  ];
+  await plan3(page);
+  expect(db.todo_sessions.find(s => s.id === 'theirs')).toMatchObject({ start_time: at.start_time, end_time: at.end_time });
+  const mine = db.todo_sessions.filter(s => s.todo_id === 't1');
+  for (const s of mine) expect(Date.parse(String(s.start_time)) < Date.parse(at.end_time) && Date.parse(at.start_time) < Date.parse(String(s.end_time))).toBe(false);
+});

@@ -9,6 +9,14 @@ still needed.
 
 ---
 
+## 2026-12-06 — Stage 4E: the extension's planner runs one plan at a time (branch claude/project-thread-9djtfl)
+
+- Found (Juwan's overlap question): two tasks planned at the same moment in one browser (a card and a sync's adoption, or two tabs) both read the same slot as free and both took it. Shown by the new test before the fix.
+- `extension/schedule.js`: `plan`, `refresh`, `pick`, `saveSessions` are queued, so each reads what the one before wrote. No new infrastructure. Across devices an overlap can still happen for a moment; the next plan of either task moves its unpinned, unstarted sitting off the other (the scheduler already moves a sitting that isn't free, guarded now); pinned or started sittings never move.
+- Guard: tests/extension-soma.spec.ts "4E overlap" (2; the first fails without the queue).
+
+---
+
 ## 2026-12-06 — Stage 4E: Canvas adoption and handed-in work with the website closed (branch claude/project-thread-9djtfl)
 
 - Asked (Juwan): newly synced assignments become tasks by the existing preferences, and handed-in work is reconciled, without the website; reuse, don't duplicate.

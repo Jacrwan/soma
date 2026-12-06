@@ -421,5 +421,12 @@
   /** Signed out or another account: nothing kept from the last one. */
   const reset = () => lastRun.clear();
 
-  self.somaPlanner = { plan, refresh, preview, pick, saveSessions, subjectForCourse, reset };
+  // One plan write at a time in this browser (Stage 4E): two tasks planned at
+  // once (a card and a sync, two tabs) each read the other's time as free and
+  // took the same slot. Each now reads what the one before it wrote. Another
+  // device can still overlap for a moment; the next plan of either task moves
+  // its sitting off the other's (the scheduler moves a sitting that isn't free).
+  let queue = Promise.resolve();
+  const serial = fn => (...args) => { const run = queue.then(() => fn(...args)); queue = run.catch(() => null); return run; };
+  self.somaPlanner = { plan: serial(plan), refresh: serial(refresh), preview, pick: serial(pick), saveSessions: serial(saveSessions), subjectForCourse, reset };
 })();
