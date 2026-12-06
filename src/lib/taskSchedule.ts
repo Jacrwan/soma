@@ -295,7 +295,7 @@ async function closeHandedIn(userId: string, todos: Todo[]): Promise<{ closed: n
   const cached = storage.getCachedAssignments();
   let closed = 0;
   for (const t of todos) {
-    if (t.status === 'done' || t.assignmentId == null) continue;
+    if (t.status === 'done' || t.assignmentId == null || t.dismissedAt) continue;
     // The same assignment on the same site (Stage 4E H2): another school's
     // assignment with this id isn't it. A task with no site closes only when
     // every assignment it could be is handed in.
@@ -334,6 +334,7 @@ async function readTodos(userId: string): Promise<Todo[]> {
       assignmentId: (r.assignment_id as number | null) ?? undefined, rank: (r.rank as number | null) ?? undefined,
       ...(typeof r.canvas_host === 'string' && r.canvas_host ? { canvasHost: r.canvas_host } : {}),
       autoSchedule: (r.auto_schedule as boolean | null) ?? undefined, ...detailsFromRow(r),
+      ...(typeof r.dismissed_at === 'string' && r.dismissed_at ? { dismissedAt: r.dismissed_at } : {}),
     });
     if (!data || data.length < 1000) return out;
   }
@@ -666,7 +667,8 @@ export async function runScheduler(userId: string): Promise<RescheduleResult> {
   const { closed, cleared } = await closeHandedIn(userId, todos);
   if (cleared.length) void logMoves(userId, cleared);
   if (auto && await adoptCanvas(userId, todos)) todos = await readTodos(userId);
-  const managed = todos.filter(t => isManaged(t, auto, today));
+  // Dismissed tasks (Stage 4E D4) stay in `todos` only so adoption sees the assignment is handled.
+  const managed = todos.filter(t => !t.dismissedAt && isManaged(t, auto, today));
   let carried = { added: 0, removed: 0 };
   const nothing = () => {
     last = empty;

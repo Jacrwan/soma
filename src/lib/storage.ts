@@ -186,6 +186,10 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 let _subjects: Subject[] = [];
 let canvasSubjectSync: Promise<Subject[]> = Promise.resolve([]);
 let _todos: Todo[] = [];
+/** Canvas-linked tasks the student deleted (Stage 4E D4): kept so nothing recreates them, never shown. */
+let _dismissed: Todo[] = [];
+/** stage4e_dismissal_migration.sql not run: deleting is deleting, as before. */
+const missingDismissed = (e: { code?: string; message?: string }) => e.code === 'PGRST204' || e.code === '42703' || /dismissed_at/.test(e.message ?? '');
 
 function todoFromRow(r: Record<string, unknown>): Todo {
   return {
@@ -208,6 +212,7 @@ function todoFromRow(r: Record<string, unknown>): Todo {
     ...((e => e ? { originalEstimate: e } : {})(originalEstimateFromRow(r))),
     ...((x => x ? { remaining: x } : {})(remainingFromRow(r))),
     ...(typeof r.remaining_deferred === 'string' && r.remaining_deferred ? { remainingDeferred: r.remaining_deferred.slice(0, 120) } : {}),
+    ...(typeof r.dismissed_at === 'string' && r.dismissed_at ? { dismissedAt: r.dismissed_at } : {}),
   };
 }
 
@@ -667,6 +672,10 @@ export const storage = {
   getTodos(): Todo[] {
     return _todos;
   },
+  /** Canvas-linked tasks the student deleted (Stage 4E D4), as last read. Only for "is this assignment already handled". */
+  getDismissedTodos(): Todo[] {
+    return _dismissed;
+  },
 
   setTodos(next: Todo[]): void {
     const prev = _todos;
@@ -708,8 +717,9 @@ export const storage = {
       if (!data || data.length < pageSize) break;
     }
     await storage.assertUser(id);
-    _todos = todos;
-    return todos;
+    _todos = todos.filter(t => !t.dismissedAt);
+    _dismissed = todos.filter(t => !!t.dismissedAt);
+    return _todos;
   },
 
   async loadTodos(): Promise<void> {
@@ -798,11 +808,47 @@ export const storage = {
     if (error) throw new Error(/rank|auto_schedule/.test(error.message) ? 'Run task_scheduler_migration.sql in Supabase to save task priority and scheduling.' : error.message);
   },
 
-  async deleteTodo(todoId: string): Promise<void> {
+  /**
+   * Delete a task. One linked to a Canvas assignment is dismissed instead
+   * (Stage 4E D4): the row stays with dismissed_at set, so adoption and sync
+   * on any device see the assignment is handled and don't add it back. Its
+   * status, estimates and Focus time are kept; its sittings not yet done
+   * come off the plan. `hard` deletes the row whatever it is (Soma's own
+   * Canvas done record being unmarked). Before stage4e_dismissal_migration.sql,
+   * every task is deleted, as before.
+   */
+  async deleteTodo(todoId: string, opts: { hard?: boolean } = {}): Promise<void> {
     const id = await uid();
+    // Only a task known to be linked is tried (the row decides again, in the same statement).
+    if (!opts.hard && [..._todos, ..._dismissed].find(x => x.id === todoId)?.assignmentId != null) {
+      const at = new Date().toISOString();
+      // Decided by the row itself, in one statement: only a linked task is kept.
+      const { data: kept, error: keepError } = await supabase.from('todos').update({ dismissed_at: at })
+        .eq('id', todoId).eq('user_id', id).not('assignment_id', 'is', null).select('id');
+      if (keepError && !missingDismissed(keepError)) throw new Error('Could not delete the task. Please retry.');
+      if (!keepError && kept?.length) {
+        const { error: planError } = await supabase.from('todo_sessions').delete().eq('todo_id', todoId).eq('user_id', id).is('done_at', null);
+        if (planError) console.error('[storage] dismissed task sittings:', planError.message);
+        const t = _todos.find(x => x.id === todoId);
+        _todos = _todos.filter(x => x.id !== todoId);
+        if (t) _dismissed = [..._dismissed.filter(x => x.id !== todoId), { ...t, dismissedAt: at }];
+        return;
+      }
+    }
     const {data,error}=await supabase.from('todos').delete().eq('id', todoId).eq('user_id', id).select('id');
     if(error)throw new Error(error.message);
     if(!data?.length)throw new Error('Task not found. Nothing was deleted.');
+  },
+
+  /** Bring back a dismissed task (Stage 4E D4): the student added the assignment again. */
+  async restoreTodo(todoId: string): Promise<void> {
+    const id = await uid();
+    const { data, error } = await supabase.from('todos').update({ dismissed_at: null }).eq('id', todoId).eq('user_id', id).select('*');
+    if (error) throw new Error('Could not bring the task back. Please retry.');
+    const row = data?.[0] as Record<string, unknown> | undefined;
+    if (!row) return;
+    _dismissed = _dismissed.filter(x => x.id !== todoId);
+    _todos = [..._todos.filter(x => x.id !== todoId), todoFromRow(row)];
   },
 
   async saveTodoSession(session: { id?: string; todoId: string; date: string; startTime?: string; endTime?: string }): Promise<string> {
@@ -1228,7 +1274,7 @@ export const storage = {
       // Older features' copies, which carried no account (2026-12-03).
       for (const k of ['soma_brief_text', 'soma_brief_date', KEYS.timerSessions, SOMA_BLOCKS_KEY, KEYS.assignmentStatus, KEYS.clearedAssignments, 'soma_subjects', 'soma_todos', 'soma_chat_sessions', 'soma_chat_history', 'soma_google_token', 'soma_canvas_ical_url', 'soma_active_session_id', 'soma_ob_canvas']) localStorage.removeItem(k);
       for (const k of Object.keys(localStorage)) if (k.startsWith('soma_elapsed_')) localStorage.removeItem(k);
-      _subjects = []; _todos = [];
+      _subjects = []; _todos = []; _dismissed = [];
       _canvasIcalUrl = ''; _courseSites = undefined; _googleToken = ''; _googleRefreshToken = '';
       // This browser's settings copy belongs to the last account too: its
       // habits, dashboard layout, study hours and profile. Until 2026-11-17 it

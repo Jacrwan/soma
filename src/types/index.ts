@@ -191,6 +191,12 @@ export interface Todo {
   remaining?: { minutes: number; basis: number; at: string };
   /** The "how much is left" question the student answered Later to (a revision key). */
   remainingDeferred?: string;
+  /**
+   * Stage 4E D4: deleted by the student while linked to a Canvas assignment.
+   * The row stays (a tombstone) so adoption and sync never recreate it; it is
+   * not completion. storage.getTodos() leaves these out.
+   */
+  dismissedAt?: string;
 }
 
 export interface GoogleCalendarEvent {

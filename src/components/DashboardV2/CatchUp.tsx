@@ -9,7 +9,7 @@ import { storage } from '../../lib/storage';
 import { TASKS_CHANGED, urgencyOf, type RescheduleResult } from '../../lib/taskSchedule';
 import { effectiveRank } from '../../lib/taskScheduler';
 import { subjectForCourse } from '../../lib/canvasDeepSync';
-import { doneInSoma, recordCanvasDone } from '../../lib/canvasCompletion';
+import { dismissedInSoma, doneInSoma, recordCanvasDone } from '../../lib/canvasCompletion';
 import { formatClock, formatClockRange } from '../../lib/timeFormat';
 import { dateAt, localDate, readPlan, setTaskStatus, toneOf, type Snapshot } from './liveData';
 import type { LooseEnd } from './LooseEnds';
@@ -39,10 +39,10 @@ const durOf = (m: number) => m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${m %
 
 /** Canvas work not handed in, under the student's own course. */
 function assignments(): CatchUpAssignment[] {
-  const subjects = storage.getSubjects(), marked = storage.getAssignmentStatus(), todos = storage.getTodos();
+  const subjects = storage.getSubjects(), marked = storage.getAssignmentStatus(), todos = storage.getTodos(), dismissed = storage.getDismissedTodos();
   return storage.getCachedAssignments().flatMap(a => {
-    // Done in Soma here or on another device (Stage 4E D3), or handed in.
-    if (!a.dueAt || doneInSoma(a, todos, marked)) return [];
+    // Done in Soma here or on another device (Stage 4E D3), or handed in; or its task was deleted (D4).
+    if (!a.dueAt || doneInSoma(a, todos, marked) || dismissedInSoma(a, dismissed)) return [];
     const subject = subjectForCourse(subjects, a.courseId, a.courseName);
     if (!subject || subject.archived) return [];
     return [{ id: a.id, ...(a.host ? { host: a.host } : {}), title: a.name, subjectId: subject.id, subject: subject.name, color: toneOf(subject.color), dueAt: a.dueAt, groupName: a.groupName, groupWeight: a.groupWeight, lateDueAt: a.lateDueAt, auto: autoOfAssignment(a.id, subject.id) }];

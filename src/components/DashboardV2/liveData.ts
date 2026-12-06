@@ -10,14 +10,14 @@ import { loadCourseItems, coveredBy, markDone, renameLoggedTime, moveLoggedTime,
 import { rangeOf, spanMinutes } from '../../lib/clockRange';
 import { sameWork, subjectForCourse } from '../../lib/canvasDeepSync';
 import { isManaged } from '../../lib/taskScheduler';
-import { doneInSoma } from '../../lib/canvasCompletion';
+import { dismissedInSoma, doneInSoma } from '../../lib/canvasCompletion';
 import { linksTo } from '../../lib/assignmentIdentity';
 import { carriedFrom, carriedTo, loggedPerBlock } from '../../lib/carryOver';
 
 /** `sitting`: one sitting of a task Soma schedules (lib/taskScheduler.ts); checked off on its own. */
 export type LiveBlock = PlanBlock & { todoId?: string; sessionId?: string; subjectId?: string; legacyId?: string; sitting?: boolean };
 export type History = { id:string; subject_id:string; task_text:string; duration_seconds:number; date:string; start_time?:string; end_time?:string; todo_id?:string|null; canvas_host?:string|null; canvas_course_id?:number|null; canvas_assignment_id?:number|null };
-export type Snapshot = { blocks:LiveBlock[]; subjects:Subject[]; todos:Todo[]; sessions:TodoSession[]; history:History[]; calendarError:string; /** Connected calendar accounts with calendars selected (0: none; null/undefined: unknown). */ calendarConnected?:number|null; items:CourseItem[] };
+export type Snapshot = { blocks:LiveBlock[]; subjects:Subject[]; todos:Todo[]; sessions:TodoSession[]; history:History[]; calendarError:string; /** Connected calendar accounts with calendars selected (0: none; null/undefined: unknown). */ calendarConnected?:number|null; items:CourseItem[]; /** Canvas-linked tasks the student deleted (Stage 4E D4): only to know the assignment is handled. */ dismissed?:Todo[] };
 export const localDate = (date:Date) => `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
 export function dateAt(origin:Date,day:number) { const d=new Date(origin);d.setHours(0,0,0,0);d.setDate(d.getDate()+day);return d; }
 const timeLabel = (d:Date) => `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
@@ -55,7 +55,7 @@ export function dueItems(origin:Date,todos:Todo[]=storage.getTodos()):DueItem[] 
  const marked=storage.getAssignmentStatus();
  const start=dateAt(origin,0).getTime();
  return storage.getCachedAssignments().flatMap(a=>{
-  if(!a.dueAt || doneInSoma(a,todos,marked)) return [];
+  if(!a.dueAt || doneInSoma(a,todos,marked) || dismissedInSoma(a,storage.getDismissedTodos())) return [];
   const due=new Date(a.dueAt); due.setHours(0,0,0,0);
   const day=Math.round((due.getTime()-start)/86_400_000);
   const subject=subjectForCourse(subjects,a.courseId,a.courseName);
@@ -68,7 +68,9 @@ export async function readPlan(userId:string,origin:Date,startDay=0,days=7):Prom
  const calendar=fetchCalendar(dateAt(origin,startDay).toISOString(),dateAt(origin,startDay+days).toISOString(),true).then(r=>({events:r.events,connected:r.connected,error:''})).catch(()=>({events:[] as GoogleCalendarEvent[],connected:null as number|null,error:'Calendar could not be fully loaded. Reconnect or retry before accepting AI schedules.'}));
  const [subjectRows,todoRows,sessionRows,historyRows,google,items]=await Promise.all([rows('subjects',userId),rows('todos',userId),rows('todo_sessions',userId),rows('timer_sessions',userId),calendar,loadCourseItems(userId)]);
  const subjects=subjectRows.map(r=>({id:String(r.id),name:String(r.name),color:r.color as Subject['color'],archived:!!r.archived,totalTimeToday:0}));
- const rawTodos=todoRows.map(todoRow);
+ // A Canvas-linked task the student deleted (Stage 4E D4) is kept only so nothing adds it back: never drawn or planned.
+ const rawTodos=todoRows.filter(r=>!r.dismissed_at).map(todoRow);
+ const dismissed=todoRows.filter(r=>!!r.dismissed_at).map(r=>({...todoRow(r),dismissedAt:String(r.dismissed_at)}));
  const sessions:TodoSession[]=sessionRows.map(r=>({id:String(r.id),todoId:String(r.todo_id),date:String(r.date),startTime:r.start_time ? utc(String(r.start_time)) : undefined,endTime:r.end_time ? utc(String(r.end_time)) : undefined,...(r.done_at ? {doneAt:utc(String(r.done_at))} : {}),...(r.pinned ? {pinned:true} : {}),...(typeof r.step_id==='string' && r.step_id ? {stepId:r.step_id} : {})}));
  const history=historyRows as unknown as History[];
  const todos=withAuto(rawTodos,sessions,history);
@@ -144,7 +146,7 @@ export async function readPlan(userId:string,origin:Date,startDay=0,days=7):Prom
   const endsAt=block.time ? dateAt(origin,block.day).getTime()+rangeOf(block.time)[1]*60000 : dateAt(origin,block.day+1).getTime();
   if(endsAt<=now)block.ended=true;
  }
- return {blocks,subjects,todos,sessions,history,calendarError:google.error,calendarConnected:google.connected,items};
+ return {blocks,subjects,todos,sessions,history,calendarError:google.error,calendarConnected:google.connected,items,dismissed};
 }
 /**
  * Open tasks with no block in the plan (what Soma sees as "tasks"), as blocks

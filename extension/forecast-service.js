@@ -81,6 +81,8 @@
       rank: F.effectiveRank({ rank: r.rank ?? null, priority: r.priority || null, dueDate: due, kind: r.kind || undefined, text: String(r.text || '') }),
       priority: r.priority || null, autoSchedule: typeof r.auto_schedule === 'boolean' ? r.auto_schedule : null,
       workFrom: r.work_from || null, workUntil: r.work_until || null, sittingCount: r.sitting_count || null, steps: steps(r.steps),
+      // Deleted while linked to Canvas work (Stage 4E D4): marks the assignment handled.
+      ...(r.dismissed_at ? { dismissed: true } : {}),
     };
   }
   /** A row's first saved prediction (calibration), read the same way as soma-api.js. */

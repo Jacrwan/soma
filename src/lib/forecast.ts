@@ -97,6 +97,8 @@ export type RawTodo = {
   steps?: { id: string; minutes: number; done?: boolean }[] | null;
   /** What the student said is left (Stage 4C): remainingEffort's explicit. */
   remaining?: { minutes: number; basis: number; at?: string } | null;
+  /** Deleted by the student while linked to Canvas work (Stage 4E D4): the assignment is handled, nothing is left. */
+  dismissed?: boolean | null;
 };
 export type RawSession = { id: string; todoId: string; start?: string | null; end?: string | null; done?: boolean; pinned?: boolean; stepId?: string | null };
 export type RawBusy = { start: string; end: string; label?: string; /** Counts toward the daily study limit (another study block). */ study?: boolean };
@@ -431,7 +433,7 @@ export function normalize(src: ForecastSource): ForecastInput {
   const today = clock.dateOf(0);
   // Which tasks Soma plans at all: the runner's rule, with the same setting.
   const autoImported = settings.schedule?.autoImported ?? true;
-  const managedOf = (t: RawTodo) => isManaged({ status: t.status, dueDate: t.dueDate ?? undefined, kind: t.kind ?? undefined, autoSchedule: typeof t.autoSchedule === 'boolean' ? t.autoSchedule : undefined }, autoImported, today);
+  const managedOf = (t: RawTodo) => !t.dismissed && isManaged({ status: t.status, dueDate: t.dueDate ?? undefined, kind: t.kind ?? undefined, autoSchedule: typeof t.autoSchedule === 'boolean' ? t.autoSchedule : undefined }, autoImported, today);
 
   // Canvas: every site's assignments, and how complete each site's data is.
   const sites = src.canvas.filter(s => !s.kind || s.kind === 'canvas');
@@ -487,7 +489,7 @@ export function normalize(src: ForecastSource): ForecastInput {
   }));
   const carry = pendingCarry({
     sessions: rows, logs, now: nowMs, since: clock.msOf(-DAY), scheduled: managedIds,
-    todos: src.todos.filter(t => !personal.has(t.subjectId ?? '')).map(t => ({ id: t.id, text: t.text, status: t.status, ...(t.subjectId ? { subjectId: t.subjectId } : {}), steps: t.steps ?? null })),
+    todos: src.todos.filter(t => !t.dismissed && !personal.has(t.subjectId ?? '')).map(t => ({ id: t.id, text: t.text, status: t.status, ...(t.subjectId ? { subjectId: t.subjectId } : {}), steps: t.steps ?? null })),
     live: live?.subjectId ? { subjectId: live.subjectId, task: live.task ?? '' } : null,
   });
   // A carried block goes at the first open time around everything already
@@ -523,7 +525,7 @@ export function normalize(src: ForecastSource): ForecastInput {
       if (linked.has(key) && t.status !== 'done') continue;
       linked.add(key);
     }
-    if (t.status === 'done') continue;
+    if (t.status === 'done' || t.dismissed) continue;
     // Handed in, graded, excused or closed on Canvas: nothing left, whatever the task says.
     if (hit && !isOutstanding(metaOf(hit, t), nowMs)) continue;
     const subject = t.subjectId ? subjectById.get(t.subjectId) ?? null : null;

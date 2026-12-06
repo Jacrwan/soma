@@ -40,9 +40,18 @@ export function doneInSoma(a: Pick<CanvasAssignment, 'id' | 'host' | 'status' | 
   return linked.length > 0 && linked.every(t => t.status === 'done');
 }
 
+/**
+ * Whether the student deleted its linked task (Stage 4E D4): the assignment
+ * is handled, not done. Soma stops suggesting, adopting and counting it;
+ * Deadlines still lists it, as Canvas does.
+ */
+export function dismissedInSoma(a: Pick<CanvasAssignment, 'id' | 'host'>, dismissed: Pick<Todo, 'assignmentId' | 'canvasHost' | 'dismissedAt'>[]): boolean {
+  return dismissed.some(t => !!t.dismissedAt && linksTo(t, a));
+}
+
 type Store = {
   saveTodo: (t: Todo) => Promise<void>;
-  deleteTodo: (id: string) => Promise<void>;
+  deleteTodo: (id: string, opts?: { hard?: boolean }) => Promise<void>;
 };
 
 /**
@@ -63,6 +72,6 @@ export async function recordCanvasDone(store: Store, userId: string, a: CanvasAs
     return 'created';
   }
   const mine = linked.find(t => t.id === id);
-  if (mine) { await store.deleteTodo(id); return 'removed'; }
+  if (mine) { await store.deleteTodo(id, { hard: true }); return 'removed'; }
   return linked.length ? 'linked' : 'none';
 }

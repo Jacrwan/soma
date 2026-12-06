@@ -96,7 +96,12 @@ export function sourceFrom(snapshot: Snapshot, userId: string, now = new Date(),
       ...(t.remaining ? { remaining: t.remaining } : {}),
       autoSchedule: t.autoSchedule ?? null, workFrom: t.workFrom ?? null, workUntil: t.workUntil ?? null, sittingCount: t.sittingCount ?? null,
       steps: t.steps?.map(s => ({ id: s.id, minutes: s.minutes, done: !!s.done })) ?? null,
-    })),
+    })).concat((snapshot.dismissed ?? []).map(t => ({
+      // Deleted while linked to Canvas work (Stage 4E D4): only marks the assignment handled.
+      id: t.id, text: t.text, status: t.status, subjectId: t.subjectId ?? null, dueDate: t.dueDate ?? null, myDue: null, kind: t.kind ?? null,
+      assignmentId: t.assignmentId ?? null, canvasHost: t.canvasHost ?? null, canvasCourseId: t.canvasCourseId ?? null,
+      estimatedMinutes: null, rank: 0, priority: null, autoSchedule: false, workFrom: null, workUntil: null, sittingCount: null, steps: null, dismissed: true,
+    }))),
     // Pinned: on the row, or held by this browser's day/time holds (pinnedBlocks.ts), as the runner reads it.
     sessions: snapshot.sessions.map(s => ({ id: s.id, todoId: s.todoId, start: s.startTime ?? null, end: s.endTime ?? null, done: !!s.doneAt, pinned: !!s.pinned || heldAt(pins, s), stepId: s.stepId ?? null })),
     history: snapshot.history,
