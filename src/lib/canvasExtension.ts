@@ -1,9 +1,10 @@
 import { supabase } from './supabase';
 import { storage } from './storage';
 import {
-  normalizeSnapshot, getLocalSnapshots, setLocalSnapshot, clearLocalSnapshots, removeLocalSnapshot,
+  normalizeSnapshot, sameCanvasStudent, getLocalSnapshots, setLocalSnapshot, clearLocalSnapshots, removeLocalSnapshot,
   type SourceSnapshot,
 } from './canvasDeepSync';
+
 
 /**
  * The bridge between the Soma for Canvas extension and this tab.
@@ -53,6 +54,8 @@ const TABLE = 'canvas_snapshots';
 let extensionVersion: string | null = null;
 /** Sites this account has said yes to; null until known, or when the table doesn't exist yet (everything is saved, as before). */
 let connected: Set<string> | null = null;
+/** The Canvas student each connected site was read as (CanvasSnapshot.owner), where known. */
+const ownerByHost = new Map<string, string>();
 let tableMissing = false;
 /** What the extension offered that this account hasn't connected, by host. Never saved. */
 const pending = new Map<string, SourceSnapshot>();
@@ -101,6 +104,11 @@ async function loadRemote(userId: string) {
     return;
   }
   connected = new Set((data ?? []).map(r => (r as { host?: unknown }).host).filter((h): h is string => typeof h === 'string'));
+  ownerByHost.clear();
+  for (const row of data ?? []) {
+    const r = row as { host?: unknown; payload?: { owner?: unknown } };
+    if (typeof r.host === 'string' && typeof r.payload?.owner === 'string') ownerByHost.set(r.host, r.payload.owner);
+  }
   let changed = false;
   const local = getLocalSnapshots();
   for (const row of data ?? []) {
@@ -116,6 +124,7 @@ export function startCanvasBridge(userId: string): () => void {
   connected = null;
   tableMissing = false;
   pending.clear();
+  ownerByHost.clear();
   // Which sites are connected must be known before anything is saved.
   let queue = loadRemote(userId).catch(err => console.error('[canvasExtension]', err));
   const onMessage = (event: MessageEvent) => {
@@ -146,13 +155,19 @@ export function startCanvasBridge(userId: string): () => void {
   post({ type: 'hello' });
   return () => {
     window.removeEventListener('message', onMessage);
-    if (bridgeUser === userId) { bridgeUser = null; connected = null; pending.clear(); }
+    if (bridgeUser === userId) { bridgeUser = null; connected = null; pending.clear(); ownerByHost.clear(); }
   };
 }
 
 /** Save a site the account has connected; hold any other until the student says yes. */
 async function receive(userId: string, snapshot: SourceSnapshot) {
-  if (tableMissing || connected?.has(snapshot.host)) return save(userId, snapshot);
+  // A connected site read as another Canvas student (someone else signed in
+  // to the same school's Canvas in this browser) waits as pending, unsaved.
+  if (tableMissing || (connected?.has(snapshot.host) && sameCanvasStudent(ownerByHost.get(snapshot.host), snapshot))) {
+    const owner = (snapshot as { owner?: string }).owner;
+    if (owner && !ownerByHost.has(snapshot.host)) ownerByHost.set(snapshot.host, owner);
+    return save(userId, snapshot);
+  }
   const held = pending.get(snapshot.host);
   if (held && held.syncedAt >= snapshot.syncedAt) return;
   pending.set(snapshot.host, snapshot);
@@ -172,6 +187,9 @@ export async function connectPendingSites(): Promise<void> {
   if (!userId) return;
   for (const snapshot of [...pending.values()]) {
     connected?.add(snapshot.host);
+    // The student said yes to this Canvas student on this site.
+    const owner = (snapshot as { owner?: string }).owner;
+    if (owner) ownerByHost.set(snapshot.host, owner); else ownerByHost.delete(snapshot.host);
     pending.delete(snapshot.host);
     await save(userId, snapshot);
   }
@@ -190,6 +208,7 @@ export async function disconnectCanvasSite(host: string): Promise<void> {
   const local = getLocalSnapshots()[host];
   removeLocalSnapshot(host);
   connected?.delete(host);
+  ownerByHost.delete(host);
   if (local) pending.set(host, local);
   window.dispatchEvent(new Event(CANVAS_CHANGED));
 }

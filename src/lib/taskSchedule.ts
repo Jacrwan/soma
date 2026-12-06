@@ -13,11 +13,12 @@ import { eventKey, skippedKeys } from './skippedEvents';
 import { canvasSnapshots, subjectForCourse } from './canvasDeepSync';
 import { readMirror } from './activeTimerMirror';
 import { asTodoKind, type Todo, type TodoSession } from '../types';
-import { dueMoment, effectiveRank, isManaged, plannedOn, resolvePrefs, schedule, type SchedTask } from './taskScheduler';
+import { dueMoment, effectiveRank, isManaged, plannedOn, remainingEffort, resolvePrefs, schedule, type SchedTask } from './taskScheduler';
 import { formatClock } from './timeFormat';
 import { calendarReason, HANDED_IN_REASON, landedWords, leftWords, reasonOf, SERIES_REASON } from './moveReasons';
 import { listMoves, logMoves, type MoveEntry } from './moveLog';
 import { checkMoveAt } from './placementRules';
+import type { RemainingEffort } from './taskScheduler';
 import { carriedTo, carryPlan, carryReason, chainOf, loggedPerBlock } from './carryOver';
 import { freeTime } from './aiPlanning';
 import { goesNext, type Held } from './goesNext';
@@ -53,7 +54,12 @@ export type TaskInfo = {
   /** Where the total came from, when it's a guess. */
   basis?: string;
   logged: number;
+  /** What's left: remainingEffort's minutes (0 when unresolved: see `effort`). */
   left: number;
+  /** The shared remaining-effort answer (taskScheduler.remainingEffort, Stage 4C). */
+  effort: RemainingEffort;
+  /** Checked-off sittings cover the whole task (or no steps are open): checking off the last one finishes it. Focus time alone never does. */
+  covered: boolean;
   sittings: TaskSitting[];
   managed: boolean;
   rank: number;
@@ -69,6 +75,8 @@ export type RescheduleResult = {
   needsYou?: string[];
   finishBy: Record<string, Date>;
   skipped?: string;
+  /** Writes refused because the rows changed since they were read (another device or tab): the next run plans from the new rows. */
+  stale?: number;
   /**
    * Time opened up today (a block moved off it, say) and a later sitting could
    * use it. Soma doesn't move it there itself; the dashboard asks.
@@ -221,13 +229,18 @@ export function tasksFrom(snapshot: Pick<Snapshot, 'todos' | 'sessions' | 'subje
     const sittings = sittingsOf(todo, snapshot.sessions, snapshot.history, pins, live);
     const logged = loggedOn(todo, snapshot.history);
     const managed = isManaged(todo, auto, today), rank = rankOf(todo);
+    const doneMin = sittings.filter(s => s.done).reduce((n, s) => n + Math.round((+s.end - +s.start) / 60000), 0);
     if (todo.steps?.length) {
       const open = openSteps(todo, sittings);
-      return { todo, total: todo.steps.reduce((n, x) => n + x.minutes, 0), logged, left: open.reduce((n, x) => n + x.minutes, 0), sittings, managed, rank };
+      const effort = remainingEffort({ total: 0, logged, doneMinutes: doneMin, steps: open });
+      return { todo, total: todo.steps.reduce((n, x) => n + x.minutes, 0), logged, left: effort.minutes, effort, covered: !open.length, sittings, managed, rank };
     }
     const { minutes: total, basis } = totalFor(todo, snapshot, plannedOn(sittings, logged));
-    const doneMin = sittings.filter(s => s.done).reduce((n, s) => n + Math.round((+s.end - +s.start) / 60000), 0);
-    return { todo, total, basis, logged, left: Math.max(0, total - Math.max(logged, doneMin)), sittings, managed, rank };
+    // One rule for what's left (Stage 4C): the scheduler's and the forecast's.
+    const effort = remainingEffort({ total, logged, doneMinutes: doneMin, explicit: todo.remaining });
+    // Checked-off sittings cover the whole of it (with an amount the student gave: all of that too).
+    const covered = !sittings.some(s => !s.done) && doneMin > 0 && doneMin >= (todo.remaining ? effort.total : total);
+    return { todo, total, basis, logged, left: effort.minutes, effort, covered, sittings, managed, rank };
   }).sort((a, b) => a.rank - b.rank);
 }
 
@@ -613,6 +626,24 @@ async function carryOver(userId: string, snapshot: Snapshot, origin: Date, now: 
  * that read the plan after it came (2026-11-30: this used to hand a trigger
  * the run already under way).
  */
+/**
+ * A new sitting's id, the same on every device that plans the same task from
+ * the same rows (Stage 4C). Two clients (two tabs on two computers, or the
+ * app and the extension) running the scheduler on the same data at once
+ * insert the same id, and the second insert is ignored by the primary key:
+ * the database, not a client comparison, keeps one. `basis` is the task's
+ * sittings as read; any change gives new ids, and the run after it sees the
+ * rows already saved.
+ */
+export async function sittingIdFor(userId: string, taskId: string, basis: string, start: string, end: string): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${userId}|${taskId}|${basis}|${start}|${end}`)));
+  const hex = Array.from(digest.slice(0, 16), b => b.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+/** The rows a task's plan was made from: ids, times and check-offs, in order. */
+export const basisOf = (sessions: TodoSession[], taskId: string) => sessions.filter(s => s.todoId === taskId)
+  .map(s => `${s.id}@${s.startTime ? new Date(s.startTime).toISOString() : ''}-${s.endTime ? new Date(s.endTime).toISOString() : ''}${s.doneAt ? ':d' : ''}`).sort().join(',');
+
 export async function runScheduler(userId: string): Promise<RescheduleResult> {
   const empty: RescheduleResult = { moved: [], created: 0, removed: 0, atRisk: {}, finishBy: {} };
   // The account's study hours first (availability.ts): the same ones the
@@ -734,9 +765,22 @@ export async function runScheduler(userId: string): Promise<RescheduleResult> {
     const day = far ? at.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : wd(at);
     return d.length > 10 ? `${day} ${formatClock(`${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`)}` : day;
   };
+  // Signed out or switched account while planning: nothing of this run is saved.
+  if (await storage.getUserId().catch(() => null) !== userId) return { ...empty, skipped: 'account' };
+  // Every write below is conditional on the row still being as it was read
+  // (Stage 4C): a client planning from older rows can't undo a newer plan.
+  // A refused write is left for the next run, which reads the new rows.
+  let stale = 0;
+  /** The database answered with the rows it changed, and there were none. */
+  const refused = (rows: unknown) => Array.isArray(rows) && rows.length === 0;
+  const wasAt = (taskId: string, id: string) => info.get(taskId)?.sittings.find(x => x.id === id);
   for (const r of result.remove) {
-    const { error } = await supabase.from('todo_sessions').delete().eq('id', r.id).eq('user_id', userId);
+    const s0 = wasAt(r.taskId, r.id);
+    let del = supabase.from('todo_sessions').delete().eq('id', r.id).eq('user_id', userId).is('done_at', null);
+    if (s0) del = del.eq('start_time', s0.start.toISOString());
+    const { data: gone, error } = await del.select('id');
     fail(error);
+    if (refused(gone)) { stale++; continue; }
     const t = info.get(r.taskId), s = t?.sittings.find(x => x.id === r.id);
     if (t && s && r.left) logged.push({ title: t.todo.text, todoId: r.taskId, sessionId: r.id, from: { start: s.start.toISOString(), end: s.end.toISOString() }, to: null, trigger: 'scheduler', status: 'moved',
       reason: reasonOf(leftWords(r.left), r.left.code === 'done' || r.left.code === 'joined' ? undefined : result.atRisk.some(x => x.taskId === r.taskId) ? 'No open time left before it’s due' : 'Its other sittings cover it') });
@@ -774,14 +818,19 @@ export async function runScheduler(userId: string): Promise<RescheduleResult> {
     const task = info.get(p.taskId)!.todo;
     const why = reasonOf(p.left ? leftWords(p.left) : 'Its time changed', landedWords(p.landed ?? { code: 'open' }, dueWords(task, p.end), wd(start)));
     if (p.id) {
-      const { error } = await supabase.from('todo_sessions').update(row).eq('id', p.id).eq('user_id', userId);
-      fail(error);
       const was = info.get(p.taskId)?.sittings.find(s => s.id === p.id);
+      let upd = supabase.from('todo_sessions').update(row).eq('id', p.id).eq('user_id', userId).is('done_at', null);
+      if (was) upd = upd.eq('start_time', was.start.toISOString());
+      const { data: hit, error } = await upd.select('id');
+      fail(error);
+      if (refused(hit)) { stale++; continue; }
       moved.push({ todoId: p.taskId, title: task.text, from: was?.start ?? null, to: start, sessionId: p.id, ...(was ? { fromEnd: was.end } : {}), toEnd: end, trigger: 'scheduler', reason: why });
     } else {
-      const newId = crypto.randomUUID();
-      const { error } = await supabase.from('todo_sessions').insert({ id: newId, user_id: userId, todo_id: p.taskId, ...row });
+      const newId = await sittingIdFor(userId, p.taskId, basisOf(snapshot.sessions, p.taskId), row.start_time, row.end_time);
+      const { data: added, error } = await supabase.from('todo_sessions').upsert({ id: newId, user_id: userId, todo_id: p.taskId, ...row }, { onConflict: 'id', ignoreDuplicates: true }).select('id');
       fail(error);
+      // Another device already saved this very sitting: one row, not two.
+      if (refused(added)) { stale++; continue; }
       logged.push({ title: task.text, todoId: p.taskId, sessionId: newId, from: null, to: { start: start.toISOString(), end: end.toISOString() }, trigger: 'scheduler', status: 'moved', reason: why });
       created++;
     }
@@ -819,6 +868,7 @@ export async function runScheduler(userId: string): Promise<RescheduleResult> {
   const opened = before === null ? 0 : result.todayOpen - before;
   const offer = result.ahead && opened >= prefs.shortest && !aheadDeclined(userId, today) ? result.ahead : undefined;
   const out: RescheduleResult = {
+    ...(stale ? { stale } : {}),
     moved, created: created + carried.added, removed: result.remove.length + closed + carried.removed,
     ...(offer ? { ahead: {
       todoId: offer.taskId, title: info.get(offer.taskId)!.todo.text, opened,
@@ -869,7 +919,9 @@ export async function setSittingDone(userId: string, snapshot: Snapshot, todo: T
   }
   const sessions = snapshot.sessions.filter(s => !ahead.has(s.id)).map(s => s.id === sessionId || chain.has(s.id) ? { ...s, doneAt: done ? new Date().toISOString() : undefined } : s);
   const [task] = tasksFrom({ ...snapshot, sessions, todos: [{ ...todo, status: 'nothing' }] }, userId);
-  const status: Todo['status'] = task && task.left <= 0 ? 'done' : sessions.some(s => s.todoId === todo.id && s.doneAt) || task?.logged ? 'in_progress' : 'nothing';
+  // Done when the checked-off sittings cover it, never because Focus time ran
+  // past the estimate (Stage 4C: exhausted is not finished).
+  const status: Todo['status'] = task && task.covered ? 'done' : sessions.some(s => s.todoId === todo.id && s.doneAt) || task?.logged ? 'in_progress' : 'nothing';
   if (status !== todo.status) await storage.saveTodo({ ...todo, status });
   if (status === 'done') await clearFutureSittings(userId, sessions.filter(s => s.todoId === todo.id));
 }

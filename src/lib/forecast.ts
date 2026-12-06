@@ -1,7 +1,7 @@
 // Kept free of runtime imports except the shared estimator and scheduler, so
 // it bundles into the extension (extension/build-forecast.mjs) unchanged.
 import {
-  schedule, resolvePrefs, plannedOn, guessRank, isManaged, capacityOf, firstOpenSlot, remainingEffort, DEFAULT_STUDY_WINDOW,
+  schedule, resolvePrefs, plannedOn, guessRank, isManaged, capacityOf, firstOpenSlot, remainingEffort, unresolved, DEFAULT_STUDY_WINDOW,
   type SchedTask, type BusyBlock, type ResolvedPrefs, type ScheduleResult, type SchedulePrefs, type Window, type DayCapacity,
 } from './taskScheduler';
 import { loggedFor, prepSittings, schedTaskFor, pendingCarry, adoptable, type PrepSession, type PrepLog } from './planPrep';
@@ -95,6 +95,8 @@ export type RawTodo = {
   workUntil?: string | null;
   sittingCount?: number | null;
   steps?: { id: string; minutes: number; done?: boolean }[] | null;
+  /** What the student said is left (Stage 4C): remainingEffort's explicit. */
+  remaining?: { minutes: number; basis: number; at?: string } | null;
 };
 export type RawSession = { id: string; todoId: string; start?: string | null; end?: string | null; done?: boolean; pinned?: boolean; stepId?: string | null };
 export type RawBusy = { start: string; end: string; label?: string; /** Counts toward the daily study limit (another study block). */ study?: boolean };
@@ -391,6 +393,10 @@ export type ForecastTaskInput = {
   outside?: boolean;
   /** Logged at least the whole estimate and still open: how much is left isn't known. */
   overEstimate: boolean;
+  /** What the student said is left (Stage 4C). `planning`/`lower`/`upper` stay the whole task's length. */
+  explicit?: { minutes: number; basis: number; at?: string };
+  /** Remaining effort now (taskScheduler.remainingEffort), apart from the total. */
+  remaining?: { state: string; minutes: number };
 };
 export type ForecastInput = {
   nowWall: number;
@@ -584,7 +590,8 @@ export function normalize(src: ForecastSource): ForecastInput {
       ...(sched.carryFloor ? { carryFloor: sched.carryFloor } : {}),
       selfPlanned: !managed,
       ...(outside ? { outside: true } : {}),
-      overEstimate: !sched.steps && remainingEffort({ total: planning, logged, doneMinutes: doneMin }).state === 'exhausted',
+      ...(sched.explicit ? { explicit: sched.explicit } : {}),
+      ...((r => ({ overEstimate: !sched.steps && unresolved(r), remaining: { state: r.state, minutes: r.minutes } }))(remainingEffort({ total: planning, logged, doneMinutes: doneMin, steps: sched.steps, explicit: sched.explicit }))),
     });
     simulated.add(t.id);
   }
@@ -713,6 +720,7 @@ export function schedulerInput(input: ForecastInput, scenario: Scenario = 'plann
       ...(t.high ? { high: true } : {}),
       ...(t.from !== undefined ? { from: t.from } : {}),
       ...(t.until !== undefined ? { until: t.until } : {}),
+      ...(t.explicit && !t.steps ? { explicit: t.explicit } : {}),
     });
   }
   return { tasks, busy, prefs: input.prefs, now: input.nowWall, days: input.simDays, weekday0: input.clock.weekdayOf(0) };
@@ -737,7 +745,7 @@ export function simulate(input: ForecastInput, scenario: Scenario = 'planning'):
     const len = t.steps ? t.planning : lengthOf(t, scenario);
     const doneMin = t.sittings.filter(s => s.done).reduce((n, s) => n + s.end - s.start, 0);
     // The shared rule (taskScheduler.remainingEffort); steps: their open minutes, already t.planning.
-    const remaining = t.steps ? t.planning : remainingEffort({ total: len, logged: t.logged, doneMinutes: doneMin }).minutes;
+    const remaining = t.steps ? t.planning : remainingEffort({ total: len, logged: t.logged, doneMinutes: doneMin, explicit: t.explicit }).minutes;
     const overdue = t.due <= now;
     let onTime = 0, inWindow = 0, afterDeadline = 0;
     for (const s of after) {

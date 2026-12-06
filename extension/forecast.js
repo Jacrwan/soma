@@ -141,13 +141,23 @@ var somaForecast = (() => {
   }
   function remainingEffort(input) {
     const progress = Math.max(0, input.logged || 0, input.doneMinutes || 0);
+    const total2 = Math.max(0, input.total || 0);
+    if (input.done) return { state: "completed", minutes: 0, total: total2, progress, revision: "done" };
     if (input.steps) {
       const minutes = input.steps.reduce((n, x) => n + Math.max(0, x.minutes), 0);
-      return { state: "steps", minutes, total: minutes, progress };
+      return { state: "steps", minutes, total: minutes, progress, revision: "steps" };
     }
-    const total2 = Math.max(0, input.total || 0);
-    return progress >= total2 && total2 > 0 ? { state: "exhausted", minutes: 0, total: total2, progress } : { state: "estimated", minutes: Math.max(0, total2 - progress), total: total2, progress };
+    const ex = input.explicit;
+    if (ex && Number.isFinite(ex.minutes) && ex.minutes >= 0 && Number.isFinite(ex.basis)) {
+      const since = Math.max(0, progress - Math.max(0, ex.basis));
+      const left = Math.max(0, Math.round(ex.minutes) - since);
+      const revision = `explicit:${ex.at ?? ""}:${Math.round(ex.minutes)}@${Math.round(ex.basis)}`;
+      return left > 0 ? { state: "explicit", minutes: left, total: Math.round(progress + left), progress, revision } : { state: "exhausted", minutes: 0, total: Math.round(progress), progress, revision };
+    }
+    if (total2 <= 0) return { state: "unknown", minutes: 0, total: 0, progress, revision: "unknown" };
+    return progress >= total2 ? { state: "exhausted", minutes: 0, total: total2, progress, revision: "estimate" } : { state: "estimated", minutes: Math.max(0, total2 - progress), total: total2, progress, revision: "estimate" };
   }
+  var unresolved = (r) => r.state === "exhausted" || r.state === "unknown";
   function startDayOf(remaining, lastT, now, prefs, count) {
     const today = dayOf(now), lastDay = dayOf(lastT - 1);
     if (prefs.spread === "early") return today;
@@ -255,9 +265,11 @@ var somaForecast = (() => {
       const lastT = task.until !== void 0 ? Math.max(task.until, Math.min(now + prefs.shortest, task.due)) : finishByOf(task.due, now, prefs.finishEarly, prefs.shortest);
       finishBy[task.id] = lastT;
       const dueT = task.until !== void 0 ? lastT : Math.max(lastT, finishByOf(task.due, now, 0, prefs.shortest));
-      const remaining = remainingEffort({ total: task.total, logged: task.logged, doneMinutes: doneMin, steps: task.steps }).minutes;
-      const startT = task.from !== void 0 ? Math.max(now, task.from) : task.high ? now : Math.max(now, startDayOf(remaining, lastT, now, prefs, task.steps?.length || task.count) * DAY);
-      return { task, order, lastT, dueT, startT, remaining, covered: 0, movable: [], pool: [], days: /* @__PURE__ */ new Set(), stepEnd: /* @__PURE__ */ new Map(), placedN: 0 };
+      const effort = remainingEffort({ total: task.total, logged: task.logged, doneMinutes: doneMin, steps: task.steps, explicit: task.explicit });
+      const remaining = effort.minutes;
+      const hold = unresolved(effort) && !(effort.revision === "estimate" && doneMin >= task.total);
+      const startT = task.from !== void 0 ? Math.max(now, task.from) : task.high || hold ? now : Math.max(now, startDayOf(remaining, lastT, now, prefs, task.steps?.length || task.count) * DAY);
+      return { task, order, lastT, dueT, startT, remaining, hold, covered: 0, movable: [], pool: [], days: /* @__PURE__ */ new Set(), stepEnd: /* @__PURE__ */ new Map(), placedN: 0 };
     });
     const today = dayOf(now);
     let todayRoom = input.tasks.flatMap((t) => t.sittings).filter((s) => !s.done && dayOf(s.start) === today).reduce((n, s) => n + s.end - s.start, 0);
@@ -385,6 +397,10 @@ var somaForecast = (() => {
           }
           lastEnd = Math.max(lastEnd, end);
         }
+        continue;
+      }
+      if (st.hold) {
+        st.remaining = st.covered + st.pool.filter((p) => !p.asap).reduce((n, p) => n + p.len, 0);
         continue;
       }
       if (st.task.count) {
@@ -873,6 +889,7 @@ var somaForecast = (() => {
       ...steps ? { steps } : {},
       ...t.sittingCount && !steps ? { count: t.sittingCount } : {},
       ...t.priority === "high" ? { high: true } : {},
+      ...t.remaining && !steps ? { explicit: { minutes: t.remaining.minutes, basis: t.remaining.basis, ...t.remaining.at ? { at: t.remaining.at } : {} } } : {},
       ...o.from !== void 0 ? { from: o.from } : {},
       ...o.until !== void 0 ? { until: o.until } : {},
       carryFloor
@@ -1804,7 +1821,8 @@ var somaForecast = (() => {
         ...sched.carryFloor ? { carryFloor: sched.carryFloor } : {},
         selfPlanned: !managed,
         ...outside ? { outside: true } : {},
-        overEstimate: !sched.steps && remainingEffort({ total: planning, logged, doneMinutes: doneMin }).state === "exhausted"
+        ...sched.explicit ? { explicit: sched.explicit } : {},
+        ...((r) => ({ overEstimate: !sched.steps && unresolved(r), remaining: { state: r.state, minutes: r.minutes } }))(remainingEffort({ total: planning, logged, doneMinutes: doneMin, steps: sched.steps, explicit: sched.explicit }))
       });
       simulated.add(t.id);
     }
@@ -1927,7 +1945,8 @@ var somaForecast = (() => {
         ...t.count ? { count: t.count } : {},
         ...t.high ? { high: true } : {},
         ...t.from !== void 0 ? { from: t.from } : {},
-        ...t.until !== void 0 ? { until: t.until } : {}
+        ...t.until !== void 0 ? { until: t.until } : {},
+        ...t.explicit && !t.steps ? { explicit: t.explicit } : {}
       });
     }
     return { tasks, busy, prefs: input.prefs, now: input.nowWall, days: input.simDays, weekday0: input.clock.weekdayOf(0) };
@@ -1953,7 +1972,7 @@ var somaForecast = (() => {
       ];
       const len = t.steps ? t.planning : lengthOf(t, scenario);
       const doneMin = t.sittings.filter((s) => s.done).reduce((n, s) => n + s.end - s.start, 0);
-      const remaining = t.steps ? t.planning : remainingEffort({ total: len, logged: t.logged, doneMinutes: doneMin }).minutes;
+      const remaining = t.steps ? t.planning : remainingEffort({ total: len, logged: t.logged, doneMinutes: doneMin, explicit: t.explicit }).minutes;
       const overdue = t.due <= now;
       let onTime = 0, inWindow = 0, afterDeadline = 0;
       for (const s of after) {

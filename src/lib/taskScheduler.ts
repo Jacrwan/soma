@@ -162,6 +162,8 @@ export type SchedTask = {
   until?: number;
   /** The student made it high priority: it needn't wait for its start window. */
   high?: boolean;
+  /** What the student said is left (Stage 4C, remainingEffort). */
+  explicit?: ExplicitRemaining;
   /** Just made high: its sittings go to the earliest times there are. 'take': over less important tasks' sittings. */
   first?: 'take' | 'open';
 };
@@ -242,31 +244,68 @@ export function finishByOf(due: number, now: number, finishEarly: number, shorte
 }
 
 /**
- * Remaining effort (Stage 4B): the one rule the scheduler, the forecast and
- * (later) replanning use, so no consumer works out its own.
+ * Remaining effort (Stage 4B, extended in 4C): the one rule the scheduler,
+ * the forecast and replanning use, so no consumer works out its own.
  *   total     the current applicable total: a length the student set, else the
  *             estimate's planning length (or a scenario's bound), raised by a
  *             carried block's floor; never the original prediction
- *   progress  max(Focus time logged, minutes of sittings marked done): they
- *             overlap (a sitting is usually Focused), so never added together
+ *   progress  max(Focus time logged, minutes of sittings marked done). In this
+ *             app a sitting is checked off as the work it stands for, and
+ *             Focus usually runs during it, so the two describe the same
+ *             minutes; adding them double-counts. A check-off with no Focus
+ *             (work done away from the timer) is still counted by the max.
+ *             What can't be reconciled: Focus on the task *outside* any
+ *             sitting plus a checked-off sitting with no Focus are separate
+ *             work and are under-counted (the larger of the two wins). The
+ *             student's answer to "how much is left" (explicit) fixes it.
  *   steps     open steps are an explicit remaining amount and win
+ *   explicit  the student said how much is left (Stage 4C): minutes, and the
+ *             progress at that moment (basis). Only work logged *after* the
+ *             answer counts against it, so time already done is never
+ *             subtracted twice. Ignored once the task is done.
  * Sittings still ahead are plans, not progress: never subtracted.
- * Logged time at or past the total on an unfinished task is 'exhausted':
- * minutes 0 so nothing more is placed automatically (the existing policy:
- * the forecast marks it needs-review), never "done", and nothing is saved.
+ * States:
+ *   completed  the task is done (status); minutes 0
+ *   steps      open steps' minutes
+ *   explicit   what the student said is left, less work since
+ *   estimated  total - progress
+ *   exhausted  progress reached the total (or the student's amount) on an
+ *              unfinished task: remaining is UNRESOLVED, not zero. minutes 0
+ *              means "place nothing new automatically"; the scheduler keeps
+ *              the sittings already planned (taskScheduler.schedule), the
+ *              forecast marks it needs-review, and the student may be asked
+ *              once (remainingQuestion). Never "done"; nothing is saved.
+ *   unknown    no total at all (no length, no estimate): nothing placed,
+ *              never treated as zero work
+ * Equal inputs give equal output (pure).
  */
-export type RemainingEffort = { state: 'steps' | 'estimated' | 'exhausted'; minutes: number; total: number; progress: number };
-export function remainingEffort(input: { total: number; logged: number; doneMinutes: number; steps?: { minutes: number }[] }): RemainingEffort {
+export type RemainingState = 'completed' | 'steps' | 'explicit' | 'estimated' | 'exhausted' | 'unknown';
+export type RemainingEffort = { state: RemainingState; minutes: number; total: number; progress: number; /** Changes when the question "how much is left" would mean something new. */ revision: string };
+export type ExplicitRemaining = { minutes: number; basis: number; at?: string };
+export function remainingEffort(input: { total: number; logged: number; doneMinutes: number; steps?: { minutes: number }[]; explicit?: ExplicitRemaining | null; done?: boolean }): RemainingEffort {
   const progress = Math.max(0, input.logged || 0, input.doneMinutes || 0);
+  const total = Math.max(0, input.total || 0);
+  if (input.done) return { state: 'completed', minutes: 0, total, progress, revision: 'done' };
   if (input.steps) {
     const minutes = input.steps.reduce((n, x) => n + Math.max(0, x.minutes), 0);
-    return { state: 'steps', minutes, total: minutes, progress };
+    return { state: 'steps', minutes, total: minutes, progress, revision: 'steps' };
   }
-  const total = Math.max(0, input.total || 0);
-  return progress >= total && total > 0
-    ? { state: 'exhausted', minutes: 0, total, progress }
-    : { state: 'estimated', minutes: Math.max(0, total - progress), total, progress };
+  const ex = input.explicit;
+  if (ex && Number.isFinite(ex.minutes) && ex.minutes >= 0 && Number.isFinite(ex.basis)) {
+    const since = Math.max(0, progress - Math.max(0, ex.basis));
+    const left = Math.max(0, Math.round(ex.minutes) - since);
+    const revision = `explicit:${ex.at ?? ''}:${Math.round(ex.minutes)}@${Math.round(ex.basis)}`;
+    return left > 0
+      ? { state: 'explicit', minutes: left, total: Math.round(progress + left), progress, revision }
+      : { state: 'exhausted', minutes: 0, total: Math.round(progress), progress, revision };
+  }
+  if (total <= 0) return { state: 'unknown', minutes: 0, total: 0, progress, revision: 'unknown' };
+  return progress >= total
+    ? { state: 'exhausted', minutes: 0, total, progress, revision: 'estimate' }
+    : { state: 'estimated', minutes: Math.max(0, total - progress), total, progress, revision: 'estimate' };
 }
+/** Remaining work that isn't known: the student hasn't said, and the estimate ran out (or there is none). */
+export const unresolved = (r: Pick<RemainingEffort, 'state'>) => r.state === 'exhausted' || r.state === 'unknown';
 
 /**
  * The first day a task's sittings go on. Evenly: about two days per sitting
@@ -293,6 +332,8 @@ type State = {
   /** The task's window opens here (absolute minutes; never before now). */
   startT: number;
   remaining: number;
+  /** Remaining work unresolved (remainingEffort exhausted/unknown): keep what's planned, add nothing new. */
+  hold: boolean;
   covered: number;
   /** Future sittings that are fine where they are, and may still move for a higher task. */
   movable: SchedSitting[];
@@ -441,9 +482,12 @@ export function schedule(input: ScheduleInput): ScheduleResult {
     // "Work on it until" is the student's own choice and holds; only Soma's
     // finish-a-day-early guide gives way to the real deadline.
     const dueT = task.until !== undefined ? lastT : Math.max(lastT, finishByOf(task.due, now, 0, prefs.shortest));
-    const remaining = remainingEffort({ total: task.total, logged: task.logged, doneMinutes: doneMin, steps: task.steps }).minutes;
-    const startT = task.from !== undefined ? Math.max(now, task.from) : task.high ? now : Math.max(now, startDayOf(remaining, lastT, now, prefs, task.steps?.length || task.count) * DAY);
-    return { task, order, lastT, dueT, startT, remaining, covered: 0, movable: [], pool: [], days: new Set(), stepEnd: new Map(), placedN: 0 };
+    const effort = remainingEffort({ total: task.total, logged: task.logged, doneMinutes: doneMin, steps: task.steps, explicit: task.explicit });
+    const remaining = effort.minutes;
+    const hold = unresolved(effort) && !(effort.revision === 'estimate' && doneMin >= task.total);
+    // Unresolved: no start window (it would push kept sittings later as "early").
+    const startT = task.from !== undefined ? Math.max(now, task.from) : task.high || hold ? now : Math.max(now, startDayOf(remaining, lastT, now, prefs, task.steps?.length || task.count) * DAY);
+    return { task, order, lastT, dueT, startT, remaining, hold, covered: 0, movable: [], pool: [], days: new Set(), stepEnd: new Map(), placedN: 0 };
   });
 
   // Today's task time can only shrink: what was planned on today (missed bits
@@ -590,6 +634,15 @@ export function schedule(input: ScheduleInput): ScheduleResult {
       }
       continue;   // no trimming: each step is its own length
     }
+    // Checked-off sittings that cover the whole estimate are the student's
+    // own word that the estimate's work is done: the rest still goes as
+    // before (2026-11 rule, "the rest shrinks or goes"). Only Focus time
+    // running past it leaves what's left unresolved.
+    // Remaining work unresolved (estimate ran out, or none): the future
+    // sittings it has stay (moved, if one lost its time), and nothing new is
+    // added (Stage 4C). Dropping them would read as "done"; adding would
+    // invent a length. Missed ones aren't re-placed: that would add time.
+    if (st.hold) { st.remaining = st.covered + st.pool.filter(p => !p.asap).reduce((n, p) => n + p.len, 0); continue; }
     // A set number of sittings that the ones on the plan don't match (the
     // student changed it to 2 and four stayed, 2026-11-15): the ones that can
     // move are cut again. Done, pinned, started and missed ones count as they are.

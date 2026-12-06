@@ -138,6 +138,8 @@
       sittings: sittings.map(s => ({ id: s.id, start: abs(s.start), end: abs(s.end), done: s.done, pinned: s.pinned, started: s.started })),
       ...(todo.sitting_count > 0 ? { count: todo.sitting_count } : {}),
       ...(todo.priority === 'high' ? { high: true } : {}),
+      // What the student said is left (Stage 4C): the same reading as the app (soma-api remainingOf).
+      ...((r => r.remaining ? { explicit: r.remaining } : {})(self.somaApi.internals.remainingOf(todo))),
       ...(todo.work_from ? { from: abs(new Date(`${String(todo.work_from).slice(0, 10)}T00:00:00`)) } : {}),
       ...(todo.work_until ? { until: abs(new Date(`${String(todo.work_until).slice(0, 10)}T00:00:00`)) + 1440 } : {}),
     };

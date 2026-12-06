@@ -44,7 +44,10 @@ const DUMP_DAYS = 14;
 import { dashboardDayFor } from '../../lib/calendarView';
 import { coveredBy, finishThrough, rangeLabel, renameLoggedTime, retitle } from '../../lib/courseItems';
 import { supabase } from '../../lib/supabase';
-import { acceptAhead, clearFutureSittings, declineAhead, firstOpen, loggedOn, setSittingDone, setSittingPinned, urgencyOf, type AheadOffer, type RescheduleResult } from '../../lib/taskSchedule';
+import { acceptAhead, clearFutureSittings, declineAhead, firstOpen, loggedOn, setSittingDone, setSittingPinned, tasksFrom, urgencyOf, type AheadOffer, type RescheduleResult } from '../../lib/taskSchedule';
+import { claimQuestion, remainingQuestion, replanNow } from '../../lib/replanning';
+import { replanningNow } from '../../lib/estimateAccess';
+import LeftQuestion from './LeftQuestion';
 import { reschedule, rescheduleState, rescheduleTasks, RESCHEDULED, RESCHEDULED_ELSEWHERE } from '../../lib/reschedule';
 import { checkMoveAt } from '../../lib/placementRules';
 import { dueMoment, effectiveRank, isManaged } from '../../lib/taskScheduler';
@@ -52,6 +55,8 @@ import { deadlineOf } from '../../lib/taskDetails';
 import { asTodoKind, type Todo } from '../../types';
 import { SkeletonBlock, SkeletonPage } from '../UI/Skeleton';
 import styles from './DashboardV2.module.css';
+/** This tab, for asking "how much is left" in one tab at a time (replanning.ts claimQuestion). */
+const TAB_ID = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : String(Math.random());
 
 import { dashboardChatFor, type DashboardChatMemory } from '../../lib/dashboardChatMemory';
 import { eventKey, skippedKeys, SKIPS_CHANGED } from '../../lib/skippedEvents';
@@ -277,6 +282,10 @@ export default function LiveDashboard({userId}:{userId:string}) {
  useEffect(()=>{void listDocuments().catch(()=>{});},[]);
  useEffect(()=>{const tick=()=>runRef.current();const id=window.setInterval(tick,60_000);return()=>window.clearInterval(id);},[userId,origin]);
  useEffect(()=>{if(snapshot)runRef.current();},[snapshot]);
+ // Stage 4C: a Focus session ended. Pro plans again now, from what was just
+ // logged (the queue coalesces it with anything else waiting); Free catches
+ // it on the next existing trigger. Never on a tick.
+ useEffect(()=>{const onStop=()=>{if(replanNow('focus-end',replanningNow()))runSchedule(1500,'focus-end');};window.addEventListener('soma_timer_stopped',onStop);return()=>window.removeEventListener('soma_timer_stopped',onStop);},[runSchedule]);
  useEffect(()=>{watchMarks();void pullMarks(userId).then(()=>runRef.current());},[userId]);
  useEffect(()=>{mounted.current=true;void reload().catch(e=>setError(e.message));const refresh=()=>{if(!writing.current)void reload().catch(e=>setError(e.message));};window.addEventListener('focus',refresh);window.addEventListener('soma_timer_stopped',refresh);
  // Recorded time added, corrected or deleted anywhere (e.g. the Calendar) shows here too.
@@ -739,6 +748,29 @@ export default function LiveDashboard({userId}:{userId:string}) {
   }finally{writing.current=false;}
   runSchedule(300);
  }
+ // How much is left (Stage 4C): asked once after Focus when an open task's
+ // estimate ran out (replanning.ts remainingQuestion), one tab at a time.
+ const deferredHere=storage.deferredHere(userId);
+ const ask0=timer.activeSession ? null : remainingQuestion(tasksFrom(snapshot,userId).map(t=>{const d=deadlineOf(t.todo);return {id:t.todo.id,text:t.todo.text,status:t.todo.status,...(d ? {due:+dueMoment(d)} : {}),effort:t.effort,deferred:t.todo.remainingDeferred ?? deferredHere[t.todo.id]};}),{liveText:null,beforeTaskId:before?.todo.id ?? null});
+ const ask=ask0 && claimQuestion(localStorage,userId,ask0.key,TAB_ID,Date.now()) ? ask0 : null;
+ async function answerLeft(kind:'done'|'left'|'later',minutes?:number){
+  if(!ask)return;
+  if(writing.current||reclaimLock.current)throw new Error('Please wait for the current save to finish.');
+  writing.current=true;
+  try{
+   const fresh=await readPlan(userId,origin,rangeRef.current,7);
+   const todo=fresh.todos.find(t=>t.id===ask.id);
+   if(!todo)throw new Error('That task is gone. Refresh your plan.');
+   // Done: the usual finish (sittings ahead come off). Logged time and the original estimate stay.
+   if(kind==='done'){await setTaskStatus(userId,fresh,todo,'done');await clearFutureSittings(userId,fresh.sessions.filter(sn=>sn.todoId===todo.id));}
+   // An amount: what's left from now, apart from the estimate and the length.
+   else if(kind==='left')await storage.setRemaining(todo.id,minutes!,ask.effort.progress);
+   // Later: nothing changes but the question, which waits until something does.
+   else await storage.deferRemaining(todo.id,ask.key);
+   await storage.fetchAllTodos();await reload();
+  }finally{writing.current=false;}
+  if(kind!=='later')runSchedule(300,'remaining');
+ }
  const liveMove=(b:PlanBlock)=>b.time ? moveOf(todayChanges,String(b.id),(()=>{const d=dateAt(origin,b.day);d.setHours(0,rangeOf(b.time)[0],0,0);return d;})()) : undefined;
  /** Today's next study block, on now or still to come: what the Focus card offers when it's idle. */
  const minuteNow=new Date().getHours()*60+new Date().getMinutes();
@@ -887,7 +919,7 @@ export default function LiveDashboard({userId}:{userId:string}) {
  }finally{writing.current=false;}
 },logsFor:(b)=>{const live=snapshot.blocks.find(x=>x.id===b.id);if(!live)return [];return snapshot.history.filter(h=>h.subject_id===live.subjectId && h.task_text===live.title && (h.duration_seconds||0)>0).map(h=>({id:h.id,date:h.date,minutes:Math.round((h.duration_seconds||0)/60),start:h.start_time?utcIso(h.start_time):undefined,end:h.end_time?utcIso(h.end_time):undefined}))
  // Newest first by when each session started; the date alone left same-day sessions in any order.
- .sort((a,c)=>new Date(c.start??`${c.date}T12:00:00`).getTime()-new Date(a.start??`${a.date}T12:00:00`).getTime());},focus:<section className={styles.focus} aria-label="Focus timer"><h2>Focus</h2>{before && <BeforeThis key={before.session.id} before={before} onDone={()=>answerBefore(true)} onMore={minutes=>answerBefore(false,minutes)}/>}{timer.activeSession && <p className={styles.description}>{timer.activeSession.subject.name}</p>}<h3>{timer.activeSession?.task??'Ready when you are'}</h3>{(timer.activeSession || !upNext) && <div className={styles.timer}>{String(Math.floor(timer.elapsed/60)).padStart(2,'0')}<span>:</span>{String(timer.elapsed%60).padStart(2,'0')}{timer.pausedSince!==null && <PausedFor since={timer.pausedSince} className={styles.pausedFor}/>}</div>}{timer.activeSession ? <div className={styles.focusActions}><button disabled={timer.saving || timer.savePending} onClick={()=>timer.isPaused ? timer.resumeSession() : timer.pauseSession()}>{timer.isPaused ? 'Resume' : 'Pause'}</button><button disabled={timer.saving} onClick={()=>void timer.stopSession()}>{timer.saving ? 'Saving…' : 'Stop & save'}</button></div> : upNext ? <div className={styles.focusNext}><span><b>{upNext.step ?? upNext.title}</b><small>{upNext.subject} · {rangeOf(upNext.time)[0]<=minuteNow ? 'Now' : formatClock(upNext.time.split('–')[0])}</small></span><button type="button" onClick={()=>focusOn(upNext)}>Start focus</button></div> : <p className={styles.description}>Choose Focus on a study block or a due assignment to begin.</p>}{timer.error && <p role="alert">{timer.error}</p>}<small>Actual work is tracked separately from your plan. Complete the task when it is finished.</small></section>}}/>{detail && <TaskDetail userId={userId} target={detail} subjects={snapshot.subjects.filter(sb=>!sb.archived)} sessions={snapshot.sessions}
+ .sort((a,c)=>new Date(c.start??`${c.date}T12:00:00`).getTime()-new Date(a.start??`${a.date}T12:00:00`).getTime());},focus:<section className={styles.focus} aria-label="Focus timer"><h2>Focus</h2>{before && <BeforeThis key={before.session.id} before={before} onDone={()=>answerBefore(true)} onMore={minutes=>answerBefore(false,minutes)}/>}{!before && ask && <LeftQuestion key={ask.key+ask.id} title={ask.text} did={Math.round(ask.effort.progress)} planned={Math.round(ask.effort.total)} onDone={()=>answerLeft('done')} onLeft={m=>answerLeft('left',m)} onLater={()=>answerLeft('later')}/>}{timer.activeSession && <p className={styles.description}>{timer.activeSession.subject.name}</p>}<h3>{timer.activeSession?.task??'Ready when you are'}</h3>{(timer.activeSession || !upNext) && <div className={styles.timer}>{String(Math.floor(timer.elapsed/60)).padStart(2,'0')}<span>:</span>{String(timer.elapsed%60).padStart(2,'0')}{timer.pausedSince!==null && <PausedFor since={timer.pausedSince} className={styles.pausedFor}/>}</div>}{timer.activeSession ? <div className={styles.focusActions}><button disabled={timer.saving || timer.savePending} onClick={()=>timer.isPaused ? timer.resumeSession() : timer.pauseSession()}>{timer.isPaused ? 'Resume' : 'Pause'}</button><button disabled={timer.saving} onClick={()=>void timer.stopSession()}>{timer.saving ? 'Saving…' : 'Stop & save'}</button></div> : upNext ? <div className={styles.focusNext}><span><b>{upNext.step ?? upNext.title}</b><small>{upNext.subject} · {rangeOf(upNext.time)[0]<=minuteNow ? 'Now' : formatClock(upNext.time.split('–')[0])}</small></span><button type="button" onClick={()=>focusOn(upNext)}>Start focus</button></div> : <p className={styles.description}>Choose Focus on a study block or a due assignment to begin.</p>}{timer.error && <p role="alert">{timer.error}</p>}<small>Actual work is tracked separately from your plan. Complete the task when it is finished.</small></section>}}/>{detail && <TaskDetail userId={userId} target={detail} subjects={snapshot.subjects.filter(sb=>!sb.archived)} sessions={snapshot.sessions}
   guess={guessLength}
   onClose={saved=>{setDetail(null);detailDone.current?.(saved);detailDone.current=null;if(saved)void reload().catch(()=>{});}}/>}</>}</CatchUp>;
 }

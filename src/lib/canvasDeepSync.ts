@@ -90,6 +90,31 @@ export interface CanvasSnapshot {
   announcements: DeepAnnouncement[];
   /** Courses whose assignments weren't all read (refused, or more than the extension reads); the forecast shows it as partial. */
   incomplete?: { courseId: number; reason: string }[];
+  /**
+   * Which Canvas student it was read as (Stage 4C): a one-way hash of the
+   * site and the Canvas user id (extension/canvas.js ownerOf), never the id
+   * itself. Two students on one Canvas site give different values, so a
+   * site already connected to a Soma account doesn't take another student's
+   * Canvas (canvasExtension.receive, soma-api accountSnapshots). Missing on
+   * snapshots from before it, or when Canvas wouldn't say.
+   */
+  owner?: string;
+}
+/** A snapshot owner as canvas.js writes it: hex, nothing else. */
+export const ownerOk = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{16,64}$/.test(v);
+
+/**
+ * Whether a snapshot the extension offers for a connected site is the same
+ * Canvas student as the one this account connected (Stage 4C). Known on
+ * both sides and different: no. Unknown on the account's side (saved before
+ * owners existed): yes, and the account takes the new owner. Known on the
+ * account's side but missing from the offer (an older extension): no, fail
+ * closed. Pure.
+ */
+export function sameCanvasStudent(connectedOwner: string | undefined, offered: SourceSnapshot): boolean {
+  if (!connectedOwner) return true;
+  const o = (offered as { owner?: string }).owner;
+  return !!o && o === connectedOwner;
 }
 
 // Caps: a snapshot is stored as one row and read into every AI prompt.
@@ -229,7 +254,7 @@ export function normalizeSnapshot(raw: unknown): SourceSnapshot | null {
   });
   // Cut here too: more assignments than Soma keeps is a partial list, said so.
   if (list(r.assignments, Infinity).length > MAX.assignments) for (const c of courses) if (!incomplete.some(x => x.courseId === c.id)) incomplete.push({ courseId: c.id, reason: 'too-many' });
-  return { kind: 'canvas', v: SNAPSHOT_VERSION, host, syncedAt, courses, groups, assignments, announcements, changes: normalizeChanges(r.changes, host, 'canvas'), ...(incomplete.length ? { incomplete } : {}) };
+  return { kind: 'canvas', v: SNAPSHOT_VERSION, host, syncedAt, courses, groups, assignments, announcements, changes: normalizeChanges(r.changes, host, 'canvas'), ...(incomplete.length ? { incomplete } : {}), ...(ownerOk(r.owner) ? { owner: r.owner } : {}) };
 }
 
 const CHANGE_TYPES = ['new', 'due_moved', 'graded', 'announcement'];

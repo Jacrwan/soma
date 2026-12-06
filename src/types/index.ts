@@ -185,6 +185,10 @@ export interface Todo {
   canvasCourseId?: number;
   /** The estimate first made for it, kept apart from estimatedMinutes (lib/estimationRecords.ts). Read-only here. */
   originalEstimate?: import('../lib/estimationRecords').OriginalEstimate;
+  /** What the student said is left (Stage 4C, remaining_effort_migration.sql). Read-only here: storage.setRemaining writes it. */
+  remaining?: { minutes: number; basis: number; at: string };
+  /** The "how much is left" question the student answered Later to (a revision key). */
+  remainingDeferred?: string;
 }
 
 export interface GoogleCalendarEvent {

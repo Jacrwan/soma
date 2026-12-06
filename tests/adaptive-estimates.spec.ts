@@ -213,13 +213,13 @@ test('D3: the target never contributes its own completion; nothing from the futu
 // ── E. Remaining effort ────────────────────────────────────────────────────
 
 test('E: remaining effort: one rule for the scheduler and the forecast', () => {
-  expect(remainingEffort({ total: 120, logged: 45, doneMinutes: 0 })).toEqual({ state: 'estimated', minutes: 75, total: 120, progress: 45 });
+  expect(remainingEffort({ total: 120, logged: 45, doneMinutes: 0 })).toEqual({ state: 'estimated', minutes: 75, total: 120, progress: 45, revision: 'estimate' });
   // Focus time during a done sitting overlaps it: the larger counts, never both.
   expect(remainingEffort({ total: 120, logged: 45, doneMinutes: 60 }).minutes).toBe(60);
   // Sittings still ahead are plans: not passed, not subtracted.
   expect(remainingEffort({ total: 120, logged: 0, doneMinutes: 0 }).minutes).toBe(120);
   // Past the estimate and unfinished: exhausted, not done; nothing is changed.
-  expect(remainingEffort({ total: 120, logged: 150, doneMinutes: 0 })).toEqual({ state: 'exhausted', minutes: 0, total: 120, progress: 150 });
+  expect(remainingEffort({ total: 120, logged: 150, doneMinutes: 0 })).toEqual({ state: 'exhausted', minutes: 0, total: 120, progress: 150, revision: 'estimate' });
   // Open steps are an explicit remaining amount.
   expect(remainingEffort({ total: 120, logged: 200, doneMinutes: 0, steps: [{ minutes: 30 }, { minutes: 15 }] })).toMatchObject({ state: 'steps', minutes: 45 });
   // A carried block's floor raises the total before this (schedTaskFor); the rule doesn't add it again.

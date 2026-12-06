@@ -89,7 +89,23 @@
       } catch { return {}; }
     }
 
+    /**
+     * Which Canvas student this is (Stage 4C), as a one-way hash of the site
+     * and Canvas's user id: Soma never keeps the id itself. Another student
+     * signed in to the same Canvas site gives a different value, so their
+     * Canvas never joins this student's Soma account. null when Canvas won't say.
+     */
+    async function ownerOf() {
+      try {
+        const me = (await getJson('/api/v1/users/self')).body;
+        if (!me || me.id === undefined || me.id === null) return null;
+        const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${host}|${me.id}`)));
+        return Array.from(digest.slice(0, 16), b => b.toString(16).padStart(2, '0')).join('');
+      } catch { return null; }
+    }
+
     async function readCanvas({ grades }) {
+      const owner = await ownerOf();
       const courses = (await getAll('/api/v1/courses?enrollment_state=active&include[]=term&include[]=total_scores&per_page=50'))
         .filter(c => c && c.id && c.name && !c.access_restricted_by_date);
 
@@ -165,6 +181,7 @@
       }
 
       snapshot.syncedAt = new Date().toISOString();
+      if (owner) snapshot.owner = owner;
       return snapshot;
     }
 

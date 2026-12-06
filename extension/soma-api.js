@@ -189,10 +189,12 @@
   async function accountSnapshots(userId) {
     const [stored, rows] = await Promise.all([
       chrome.storage.local.get('snapshots').catch(() => ({})),
-      rest(`canvas_snapshots?select=host&user_id=eq.${userId}`).catch(() => null),
+      rest(`canvas_snapshots?select=host,owner:payload->>owner&user_id=eq.${userId}`).catch(() => null),
     ]);
-    const hosts = new Set((Array.isArray(rows) ? rows : []).map(r => r && r.host).filter(h => typeof h === 'string'));
-    return Object.values((stored && stored.snapshots) || {}).filter(s => s && hosts.has(s.host));
+    // Host → the Canvas student the account connected there ('' when not known: saved before owners existed).
+    const owners = new Map((Array.isArray(rows) ? rows : []).filter(r => r && typeof r.host === 'string').map(r => [r.host, typeof r.owner === 'string' ? r.owner : '']));
+    // Same site, and (when the account knows who it connected) the same Canvas student (Stage 4C): the app's canvasExtension.sameCanvasStudent.
+    return Object.values((stored && stored.snapshots) || {}).filter(s => s && owners.has(s.host) && (!owners.get(s.host) || (typeof s.owner === 'string' && s.owner === owners.get(s.host))));
   }
 
   async function historyRows(userId) {
@@ -251,6 +253,13 @@
     high: typeof r.original_estimate_high_minutes === 'number' ? r.original_estimate_high_minutes : r.original_estimate_planning_minutes,
     planning: r.original_estimate_planning_minutes, method: String(r.estimate_method || ''), at: String(r.estimated_at || ''),
   } } : {};
+  /** What the student said is left (Stage 4C, remaining_effort_migration.sql), read the same way as the app's storage.remainingFromRow. */
+  const remainingOf = r => {
+    const m = r.remaining_minutes, b = r.remaining_basis_minutes, at = r.remaining_set_at;
+    if (typeof m !== 'number' || typeof b !== 'number' || typeof at !== 'string') return {};
+    if (!Number.isFinite(m) || m < 0 || m > 6000 || !Number.isFinite(b) || b < 0 || Number.isNaN(Date.parse(at))) return {};
+    return { remaining: { minutes: Math.round(m), basis: Math.round(b), at } };
+  };
 
   /** The shared estimator on this student's history, for a target from E.targetOf. Signed in only. */
   async function estimateFor(target) {
@@ -631,5 +640,5 @@
     }
   }
 
-  self.somaApi = { connect, disconnect, account, handle, elapsedOf, internals: { rest, uid, session, estimateMode, accountSnapshots, originalOf, estimateFor, estimateForTodo, estimateBatch, cleanMeta, subjectForCourse, readAuth, writeAuth, dropHistory, historyCache: () => historyCache } };
+  self.somaApi = { connect, disconnect, account, handle, elapsedOf, internals: { rest, uid, session, estimateMode, accountSnapshots, originalOf, remainingOf, estimateFor, estimateForTodo, estimateBatch, cleanMeta, subjectForCourse, readAuth, writeAuth, dropHistory, historyCache: () => historyCache } };
 })();

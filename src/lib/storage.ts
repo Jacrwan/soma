@@ -206,8 +206,21 @@ function todoFromRow(r: Record<string, unknown>): Todo {
     ...(typeof r.canvas_host === 'string' ? { canvasHost: r.canvas_host } : {}),
     ...(typeof r.canvas_course_id === 'number' ? { canvasCourseId: r.canvas_course_id } : {}),
     ...((e => e ? { originalEstimate: e } : {})(originalEstimateFromRow(r))),
+    ...((x => x ? { remaining: x } : {})(remainingFromRow(r))),
+    ...(typeof r.remaining_deferred === 'string' && r.remaining_deferred ? { remainingDeferred: r.remaining_deferred.slice(0, 120) } : {}),
   };
 }
+
+/** What the student said is left (remaining_effort_migration.sql); anything malformed is ignored, never guessed. */
+export function remainingFromRow(r: Record<string, unknown>): Todo['remaining'] | undefined {
+  const m = r.remaining_minutes, b = r.remaining_basis_minutes, at = r.remaining_set_at;
+  if (typeof m !== 'number' || typeof b !== 'number' || typeof at !== 'string') return undefined;
+  if (!Number.isFinite(m) || m < 0 || m > 6000 || !Number.isFinite(b) || b < 0 || Number.isNaN(Date.parse(at))) return undefined;
+  return { minutes: Math.round(m), basis: Math.round(b), at };
+}
+const REMAINING_MIGRATION = 'Run remaining_effort_migration.sql in Supabase to save how much is left.';
+const missingRemaining = (e: { code?: string; message?: string }) => e.code === 'PGRST204' || e.code === '42703' || /remaining_/.test(e.message ?? '');
+const deferKey = (userId: string) => `soma_remaining_deferred:${userId}`;
 
 // ── Utility ───────────────────────────────────────────────────────────────
 
@@ -1075,6 +1088,46 @@ export const storage = {
     if (error && missingNewColumns(error)) { newColumns = false; return false; }
     if (error) throw new Error(error.message);
     return !!data?.length;
+  },
+
+  /**
+   * The student said how much is left on a task (Stage 4C). Kept apart from
+   * the original estimate and from estimated_minutes; `basis` is the task's
+   * progress at that moment so only later work counts against it. A later
+   * answer wins: an older one (another device, a retry) is refused, and a
+   * task already done keeps done. Returns whether it was written.
+   */
+  async setRemaining(todoId: string, minutes: number, basis: number, at = new Date()): Promise<boolean> {
+    if (!Number.isFinite(minutes) || minutes < 0 || minutes > 6000 || !Number.isFinite(basis) || basis < 0) throw new Error('That amount can’t be saved.');
+    const id = await uid();
+    const iso = at.toISOString();
+    const { data, error } = await supabase.from('todos')
+      .update({ remaining_minutes: Math.round(minutes), remaining_basis_minutes: Math.round(basis), remaining_set_at: iso, remaining_deferred: null })
+      .eq('id', todoId).eq('user_id', id).neq('status', 'done')
+      .or(`remaining_set_at.is.null,remaining_set_at.lt.${iso}`).select('id');
+    if (error && missingRemaining(error)) throw new Error(REMAINING_MIGRATION);
+    if (error) throw new Error('Could not save how much is left. Please retry.');
+    if (data?.length) _todos = _todos.map(t => t.id === todoId ? { ...t, remaining: { minutes: Math.round(minutes), basis: Math.round(basis), at: iso }, remainingDeferred: undefined } : t);
+    return !!data?.length;
+  },
+
+  /**
+   * "Later" to the how-much-is-left question: remembered by its revision so
+   * no device asks it again until something changes. Changes nothing else.
+   * Before the migration: this device only.
+   */
+  async deferRemaining(todoId: string, revision: string): Promise<void> {
+    const key = revision.slice(0, 120);
+    const id = await uid();
+    const local = () => { try { const all = JSON.parse(localStorage.getItem(deferKey(id)) ?? '{}') as Record<string, string>; all[todoId] = key; localStorage.setItem(deferKey(id), JSON.stringify(Object.fromEntries(Object.entries(all).slice(-200)))); } catch { /* asked again next time */ } };
+    local();
+    const { error } = await supabase.from('todos').update({ remaining_deferred: key }).eq('id', todoId).eq('user_id', id);
+    if (error && !missingRemaining(error)) throw new Error('Could not save that. Please retry.');
+    _todos = _todos.map(t => t.id === todoId ? { ...t, remainingDeferred: key } : t);
+  },
+  /** Revisions deferred on this device (before the migration, or until the server copy loads). */
+  deferredHere(userId: string): Record<string, string> {
+    try { const v = JSON.parse(localStorage.getItem(deferKey(userId)) ?? '{}'); return v && typeof v === 'object' ? v as Record<string, string> : {}; } catch { return {}; }
   },
 
   async saveTimerSession(session: TimerSession, subjectName: string): Promise<void> {

@@ -38,6 +38,8 @@ export type PrepTodo = {
   steps?: { id: string; minutes: number; done?: boolean }[] | null;
   sittingCount?: number | null;
   priority?: string | null;
+  /** What the student said is left (Stage 4C): see taskScheduler.remainingEffort. */
+  remaining?: { minutes: number; basis: number; at?: string } | null;
 };
 export type PrepSession = CarrySession & { pinned?: boolean };
 export type PrepSitting = { id: string; start: number; end: number; done: boolean; pinned: boolean; started: boolean; stepId?: string };
@@ -105,6 +107,7 @@ export function schedTaskFor(t: PrepTodo, o: {
     ...(steps ? { steps } : {}),
     ...(t.sittingCount && !steps ? { count: t.sittingCount } : {}),
     ...(t.priority === 'high' ? { high: true } : {}),
+    ...(t.remaining && !steps ? { explicit: { minutes: t.remaining.minutes, basis: t.remaining.basis, ...(t.remaining.at ? { at: t.remaining.at } : {}) } } : {}),
     ...(o.from !== undefined ? { from: o.from } : {}),
     ...(o.until !== undefined ? { until: o.until } : {}),
     carryFloor,

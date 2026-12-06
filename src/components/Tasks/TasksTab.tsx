@@ -177,6 +177,21 @@ export default function TasksTab({ userId }: { userId: string }) {
   };
 
   const setTotal = (t: TaskInfo, minutes: number) => act(() => storage.saveTodo({ ...t.todo, estimatedMinutes: Math.max(15, Math.min(1200, minutes)) }));
+  /**
+   * What's left, typed (Stage 4C). With nothing done yet "left" is the whole
+   * length, so it stays the length the student sets. Once there is progress
+   * it's saved as what's left (storage.setRemaining), apart from the length
+   * and the original estimate, so work already done isn't counted again.
+   * Before remaining_effort_migration.sql: the length, as before.
+   */
+  const setLeft = (t: TaskInfo, minutes: number) => {
+    const m = Math.max(0, Math.min(1200, Math.round(minutes)));
+    if (!t.effort.progress && !t.todo.remaining) return setTotal(t, m);
+    return act(async () => {
+      try { await storage.setRemaining(t.todo.id, m, t.effort.progress); }
+      catch (e) { if (e instanceof Error && /remaining_effort_migration/.test(e.message)) await storage.saveTodo({ ...t.todo, estimatedMinutes: Math.max(15, Math.min(1200, t.effort.progress + m)) }); else throw e; }
+    });
+  };
   const finish = async (t: TaskInfo) => {
     await act(async () => {
       await setTaskStatus(userId, snapshot, t.todo, 'done');
@@ -272,9 +287,9 @@ export default function TasksTab({ userId }: { userId: string }) {
                   </div>
                   <SetPriority todo={t.todo} busy={busy} onSet={p => void setPriority(t.todo, p)} />
                   <div className={styles.left} role="group" aria-label={`Time for ${t.todo.text}`}>
-                    <button type="button" disabled={busy || t.total <= 15 || !!t.todo.steps?.length} aria-label={`30 minutes less for ${t.todo.text}`} onClick={() => void setTotal(t, t.total - 30)}><Minus size={13}/></button>
-                    <TypeTime name={t.todo.text} shown={t.left ? `${hours(t.left)} left` : 'Covered'} minutes={t.left} title={t.todo.steps?.length ? 'Set by its steps' : t.basis ? `Soma's guess: ${t.basis}` : `${hours(t.total)} in all`} busy={busy} disabled={!!t.todo.steps?.length} onSave={m => void setTotal(t, Math.max(t.logged, t.total - t.left) + m)} />
-                    <button type="button" disabled={busy || !!t.todo.steps?.length} aria-label={`30 minutes more for ${t.todo.text}`} onClick={() => void setTotal(t, t.total + 30)}><Plus size={13}/></button>
+                    <button type="button" disabled={busy || t.total <= 15 || !!t.todo.steps?.length} aria-label={`30 minutes less for ${t.todo.text}`} onClick={() => void (t.todo.remaining ? setLeft(t, t.left - 30) : setTotal(t, t.total - 30))}><Minus size={13}/></button>
+                    <TypeTime name={t.todo.text} shown={t.left ? `${hours(t.left)} left` : t.effort.state === 'exhausted' || t.effort.state === 'unknown' ? 'Check what’s left' : 'Covered'} minutes={t.left} title={t.todo.steps?.length ? 'Set by its steps' : t.todo.remaining ? `You said ${hours(t.todo.remaining.minutes)} left · ${hours(t.total)} in all` : t.basis ? `Soma's guess: ${t.basis}` : `${hours(t.total)} in all`} busy={busy} disabled={!!t.todo.steps?.length} onSave={m => void setLeft(t, m)} />
+                    <button type="button" disabled={busy || !!t.todo.steps?.length} aria-label={`30 minutes more for ${t.todo.text}`} onClick={() => void (t.todo.remaining ? setLeft(t, t.left + 30) : setTotal(t, t.total + 30))}><Plus size={13}/></button>
                   </div>
                   <div className={styles.next}>
                     {!t.managed ? <button type="button" className={styles.link} disabled={busy} onClick={() => void setManaged(t, true)}>Schedule</button>

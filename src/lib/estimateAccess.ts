@@ -13,3 +13,13 @@ export function estimateModeNow(): Pick<EstimateOptions, 'contentAware' | 'adapt
   const who = { signedIn: true, status: subscriptionStatusNow() };
   return { contentAware: access('contentEstimates', who) === 'ok', adaptive: access('adaptiveEstimates', who) === 'ok' };
 }
+
+/**
+ * Continuous replanning (Stage 4C): whether a Focus session ending plans
+ * again right away. Pro; Free keeps every scheduler run it had. Correct
+ * remaining effort, the "how much is left" question and completion are for
+ * everyone. Unknown plan is Free.
+ */
+export function replanningNow(): boolean {
+  return access('continuousReplanning', { signedIn: true, status: subscriptionStatusNow() }) === 'ok';
+}

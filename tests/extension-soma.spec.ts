@@ -400,7 +400,7 @@ test('same assignment, same history: the card, the scheduler, the chips and the 
   expect(card.estimate.minutes).toBe(app.planningMinutes);
 });
 
-test('another person’s Canvas in this browser is not counted: only sites the account connected in Soma', async ({ page }) => {
+test('another person’s Canvas in this browser is not counted: only sites (and the Canvas student) the account connected in Soma', async ({ page }) => {
   // The extension belongs to the browser. A friend's school synced here (the app holds it as pending, never saved)
   // must not shape this account's estimates, chips or forecast.
   const db = emptyDb();
@@ -414,6 +414,19 @@ test('another person’s Canvas in this browser is not counted: only sites the a
   db.canvas_snapshots = [{ user_id: 'u1', host: mine }, { user_id: 'u2', host: theirs }];
   await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
   const hosts = () => page.evaluate(() => (self as unknown as { somaApi: { internals: { accountSnapshots: (u: string) => Promise<{ host: string }[]> } } }).somaApi.internals.accountSnapshots('u1').then(r => r.map(s => s.host)));
+  expect(await hosts()).toEqual([mine]);
+  // Same Canvas site, another Canvas student (Stage 4C): the account connected student A there.
+  const A = 'a'.repeat(32), B = 'b'.repeat(32);
+  await setSnapshots(page, { [mine]: { ...snap(mine), owner: B } });
+  db.canvas_snapshots = [{ user_id: 'u1', host: mine, owner: A }];
+  expect(await hosts()).toEqual([]);
+  await setSnapshots(page, { [mine]: { ...snap(mine), owner: A } });
+  expect(await hosts()).toEqual([mine]);
+  // The account knows its student but this snapshot doesn't say (older extension): fail closed.
+  await setSnapshots(page, { [mine]: snap(mine) });
+  expect(await hosts()).toEqual([]);
+  // Saved before owners existed: the site alone, as before.
+  db.canvas_snapshots = [{ user_id: 'u1', host: mine }];
   expect(await hosts()).toEqual([mine]);
   // Nothing connected: no Canvas site counts (the app holds them all as pending).
   db.canvas_snapshots = [];

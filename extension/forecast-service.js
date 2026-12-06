@@ -77,6 +77,7 @@
       assignmentId: r.assignment_id || null, canvasHost: r.canvas_host || null, canvasCourseId: r.canvas_course_id || null,
       estimatedMinutes: r.estimated_minutes || null,
       ...originalOf(r),
+      ...self.somaApi.internals.remainingOf(r),
       rank: F.effectiveRank({ rank: r.rank ?? null, priority: r.priority || null, dueDate: due, kind: r.kind || undefined, text: String(r.text || '') }),
       priority: r.priority || null, autoSchedule: typeof r.auto_schedule === 'boolean' ? r.auto_schedule : null,
       workFrom: r.work_from || null, workUntil: r.work_until || null, sittingCount: r.sitting_count || null, steps: steps(r.steps),
