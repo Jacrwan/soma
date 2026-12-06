@@ -261,6 +261,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
     uploadTimer = null;
     const hosts = [...pendingUploads];
     pendingUploads.clear();
-    self.somaApi.uploadSnapshots(hosts).catch(() => null);
+    // Then the account's Canvas work by the website's rules: handed-in work closed, new work adopted (Stage 4E).
+    self.somaApi.uploadSnapshots(hosts).catch(() => null).then(() => self.somaApi.reconcileCanvas()).catch(() => null);
   }, 3000);
 });

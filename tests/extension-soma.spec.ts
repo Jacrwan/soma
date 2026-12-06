@@ -1,3 +1,4 @@
+import { adoptionIdFor } from '../src/lib/canvasLifecycle';
 import { test, expect, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -109,7 +110,7 @@ async function worker(page: Page, db: Db, opts: { planner?: boolean; calendar?: 
     // Filters as PostgREST reads them: eq, is.null, not.is.null, lt (timestamps), or=(…), and JSON paths (payload->>owner).
     const val = (r: Row, k: string) => k.includes('->>') ? ((r[k.split('->>')[0]] ?? {}) as Row)[k.split('->>')[1]] : r[k];
     const test1 = (r: Row, k: string, v: string) => v.startsWith('eq.') ? String(val(r, k)) === v.slice(3) : v === 'is.null' ? val(r, k) == null
-      : v === 'not.is.null' ? val(r, k) != null : v.startsWith('lt.') ? Date.parse(String(val(r, k))) < Date.parse(v.slice(3)) : true;
+      : v === 'not.is.null' ? val(r, k) != null : v.startsWith('neq.') ? String(val(r, k)) !== v.slice(4) : v.startsWith('lt.') ? Date.parse(String(val(r, k))) < Date.parse(v.slice(3)) : true;
     const conds = [...url.searchParams].filter(([k]) => !['select', 'order', 'limit', 'on_conflict', 'or'].includes(k));
     const ors = (url.searchParams.get('or') ?? '').replace(/^\(|\)$/g, '').split(',').filter(Boolean).map(c => { const m = /^(.+?)\.(eq\..*|is\.null)$/.exec(c)!; return [m[1], m[2]] as [string, string]; });
     const match = (r: Row) => conds.every(([k, v]) => test1(r, k, v)) && (!ors.length || ors.some(([k, v]) => test1(r, k, v)));
@@ -1775,4 +1776,78 @@ test('4E Focus end: on Pro the task is replanned right away by the single-task p
     if (plan === 'active') expect(db.todo_sessions.filter(s => s.todo_id === 't1').length).toBeGreaterThan(0);
     else expect(db.todo_sessions).toEqual([]);
   }
+});
+
+// ── Stage 4E: Canvas adoption and handed-in work with the website closed ────
+test.describe('4E reconcile', () => {
+  const site = 'school.instructure.com';
+  const inDays = (n: number) => new Date(Date.now() + n * 86400000).toISOString();
+  const snap = (assignments: Row[], owner?: string) => ({ v: 1, kind: 'canvas', host: site, syncedAt: new Date().toISOString(), ...(owner ? { owner } : {}), courses: [{ id: 61, name: 'COMPSCI 61A' }, { id: 70, name: 'Club' }], groups: [], announcements: [], assignments });
+  const hw = (id: number, more: Row = {}) => ({ id, courseId: 61, name: `Homework ${id}`, dueAt: inDays(5), workflowState: 'unsubmitted', ...more });
+  const reconcile = (page: Page) => page.evaluate(() => (self as unknown as { somaApi: { reconcileCanvas: () => Promise<Row> } }).somaApi.reconcileCanvas());
+  async function world(page: Page, db: Db, schedule: Row | null = {}) {
+    db.subjects = [{ id: 'cs', user_id: 'u1', name: 'COMPSCI 61A', color: '#000', canvas_course_id: 61, archived: false }];
+    db.settings = schedule ? [{ user_id: 'u1', data: { studyWindow: { start: '08:00', end: '23:00' }, schedule } }] : [];
+    await worker(page, db, { planner: true });
+    await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
+  }
+  const setStore = (page: Page, snapshots: Row) => page.evaluate(s => { (window as unknown as { __store: Record<string, unknown> }).__store.snapshots = s; }, snapshots);
+
+  test('new work becomes a task by the website’s rules; handed-in work is closed; linked (old ids), deleted, other-course and far-off work are left alone', async ({ page }) => {
+    const db = emptyDb();
+    await world(page, db);
+    db.canvas_snapshots = [{ user_id: 'u1', host: site, synced_at: new Date().toISOString(), payload: { host: site } }];
+    db.todos = [
+      // An older task with a random id and no site, for 9: never a second copy.
+      { id: 'legacy-random-uuid', user_id: 'u1', text: 'Homework 9', status: 'nothing', subject_id: 'cs', assignment_id: 9 },
+      // Deleted by the student (Stage 4E D4): stays deleted.
+      { id: 'gone', user_id: 'u1', text: 'Homework 10', status: 'nothing', subject_id: 'cs', assignment_id: 10, canvas_host: site, dismissed_at: inDays(-1) },
+      // Handed in on Canvas: checked off, its sitting ahead removed, the one checked off kept.
+      { id: 'hw8', user_id: 'u1', text: 'Homework 8', status: 'nothing', subject_id: 'cs', assignment_id: 8, canvas_host: site },
+    ];
+    db.todo_sessions = [
+      { id: 'ahead', user_id: 'u1', todo_id: 'hw8', date: ymd(new Date(inDays(1))), start_time: inDays(1), end_time: inDays(1.04), done_at: null },
+      { id: 'ticked', user_id: 'u1', todo_id: 'hw8', date: ymd(new Date(inDays(-1))), start_time: inDays(-1), end_time: inDays(-0.96), done_at: inDays(-0.96) },
+    ];
+    await setStore(page, { [site]: snap([hw(7), hw(8, { submittedAt: inDays(-0.5), workflowState: 'submitted' }), hw(9), hw(10), hw(11, { courseId: 70 }), hw(12, { dueAt: inDays(40) })]) });
+    expect(await reconcile(page)).toEqual({ closed: 1, adopted: 1 });
+    const id7 = await adoptionIdFor('u1', { id: 7, host: site });
+    expect(db.todos.find(t => t.assignment_id === 7)).toMatchObject({ id: id7, subject_id: 'cs', canvas_host: site, canvas_course_id: 61, status: 'nothing', kind: 'homework' });
+    expect(db.todos.filter(t => t.assignment_id === 9).map(t => t.id)).toEqual(['legacy-random-uuid']);
+    expect(db.todos.filter(t => t.assignment_id === 10).map(t => t.id)).toEqual(['gone']);
+    expect(db.todos.some(t => t.assignment_id === 11 || t.assignment_id === 12)).toBe(false);
+    expect(db.todos.find(t => t.id === 'hw8')!.status).toBe('done');
+    expect(db.todo_sessions.filter(s => s.todo_id === 'hw8').map(s => s.id)).toEqual(['ticked']);
+    // The new task is planned now, by the single-task planner.
+    expect(db.todo_sessions.some(s => s.todo_id === id7)).toBe(true);
+    // Again (or the website adopting it meanwhile under the same id): nothing new.
+    const before = db.todos.length;
+    expect(await reconcile(page)).toEqual({ closed: 0, adopted: 0 });
+    expect(db.todos).toHaveLength(before);
+  });
+
+  test('two clients adopting at once make one task: the website’s id and the extension’s are the same', async ({ page }) => {
+    const db = emptyDb();
+    await world(page, db);
+    db.canvas_snapshots = [{ user_id: 'u1', host: site, synced_at: new Date().toISOString(), payload: { host: site } }];
+    await setStore(page, { [site]: snap([hw(7)]) });
+    // The website adopted it between the extension's read and its write.
+    const id = await adoptionIdFor('u1', { id: 7, host: site });
+    db.beforeWrite = (method, table) => { if (table === 'todos' && method === 'POST' && !db.todos.length) db.todos.push({ id, user_id: 'u1', text: 'Homework 7', status: 'nothing', subject_id: 'cs', assignment_id: 7, canvas_host: site }); };
+    await reconcile(page);
+    expect(db.todos.filter(t => t.assignment_id === 7)).toHaveLength(1);
+  });
+
+  test('nothing is adopted without the account’s permission: setting off, no study hours on the account, or a site the account didn’t connect', async ({ page }) => {
+    for (const [schedule, connected] of [[{ autoImported: false }, true], [null, true], [{}, false]] as const) {
+      const db = emptyDb();
+      const p = await page.context().newPage();
+      await world(p, db, schedule as Row | null);
+      db.canvas_snapshots = connected ? [{ user_id: 'u1', host: site, synced_at: new Date().toISOString(), payload: { host: site } }] : [];
+      await setStore(p, { [site]: snap([hw(7)]) });
+      const r = await reconcile(p);
+      expect(r.adopted ?? 0).toBe(0);
+      expect(db.todos).toEqual([]);
+    }
+  });
 });

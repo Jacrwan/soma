@@ -3,7 +3,6 @@ import { supabase } from './supabase';
 import { storage } from './storage';
 import { readPlan, dateAt, localDate, utcIso, type History, type Snapshot } from '../components/DashboardV2/liveData';
 import { getProposals } from './proposalStore';
-import { kindOf } from './planIt';
 import { estimateFor, originalFor, planningAndLine } from './estimates';
 import type { AssignmentEstimate } from './estimator';
 import { rangeOf } from './clockRange';
@@ -11,8 +10,8 @@ import { placeInSeries, reorderSeries } from './series';
 import { heldOn, pinBlock, pinKey, pinnedKeys } from './pinnedBlocks';
 import { eventKey, skippedKeys } from './skippedEvents';
 import { basisOfRows, sittingIdFor } from './sittingIds';
-import { linksTo } from './assignmentIdentity';
-import { canvasSnapshots, subjectForCourse } from './canvasDeepSync';
+import { adoptedTask, adoptionIdFor, handedInToClose, toAdopt } from './canvasLifecycle';
+import { canvasSnapshots } from './canvasDeepSync';
 import { readMirror } from './activeTimerMirror';
 import { asTodoKind, type Todo, type TodoSession } from '../types';
 import { dueMoment, effectiveRank, isManaged, plannedOn, remainingEffort, resolvePrefs, schedule, type SchedTask } from './taskScheduler';
@@ -31,7 +30,7 @@ import { activeWindow, windowOf } from './clockRange';
 import { loadKept } from './dayVersions';
 import { GRACE_MIN } from './dayReclaim';
 import { syncAvailability } from './availability';
-import { adoptable, loggedFor, openSteps, prepSittings, schedTaskFor } from './planPrep';
+import { loggedFor, openSteps, prepSittings, schedTaskFor } from './planPrep';
 
 /**
  * Runs the task scheduler (lib/taskScheduler.ts) on the student's real plan
@@ -253,24 +252,15 @@ export function tasksFrom(snapshot: Pick<Snapshot, 'todos' | 'sessions' | 'subje
  * (Deadlines already shows a linked task once, as the assignment).
  */
 async function adoptCanvas(userId: string, todos: Todo[]): Promise<number> {
-  const subjects = storage.getSubjects(), marked = storage.getAssignmentStatus();
-  const now = Date.now();
-  let added = 0;
-  for (const a of storage.getCachedAssignments()) {
-    const subject = subjectForCourse(subjects, a.courseId, a.courseName);
-    // Linked by site and id (Stage 4E H2); a legacy task with no site still counts, so no second copy is made.
-    const linked = todos.some(t => linksTo(t, a));
-    // Done in Soma: marked here, or (Stage 4E D3) a linked task is done, on any device.
-    const done = (marked[a.id] ?? a.status) === 'done';
-    // The same rule the forecast uses to represent it before it's adopted (planPrep.ts).
-    if (adoptable({ dueAt: a.dueAt, submitted: !!a.submittedAt, done, linked, hasSubject: !!subject && !subject.archived }, true, now) !== 'now' || !subject) continue;
-    const task: Todo = { id: crypto.randomUUID(), text: a.name, status: 'nothing', subjectId: subject.id, assignmentId: a.id, dueDate: a.dueAt!, kind: asTodoKind(kindOf(a.name)) ?? 'homework', date: localDate(new Date()), ...(a.host ? { canvasHost: a.host, canvasCourseId: a.courseId } : {}) };
+  // The shared decision (canvasLifecycle.ts, Stage 4E): the extension adopts by the same rules after a sync.
+  const picks = toAdopt(storage.getCachedAssignments(), todos, storage.getSubjects(), true, Date.now(), storage.getAssignmentStatus());
+  for (const { a, subject } of picks) {
+    // Deterministic id: this device and the extension adopting at once make one task, not two.
+    const task = adoptedTask(a, subject.id, await adoptionIdFor(userId, a), localDate(new Date()));
     await storage.saveTodo(task);
     todos.push(task);
-    added++;
   }
-  void userId;
-  return added;
+  return picks.length;
 }
 
 /**
@@ -295,12 +285,10 @@ async function closeHandedIn(userId: string, todos: Todo[]): Promise<{ closed: n
   const cached = storage.getCachedAssignments();
   let closed = 0;
   for (const t of todos) {
-    if (t.status === 'done' || t.assignmentId == null || t.dismissedAt) continue;
     // The same assignment on the same site (Stage 4E H2): another school's
     // assignment with this id isn't it. A task with no site closes only when
     // every assignment it could be is handed in.
-    const hits = cached.filter(a => linksTo(t, a));
-    if (!hits.length || !hits.every(a => a.submittedAt)) continue;
+    if (!handedInToClose([t], cached).length) continue;
     const { error } = await supabase.from('todos').update({ status: 'done' }).eq('id', t.id).eq('user_id', userId);
     if (error) throw new Error(error.message);
     t.status = 'done';

@@ -53,7 +53,9 @@ test('prep: the runner builds its scheduler tasks with the shared preparation, n
   const run = runner.slice(runner.indexOf('export async function runScheduler'), runner.indexOf('// Everything else on the plan holds its time'));
   expect(run).toContain('schedTaskFor(');
   expect(run).not.toMatch(/carriedTo\(|chainOf\(/);      // carried blocks are planPrep's
-  expect(runner).toMatch(/adoptable\(/);                 // Canvas adoption uses the same rule as the forecast
+  // Canvas adoption uses the same rule as the forecast (Stage 4E: through canvasLifecycle, shared with the extension).
+  expect(runner).toMatch(/toAdopt\(/);
+  expect(read('src/lib/canvasLifecycle.ts')).toMatch(/adoptable\(/);
   const fc = read('src/lib/forecast.ts');
   for (const f of ['schedTaskFor(', 'prepSittings(', 'pendingCarry(', 'adoptable(', 'isManaged(', 'capacityOf(']) expect(fc, f).toContain(f);
 });

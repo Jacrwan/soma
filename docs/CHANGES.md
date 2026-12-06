@@ -9,6 +9,16 @@ still needed.
 
 ---
 
+## 2026-12-06 — Stage 4E: Canvas adoption and handed-in work with the website closed (branch claude/project-thread-9djtfl)
+
+- Asked (Juwan): newly synced assignments become tasks by the existing preferences, and handed-in work is reconciled, without the website; reuse, don't duplicate.
+- `src/lib/canvasLifecycle.ts` (pure, new): `toAdopt` (the runner's adoption decision: `planPrep.adoptable`, `subjectForCourse`, `linksTo` over all tasks incl. dismissed and older random-id tasks), `adoptedTask`, `adoptionIdFor` (deterministic id per account+site+assignment), `handedInToClose` (the closeHandedIn decision). `taskSchedule.adoptCanvas`/`closeHandedIn` now call these (same behaviour; adopted tasks get the deterministic id instead of a random one).
+- Extension (`soma-api.js reconcileCanvas`, after each sync's upload in `background.js`): same decisions on the account's connected, same-student snapshots (`accountSnapshots`, `mergeDeepSync`): handed-in → `status=done` (conditional `status=neq.done`) and not-done sittings ahead deleted (as clearFutureSittings); adoption only when the account's settings row has study hours and `schedule.autoImported` isn't false (no hours on the account = unknown = nothing adopted), under an existing active course; insert `on_conflict=id` ignore-duplicates; up to 10 new tasks planned now by the single-task planner. Move log entries for closed sittings are website-only.
+- Test changed on purpose: consistency.spec.ts "prep: the runner builds…" now checks adoption goes through `toAdopt` and canvasLifecycle uses `adoptable(` (the rule moved, unchanged).
+- Guard: tests/extension-soma.spec.ts "4E reconcile" (3).
+
+---
+
 ## 2026-12-06 — Stage 4E: single-task planner reads the running Focus session; Pro Focus end replans in the extension (branch claude/project-thread-9djtfl)
 
 - Asked (Juwan, after Phase B): low-risk improvements that reuse existing functionality; no runner extraction, no new schema.

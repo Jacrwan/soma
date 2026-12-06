@@ -243,6 +243,67 @@
     return { results };
   }
 
+  /**
+   * Stage 4E: after a sync, with the website closed, the account's Canvas
+   * work is brought in line by the website runner's own rules
+   * (canvasLifecycle.ts, bundled): handed-in work checks off its task and its
+   * sittings ahead come off (taskSchedule closeHandedIn); newly synced work
+   * becomes a task (adoptCanvas) only with the account's "Schedule imported
+   * assignments" on, under a course the account already has, never for work
+   * linked to any task (a deleted one included). Only connected sites, as the
+   * same Canvas student (accountSnapshots). New tasks get the website's
+   * deterministic id, so the website and the extension can't both make one.
+   * Up to MAX_ADOPT_PLANS of them are planned now by the single-task planner;
+   * the rest when their card is opened or the website runs.
+   */
+  const MAX_ADOPT_PLANS = 10;
+  async function reconcileCanvas() {
+    const S = self.somaScheduler;
+    if (!S || !S.toAdopt) return { skipped: 'unavailable' };
+    let id;
+    try { id = (await session()).user.id; } catch { return { skipped: 'signed out' }; }
+    let todos, subjects, settings;
+    try {
+      [todos, subjects, settings] = await Promise.all([
+        rest(`todos?select=*&user_id=eq.${id}&assignment_id=not.is.null&limit=5000`),
+        rest(`subjects?select=id,name,canvas_course_id,archived&user_id=eq.${id}`),
+        rest(`settings?select=data&user_id=eq.${id}&limit=1`),
+      ]);
+    } catch { return { skipped: 'unreadable' }; }
+    const record = {};
+    for (const s of await accountSnapshots(id)) { const n = S.normalizeSnapshot(s); if (n) record[n.host] = n; }
+    if (!Object.keys(record).length) return { closed: 0, adopted: 0 };
+    const assignments = S.mergeDeepSync([], record, new Date());
+    const tasks = todos.map(t => ({ id: String(t.id), text: t.text || '', status: t.status || 'nothing', assignmentId: t.assignment_id ?? undefined, canvasHost: t.canvas_host || undefined, dismissedAt: t.dismissed_at || undefined }));
+    let closed = 0, adopted = 0;
+    for (const t of S.handedInToClose(tasks, assignments)) {
+      if ((await uid().catch(() => null)) !== id) return { skipped: 'account', closed, adopted };
+      const hit = await rest(`todos?select=id&id=eq.${enc(t.id)}&user_id=eq.${id}&status=neq.done`, { method: 'PATCH', body: { status: 'done' }, prefer: 'return=representation' }).catch(() => []);
+      if (!hit.length) continue;
+      t.status = 'done';
+      closed++;
+      // As clearFutureSittings: sittings still ahead, not checked off.
+      await rest(`todo_sessions?todo_id=eq.${enc(t.id)}&user_id=eq.${id}&done_at=is.null&start_time=gt.${enc(new Date().toISOString())}`, { method: 'DELETE', prefer: 'return=minimal' }).catch(() => null);
+    }
+    // The account's setting, as the website's runner reads it; no study hours on the account: unknown, so nothing is adopted.
+    const prefs = S.availabilityFrom((settings[0] && settings[0].data) || null);
+    const auto = !!prefs && (!prefs.schedule || prefs.schedule.autoImported !== false);
+    const subs = subjects.map(s => ({ id: s.id, name: s.name, ...(s.canvas_course_id ? { canvasCourseId: s.canvas_course_id } : {}), archived: !!s.archived }));
+    const today = localDate();
+    const planned = [];
+    for (const { a, subject } of S.toAdopt(assignments, tasks, subs, auto, Date.now())) {
+      if ((await uid().catch(() => null)) !== id) return { skipped: 'account', closed, adopted };
+      const t = S.adoptedTask(a, subject.id, await S.adoptionIdFor(id, a), today);
+      const row = { id: t.id, user_id: id, text: t.text, status: 'nothing', subject_id: t.subjectId, assignment_id: t.assignmentId, due_date: t.dueDate, kind: t.kind, date: t.date,
+        ...(t.canvasHost ? { canvas_host: t.canvasHost, ...(t.canvasCourseId ? { canvas_course_id: t.canvasCourseId } : {}) } : {}) };
+      const made = await write('todos?on_conflict=id', { method: 'POST', body: row, prefer: 'resolution=ignore-duplicates,return=representation' }).catch(() => []);
+      if (Array.isArray(made) && made.length) { adopted++; planned.push(t.id); }
+    }
+    if (adopted || closed) dropHistory();
+    if (self.somaPlanner) for (const todoId of planned.slice(0, MAX_ADOPT_PLANS)) await self.somaPlanner.refresh(todoId, null, { force: true }).catch(() => null);
+    return { closed, adopted };
+  }
+
   async function historyRows(userId) {
     const c = historyCache;
     if (c && c.userId === userId && c.method === E.METHOD_VERSION && Date.now() - c.at < HISTORY_TTL) return c;
@@ -719,5 +780,5 @@
     }
   }
 
-  self.somaApi = { connect, disconnect, account, handle, elapsedOf, uploadSnapshots, internals: { rest, uid, session, estimateMode, accountSnapshots, originalOf, remainingOf, estimateFor, estimateForTodo, estimateBatch, cleanMeta, subjectForCourse, readAuth, writeAuth, dropHistory, historyCache: () => historyCache } };
+  self.somaApi = { connect, disconnect, account, handle, elapsedOf, uploadSnapshots, reconcileCanvas, internals: { rest, uid, session, estimateMode, accountSnapshots, originalOf, remainingOf, estimateFor, estimateForTodo, estimateBatch, cleanMeta, subjectForCourse, readAuth, writeAuth, dropHistory, historyCache: () => historyCache } };
 })();

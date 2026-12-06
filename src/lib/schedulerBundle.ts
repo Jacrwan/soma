@@ -12,3 +12,6 @@ export { pinKey, dayKey, heldOn } from './pinKeys';
 export { sittingIdFor, basisOfRows } from './sittingIds';
 // Stage 4E Phase B: the extension checks a snapshot exactly as the app does before uploading it.
 export { normalizeSnapshot, sameCanvasStudent } from './canvasDeepSync';
+// Stage 4E: the same adoption and handed-in decisions as the website runner, on the extension's synced snapshots.
+export { mergeDeepSync } from './canvasDeepSync';
+export { toAdopt, adoptedTask, adoptionIdFor, handedInToClose } from './canvasLifecycle';

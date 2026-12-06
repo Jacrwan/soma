@@ -23,6 +23,8 @@ var somaScheduler = (() => {
   __export(schedulerBundle_exports, {
     DEFAULT_SCHEDULE: () => DEFAULT_SCHEDULE,
     DEFAULT_STUDY_WINDOW: () => DEFAULT_STUDY_WINDOW,
+    adoptedTask: () => adoptedTask,
+    adoptionIdFor: () => adoptionIdFor,
     autoPriority: () => autoPriority,
     availabilityFrom: () => availabilityFrom,
     basisOfRows: () => basisOfRows,
@@ -33,10 +35,12 @@ var somaScheduler = (() => {
     finishByOf: () => finishByOf,
     firstOpenSlot: () => firstOpenSlot,
     guessRank: () => guessRank,
+    handedInToClose: () => handedInToClose,
     heldOn: () => heldOn,
     isManaged: () => isManaged,
     logIsFor: () => logIsFor,
     loggedFor: () => loggedFor,
+    mergeDeepSync: () => mergeDeepSync,
     normalizeSnapshot: () => normalizeSnapshot,
     pinKey: () => pinKey,
     plannedOn: () => plannedOn,
@@ -50,6 +54,7 @@ var somaScheduler = (() => {
     schedule: () => schedule,
     sittingIdFor: () => sittingIdFor,
     startDayOf: () => startDayOf,
+    toAdopt: () => toAdopt,
     unresolved: () => unresolved
   });
 
@@ -820,6 +825,13 @@ var somaScheduler = (() => {
       };
     }).sort((p, q) => p.start - q.start);
   }
+  var ADOPT_DAYS = 21;
+  function adoptable(a, autoImported, now) {
+    if (!autoImported || !a.dueAt || a.submitted || a.done || a.linked || !a.hasSubject) return null;
+    const due = Date.parse(a.dueAt);
+    if (!Number.isFinite(due) || due < now) return null;
+    return due > now + ADOPT_DAYS * 864e5 ? "later" : "now";
+  }
 
   // src/lib/pinKeys.ts
   var pinKey = (todoId, date, start) => `${todoId}@${date}T${start}`;
@@ -894,6 +906,49 @@ var somaScheduler = (() => {
     if (r.text === true) f.text = true;
     return f;
   }
+  var KNOWN_KINDS = ["exam", "quiz", "lab", "project", "discussion", "essay", "homework", "reading"];
+  var REVIEW = /\b(review|reviews|repaso|study guide|gu[ií]a de estudio|practice|pr[aá]ctica|prep|preparation|preparaci[oó]n|corrections?|correcciones|wrapper)\b|복습|대비|정리/iu;
+  var FINAL_NOT_EXAM = /\bfinal\s+(projects?|papers?|essays?|drafts?|presentations?|reports?|portfolios?|reflections?|videos?|labs?)\b/i;
+  var TITLE_RULES = [
+    ["project", /\b(projects?|proyectos?|projet|capstone|portfolio|portafolio|presentations?|presentaci[oó]n)\b|프로젝트|발표|\b(create|make|film|record|crear|hacer|grabar)\s+(an?\s+|un\s+|una\s+)?(v[ií]deo|podcast|poster|p[oó]ster)\b/iu],
+    ["exam", /\b(exams?|examen|ex[aá]menes|midterms?|finals?|tests?|parcial(es)?|pruebas? (final|parcial))\b|시험|중간고사|기말고사/iu],
+    ["quiz", /\b(quiz(zes)?|quizz|cuestionarios?|pruebas?|prueba corta)\b|퀴즈|쪽지시험/iu],
+    ["lab", /\b(labs?|laboratorios?|laboratory)\b|실험/iu],
+    ["discussion", /\b(discussions?|forums?|discusi[oó]n|foro|debate)\b|토론/iu],
+    ["essay", /\b(essays?|papers?|drafts?|reflections?|responses?|reports?|write-?ups?|ensayos?|composici[oó]n|redacci[oó]n|informes?|reflexi[oó]n|borrador)\b|에세이|보고서|감상문|작문|레포트|리포트/iu],
+    ["homework", /\b(homework|hw|problem sets?|psets?|worksheets?|tareas?|deberes|ejercicios|hojas? de trabajo|actividad(es)?|assignment sheet)\b|과제|숙제|연습문제|문제지/iu],
+    ["reading", /\b(reading|readings|chapters?|lectura|lecturas|leer|cap[ií]tulos?)\b|\bch\.\s*\d|읽기|독서|챕터/iu]
+  ];
+  function fromText(s) {
+    if (!s) return void 0;
+    for (const [kind, re] of TITLE_RULES) {
+      if (!re.test(s)) continue;
+      if (kind === "exam") {
+        if (REVIEW.test(s) || /쪽지시험/.test(s)) continue;
+        const onlyFinal = !/\b(exams?|examen|ex[aá]menes|midterms?|tests?|parcial(es)?|pruebas?)\b|시험|중간고사|기말고사/iu.test(s);
+        if (onlyFinal && (FINAL_NOT_EXAM.test(s) || TITLE_RULES.some(([k, r]) => k !== "exam" && r.test(s)))) continue;
+      }
+      if (kind === "quiz" && REVIEW.test(s) && !/\bquiz/i.test(s)) continue;
+      return kind;
+    }
+    return void 0;
+  }
+  function fromContent(submissionTypes, f) {
+    const types = submissionTypes ?? [];
+    if (types.includes("online_quiz")) return "quiz";
+    if (types.includes("discussion_topic")) return "discussion";
+    if (!f) return void 0;
+    const votes = /* @__PURE__ */ new Set();
+    if (f.words || f.pages) votes.add("essay");
+    if (f.problems) votes.add("homework");
+    if (f.readingPages && !f.words && !f.pages && !f.problems) votes.add("reading");
+    if (f.deliverables?.some((d) => d !== "presentation") && !f.problems) votes.add("project");
+    return votes.size === 1 ? [...votes][0] : void 0;
+  }
+  function classify(input) {
+    const user = input.userKind && KNOWN_KINDS.includes(input.userKind) ? input.userKind : void 0;
+    return user ?? fromText(input.title) ?? (input.group ? fromText(input.group) : void 0) ?? fromContent(input.submissionTypes, input.features);
+  }
 
   // src/lib/canvasDeepSync.ts
   var SNAPSHOT_VERSION = 1;
@@ -904,6 +959,7 @@ var somaScheduler = (() => {
     return !!o && o === connectedOwner;
   }
   var MAX = { courses: 30, groups: 300, assignments: 3e3, announcements: 60, description: 2e3, message: 1500, name: 300 };
+  var LOCAL_KEY = "soma_canvas_deep_sync";
   var num = (v) => typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" && /^\d+$/.test(v) ? Number(v) : null;
   var str = (v, max) => typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "";
   var iso2 = (v) => typeof v === "string" && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : null;
@@ -1057,6 +1113,221 @@ var somaScheduler = (() => {
       }];
     });
     return { kind: "webassign", v: SNAPSHOT_VERSION, host, syncedAt, courses, assignments, changes: normalizeChanges(r.changes, host, "webassign") };
+  }
+  function getLocalSnapshots() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(LOCAL_KEY) ?? "{}");
+      return Object.fromEntries(Object.values(raw).map(normalizeSnapshot).filter((s) => !!s).map((s) => [s.host, s]));
+    } catch {
+      return {};
+    }
+  }
+  var canvasSnapshots = (all = getLocalSnapshots()) => Object.values(all).filter((s) => s.kind === "canvas");
+  var isTurnedIn = (a) => a.excused || !!a.submittedAt || a.workflowState === "submitted" || a.workflowState === "graded" || a.workflowState === "pending_review";
+  function enrich(base, a, s) {
+    const course = s.courses.find((c) => c.id === a.courseId);
+    const group = s.groups.find((g) => g.id === a.groupId);
+    return {
+      id: a.id,
+      host: s.host.toLowerCase(),
+      name: base?.name ?? a.name,
+      courseId: a.courseId,
+      // The feed's course name is the one Subjects were made from; keep it.
+      courseName: base?.courseName || course?.name || "",
+      dueAt: a.dueAt ?? base?.dueAt ?? "",
+      htmlUrl: a.htmlUrl || base?.htmlUrl || "",
+      status: isTurnedIn(a) ? "done" : base?.status ?? "not_started",
+      description: a.description || base?.description,
+      submittedAt: a.submittedAt,
+      score: a.score,
+      pointsPossible: a.pointsPossible,
+      ...group ? { groupName: group.name, ...course?.weighted ? { groupWeight: group.weight } : {} } : {},
+      missing: a.missing,
+      late: a.late,
+      deepSynced: true
+    };
+  }
+  function mergeDeepSync(feed, snapshots = getLocalSnapshots(), now = /* @__PURE__ */ new Date()) {
+    const all = Object.values(snapshots);
+    if (!all.length) return feed;
+    const deep = /* @__PURE__ */ new Map();
+    const byId = /* @__PURE__ */ new Map();
+    for (const s of canvasSnapshots(snapshots)) for (const a of s.assignments) {
+      const key = `${s.host.toLowerCase()}|${a.id}`;
+      if (!deep.has(key)) byId.set(a.id, [...byId.get(a.id) ?? [], key]);
+      deep.set(key, { a, s });
+    }
+    const used = /* @__PURE__ */ new Set();
+    const merged = feed.flatMap((f) => {
+      const keys = byId.get(f.id) ?? [];
+      if (!keys.length) return [f];
+      if (keys.length > 1) return [];
+      used.add(keys[0]);
+      const d = deep.get(keys[0]);
+      return [enrich(f, d.a, d.s)];
+    });
+    const since = now.getTime() - 14 * 864e5;
+    for (const [key, { a, s }] of deep) {
+      if (used.has(key) || !a.dueAt || Date.parse(a.dueAt) < since) continue;
+      merged.push(enrich(void 0, a, s));
+    }
+    const courses = canvasCoursesIn(merged, canvasSnapshots(snapshots));
+    for (const g of all) if (g.kind === "gradescope") mergeGradescope(merged, g, since, courses);
+    for (const w of all) if (w.kind === "webassign") mergeWebassign(merged, w, courses);
+    return merged;
+  }
+  var NOT_DEPT = /* @__PURE__ */ new Set(["fall", "spring", "summer", "winter", "fa", "sp", "su", "wi", "term", "semester", "quarter", "section", "sec", "lec", "lecture", "lab", "dis", "disc", "discussion", "sem", "seminar", "group", "week", "unit", "chapter", "part"]);
+  var DEPT_ALIASES = { compsci: "cs", computerscience: "cs", comsci: "cs", phys: "physics", mathematics: "math", eleng: "ee", chem: "chemistry" };
+  function courseParts(name) {
+    const out = [];
+    for (const m of name.toLowerCase().replace(/[^a-z0-9]+/g, " ").matchAll(/(?:([a-z]+)\s+)?([a-z]+)\s*(\d+[a-z]*)\b/g)) {
+      if (NOT_DEPT.has(m[2]) || /^(19|20)\d\d$/.test(m[3])) continue;
+      for (const raw of [m[2], m[1] && !NOT_DEPT.has(m[1]) ? m[1] + m[2] : ""]) {
+        if (raw) out.push({ dept: DEPT_ALIASES[raw] ?? raw, num: m[3] });
+      }
+    }
+    return out;
+  }
+  function sameCourse(a, b) {
+    const ys = courseParts(b);
+    return courseParts(a).some((x) => ys.some((y) => {
+      if (x.num !== y.num) return false;
+      const [short, long] = x.dept.length <= y.dept.length ? [x.dept, y.dept] : [y.dept, x.dept];
+      return short === long || short.length >= 2 && long.startsWith(short);
+    }));
+  }
+  function subjectForCourse(subjects, courseId, courseName) {
+    const linked = courseId ? subjects.find((s) => s.canvasCourseId === courseId) : void 0;
+    if (linked) return linked;
+    const name = courseName.trim().toLowerCase();
+    if (!name) return void 0;
+    return subjects.find((s) => s.name.trim().toLowerCase() === name) ?? subjects.find((s) => !s.archived && (!courseId || !s.canvasCourseId) && sameCourse(s.name, courseName));
+  }
+  var workName = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  var sameWork = (a, b) => {
+    const x = workName(a), y = workName(b);
+    if (!x || !y) return false;
+    if (x === y) return true;
+    const [short, long] = x.length <= y.length ? [x, y] : [y, x];
+    return short.length >= 5 && (long.startsWith(`${short} `) || long.endsWith(` ${short}`));
+  };
+  function mergeGradescope(merged, g, since, canvasCourses) {
+    for (const a of g.assignments) {
+      if (!a.dueAt) continue;
+      const handedIn = a.status !== "not_submitted";
+      const due = Date.parse(a.lateDueAt ?? a.dueAt);
+      if (Date.parse(a.dueAt) < since && (handedIn || due < since)) continue;
+      const course = g.courses.find((c) => c.id === a.courseId);
+      const home = course && canvasCourses.find((c) => sameCourse(c.name, course.shortName) || sameCourse(c.name, course.name));
+      const twin = home && merged.find((m) => m.courseId === home.id && !m.platform && sameWork(m.name, a.name));
+      if (twin) {
+        twin.platform = "gradescope";
+        twin.htmlUrl = a.htmlUrl || twin.htmlUrl;
+        twin.lateDueAt = a.lateDueAt ?? void 0;
+        if (handedIn) twin.status = "done";
+        continue;
+      }
+      merged.push({
+        // Negative, so it can never collide with a Canvas assignment id.
+        id: -a.id,
+        name: a.name,
+        courseId: home?.id ?? 0,
+        courseName: home?.name ?? course?.shortName ?? "Gradescope",
+        dueAt: a.dueAt,
+        htmlUrl: a.htmlUrl,
+        status: handedIn ? "done" : "not_started",
+        pointsPossible: a.maxScore,
+        score: a.score,
+        platform: "gradescope",
+        ...a.lateDueAt ? { lateDueAt: a.lateDueAt } : {},
+        deepSynced: true
+      });
+    }
+  }
+  function canvasCoursesIn(merged, canvas = []) {
+    const work = /* @__PURE__ */ new Map();
+    for (const a of merged) if (!a.platform) work.set(a.courseId, (work.get(a.courseId) ?? 0) + 1);
+    for (const s of canvas) for (const a of s.assignments) work.set(a.courseId, (work.get(a.courseId) ?? 0) + 1);
+    const byId = /* @__PURE__ */ new Map();
+    for (const a of merged) if (a.courseName && !a.platform && !byId.has(a.courseId)) byId.set(a.courseId, { id: a.courseId, name: a.courseName });
+    for (const s of canvas) for (const c of s.courses) if (!byId.has(c.id)) byId.set(c.id, { id: c.id, name: c.name });
+    return [...byId.values()].sort((a, b) => (work.get(b.id) ?? 0) - (work.get(a.id) ?? 0));
+  }
+  function mergeWebassign(merged, w, canvasCourses) {
+    for (const a of w.assignments) {
+      if (!a.dueAt) continue;
+      const course = w.courses.find((c) => c.id === a.courseId);
+      const home = course && canvasCourses.find((c) => sameCourse(c.name, course.name));
+      const status = a.status === "complete" ? "done" : a.status === "in_progress" ? "in_progress" : "not_started";
+      const progress = a.parts ? `${a.answered} of ${a.parts} parts answered` : void 0;
+      const twin = home && merged.find((m) => m.courseId === home.id && !m.platform && sameWork(m.name, a.name));
+      if (twin) {
+        twin.platform = "webassign";
+        twin.htmlUrl = a.htmlUrl || twin.htmlUrl;
+        if (status !== "not_started") twin.status = status;
+        if (progress) twin.progress = progress;
+        continue;
+      }
+      merged.push({
+        id: -a.id,
+        name: a.name,
+        courseId: home?.id ?? 0,
+        courseName: home?.name ?? course?.name ?? "WebAssign",
+        dueAt: a.dueAt,
+        htmlUrl: a.htmlUrl,
+        status,
+        pointsPossible: a.maxScore,
+        score: a.score,
+        platform: "webassign",
+        ...progress ? { progress } : {},
+        deepSynced: true
+      });
+    }
+  }
+
+  // src/types/index.ts
+  var TODO_KINDS = ["homework", "lab", "project", "exam", "quiz", "reading", "discussion", "other"];
+  var asTodoKind = (value) => typeof value === "string" && TODO_KINDS.includes(value) ? value : void 0;
+
+  // src/lib/assignmentIdentity.ts
+  var lower = (h) => typeof h === "string" && h ? h.toLowerCase() : null;
+  function linksTo(t, a) {
+    if (t.assignmentId == null || t.assignmentId !== a.id) return false;
+    const th = lower(t.canvasHost), ah = lower(a.host);
+    return !th || !ah || th === ah;
+  }
+
+  // src/lib/estimator.ts
+  var kindOf = (title) => classify({ title });
+
+  // src/lib/canvasLifecycle.ts
+  async function adoptionIdFor(userId, a) {
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${userId}|canvas-task|${(a.host ?? "").toLowerCase()}|${a.id}`)));
+    const hex = Array.from(digest.slice(0, 16), (b) => b.toString(16).padStart(2, "0")).join("");
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+  }
+  function toAdopt(assignments, todos, subjects, autoImported, now, marked = {}) {
+    const out = [];
+    const taken = [...todos];
+    for (const a of assignments) {
+      const subject = subjectForCourse(subjects, a.courseId, a.courseName);
+      const linked = taken.some((t) => linksTo(t, a));
+      const done = (marked[a.id] ?? a.status) === "done";
+      if (adoptable({ dueAt: a.dueAt, submitted: !!a.submittedAt, done, linked, hasSubject: !!subject && !subject.archived }, autoImported, now) !== "now" || !subject) continue;
+      out.push({ a, subject });
+      taken.push({ assignmentId: a.id, canvasHost: a.host, status: "nothing" });
+    }
+    return out;
+  }
+  function adoptedTask(a, subjectId, id, today) {
+    return { id, text: a.name, status: "nothing", subjectId, assignmentId: a.id, dueDate: a.dueAt, kind: asTodoKind(kindOf(a.name)) ?? "homework", date: today, ...a.host ? { canvasHost: a.host, canvasCourseId: a.courseId } : {} };
+  }
+  function handedInToClose(todos, assignments) {
+    return todos.filter((t) => {
+      if (t.status === "done" || t.assignmentId == null || t.dismissedAt) return false;
+      const hits = assignments.filter((a) => linksTo(t, a));
+      return hits.length > 0 && hits.every((a) => !!a.submittedAt);
+    });
   }
   return __toCommonJS(schedulerBundle_exports);
 })();
