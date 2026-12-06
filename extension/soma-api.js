@@ -648,10 +648,11 @@
       // As TimerContext's finishSession: hold the row paused, save the sitting, then clear the row.
       // Changed elsewhere since it was read (stopped, or another session): leave it, show it.
       if (!(await swapTimer(row, { ...row, accumulated_seconds: seconds, is_paused: true, start_time: now.toISOString() }))) return timerView(await timerRow());
+      let link = {};
       if (seconds > 0) {
         const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${row.subject_id}:${start.toISOString()}`)));
         const hex = Array.from(digest.slice(0, 16), b => b.toString(16).padStart(2, '0')).join('');
-        const link = linkColumns ? await sessionLink(id, row) : {};
+        link = linkColumns ? await sessionLink(id, row) : {};
         await write('timer_sessions?on_conflict=id', {
           method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal',
           body: {
@@ -665,6 +666,13 @@
       }
       await rest(`active_timer?user_id=eq.${id}`, { method: 'DELETE', prefer: 'return=minimal' });
       dropHistory();
+      // Pro (continuousReplanning), as the app's Focus end (replanNow): the task's plan is brought up to date now,
+      // by the single-task planner. Free keeps its existing triggers (the card, Add, the app).
+      const todoId = row.todo_id || link.todo_id || null;
+      if (todoId && self.somaPlanner && self.somaEntitlements) {
+        const status = await planStatus(id).catch(() => null);
+        if (self.somaEntitlements.decide('continuousReplanning', { signedIn: true, status: status || undefined }) === 'ok') await self.somaPlanner.refresh(todoId, null, { force: true }).catch(() => null);
+      }
       return null;
     }
     return timerView(row);

@@ -60,17 +60,20 @@
     const days = Math.min(MAX_DAYS, Math.max(7, Math.ceil((+due - +origin) / DAY) + 1));
     const end = new Date(+origin + days * DAY);
     const from = new Date(+origin - 14 * DAY);
-    const [settings, sessions, history, events, holds] = await Promise.all([
+    const [settings, sessions, history, events, holds, timers] = await Promise.all([
       settingsOf(id),
       rest(`todo_sessions?select=id,todo_id,date,start_time,end_time,done_at,pinned,step_id&user_id=eq.${id}&end_time=gt.${enc(from.toISOString())}&start_time=lt.${enc(end.toISOString())}`),
       logsOf(id, todo),
       calendar(origin.toISOString(), end.toISOString()),
       holdsOf(id),
+      // The Focus session running now (the shared active_timer row; the app reads its local mirror of it).
+      rest(`active_timer?select=*&user_id=eq.${id}&limit=1`).catch(() => []),
     ]);
+    const live = liveOf(timers && timers[0]);
     // The other blocks' names, for the calendar in Pick a time.
     const others = [...new Set(sessions.filter(s => !todo || s.todo_id !== todo.id).map(s => s.todo_id))].slice(0, 150);
     const names = others.length ? await rest(`todos?select=id,text&user_id=eq.${id}&id=in.(${others.map(enc).join(',')})`).catch(() => []) : [];
-    return { id, origin, days, settings, sessions, history, events, holds, names: new Map(names.map(n => [n.id, n.text])) };
+    return { id, origin, days, settings, sessions, history, events, holds, live, names: new Map(names.map(n => [n.id, n.text])) };
   }
 
   /**
@@ -134,11 +137,22 @@
    * done, pinned on the row or held by the account's pins and day holds, Focus ran.
    * The row as read is kept (`row`): writes are conditional on it (Stage 4E D1).
    */
+  /**
+   * A running Focus session as the app's liveFocus gives it (Stage 4E): the
+   * sitting being focused on past its end isn't read as missed and moved away.
+   * Saved only when it stops, so until then history doesn't have it.
+   */
+  function liveOf(row) {
+    if (!row || !row.session_start_time) return null;
+    const start = Date.parse(row.session_start_time);
+    return Number.isFinite(start) ? { todoId: row.todo_id || null, subjectId: row.subject_id || null, task: row.task_text || '', start } : null;
+  }
+
   function sittingsOf(ctx, todo) {
     const t = { id: todo.id, text: todo.text, status: todo.status, subjectId: todo.subject_id || null };
     const holds = ctx.holds || new Set();
     const raw = new Map(ctx.sessions.map(s => [s.id, s]));
-    return S.prepSittings(t, rowsOf(ctx.sessions), ctx.history, { at: ms => ms, now: Date.now(), held: s => S.heldOn(holds, todo.id, s.date, hm(new Date(utc(s.startTime)))) })
+    return S.prepSittings(t, rowsOf(ctx.sessions), ctx.history, { at: ms => ms, now: Date.now(), live: ctx.live || null, held: s => S.heldOn(holds, todo.id, s.date, hm(new Date(utc(s.startTime)))) })
       .map(s => ({ id: s.id, start: new Date(s.startMs), end: new Date(s.endMs), done: s.done, pinned: s.pinned, started: s.started, ...(s.stepId ? { stepId: s.stepId } : {}), row: raw.get(s.id) }));
   }
 

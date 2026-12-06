@@ -9,6 +9,15 @@ still needed.
 
 ---
 
+## 2026-12-06 — Stage 4E: single-task planner reads the running Focus session; Pro Focus end replans in the extension (branch claude/project-thread-9djtfl)
+
+- Asked (Juwan, after Phase B): low-risk improvements that reuse existing functionality; no runner extraction, no new schema.
+- `extension/schedule.js read()`: reads the account's `active_timer` row and passes it to `prepSittings` as `live` (the app passes its local mirror of the same row). A sitting being focused on past its end is no longer read as missed and moved away by the extension.
+- `extension/soma-api.js` timer stop: on Pro (`continuousReplanning`, as the app's replanNow), the stopped task is refreshed by the existing single-task planner. Free: unchanged.
+- Guard: tests/extension-soma.spec.ts "4E live Focus", "4E Focus end" (both fail without the change).
+
+---
+
 ## 2026-12-06 — Stage 4E Phase B: deleted Canvas work stays deleted; the extension saves synced Canvas data itself (branch claude/project-thread-9djtfl)
 
 - Asked (Stage 4E brief, Phase B): D4 `dismissed_at`; direct snapshot upload from the extension, connected sources only, fail closed.

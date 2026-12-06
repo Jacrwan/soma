@@ -1735,3 +1735,44 @@ test.describe('4E Phase B', () => {
     expect(db.calls.filter(c => c.startsWith('POST /rest/v1/todos'))).toEqual([]);
   });
 });
+
+// ── Stage 4E: smaller-approach improvements to the single-task planner ───────
+test('4E live Focus: a sitting being focused on past its end is not read as missed and moved (the account’s active_timer, as the app’s mirror)', async ({ page }) => {
+  const db = emptyDb();
+  await plannerWorld(page, db);
+  const a = new Date(Date.now() - 90 * 60_000), z = new Date(Date.now() - 30 * 60_000);
+  const was = { start_time: a.toISOString(), end_time: z.toISOString() };
+  db.todos = [hw3()];
+  db.todo_sessions = [{ id: 's1', user_id: 'u1', todo_id: 't1', date: ymd(a), ...was, done_at: null, pinned: false }];
+  const begun = new Date(+a + 5 * 60_000).toISOString();
+  db.active_timer = [{ user_id: 'u1', subject_id: 'cs', subject_name: 'CS 61A', task_text: 'Homework 3', todo_id: 't1', session_start_time: begun, start_time: begun, accumulated_seconds: 0, is_paused: false }];
+  await plan3(page);
+  expect(db.todo_sessions.find(x => x.id === 's1')).toMatchObject(was);
+  // Control: with no Focus running, the same sitting is missed and doesn't stay where it was.
+  const db2 = emptyDb();
+  const page2 = await page.context().newPage();
+  await plannerWorld(page2, db2);
+  db2.todos = [hw3()];
+  db2.todo_sessions = [{ id: 's1', user_id: 'u1', todo_id: 't1', date: ymd(a), ...was, done_at: null, pinned: false }];
+  await plan3(page2);
+  const s1 = db2.todo_sessions.find(x => x.id === 's1');
+  expect(s1 && s1.start_time === was.start_time && s1.end_time === was.end_time).toBe(false);
+});
+
+test('4E Focus end: on Pro the task is replanned right away by the single-task planner; on Free nothing new is written', async ({ browser }) => {
+  for (const plan of ['active', 'free'] as const) {
+    const page = await (await browser.newContext()).newPage();
+    const db = emptyDb();
+    db.subjects = [{ id: 'cs', user_id: 'u1', name: 'CS 61A', color: '#000', canvas_course_id: 61, archived: false }];
+    db.settings = [{ user_id: 'u1', data: { studyWindow: { start: '00:00', end: '23:59' }, schedule: { finishEarly: 0 } } }];
+    await worker(page, db, { planner: true, plan });
+    await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
+    db.todos = [hw3({ estimated_minutes: 120 })];
+    const start = new Date(Date.now() - 20 * 60_000).toISOString();
+    db.active_timer = [{ user_id: 'u1', subject_id: 'cs', subject_name: 'CS 61A', task_text: 'Homework 3', todo_id: 't1', session_start_time: start, start_time: start, accumulated_seconds: 0, is_paused: false }];
+    expect(await api(page, { type: 'soma_timer', action: 'stop' })).toEqual({ ok: true, timer: null });
+    expect(db.timer_sessions).toHaveLength(1);
+    if (plan === 'active') expect(db.todo_sessions.filter(s => s.todo_id === 't1').length).toBeGreaterThan(0);
+    else expect(db.todo_sessions).toEqual([]);
+  }
+});
