@@ -161,7 +161,7 @@
     for (const h of placed.values()) h.remove();
     for (const h of totals.values()) h.remove();
     placed.clear(); totals.clear();
-    for (const h of document.querySelectorAll(`[${ATTR}]`)) h.remove();
+    for (const h of document.querySelectorAll(`[${ATTR}]:not([data-soma-forecast])`)) h.remove();
   }
 
   const hours = (lo, hi) => E.formatRange({ lowerMinutes: lo, upperMinutes: hi });
@@ -227,6 +227,12 @@
     const mine = ++gen;
     try {
       const { somaSignedIn, settings = {} } = await chrome.storage.local.get(['somaSignedIn', 'settings']);
+      // The Dashboard's workload card (forecast-card.js): its own switch, same lifecycle.
+      const FC = self.somaForecastCard;
+      if (FC) {
+        if (!somaSignedIn || settings.forecast === false) FC.clear();
+        else FC.update(send, () => mine === gen).catch(() => { /* Canvas stays as it was */ });
+      }
       // Signed out or turned off: nothing read, nothing shown.
       if (!somaSignedIn || settings.chips === false) { clearAll(); return; }
       const rows = collect();
@@ -271,8 +277,10 @@
 
   chrome.storage.onChanged.addListener((c, area) => {
     if (area !== 'local') return;
-    if (c.somaSignedIn) { invalidate(); M.forget(); clearAll(); schedule(0); }
+    if (c.somaSignedIn) { invalidate(); M.forget(); clearAll(); if (self.somaForecastCard) self.somaForecastCard.clear(); schedule(0); }
     else if (c.settings || c.somaEstimatesRev) { invalidate(); schedule(0); }
+    // Canvas synced: the workload card asks again (the background dropped its forecast); chips keep theirs.
+    else if (c.snapshots) schedule(0);
   });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) schedule(); });
   window.addEventListener('popstate', () => schedule());

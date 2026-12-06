@@ -1,4 +1,4 @@
-importScripts('common.js', 'due.js', 'estimate.js', 'estimator.js', 'entitlements.js', 'soma-api.js', 'scheduler.js', 'schedule.js');
+importScripts('common.js', 'due.js', 'estimate.js', 'estimator.js', 'entitlements.js', 'soma-api.js', 'scheduler.js', 'schedule.js', 'forecast.js', 'forecast-service.js');
 
 // The extension's background worker. Two jobs:
 //
@@ -26,7 +26,7 @@ importScripts('common.js', 'due.js', 'estimate.js', 'estimator.js', 'entitlement
 // to a site is granted, and again on every start so a grant that was never
 // followed through (or an extension reload) still ends up running there.
 
-const FILES = ['common.js', 'canvas.js', 'estimate.js', 'estimator.js', 'canvas-meta.js', 'facts.js', 'session-picker.js', 'panel.js', 'chips.js'];
+const FILES = ['common.js', 'canvas.js', 'estimate.js', 'estimator.js', 'canvas-meta.js', 'facts.js', 'session-picker.js', 'panel.js', 'forecast-card.js', 'chips.js'];
 const idFor = origin => `canvas-${new URL(origin.replace('/*', '/')).host}`;
 
 async function enable(origins) {
@@ -230,7 +230,12 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (changes.snapshots) void announceChanges();
 });
 
-chrome.alarms.onAlarm.addListener(alarm => { if (alarm.name === REMIND) void remind(); });
+chrome.alarms.onAlarm.addListener(alarm => {
+  if (alarm.name !== REMIND) return;
+  void remind();
+  // Sunday evening: the coming week's workload, once (forecast-service.js).
+  if (self.somaForecastService) self.somaForecastService.weekly().catch(() => {});
+});
 
 function schedule() {
   chrome.alarms.create(ALARM, { periodInMinutes: EVERY_MINUTES, delayInMinutes: 1 });

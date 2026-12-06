@@ -91,6 +91,25 @@ Canvas tab ── canvas.js ──▶ chrome.storage.local ──▶ bridge.js �
   token. A chip opens its explanation by click, Enter or Space. Totals count
   each assignment once and only unfinished, dated work
   (`workloadTotal` / `isOutstanding` in `src/lib/estimator.ts`).
+- **This week's workload** (Stage 3, 2026-12-06), `forecast-card.js` +
+  `forecast-service.js`: one card above the Dashboard's course cards (or the
+  List View): the next 7 days' work as a range, open study time, what can't be
+  planned before it's due, and behind **Details** the assignments that may
+  not fit, by course, and changes that could help (made in Soma, at
+  `somastudy.app/insights#workload`). The forecast is the app's
+  (`src/lib/forecast.ts`, bundled into `forecast.js` by
+  `npm run build:extension-forecast`, run with the shared estimator and
+  scheduler). The background reads the account's tasks, sittings, history,
+  settings row and calendar (every page; a read past 20,000 rows is marked
+  partial) plus the synced Canvas snapshots, keeps one answer per account
+  for 2 minutes and drops it on Focus stop, Add, Canvas sync, settings change
+  or sign-in/out; the card gets a small view (`soma_forecast`, Canvas tabs
+  only, nothing in the message used). Viewing writes nothing. Popup switches
+  "This week's workload on the Dashboard" and "Sunday workload heads-up": a
+  Sunday-evening (from 6 PM local) notification about the coming Monday to
+  Sunday, sent once per week and sign-in, only when that week is over
+  capacity or has deadline risk and every source read in full; generic text,
+  opens Insights. Only while Chrome is running.
 - **Its own Soma sign-in** (`soma-api.js`, background only): Connect in
   Soma's Settings (or arriving with `?extension=connect`) asks
   `/api/extension-session` for a one-time magic-link code for the signed-in
@@ -133,13 +152,17 @@ reviewer and a checklist; screenshots are in `store/`.
   saved page (with names and ids replaced) and the reader together.
 - If two Soma accounts are used in one browser, the snapshot goes to whichever
   is signed in on the open Soma tab.
-- Very large courses are capped at 1,000 assignments per course (10 pages).
+- Very large courses are capped at 1,000 assignments per course (10 pages); a capped or refused course is marked in the snapshot (`incomplete`), and the workload forecast says its data is partial.
 - Turning grades off applies from the next sync.
 - The estimate chips' places on the page (`SURFACES` in `chips.js`) are
   written against Canvas's markup as documented and tested on synthetic pages
   in `tests/fixtures/canvas/`; not yet checked on a live Canvas. If a surface
   shows no chips, save that page (names and ids replaced) as a fixture and
   update the selector with it.
+- The workload card's place (`anchor()` in `forecast-card.js`) is tested on
+  the synthetic `tests/fixtures/canvas/dashboard.html`, not a live Canvas.
+- The weekly heads-up rides the 15-minute reminder alarm, so it needs Chrome
+  open on Sunday evening; signing in again resets its once-a-week record.
 
 ## Store build
 

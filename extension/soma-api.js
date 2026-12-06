@@ -538,6 +538,13 @@
         if (!Array.isArray(msg.items)) return { ok: false, error: 'bad request' };
         return { ok: true, ...(await estimateBatch(msg.items, site)) };
       }
+      if (msg.type === 'soma_forecast') {
+        // The Canvas dashboard's workload card: only from a Canvas tab; nothing in the message is used.
+        const site = await canvasSite(sender);
+        if (!site || !self.somaForecastService) return { ok: false, error: 'not from Canvas' };
+        if (Object.keys(msg).some(k => k !== 'type')) return { ok: false, error: 'bad request' };
+        return { ok: true, forecast: await self.somaForecastService.view(site) };
+      }
       if (msg.type === 'soma_add') return { ok: true, ...(await addTask(msg, siteOf(sender))) };
       if (msg.type === 'soma_timer') return { ok: true, timer: await timer(msg.action, msg) };
       if (msg.type === 'soma_sessions' && self.somaPlanner) {

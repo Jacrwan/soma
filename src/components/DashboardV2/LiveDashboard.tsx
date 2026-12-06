@@ -4,6 +4,7 @@ import CatchUp from './CatchUp';
 import BrainDump, { type DumpPlanner } from './BrainDump';
 import TaskDetail, { type TaskDetailTarget } from '../Tasks/TaskDetail';
 import Habits from './Habits';
+import WorkloadForecast from '../Forecast/WorkloadForecast';
 import { readLayout, withBrief, type DashboardLayout } from '../../lib/dashboardLayout';
 import { CANVAS_CHANGED } from '../../lib/canvasExtension';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -778,7 +779,7 @@ export default function LiveDashboard({userId}:{userId:string}) {
   const getAhead:LooseEnd[]=offer ? [{key:'ahead',rank:Infinity,text:<>{span} opened up today. {offer.from ? <>Get ahead on <strong>{offer.title}</strong>? Its {offer.from.toLocaleDateString(undefined,{weekday:'short'})} {clock(offer.from)} sitting would move to {clock(offer.start)} today.</> : <><strong>{offer.title}</strong> doesn’t fit before it’s due. Put {Math.round((+offer.end-+offer.start)/60000)} min on it at {clock(offer.start)} today?</>}</>,suggest:{words:offer.from ? 'Move it to today' : 'Add it today',disabled:busy,onClick:()=>{setAhead(null);void (async()=>{try{await acceptAhead(userId,offer);await reload();runSchedule(300);}catch(e){setError(e instanceof Error ? e.message : 'Could not move it.');}})();}},onLeave:()=>{declineAhead(userId);setAhead(null);}}] : [];
   return [...stuck,...slots.ends,...getAhead];
  },
- rangeStart,initialDay:picked?.day,onRange:setRangeStart,onPropose:propose,dump:<BrainDump userId={userId} onPlan={planDump} onMakeTask={(text,courseId)=>new Promise<boolean>(resolve=>{detailDone.current=resolve;setDetail({seed:{title:text,...(courseId ? {subjectId:courseId} : {})}});})}/>,habits:<Habits/>,layout,onLayout:saveLayout,due:dueCards,dueFor,initialPlan:planFromDeadlines ?? undefined,planIt:{
+ rangeStart,initialDay:picked?.day,onRange:setRangeStart,onPropose:propose,dump:<BrainDump userId={userId} onPlan={planDump} onMakeTask={(text,courseId)=>new Promise<boolean>(resolve=>{detailDone.current=resolve;setDetail({seed:{title:text,...(courseId ? {subjectId:courseId} : {})}});})}/>,habits:<Habits/>,forecast:<WorkloadForecast userId={userId} variant="widget"/>,layout,onLayout:saveLayout,due:dueCards,dueFor,initialPlan:planFromDeadlines ?? undefined,planIt:{
   estimate:(target)=>{const e=planItEstimate(target);return {minutes:e.planningMinutes,range:formatRange(e),explanation:e.explanation};},
   place:async(target,choice)=>{
    const subject=snapshot.subjects.find(s=>s.id===target.subjectId);

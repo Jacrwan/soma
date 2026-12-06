@@ -81,6 +81,8 @@ export interface CanvasSnapshot {
   groups: DeepGroup[];
   assignments: DeepAssignment[];
   announcements: DeepAnnouncement[];
+  /** Courses whose assignments weren't all read (refused, or more than the extension reads); the forecast shows it as partial. */
+  incomplete?: { courseId: number; reason: string }[];
 }
 
 // Caps: a snapshot is stored as one row and read into every AI prompt.
@@ -211,7 +213,13 @@ export function normalizeSnapshot(raw: unknown): SourceSnapshot | null {
     if (id === null || courseId === null || !courseIds.has(courseId) || !postedAt) return [];
     return [{ id, courseId, title: str(n.title, MAX.name), message: str(n.message, MAX.message), postedAt, htmlUrl: link(n.htmlUrl, host) }];
   });
-  return { kind: 'canvas', v: SNAPSHOT_VERSION, host, syncedAt, courses, groups, assignments, announcements, changes: normalizeChanges(r.changes, host, 'canvas') };
+  const incomplete = list(r.incomplete, MAX.courses).flatMap(x => {
+    const courseId = num(x.courseId);
+    return courseId !== null && courseIds.has(courseId) ? [{ courseId, reason: str(x.reason, 20) || 'partial' }] : [];
+  });
+  // Cut here too: more assignments than Soma keeps is a partial list, said so.
+  if (list(r.assignments, Infinity).length > MAX.assignments) for (const c of courses) if (!incomplete.some(x => x.courseId === c.id)) incomplete.push({ courseId: c.id, reason: 'too-many' });
+  return { kind: 'canvas', v: SNAPSHOT_VERSION, host, syncedAt, courses, groups, assignments, announcements, changes: normalizeChanges(r.changes, host, 'canvas'), ...(incomplete.length ? { incomplete } : {}) };
 }
 
 const CHANGE_TYPES = ['new', 'due_moved', 'graded', 'announcement'];

@@ -48,6 +48,8 @@
         if (Array.isArray(body)) out.push(...body);
         url = next;
       }
+      // More pages than the limit: the list is cut off (the forecast says so instead of counting it as all).
+      if (url) out.truncated = true;
       return out;
     }
 
@@ -56,7 +58,8 @@
         .filter(c => c && c.id && c.name && !c.access_restricted_by_date);
 
       const recent = Date.now() - 14 * 86400000;
-      const snapshot = { kind: 'canvas', v: VERSION, host, syncedAt: '', courses: [], groups: [], assignments: [], announcements: [] };
+      // `incomplete`: courses whose assignments couldn't all be read (refused, or past the page limit).
+      const snapshot = { kind: 'canvas', v: VERSION, host, syncedAt: '', courses: [], groups: [], assignments: [], announcements: [], incomplete: [] };
       for (const c of courses) {
         const enrollment = (c.enrollments || []).find(e => e.type === 'student' || e.type === 'StudentEnrollment') || (c.enrollments || [])[0] || {};
         snapshot.courses.push({
@@ -76,7 +79,9 @@
           for (const g of await getAll(`/api/v1/courses/${c.id}/assignment_groups?per_page=50`, 3)) {
             snapshot.groups.push({ id: g.id, courseId: c.id, name: g.name || '', weight: typeof g.group_weight === 'number' ? g.group_weight : 0 });
           }
-          for (const a of await getAll(`/api/v1/courses/${c.id}/assignments?include[]=submission&order_by=due_at&per_page=100`)) {
+          const list = await getAll(`/api/v1/courses/${c.id}/assignments?include[]=submission&order_by=due_at&per_page=100`);
+          if (list.truncated) snapshot.incomplete.push({ courseId: c.id, reason: 'too-many' });
+          for (const a of list) {
             const s = a.submission || {};
             snapshot.assignments.push({
               id: a.id,
@@ -101,6 +106,7 @@
           }
         } catch (err) {
           if (err.status !== 401 && err.status !== 403 && err.status !== 404) throw err;
+          snapshot.incomplete.push({ courseId: c.id, reason: 'refused' });
         }
         await pause(150);
       }

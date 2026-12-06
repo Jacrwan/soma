@@ -493,6 +493,7 @@ export default function DashboardV2({runtime}:{runtime?:DashboardRuntime}) {
       case 'due': return <DueSoon items={dueItems} origin={origin} timeFormat={timeFormat} onPlan={runtime?.planIt ? x=>planDue({...x,subjectId:dueItems.find(d=>d.id===x.id)?.subjectId}) : undefined}/>;
       case 'stats': return <StudyWeek days={runtime?.pulseDays ?? []} origin={origin}/>;
       case 'habits': return runtime?.habits ?? null;
+      case 'forecast': return runtime?.forecast ?? null;
     }
   }
   const savedLayout = runtime?.layout ?? DEFAULT_LAYOUT;

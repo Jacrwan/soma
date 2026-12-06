@@ -13,7 +13,8 @@
     "test": "playwright test",
     "build:extension": "node extension/build-release.mjs",
     "build:extension-scheduler": "node extension/build-scheduler.mjs",
-    "build:extension-estimator": "node extension/build-estimator.mjs"
+    "build:extension-estimator": "node extension/build-estimator.mjs",
+    "build:extension-forecast": "node extension/build-forecast.mjs"
   },
   "dependencies": {
     "@stripe/react-stripe-js": "^6.6.0",

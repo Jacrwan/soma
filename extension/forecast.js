@@ -1,0 +1,1587 @@
+// GENERATED from src/lib/forecast.ts by extension/build-forecast.mjs. Do not edit by hand.
+var somaForecast = (() => {
+  var __defProp = Object.defineProperty;
+  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+  var __getOwnPropNames = Object.getOwnPropertyNames;
+  var __hasOwnProp = Object.prototype.hasOwnProperty;
+  var __export = (target, all) => {
+    for (var name in all)
+      __defProp(target, name, { get: all[name], enumerable: true });
+  };
+  var __copyProps = (to, from, except, desc) => {
+    if (from && typeof from === "object" || typeof from === "function") {
+      for (let key of __getOwnPropNames(from))
+        if (!__hasOwnProp.call(to, key) && key !== except)
+          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+    }
+    return to;
+  };
+  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+  // src/lib/forecast.ts
+  var forecast_exports = {};
+  __export(forecast_exports, {
+    EARLIEST_START: () => EARLIEST_START,
+    FORECAST_VERSION: () => FORECAST_VERSION,
+    HORIZON_DAYS: () => HORIZON_DAYS,
+    LATEST_END: () => LATEST_END,
+    MAX_SIM_DAYS: () => MAX_SIM_DAYS,
+    MIN_IMPROVEMENT: () => MIN_IMPROVEMENT,
+    OVERDUE_DAYS: () => OVERDUE_DAYS,
+    STALE_HOURS: () => STALE_HOURS,
+    capacity: () => capacity,
+    effectiveRank: () => effectiveRank,
+    fingerprintOf: () => fingerprintOf,
+    forecast: () => forecast,
+    forecastFrom: () => forecastFrom,
+    localClock: () => localClock,
+    nextMonday: () => nextMonday,
+    normalize: () => normalize,
+    schedulerInput: () => schedulerInput,
+    simulate: () => simulate
+  });
+
+  // src/lib/clockRange.ts
+  var clockMinutes = (s) => {
+    const [h, m] = s.split(":").map(Number);
+    return h * 60 + m;
+  };
+  function spanMinutes(start, end) {
+    const d = clockMinutes(end) - clockMinutes(start);
+    return d > 0 ? d : d < 0 ? d + 1440 : 0;
+  }
+  function windowOf(w) {
+    const open = clockMinutes(w.start);
+    return [open, open + (spanMinutes(w.start, w.end) || 1440)];
+  }
+
+  // src/lib/taskScheduler.ts
+  var DEFAULT_SCHEDULE = {
+    days: {},
+    maxPerDay: 0,
+    usual: 50,
+    longest: 120,
+    breakMinutes: 10,
+    finishEarly: 1,
+    spread: "even",
+    autoImported: true
+  };
+  function resolvePrefs(settings) {
+    const s = { ...DEFAULT_SCHEDULE, ...settings.schedule ?? {} };
+    const clamp = (n, lo, hi, d) => typeof n === "number" && Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : d;
+    const shortest = clamp(settings.chunks?.min, 15, 240, 30);
+    const longest = Math.max(shortest, clamp(s.longest, 30, 240, 120));
+    return {
+      windowFor: (weekday) => {
+        if (settings.studyWindow.off) return [0, 1440];
+        const w = s.days?.[String(weekday)] ?? settings.studyWindow;
+        if (w.off || w.start === w.end) return w.off ? null : windowOf(settings.studyWindow);
+        return windowOf(w);
+      },
+      shortest,
+      longest,
+      usual: Math.min(longest, Math.max(shortest, clamp(s.usual, 15, 240, 50))),
+      brk: clamp(s.breakMinutes, 0, 60, 10),
+      maxPerDay: clamp(s.maxPerDay, 0, 1440, 0),
+      finishEarly: clamp(s.finishEarly, 0, 2, 1),
+      spread: s.spread === "early" || s.spread === "late" ? s.spread : "even"
+    };
+  }
+  var DAY = 1440;
+  var ceil5 = (n) => Math.ceil(n / 5) * 5;
+  var round5 = (n) => Math.max(5, Math.round(n / 5) * 5);
+  var dayOf = (t) => Math.floor(t / DAY);
+  var MISSED_LOOKBACK = 14 * DAY;
+  function subtract(set, a, z) {
+    if (z <= a) return set;
+    const out = [];
+    for (const [x, y] of set) {
+      if (y <= a || x >= z) {
+        out.push([x, y]);
+        continue;
+      }
+      if (x < a) out.push([x, a]);
+      if (y > z) out.push([z, y]);
+    }
+    return out;
+  }
+  function union(set, a, z) {
+    if (z <= a) return set;
+    const all = [...set, [a, z]].sort((p, q) => p[0] - q[0]);
+    const out = [];
+    for (const [x, y] of all) {
+      const last = out[out.length - 1];
+      if (last && x <= last[1]) last[1] = Math.max(last[1], y);
+      else out.push([x, y]);
+    }
+    return out;
+  }
+  function finishByOf(due, now, finishEarly, shortest = 30) {
+    const deadline = due % DAY < 180 && due % DAY > 0 ? dayOf(due) * DAY : due;
+    if (deadline <= now) return (dayOf(now) + 2) * DAY;
+    if (!finishEarly) return deadline;
+    const early = (dayOf(deadline - 1) - finishEarly + 1) * DAY;
+    return early - now >= shortest ? early : deadline;
+  }
+  function startDayOf(remaining, lastT, now, prefs, count) {
+    const today = dayOf(now), lastDay = dayOf(lastT - 1);
+    if (prefs.spread === "early") return today;
+    const sittings = count ? count : remaining <= Math.max(60, prefs.usual) ? 1 : Math.ceil(remaining / prefs.usual);
+    const lead = prefs.spread === "late" ? sittings : Math.min(14, Math.max(2, sittings * 2));
+    return Math.max(today, lastDay - lead + 1);
+  }
+  function schedule(input) {
+    const { prefs, now: rawNow, days, weekday0 } = input;
+    const now = ceil5(rawNow);
+    const { brk } = prefs;
+    const left = /* @__PURE__ */ new Map();
+    const place = [], remove = [], atRisk = [];
+    const finishBy = {};
+    let free = [];
+    for (let d = Math.max(0, dayOf(now) - 1); d < days; d++) {
+      const w = prefs.windowFor(((weekday0 + d) % 7 + 7) % 7);
+      if (w) free = union(free, d * DAY + w[0], d * DAY + w[1]);
+    }
+    free = subtract(free, -Infinity, now);
+    free = subtract(free, days * DAY, Infinity);
+    const used = /* @__PURE__ */ new Map();
+    const use = (start, len) => used.set(dayOf(start), (used.get(dayOf(start)) ?? 0) + len);
+    for (const b of input.busy) {
+      free = subtract(free, b.start, ceil5(b.end + (b.study ? brk : 0)));
+      if (b.study) use(b.start, b.end - b.start);
+    }
+    free = free.map(([a, z]) => [ceil5(a), z]).filter(([a, z]) => z > a);
+    const reserve = (a, z) => {
+      free = subtract(free, a, z + brk);
+    };
+    const release = (a, z) => {
+      free = union(free, Math.max(a, now), z);
+    };
+    const isFree = (a, z) => free.some(([x, y]) => x <= a && y >= z);
+    const notFree = (a, z, own) => {
+      const on = input.busy.filter((b) => b.start < z && b.end > a).flatMap((b) => b.label ? [b.label] : []);
+      if (!on.length) {
+        for (const st of states) if (st.task.id !== own && st.task.label && (st.movable.some((x) => x.start < z && x.end > a) || st.task.sittings.some((x) => !x.done && (x.pinned || x.started) && x.start < z && x.end > a))) on.push(st.task.label);
+      }
+      if (on.length) return { code: "blocked", on };
+      if (input.busy.some((b) => b.start < z && b.end > a)) return { code: "blocked" };
+      const inHours = [dayOf(a) - 1, dayOf(a)].some((d) => {
+        const w = prefs.windowFor(((weekday0 + d) % 7 + 7) % 7);
+        return !!w && d * DAY + w[0] <= a && d * DAY + w[1] >= z;
+      });
+      return inHours ? { code: "blocked" } : { code: "hours" };
+    };
+    const capOk = (start, len) => !prefs.maxPerDay || (used.get(dayOf(start)) ?? 0) + len <= prefs.maxPerDay;
+    const states = [...input.tasks].sort((a, b) => a.rank - b.rank).map((task, order) => {
+      const doneMin = task.sittings.filter((s) => s.done).reduce((n, s) => n + s.end - s.start, 0);
+      const lastT = task.until !== void 0 ? Math.max(task.until, Math.min(now + prefs.shortest, task.due)) : finishByOf(task.due, now, prefs.finishEarly, prefs.shortest);
+      finishBy[task.id] = lastT;
+      const dueT = task.until !== void 0 ? lastT : Math.max(lastT, finishByOf(task.due, now, 0, prefs.shortest));
+      const remaining = task.steps ? task.steps.reduce((n, x) => n + x.minutes, 0) : Math.max(0, task.total - Math.max(task.logged, doneMin));
+      const startT = task.from !== void 0 ? Math.max(now, task.from) : task.high ? now : Math.max(now, startDayOf(remaining, lastT, now, prefs, task.steps?.length || task.count) * DAY);
+      return { task, order, lastT, dueT, startT, remaining, covered: 0, movable: [], pool: [], days: /* @__PURE__ */ new Set(), stepEnd: /* @__PURE__ */ new Map(), placedN: 0 };
+    });
+    const today = dayOf(now);
+    let todayRoom = input.tasks.flatMap((t) => t.sittings).filter((s) => !s.done && dayOf(s.start) === today).reduce((n, s) => n + s.end - s.start, 0);
+    const forcedToday = (st) => dayOf(st.lastT - 1) <= today;
+    const roomOn = (st, d) => d !== today || forcedToday(st) ? Infinity : Math.max(0, todayRoom);
+    const sittingsSettled = (st) => st.task.sittings.filter((s) => s.done || s.started || s.end > now && (s.pinned || s.start < now)).length + st.pool.filter((p) => p.asap).length;
+    const joined = /* @__PURE__ */ new Set();
+    const joinPieces = (st) => {
+      const list = st.task.sittings.map((x) => ({ ...x })).sort((a, b) => a.start - b.start || Number(!!b.soon) - Number(!!a.soon));
+      if (st.task.steps || st.task.count) return list;
+      const loose = (x) => !x.done && !x.pinned && !x.started && x.end > now;
+      const out = [];
+      let lastEnd = -Infinity;
+      for (const s of list) {
+        const prev = out[out.length - 1];
+        if (prev && loose(prev) && loose(s) && dayOf(prev.start) === dayOf(s.start) && s.start - lastEnd <= brk + 5 && prev.end - prev.start + s.end - s.start <= prefs.longest) {
+          prev.end += s.end - s.start;
+          joined.add(prev.id);
+          left.set(prev.id, { code: "joined" });
+          left.set(s.id, { code: "joined" });
+          remove.push({ taskId: st.task.id, id: s.id });
+        } else out.push(s);
+        lastEnd = s.end;
+      }
+      return out;
+    };
+    for (const st of states) {
+      const open = st.task.steps ? new Set(st.task.steps.map((x) => x.id)) : null;
+      let lastDay = -1;
+      const sooner = (s) => {
+        const len = s.end - s.start;
+        const held = input.tasks.flatMap((t) => t.sittings.filter((x) => !x.done && x.end > now && x.id !== s.id && (x.pinned || x.started || t !== st.task && st.task.first === "open")));
+        let open2 = free.map(([a, z]) => [Math.max(a, st.startT), z]);
+        for (const h of held) open2 = subtract(open2, h.start - brk, h.end + brk);
+        for (const [a0, z] of open2) for (let a = ceil5(a0); a + len <= Math.min(z, st.dueT); a += 5) {
+          if (a >= s.start) return void 0;
+          if (lastDay >= 0 && dayOf(a) <= lastDay) {
+            a = Math.max(a, (lastDay + 1) * DAY - 5);
+            continue;
+          }
+          if (capOk(a, len)) return a;
+        }
+        return void 0;
+      };
+      for (const s of joinPieces(st)) {
+        if (s.done) continue;
+        const len = s.end - s.start;
+        if (st.task.first && s.start > now && !s.pinned && !s.started && (!open || s.stepId && open.has(s.stepId))) {
+          const at = sooner(s);
+          if (at !== void 0) {
+            left.set(s.id, { code: "priority" });
+            place.push({ taskId: st.task.id, id: s.id, start: at, end: at + len, landed: { code: "first" }, ...s.stepId ? { stepId: s.stepId } : {} });
+            Object.assign(s, { start: at, end: at + len });
+          }
+          lastDay = dayOf(s.start);
+        }
+        const stepOk = !open || !!s.stepId && open.has(s.stepId) && !st.stepEnd.has(s.stepId) && !st.pool.some((p) => p.stepId === s.stepId);
+        if (open && !stepOk && !s.pinned && !s.started) {
+          if (s.end > now) {
+            left.set(s.id, { code: "steps" });
+            st.pool.push({ id: s.id, len, asap: false, removable: true });
+          }
+          continue;
+        }
+        if (s.end <= now) {
+          left.set(s.id, { code: "missed" });
+          if (!s.started && s.start >= now - MISSED_LOOKBACK) st.pool.push({ id: s.id, len, asap: true, removable: false, ...open && s.stepId ? { stepId: s.stepId } : {} });
+          else if (s.started && open && stepOk && s.stepId) st.stepEnd.set(s.stepId, s.end);
+          continue;
+        }
+        if (s.pinned || s.started) {
+          reserve(Math.max(s.start, now), s.end);
+          use(s.start, len);
+          if (dayOf(s.start) === today) todayRoom -= len;
+          st.covered += s.end - Math.max(s.start, now);
+          st.days.add(dayOf(s.start));
+          if (open && stepOk && s.stepId) st.stepEnd.set(s.stepId, s.end);
+          continue;
+        }
+        if (s.start < now) {
+          if (isFree(now, s.end)) {
+            reserve(now, s.end);
+            use(s.start, len);
+            if (dayOf(s.start) === today) todayRoom -= len;
+            st.covered += len;
+            st.days.add(dayOf(s.start));
+            if (open && stepOk && s.stepId) st.stepEnd.set(s.stepId, s.end);
+            if (joined.has(s.id)) place.push({ taskId: st.task.id, id: s.id, start: s.start, end: s.end, landed: { code: "joined" } });
+          } else {
+            left.set(s.id, notFree(now, s.end, st.task.id));
+            st.pool.push({ id: s.id, len, asap: false, removable: true, ...open && s.stepId ? { stepId: s.stepId } : {} });
+          }
+          continue;
+        }
+        if (s.end <= st.dueT && (s.soon || s.start >= dayOf(st.startT) * DAY) && isFree(s.start, s.end)) {
+          reserve(s.start, s.end);
+          use(s.start, len);
+          if (dayOf(s.start) === today) todayRoom -= len;
+          st.covered += len;
+          st.movable.push(s);
+          st.days.add(dayOf(s.start));
+          if (open && s.stepId) st.stepEnd.set(s.stepId, s.end);
+          if (joined.has(s.id)) place.push({ taskId: st.task.id, id: s.id, start: s.start, end: s.end, landed: { code: "joined" } });
+        } else {
+          left.set(s.id, s.end > st.dueT ? { code: "due" } : !isFree(s.start, s.end) ? notFree(s.start, s.end, st.task.id) : { code: "early", ...st.task.from !== void 0 ? { chosen: true } : {} });
+          st.pool.push({ id: s.id, len, asap: false, removable: true, ...open && s.stepId ? { stepId: s.stepId } : {} });
+        }
+      }
+      if (st.task.steps) {
+        let lastEnd = -Infinity;
+        for (const step of st.task.steps) {
+          const end = st.stepEnd.get(step.id);
+          if (end === void 0) continue;
+          const s = st.movable.find((x) => x.stepId === step.id);
+          if (s && s.start < lastEnd) {
+            st.movable = st.movable.filter((x) => x !== s);
+            st.covered -= s.end - s.start;
+            release(s.start, s.end);
+            use(s.start, -(s.end - s.start));
+            if (dayOf(s.start) === today) todayRoom += s.end - s.start;
+            st.stepEnd.delete(step.id);
+            left.set(s.id, { code: "order" });
+            st.pool.push({ id: s.id, len: s.end - s.start, asap: false, removable: true, stepId: step.id });
+            continue;
+          }
+          lastEnd = Math.max(lastEnd, end);
+        }
+        continue;
+      }
+      if (st.task.count) {
+        const settled = sittingsSettled(st);
+        if (st.movable.length && settled + st.movable.length > st.task.count) {
+          for (const s of st.movable) {
+            release(s.start, s.end);
+            use(s.start, -(s.end - s.start));
+            if (dayOf(s.start) === today) todayRoom += s.end - s.start;
+            st.covered -= s.end - s.start;
+            st.days.delete(dayOf(s.start));
+            left.set(s.id, { code: "count" });
+            st.pool.push({ id: s.id, len: s.end - s.start, asap: false, removable: true });
+          }
+          st.movable = [];
+          continue;
+        }
+      }
+      for (const s of [...st.movable].sort((a, b) => b.start - a.start)) {
+        const extra = st.covered - st.remaining;
+        if (extra <= 0) break;
+        const len = s.end - s.start;
+        if (extra >= len) {
+          st.movable = st.movable.filter((x) => x !== s);
+          st.covered -= len;
+          release(s.start, s.end);
+          use(s.start, -len);
+          left.set(s.id, { code: "done" });
+          remove.push({ taskId: st.task.id, id: s.id });
+        } else if (len - extra >= prefs.shortest && extra >= 5) {
+          const end = s.start + round5(len - extra);
+          release(end, s.end);
+          use(s.start, end - s.end);
+          st.covered -= s.end - end;
+          s.end = end;
+          left.set(s.id, { code: "less" });
+          place.push({ taskId: st.task.id, id: s.id, start: s.start, end, landed: { code: "shorter" } });
+          break;
+        } else break;
+      }
+    }
+    const settledOf = new Map(states.map((st) => [st, sittingsSettled(st)]));
+    const need = (st) => Math.max(0, st.remaining - st.covered);
+    const freeBefore = (t) => free.reduce((n, [a, z]) => n + Math.max(0, Math.min(z, t) - Math.max(a, now)), 0);
+    const safe = (st, a, z, bumped) => {
+      if (dayOf(st.dueT - 1) <= today) return true;
+      for (const low of states) {
+        if (low.order <= st.order) continue;
+        const bumpedLen = bumped?.owner === low ? bumped.s.end - bumped.s.start : 0;
+        const n = need(low) + bumpedLen;
+        if (!n) continue;
+        const regained = bumped && bumped.s.start < low.dueT ? Math.min(bumped.s.end, low.dueT) - bumped.s.start : 0;
+        const taken = Math.max(0, Math.min(z + brk, low.dueT) - a);
+        if (freeBefore(low.dueT) + regained - taken < n) return false;
+      }
+      return true;
+    };
+    const commit = (st, start, end, asap, stepId, landed = { code: asap ? "first" : "open" }) => {
+      reserve(start, end);
+      use(start, end - start);
+      if (dayOf(start) === today) todayRoom -= end - start;
+      st.covered += end - start;
+      st.days.add(dayOf(start));
+      st.placedN++;
+      const same = stepId ? st.pool.findIndex((p) => p.stepId === stepId) : -1;
+      const at = same >= 0 ? same : st.pool.findIndex((p) => p.asap === asap && (!stepId || !p.stepId));
+      const reuse = at >= 0 ? at : st.pool.findIndex((p) => !stepId || !p.stepId);
+      const id = reuse >= 0 ? st.pool.splice(reuse, 1)[0].id : void 0;
+      if (stepId) st.stepEnd.set(stepId, end);
+      place.push({ taskId: st.task.id, ...id ? { id } : {}, start, end, landed, ...stepId ? { stepId } : {} });
+    };
+    const segsOn = (d, lastT) => free.map(([a, z]) => [Math.max(a, now), Math.min(z, lastT)]).filter(([a, z]) => z > a && dayOf(a) === d);
+    const bumpable = (st) => states.filter((o) => o.order > st.order).flatMap((owner) => owner.movable.map((s) => ({ owner, s }))).filter(({ s }) => s.start >= now && s.end <= st.lastT).sort((p, q) => p.s.start - q.s.start);
+    const bump = (owner, s, by) => {
+      left.set(s.id, { code: "bumped", ...by.task.label ? { for: by.task.label } : {} });
+      owner.movable = owner.movable.filter((x) => x !== s);
+      owner.covered -= s.end - s.start;
+      use(s.start, -(s.end - s.start));
+      if (dayOf(s.start) === today) todayRoom += s.end - s.start;
+      release(s.start, s.end + brk);
+      owner.pool.push({ id: s.id, len: s.end - s.start, asap: false, removable: true });
+    };
+    const segAt = (t) => free.find(([a, z]) => a <= t && z > t);
+    function placeSteps(st) {
+      const saved = { free, used: new Map(used), todayRoom, place: place.length, covered: st.covered, days: new Set(st.days), stepEnd: new Map(st.stepEnd), pool: [...st.pool], movable: [...st.movable], placedN: st.placedN };
+      let short = trySteps(st);
+      const movableSteps = st.movable.filter((s) => s.stepId);
+      if (short >= 5 && movableSteps.length) {
+        free = saved.free;
+        used.clear();
+        saved.used.forEach((v, k) => used.set(k, v));
+        todayRoom = saved.todayRoom;
+        place.length = saved.place;
+        Object.assign(st, { covered: saved.covered, days: saved.days, stepEnd: saved.stepEnd, pool: saved.pool, movable: saved.movable, placedN: saved.placedN });
+        for (const s of st.movable.filter((x) => x.stepId)) {
+          const len = s.end - s.start;
+          release(s.start, s.end + brk);
+          use(s.start, -len);
+          if (dayOf(s.start) === today) todayRoom += len;
+          st.covered -= len;
+          st.stepEnd.delete(s.stepId);
+          left.set(s.id, { code: "order" });
+          st.pool.push({ id: s.id, len, asap: false, removable: true, stepId: s.stepId });
+        }
+        st.movable = st.movable.filter((x) => !x.stepId);
+        short = trySteps(st);
+      }
+      if (short >= 5) atRisk.push({ taskId: st.task.id, short });
+    }
+    function trySteps(st) {
+      const steps = st.task.steps, lastT = st.lastT;
+      const firstDay = dayOf(now), lastDay = dayOf(lastT - 1);
+      const startDay = Math.max(firstDay, dayOf(st.startT));
+      const span = Math.max(0, lastDay - startDay);
+      let after = st.startT;
+      let short = 0;
+      steps.forEach((step, i) => {
+        const kept = st.stepEnd.get(step.id);
+        if (kept !== void 0) {
+          after = Math.max(after, kept);
+          return;
+        }
+        const len = step.minutes;
+        const ok = (a) => capOk(a, len) && len <= roomOn(st, dayOf(a)) && safe(st, a, a + len);
+        const slotOn = (d) => segsOn(d, lastT).map(([a, z]) => [Math.max(a, after), z]).find(([a, z]) => z - a >= len && ok(a));
+        const asap = st.pool.some((p) => p.asap && p.stepId === step.id);
+        let at;
+        if (asap) at = free.map(([a, z]) => [Math.max(a, after, now), Math.min(z, lastT)]).find(([a, z]) => z - a >= len && ok(a))?.[0];
+        else {
+          const want = Math.max(dayOf(after), startDay + (steps.length === 1 ? 0 : Math.round(i * span / (steps.length - 1))));
+          const window = Array.from({ length: span + 1 }, (_, k) => startDay + k).filter((d) => d >= dayOf(after));
+          const order = prefs.spread === "late" ? [...window].reverse() : prefs.spread === "early" ? window : [...window.filter((d) => d >= want), ...window.filter((d) => d < want).reverse()];
+          const early = st.task.from !== void 0 ? [] : Array.from({ length: Math.max(0, startDay - Math.max(firstDay, dayOf(after))) }, (_, k) => startDay - 1 - k);
+          const ranked = [...order.filter((d) => !st.days.has(d)), ...order.filter((d) => st.days.has(d)), ...early];
+          for (const d of ranked) {
+            const seg = slotOn(d);
+            if (seg) {
+              at = seg[0];
+              break;
+            }
+          }
+        }
+        if (at === void 0) {
+          short += len;
+          return;
+        }
+        commit(st, at, at + len, asap, step.id);
+        after = at + len;
+      });
+      return short;
+    }
+    for (const st of states) {
+      const before = atRisk.length;
+      placeRest(st);
+      const mine = atRisk.findIndex((r, k) => k >= before && r.taskId === st.task.id);
+      if (mine < 0 || st.dueT <= st.lastT) continue;
+      atRisk.splice(mine, 1);
+      st.lastT = st.dueT;
+      placeRest(st);
+    }
+    function placeRest(st) {
+      const { lastT } = st;
+      const lastDay = dayOf(lastT - 1), firstDay = dayOf(now);
+      if (st.task.steps) {
+        placeSteps(st);
+        return;
+      }
+      let short = need(st);
+      if (!short) return;
+      const scrap = (n) => n < prefs.shortest && n < st.task.total;
+      const missedAny = st.pool.some((p) => p.asap);
+      if (scrap(short) && !missedAny) return;
+      const missedMin = st.pool.filter((p) => p.asap).reduce((n, p) => n + p.len, 0);
+      let asapLeft = missedMin && short - missedMin < prefs.shortest ? short : Math.min(short, missedMin);
+      while (asapLeft > 0) {
+        const piece = Math.min(asapLeft, prefs.longest);
+        const want = Math.min(piece, prefs.shortest);
+        const from = Math.max(now, st.startT);
+        const open = free.map(([a, z]) => [Math.max(a, from), Math.min(z, lastT)]).find(([a, z]) => z - a >= want && capOk(a, Math.min(piece, z - a)) && safe(st, a, a + Math.min(piece, z - a)));
+        const swap = bumpable(st).filter(({ s }) => s.start >= from).find(({ owner, s }) => capOk(s.start, Math.min(piece, s.end - s.start)) && safe(st, s.start, s.start + Math.min(piece, s.end - s.start), { owner, s }));
+        if (!open && !swap) break;
+        if (open && (!swap || open[0] <= swap.s.start)) {
+          const len = Math.min(piece, open[1] - open[0]);
+          commit(st, open[0], open[0] + len, true);
+          asapLeft -= len;
+          short -= len;
+        } else if (swap) {
+          bump(swap.owner, swap.s, st);
+          const seg = segAt(swap.s.start);
+          const len = Math.min(piece, (seg ? Math.min(seg[1], lastT) : swap.s.end) - swap.s.start);
+          if (len < Math.min(prefs.shortest, asapLeft)) break;
+          commit(st, swap.s.start, swap.s.start + len, true, void 0, { code: "took", ...swap.owner.task.label ? { from: swap.owner.task.label } : {} });
+          asapLeft -= len;
+          short -= len;
+        }
+      }
+      if (missedMin && asapLeft <= 0) {
+        for (const p of st.pool) if (p.asap) p.removable = true;
+      }
+      if (!short || scrap(short)) return;
+      const pieces = [];
+      const slots = st.task.count ? st.task.count - (settledOf.get(st) ?? 0) - st.movable.length - st.placedN : null;
+      if (slots !== null && slots <= 0) {
+        if (short >= 5) atRisk.push({ taskId: st.task.id, short });
+        return;
+      }
+      const setCount = slots ?? 0;
+      if (!setCount && short <= Math.max(60, prefs.usual) && short <= prefs.longest) pieces.push(short);
+      else {
+        const n = setCount || Math.ceil(short / prefs.usual), size = round5(short / n);
+        for (let i = 0; i < n; i++) pieces.push(i === n - 1 ? short - size * (n - 1) : size);
+        if (pieces[n - 1] <= 0) {
+          pieces.pop();
+          pieces[pieces.length - 1] += short - pieces.reduce((a, b) => a + b, 0);
+        }
+      }
+      const startDay = Math.max(firstDay, dayOf(st.startT));
+      const before = st.task.from !== void 0 ? [] : Array.from({ length: startDay - firstDay }, (_, k) => startDay - 1 - k);
+      const span = Math.max(0, lastDay - startDay);
+      const dayOrder = (i, n) => {
+        const all = Array.from({ length: span + 1 }, (_, k) => startDay + k);
+        if (prefs.spread === "early") return [...all, ...before];
+        if (prefs.spread === "late") return [...all].reverse().concat(before);
+        const want = startDay + (n === 1 ? 0 : Math.round(i * span / (n - 1)));
+        return [...all.filter((d) => d >= want), ...all.filter((d) => d < want).reverse(), ...before];
+      };
+      const leftovers = [];
+      pieces.forEach((size, i) => {
+        const order = dayOrder(i, pieces.length);
+        const inWindow = order.filter((d) => d >= startDay), early = order.filter((d) => d < startDay);
+        const ranked = [...inWindow.filter((d) => !st.days.has(d)), ...inWindow.filter((d) => st.days.has(d)), ...early.filter((d) => !st.days.has(d)), ...early.filter((d) => st.days.has(d))];
+        const fit = (d, oneADay) => {
+          if (oneADay && st.days.has(d)) return null;
+          if (!capOk(d * DAY, size) || size > roomOn(st, d)) return null;
+          const seg = segsOn(d, lastT).map(([a, z]) => [d === dayOf(st.startT) ? Math.max(a, st.startT) : a, z]).find(([a, z]) => z - a >= size && safe(st, a, a + size));
+          return seg ? seg[0] : null;
+        };
+        for (const group of [ranked.filter((d) => d >= startDay), ranked.filter((d) => d < startDay)]) {
+          for (const oneADay of [true, false]) {
+            for (const d of group) {
+              const at = fit(d, oneADay);
+              if (at !== null) {
+                commit(st, at, at + size, false);
+                return;
+              }
+            }
+          }
+        }
+        leftovers.push(size);
+      });
+      short = leftovers.reduce((a, b) => a + b, 0);
+      let picks = setCount ? leftovers.length : Infinity;
+      const cap = setCount ? Infinity : prefs.longest;
+      if (setCount) {
+        const windowDays = new Set(Array.from({ length: span + 1 }, (_, k) => startDay + k));
+        while (picks > 0 && short > 0 && !scrap(short)) {
+          const options = [...windowDays, ...before].flatMap((d) => segsOn(d, lastT).map(([a, z]) => {
+            const room = prefs.maxPerDay ? prefs.maxPerDay - (used.get(d) ?? 0) : Infinity;
+            return { a, len: Math.min(short, z - a, room, roomOn(st, d)), early: !windowDays.has(d) };
+          })).filter((o) => o.len >= Math.min(short, prefs.shortest) && o.len >= 5 && safe(st, o.a, o.a + o.len)).sort((x, y) => Number(x.early) - Number(y.early) || y.len - x.len || x.a - y.a);
+          if (!options.length) break;
+          const len = Math.floor(options[0].len / 5) * 5 || options[0].len;
+          commit(st, options[0].a, options[0].a + len, false);
+          short -= len;
+          picks--;
+        }
+      }
+      for (const d of setCount ? [] : [...Array.from({ length: span + 1 }, (_, k) => startDay + k), ...before]) {
+        if (short <= 0 || scrap(short)) break;
+        for (const [a, z] of segsOn(d, lastT)) {
+          if (short <= 0 || scrap(short)) break;
+          const room = prefs.maxPerDay ? prefs.maxPerDay - (used.get(d) ?? 0) : Infinity;
+          const len = Math.min(short, prefs.longest, z - a, room, roomOn(st, d));
+          if (len < Math.min(short, prefs.shortest) || len < 5 || !safe(st, a, a + len)) continue;
+          commit(st, a, a + len, false);
+          short -= len;
+        }
+      }
+      const swaps = bumpable(st);
+      for (const { owner, s } of [...swaps.filter((x) => x.s.start >= st.startT), ...st.task.from !== void 0 ? [] : swaps.filter((x) => x.s.start < st.startT).reverse()]) {
+        if (short <= 0 || picks <= 0 || scrap(short)) break;
+        const len0 = Math.min(short, cap, s.end - s.start, dayOf(s.start) === today ? roomOn(st, today) + (s.end - s.start) : Infinity);
+        if (len0 < Math.min(short, prefs.shortest) || !capOk(s.start, 0) || !safe(st, s.start, s.start + len0, { owner, s })) continue;
+        bump(owner, s, st);
+        const seg = segAt(s.start);
+        const len = Math.min(short, cap, (seg ? Math.min(seg[1], lastT) : s.end) - s.start, roomOn(st, dayOf(s.start)));
+        commit(st, s.start, s.start + len, false, void 0, { code: "took", ...owner.task.label ? { from: owner.task.label } : {} });
+        short -= len;
+        picks--;
+      }
+      if (short >= 5 && !scrap(short)) atRisk.push({ taskId: st.task.id, short });
+    }
+    for (const st of states) for (const p of st.pool) if (p.removable) remove.push({ taskId: st.task.id, id: p.id });
+    const original = new Map(input.tasks.flatMap((t) => t.sittings.map((s) => [s.id, s])));
+    const last = new Map(place.map((p, i) => [p.id ?? i, i]));
+    const placed = place.filter((p, i) => last.get(p.id ?? i) === i).filter((p) => {
+      const o = p.id ? original.get(p.id) : void 0;
+      return !o || o.start !== p.start || o.end !== p.end;
+    }).map((p) => ({ ...p, left: p.id ? left.get(p.id) : { code: "new" } }));
+    const todayOpen = segsOnDay(free, today, now).reduce((n, [a, z]) => n + z - a, 0);
+    let ahead;
+    const moved = new Map(place.filter((p) => p.id).map((p) => [p.id, p]));
+    for (const r of atRisk) {
+      const len = Math.min(r.short, prefs.longest);
+      const slot = segsOnDay(free, today, now).find(([a, z]) => z - a >= Math.min(len, prefs.shortest) && capOk(a, Math.min(len, z - a)));
+      if (slot) {
+        ahead = { taskId: r.taskId, start: slot[0], end: slot[0] + Math.min(len, slot[1] - slot[0]) };
+        break;
+      }
+    }
+    for (const st of ahead ? [] : states) {
+      const later = st.task.sittings.filter((s) => !s.done && !s.pinned && !s.started && !remove.some((r) => r.id === s.id)).map((s) => ({ id: s.id, ...moved.get(s.id) ?? s })).filter((s) => dayOf(s.start) > today).sort((a, b) => a.start - b.start)[0];
+      if (!later) continue;
+      const len = later.end - later.start;
+      const slot = segsOnDay(free, today, now).find(([a, z]) => z - a >= len && capOk(a, len));
+      if (slot) {
+        ahead = { taskId: st.task.id, id: later.id, from: later.start, start: slot[0], end: slot[0] + len };
+        break;
+      }
+    }
+    return { place: placed, remove: remove.map((r) => ({ ...r, left: left.get(r.id) })), atRisk, finishBy, todayOpen, ...ahead ? { ahead } : {} };
+  }
+  var segsOnDay = (free, d, now) => free.map(([a, z]) => [Math.max(a, now, d * DAY), Math.min(z, (d + 1) * DAY)]).filter(([a, z]) => z > a);
+  var KIND_LEAD = { exam: 5, project: 3, essay: 3, quiz: 1, homework: 0, lab: 0, reading: -1, discussion: -1 };
+  var TITLE_KINDS = [
+    ["exam", /\b(exam|examen|midterm|final|test)\b/i],
+    ["quiz", /\bquiz/i],
+    ["lab", /\blab\b/i],
+    ["project", /\bproject\b/i],
+    ["essay", /\b(essay|paper|draft)\b/i],
+    ["homework", /\b(homework|hw|problem set|pset|worksheet)\b/i],
+    ["reading", /\b(reading|chapter|ch\.)/i]
+  ];
+  var dueMoment = (due) => due.length <= 10 ? /* @__PURE__ */ new Date(`${due}T23:59:00`) : new Date(due);
+  function guessRank(t) {
+    const kind = t.kind && t.kind !== "other" ? t.kind : TITLE_KINDS.find(([, re]) => re.test(t.text))?.[0];
+    const days = t.dueDate ? dueMoment(t.dueDate).getTime() / 864e5 : 1e6;
+    return Math.round((days - (KIND_LEAD[kind ?? ""] ?? 0)) * 1e3) / 1e3;
+  }
+  var PRIORITY_LEAD = { high: 30, medium: 0, low: -30 };
+  var effectiveRank = (t, now = /* @__PURE__ */ new Date()) => {
+    if (t.rank != null) return t.rank;
+    const soon = !t.dueDate && t.priority && t.priority !== "low" ? now.getTime() / 864e5 + 7 : guessRank(t);
+    return soon - (t.auto?.lead ?? 0) - (t.priority ? PRIORITY_LEAD[t.priority] : 0);
+  };
+  var MISSED_LOOKBACK_MS = 14 * 864e5;
+  var plannedOn = (sittings, logged, now = Date.now()) => {
+    const minutes = (list) => list.reduce((n, s) => n + Math.round((+s.end - +s.start) / 6e4), 0);
+    const owed = sittings.filter((s) => !s.done && !s.started && (+s.end > now || +s.start >= now - MISSED_LOOKBACK_MS));
+    return Math.max(logged, minutes(sittings.filter((s) => s.done))) + minutes(owed);
+  };
+
+  // src/lib/estimator.ts
+  var METHOD_VERSION = "range-v2";
+  var ESTIMATOR_CONFIG = {
+    minSessionMinutes: 5,
+    maxSample: 8,
+    minSample: 3,
+    outlierFactor: 3,
+    recencyDecay: 0.85,
+    lowerPercentile: 0.25,
+    upperPercentile: 0.75,
+    displayStep: 15,
+    planningStep: 5,
+    planningPosition: 0.75,
+    shortest: 15,
+    longest: 600
+  };
+  var KINDS = [
+    // Plurals too: Canvas group names ("Projects", "Labs") give the kind when a title doesn't.
+    ["exam", /\b(exam|examen|midterm|final|test)s?\b/i],
+    ["quiz", /\bquiz/i],
+    ["lab", /\blabs?\b/i],
+    ["project", /\bprojects?\b/i],
+    ["discussion", /\b(discussion|forum)s?\b/i],
+    ["essay", /\b(essay|paper|draft|reflection|response|report|write-?up)s?\b/i],
+    ["homework", /\b(homework|hw|problem sets?|psets?|worksheets?)\b/i],
+    ["reading", /\b(reading|chapter|ch\.)/i]
+  ];
+  var kindOf = (title) => KINDS.find(([, re]) => re.test(title))?.[0];
+  var TYPICAL_RANGES = {
+    exam: [120, 210],
+    quiz: [30, 60],
+    lab: [90, 150],
+    project: [180, 300],
+    discussion: [15, 45],
+    essay: [120, 240],
+    homework: [60, 120],
+    reading: [30, 60]
+  };
+  var GENERIC_RANGE = [45, 75];
+  var SITTING = / · \d+ of \d+$/;
+  var baseTitle = (t) => t.replace(SITTING, "").trim();
+  function endOf(s) {
+    for (const t of [s.end_time, s.start_time]) {
+      if (!t) continue;
+      const ms = Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(t) ? t : `${t}Z`);
+      if (Number.isFinite(ms)) return ms;
+    }
+    const d = s.date ? Date.parse(`${s.date}T12:00:00Z`) : NaN;
+    return Number.isFinite(d) ? d : 0;
+  }
+  function normalizeHistory(sessions, tasks, groupOf, config = ESTIMATOR_CONFIG) {
+    const byId = new Map(tasks.map((t) => [t.id, t]));
+    const byCanvas = /* @__PURE__ */ new Map();
+    const byTitle = /* @__PURE__ */ new Map();
+    for (const t of tasks) {
+      if (t.assignmentId && t.canvasHost) {
+        const k2 = `${t.canvasHost}|${t.assignmentId}`;
+        byCanvas.set(k2, [...byCanvas.get(k2) ?? [], t]);
+      }
+      const k = `${t.subjectId ?? ""}|${baseTitle(t.text)}`;
+      byTitle.set(k, [...byTitle.get(k) ?? [], t]);
+    }
+    const taskFor = (s) => {
+      if (s.todo_id) return byId.get(s.todo_id);
+      if (s.canvas_host && s.canvas_assignment_id) {
+        const hits2 = (byCanvas.get(`${s.canvas_host}|${s.canvas_assignment_id}`) ?? []).filter((t) => !s.canvas_course_id || !t.canvasCourseId || t.canvasCourseId === s.canvas_course_id);
+        return hits2.length === 1 ? hits2[0] : void 0;
+      }
+      if (!s.task_text || !s.subject_id) return void 0;
+      const hits = byTitle.get(`${s.subject_id}|${baseTitle(s.task_text)}`) ?? [];
+      return hits.length === 1 ? hits[0] : void 0;
+    };
+    const seen = /* @__PURE__ */ new Set();
+    const sums = /* @__PURE__ */ new Map();
+    for (const s of sessions) {
+      const minutes = Number(s.duration_seconds) / 60;
+      if (!Number.isFinite(minutes) || minutes < config.minSessionMinutes) continue;
+      if (s.id !== void 0 && s.id !== null) {
+        const key = String(s.id);
+        if (seen.has(key)) continue;
+        seen.add(key);
+      }
+      const task = taskFor(s);
+      if (!task) continue;
+      const at = endOf(s);
+      const cur = sums.get(task.id);
+      if (cur) {
+        cur.minutes += minutes;
+        cur.sessions += 1;
+        cur.lastAt = Math.max(cur.lastAt, at);
+      } else sums.set(task.id, { task, minutes, sessions: 1, lastAt: at });
+    }
+    const out = [];
+    for (const { task, minutes, sessions: n, lastAt } of sums.values()) {
+      if (task.status !== "done") continue;
+      const title = baseTitle(task.text);
+      const group = groupOf?.(task);
+      out.push({
+        taskId: task.id,
+        subjectId: task.subjectId ?? null,
+        title,
+        kind: kindOf(title) ?? (group ? kindOf(group.name) : void 0),
+        ...group ? { group: group.name, groupKey: group.key } : {},
+        minutes,
+        sessions: n,
+        lastAt
+      });
+    }
+    return out.sort(byRecency);
+  }
+  var byRecency = (a, b) => b.lastAt - a.lastAt || (a.taskId < b.taskId ? -1 : a.taskId > b.taskId ? 1 : 0);
+  function median(xs) {
+    const s = [...xs].sort((a, b) => a - b);
+    const m = s.length >> 1;
+    return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+  }
+  function weightedPercentile(values, weights, p) {
+    const pts = values.map((v, i) => [v, weights[i]]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const total2 = pts.reduce((n, [, w]) => n + w, 0);
+    let cum = 0;
+    const pos = pts.map(([v, w]) => {
+      cum += w;
+      return [(cum - w / 2) / total2, v];
+    });
+    if (p <= pos[0][0]) return pos[0][1];
+    for (let i = 1; i < pos.length; i++) {
+      const [p1, v1] = pos[i];
+      if (p <= p1) {
+        const [p0, v0] = pos[i - 1];
+        return p1 === p0 ? v1 : v0 + (v1 - v0) * (p - p0) / (p1 - p0);
+      }
+    }
+    return pos[pos.length - 1][1];
+  }
+  var recencyWeights = (n, decay = ESTIMATOR_CONFIG.recencyDecay) => Array.from({ length: n }, (_, i) => decay ** i);
+  function shapeRange(low, high, config = ESTIMATOR_CONFIG) {
+    const step = config.displayStep;
+    let lower2 = Math.floor(low / step + 1e-9) * step;
+    let upper = Math.ceil(high / step - 1e-9) * step;
+    lower2 = Math.min(config.longest - step, Math.max(config.shortest, lower2));
+    upper = Math.min(config.longest, Math.max(lower2 + step, upper));
+    const raw = lower2 + config.planningPosition * (upper - lower2);
+    const planning = Math.min(upper, Math.max(lower2, Math.ceil(raw / config.planningStep - 1e-9) * config.planningStep));
+    return { lowerMinutes: lower2, upperMinutes: upper, planningMinutes: planning };
+  }
+  function usableSample(obs, config = ESTIMATOR_CONFIG) {
+    const recent = [...obs].sort(byRecency).slice(0, config.maxSample);
+    if (recent.length < config.minSample) return null;
+    const m = median(recent.map((o) => o.minutes));
+    const kept = recent.filter((o) => o.minutes <= config.outlierFactor * m);
+    return kept.length >= config.minSample ? kept : null;
+  }
+  function confidenceOf(source, n, spread) {
+    if (source === "typical" || source === "generic") return "low";
+    if (n >= 5 && spread <= 0.5 && source !== "type") return "high";
+    if (spread <= 1) return "medium";
+    return "low";
+  }
+  var PLURAL = {
+    exam: "exams",
+    quiz: "quizzes",
+    lab: "labs",
+    project: "projects",
+    discussion: "discussions",
+    essay: "essays",
+    homework: "homework assignments",
+    reading: "readings"
+  };
+  var article = (kind) => kind === "homework" ? "homework" : `${/^[aeiou]/.test(kind) ? "an" : "a"} ${kind}`;
+  function explain(source, n, target, kind, group) {
+    switch (source) {
+      case "course-group":
+        return `Based on your last ${n} in ${group}`;
+      case "course-type":
+        return `Based on your last ${n} ${PLURAL[kind] ?? "assignments"}${target.subjectName ? ` in ${target.subjectName}` : ""}`;
+      case "type":
+        return `Based on your last ${n} ${PLURAL[kind] ?? "assignments"} across your courses`;
+      case "typical":
+        return `Typical for ${article(kind)}; Soma learns your pace`;
+      default:
+        return "General estimate; Soma learns your pace";
+    }
+  }
+  function estimateAssignment(target, history, config = ESTIMATOR_CONFIG) {
+    const group = target.groupKey ? target.group || void 0 : void 0;
+    const kind = kindOf(target.title) ?? (target.group ? kindOf(target.group) : void 0);
+    const pool = history.filter((o) => o.taskId !== target.taskId && Number.isFinite(o.minutes) && o.minutes > 0);
+    const inCourse = target.subjectId ? pool.filter((o) => o.subjectId === target.subjectId) : [];
+    const levels = [];
+    if (group && target.subjectId) levels.push(["course-group", inCourse.filter((o) => o.groupKey === target.groupKey)]);
+    if (kind) {
+      if (target.subjectId) levels.push(["course-type", inCourse.filter((o) => o.kind === kind)]);
+      levels.push(["type", pool.filter((o) => o.kind === kind)]);
+    }
+    for (const [source2, obs] of levels) {
+      const sample = usableSample(obs, config);
+      if (!sample) continue;
+      const values = sample.map((o) => o.minutes);
+      const weights = recencyWeights(sample.length, config.recencyDecay);
+      const p25 = weightedPercentile(values, weights, config.lowerPercentile);
+      const p50 = weightedPercentile(values, weights, 0.5);
+      const p75 = weightedPercentile(values, weights, config.upperPercentile);
+      const shaped = shapeRange(p25, p75, config);
+      return {
+        ...shaped,
+        medianMinutes: p50,
+        source: source2,
+        sampleSize: sample.length,
+        confidence: confidenceOf(source2, sample.length, p50 > 0 ? (p75 - p25) / p50 : Infinity),
+        explanation: explain(source2, sample.length, target, kind, group),
+        ...kind ? { kind } : {},
+        methodologyVersion: METHOD_VERSION
+      };
+    }
+    const [lo, hi] = kind ? TYPICAL_RANGES[kind] : GENERIC_RANGE;
+    const source = kind ? "typical" : "generic";
+    return {
+      ...shapeRange(lo, hi, config),
+      source,
+      sampleSize: 0,
+      confidence: "low",
+      explanation: explain(source, 0, target, kind, group),
+      ...kind ? { kind } : {},
+      methodologyVersion: METHOD_VERSION
+    };
+  }
+  var groupKeyOf = (host, courseId, groupId) => `${host.toLowerCase()}|${courseId}|${groupId}`;
+  var assignmentKey = (m) => `${m.host.toLowerCase()}|${m.courseId}|${m.assignmentId}`;
+  function targetOf(m, subject) {
+    return {
+      taskId: m.todoId ?? null,
+      title: m.title,
+      subjectId: subject?.id ?? null,
+      subjectName: subject?.name ?? "",
+      ...m.groupName ? { group: m.groupName } : {},
+      ...m.groupId ? { groupKey: groupKeyOf(m.host, m.courseId, m.groupId) } : {}
+    };
+  }
+  function canvasDirectory(snapshots) {
+    const byId = /* @__PURE__ */ new Map();
+    const names = /* @__PURE__ */ new Map();
+    for (const s of snapshots) {
+      if (s.kind && s.kind !== "canvas") continue;
+      const host = s.host.toLowerCase();
+      for (const g of s.groups ?? []) names.set(groupKeyOf(host, g.courseId, g.id), g.name ?? "");
+      for (const a of s.assignments ?? []) byId.set(a.id, [...byId.get(a.id) ?? [], { host, courseId: a.courseId, groupId: a.groupId }]);
+    }
+    const groupOf = (host, assignmentId) => {
+      if (!assignmentId) return void 0;
+      const hits = (byId.get(assignmentId) ?? []).filter((h) => !host || h.host === host.toLowerCase());
+      if (hits.length !== 1 || !hits[0].groupId) return void 0;
+      const key = groupKeyOf(hits[0].host, hits[0].courseId, hits[0].groupId);
+      return { key, name: names.get(key) ?? "" };
+    };
+    return { groupOf, groupOfTask: (t) => groupOf(t.canvasHost, t.assignmentId) };
+  }
+  function isOutstanding(m, now) {
+    if (m.published === false) return false;
+    if (m.todoDone) return false;
+    const s = m.submission ?? {};
+    if (s.excused) return false;
+    const handedIn = !!s.submittedAt || s.state === "submitted" || s.state === "graded" || s.state === "pending_review";
+    if (handedIn && !s.redo) return false;
+    if (m.lockAt && Date.parse(m.lockAt) < now) return false;
+    const offline = !!m.submissionTypes?.length && m.submissionTypes.every((t) => OFFLINE.has(t));
+    if (offline && m.dueAt && Date.parse(m.dueAt) < now) return false;
+    return true;
+  }
+  var OFFLINE = /* @__PURE__ */ new Set(["none", "on_paper", "not_graded"]);
+
+  // src/lib/forecast.ts
+  var FORECAST_VERSION = "forecast-v1";
+  var HORIZON_DAYS = 7;
+  var MAX_SIM_DAYS = 60;
+  var OVERDUE_DAYS = 7;
+  var STALE_HOURS = 12;
+  var MIN_IMPROVEMENT = 15;
+  var EARLIEST_START = 7 * 60;
+  var LATEST_END = 23 * 60;
+  var DAY2 = 1440;
+  var formatters = /* @__PURE__ */ new Map();
+  function partsOf(ms, tz) {
+    let f = formatters.get(tz);
+    if (!f) {
+      f = new Intl.DateTimeFormat("en-US", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+      formatters.set(tz, f);
+    }
+    const p = {};
+    for (const x of f.formatToParts(new Date(ms))) if (x.type !== "literal") p[x.type] = Number(x.value);
+    return { y: p.year, m: p.month, d: p.day, hh: p.hour % 24, mm: p.minute };
+  }
+  var dayNumber = (y, m, d) => Math.round(Date.UTC(y, m - 1, d) / 864e5);
+  var ymdOf = (n) => new Date(n * 864e5).toISOString().slice(0, 10);
+  var dayNumberOf = (ymd) => {
+    const [y, m, d] = ymd.split("-").map(Number);
+    return dayNumber(y, m, d);
+  };
+  var hhmm = (min) => `${String(Math.floor(min / 60) % 24).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
+  function localClock(timezone, nowMs) {
+    const now = partsOf(nowMs, timezone);
+    const day0 = dayNumber(now.y, now.m, now.d);
+    const wall = (ms) => {
+      const p = partsOf(ms, timezone);
+      return (dayNumber(p.y, p.m, p.d) - day0) * DAY2 + p.hh * 60 + p.mm;
+    };
+    const msOf = (w) => {
+      const day = Math.floor(w / DAY2), min = w - day * DAY2;
+      const [y, m, d] = ymdOf(day0 + day).split("-").map(Number);
+      let guess = Date.UTC(y, m - 1, d, Math.floor(min / 60), min % 60);
+      for (let i = 0; i < 3; i++) {
+        const off = wall(guess) - w;
+        if (!off) break;
+        guess -= off * 6e4;
+      }
+      return guess;
+    };
+    return {
+      day0,
+      wall,
+      msOf,
+      iso: (w) => new Date(msOf(w)).toISOString(),
+      dateOf: (day) => ymdOf(day0 + day),
+      dayOfDate: (ymd) => dayNumberOf(ymd) - day0,
+      weekdayOf: (day) => new Date((day0 + day) * 864e5).getUTCDay(),
+      /** A deadline: a date alone is that day's 11:59 PM, local. */
+      deadline: (due) => due.length <= 10 ? (dayNumberOf(due) - day0) * DAY2 + 23 * 60 + 59 : wall(Date.parse(due))
+    };
+  }
+  function merge(segs) {
+    const out = [];
+    for (const [a, z] of [...segs].filter(([a2, z2]) => z2 > a2).sort((p, q) => p[0] - q[0])) {
+      const last = out[out.length - 1];
+      if (last && a <= last[1]) last[1] = Math.max(last[1], z);
+      else out.push([a, z]);
+    }
+    return out;
+  }
+  function minus(set, cut) {
+    let out = set;
+    for (const [a, z] of cut) {
+      const next = [];
+      for (const [x, y] of out) {
+        if (y <= a || x >= z) {
+          next.push([x, y]);
+          continue;
+        }
+        if (x < a) next.push([x, a]);
+        if (y > z) next.push([z, y]);
+      }
+      out = next;
+    }
+    return out;
+  }
+  var overlap = (a, z, x, y) => Math.max(0, Math.min(z, y) - Math.max(a, x));
+  var total = (segs) => segs.reduce((n, [a, z]) => n + z - a, 0);
+  var DEFAULT_WINDOW = { start: "08:00", end: "23:00" };
+  var lower = (s) => (s ?? "").toLowerCase();
+  var utcMs = (s) => Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : `${s}Z`);
+  function normalize(src) {
+    const nowMs = Date.parse(src.now);
+    const clock = localClock(src.timezone, nowMs);
+    const nowWall = clock.wall(nowMs);
+    const startDay = src.window ? clock.dayOfDate(src.window.startDate) : 0;
+    const days = src.window?.days ?? HORIZON_DAYS;
+    const windowStart = Math.max(nowWall, startDay * DAY2), windowEnd = (startDay + days) * DAY2;
+    const settings = { studyWindow: src.settings?.studyWindow && typeof src.settings.studyWindow.start === "string" ? src.settings.studyWindow : DEFAULT_WINDOW, chunks: src.settings?.chunks, schedule: src.settings?.schedule };
+    const prefs = resolvePrefs(settings);
+    const sites = src.canvas.filter((s) => !s.kind || s.kind === "canvas");
+    const canvasSites = sites.map((s) => {
+      const synced = s.syncedAt ? Date.parse(s.syncedAt) : NaN;
+      return { host: lower(s.host), syncedAt: s.syncedAt ?? null, stale: !Number.isFinite(synced) || nowMs - synced > STALE_HOURS * 36e5, incompleteCourses: (s.incomplete ?? []).length };
+    });
+    const dir = canvasDirectory(sites);
+    const subjects = src.subjects;
+    const subjectById = new Map(subjects.map((s) => [s.id, s]));
+    const subjectForCourse = (courseId) => subjects.find((s) => s.canvasCourseId === courseId) ?? null;
+    const byId = /* @__PURE__ */ new Map();
+    for (const s of sites) {
+      const host = lower(s.host);
+      const names = new Map((s.courses ?? []).map((c) => [c.id, c.name]));
+      for (const a of s.assignments ?? []) byId.set(a.id, [...byId.get(a.id) ?? [], { host, a, courseName: names.get(a.courseId) ?? null }]);
+    }
+    const canvasOf = (host, id) => {
+      if (!id) return void 0;
+      const hits = (byId.get(id) ?? []).filter((h) => !host || h.host === lower(host));
+      return hits.length === 1 ? hits[0] : void 0;
+    };
+    const metaOf = (h, todo) => ({
+      host: h.host,
+      courseId: h.a.courseId,
+      assignmentId: h.a.id,
+      title: h.a.name ?? "",
+      courseName: h.courseName ?? void 0,
+      ...h.a.groupId ? { groupId: h.a.groupId } : {},
+      dueAt: h.a.dueAt ?? null,
+      submission: { state: h.a.workflowState, submittedAt: h.a.submittedAt ?? null, excused: !!h.a.excused, missing: !!h.a.missing },
+      ...h.a.submissionTypes?.length ? { submissionTypes: h.a.submissionTypes } : {},
+      ...todo ? { todoId: todo.id, todoDone: todo.status === "done" } : {}
+    });
+    const taskRows = src.todos.map((t) => ({ id: t.id, text: t.text, status: t.status, subjectId: t.subjectId ?? null, assignmentId: t.assignmentId ?? null, canvasHost: t.canvasHost ?? null, canvasCourseId: t.canvasCourseId ?? null }));
+    const obs = normalizeHistory(src.history, taskRows, dir.groupOfTask);
+    const mine = (t) => (h) => h.todo_id ? h.todo_id === t.id : !!t.subjectId && h.subject_id === t.subjectId && h.task_text === t.text;
+    const live = src.live ? { ...src.live, startMs: Date.parse(src.live.start) } : null;
+    const tasks = [];
+    const linked = /* @__PURE__ */ new Set();
+    const undated = [];
+    let beyondHorizon = 0, oldOverdue = 0;
+    const horizonEnd = MAX_SIM_DAYS * DAY2;
+    const simulated = /* @__PURE__ */ new Set();
+    for (const t of [...src.todos].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)) {
+      const hit = t.assignmentId ? canvasOf(t.canvasHost, t.assignmentId) : void 0;
+      const key = hit ? assignmentKey(metaOf(hit)) : void 0;
+      if (key) {
+        if (linked.has(key) && t.status !== "done") continue;
+        linked.add(key);
+      }
+      if (t.status === "done") continue;
+      if (hit && !isOutstanding(metaOf(hit, t), nowMs)) continue;
+      const subject = t.subjectId ? subjectById.get(t.subjectId) ?? null : null;
+      if (subject?.archived) continue;
+      const dueStr = t.myDue || hit?.a.dueAt || t.dueDate || null;
+      const group = dir.groupOf(t.canvasHost ?? hit?.host, t.assignmentId);
+      const est = subject ? estimateAssignment({ taskId: t.id, title: t.text, subjectId: subject.id, subjectName: subject.name, ...group ? { group: group.name, groupKey: group.key } : {} }, obs) : null;
+      const sessions = src.sessions.filter((s) => s.todoId === t.id && s.start && s.end);
+      const hist = src.history.filter(mine(t));
+      const logged = Math.round(hist.reduce((n, h) => n + Math.max(0, h.duration_seconds || 0), 0) / 60);
+      const sittings = sessions.map((s) => {
+        const a = utcMs(s.start), z = utcMs(s.end);
+        const started = hist.some((h) => h.start_time && h.end_time && utcMs(h.start_time) < z && utcMs(h.end_time) > a) || !!live && (live.todoId ? live.todoId === t.id : live.subjectId === t.subjectId && live.taskText === t.text) && live.startMs < z && nowMs > a;
+        return { id: s.id, start: clock.wall(a), end: clock.wall(z), done: !!s.done, pinned: !!s.pinned, started, ...s.stepId ? { stepId: s.stepId } : {}, _a: a, _z: z };
+      }).sort((p, q) => p.start - q.start);
+      const steps = t.steps?.length ? t.steps.filter((x) => !x.done && !sittings.some((s) => s.stepId === x.id && s.done)).map((x) => ({ id: x.id, minutes: x.minutes })) : void 0;
+      let planning, lo, hi, source;
+      if (steps) {
+        planning = lo = hi = steps.reduce((n, x) => n + x.minutes, 0);
+        source = "steps";
+      } else if (t.estimatedMinutes) {
+        planning = lo = hi = t.estimatedMinutes;
+        source = "set";
+      } else {
+        const guess = est ? est.planningMinutes : 60;
+        [lo, hi] = est ? [est.lowerMinutes, est.upperMinutes] : GENERIC_RANGE;
+        source = est ? est.source : "guess";
+        const planned = plannedOn(sittings.map((s) => ({ start: new Date(s._a), end: new Date(s._z), done: s.done, started: s.started })), logged, nowMs);
+        planning = guess;
+        if (planned > guess) {
+          planning = planned;
+          source = "planned";
+        }
+        lo = Math.min(lo, planning);
+        hi = Math.max(hi, planning);
+      }
+      if (!dueStr) {
+        undated.push({ lower: lo, upper: hi });
+        continue;
+      }
+      const due = clock.deadline(dueStr);
+      if (due > horizonEnd) {
+        beyondHorizon++;
+        continue;
+      }
+      const doneMin = sittings.filter((s) => s.done).reduce((n, s) => n + s.end - s.start, 0);
+      const progress = Math.max(logged, doneMin);
+      tasks.push({
+        id: t.id,
+        source: "soma",
+        todoId: t.id,
+        ...key ? { assignmentKey: key } : {},
+        title: t.text,
+        courseKey: subject?.id ?? (hit ? `canvas:${hit.host}|${hit.a.courseId}` : null),
+        courseName: subject?.name ?? hit?.courseName ?? null,
+        ...hit?.a.htmlUrl ? { url: hit.a.htmlUrl } : {},
+        dueAt: dueStr,
+        due,
+        rank: t.rank,
+        estimateSource: source,
+        planning,
+        lower: lo,
+        upper: hi,
+        logged,
+        sittings: sittings.map(({ _a, _z, ...s }) => s),
+        ...steps ? { steps } : {},
+        ...t.sittingCount && !steps ? { count: t.sittingCount } : {},
+        ...t.priority === "high" ? { high: true } : {},
+        ...t.workFrom ? { from: clock.dayOfDate(t.workFrom.slice(0, 10)) * DAY2 } : {},
+        ...t.workUntil ? { until: clock.dayOfDate(t.workUntil.slice(0, 10)) * DAY2 + DAY2 } : {},
+        selfPlanned: t.autoSchedule === false,
+        overEstimate: !steps && progress >= planning
+      });
+      simulated.add(t.id);
+    }
+    for (const s of sites) {
+      const host = lower(s.host);
+      const names = new Map((s.courses ?? []).map((c) => [c.id, c.name]));
+      for (const a of s.assignments ?? []) {
+        const h = { host, a, courseName: names.get(a.courseId) ?? null };
+        const meta = metaOf(h);
+        const key = assignmentKey(meta);
+        if (linked.has(key)) continue;
+        linked.add(key);
+        if (!isOutstanding(meta, nowMs)) continue;
+        const subject = subjectForCourse(a.courseId);
+        if (subject?.archived) continue;
+        const est = estimateAssignment(targetOf(meta, subject), obs);
+        if (!a.dueAt) {
+          undated.push({ lower: est.lowerMinutes, upper: est.upperMinutes });
+          continue;
+        }
+        const due = clock.deadline(a.dueAt);
+        if (due < nowWall - OVERDUE_DAYS * DAY2) {
+          oldOverdue++;
+          continue;
+        }
+        if (due > horizonEnd) {
+          beyondHorizon++;
+          continue;
+        }
+        tasks.push({
+          id: `canvas:${key}`,
+          source: "canvas",
+          assignmentKey: key,
+          title: a.name ?? "",
+          courseKey: subject?.id ?? `canvas:${host}|${a.courseId}`,
+          courseName: subject?.name ?? h.courseName,
+          ...a.htmlUrl ? { url: a.htmlUrl } : {},
+          dueAt: a.dueAt,
+          due,
+          rank: guessRank({ dueDate: a.dueAt, text: a.name ?? "" }),
+          estimateSource: est.source,
+          planning: est.planningMinutes,
+          lower: est.lowerMinutes,
+          upper: est.upperMinutes,
+          logged: 0,
+          sittings: [],
+          selfPlanned: false,
+          overEstimate: false
+        });
+      }
+    }
+    const busy = [];
+    for (const b of src.busy) {
+      const a = Date.parse(b.start), z = Date.parse(b.end);
+      if (!(z > a)) continue;
+      busy.push({ start: clock.wall(a), end: clock.wall(z), study: !!b.study, ...b.label ? { label: b.label } : {} });
+    }
+    for (const s of src.sessions) {
+      if (simulated.has(s.todoId) || !s.start || !s.end) continue;
+      const a = utcMs(s.start), z = utcMs(s.end);
+      if (z > a) busy.push({ start: clock.wall(a), end: clock.wall(z), study: true });
+    }
+    busy.sort((p, q) => p.start - q.start || p.end - q.end);
+    const furthest = Math.max(0, ...tasks.map((t) => Math.ceil(Math.max(t.due, 0) / DAY2) + 1));
+    const simDays = Math.min(MAX_SIM_DAYS, Math.max(Math.ceil(windowEnd / DAY2), furthest));
+    const lowerSum = undated.reduce((n, u) => n + u.lower, 0), upperSum = undated.reduce((n, u) => n + u.upper, 0);
+    const canvasState = !canvasSites.length ? "none" : canvasSites.some((s) => s.incompleteCourses) ? "partial" : canvasSites.some((s) => s.stale) ? "stale" : "ok";
+    const dataStatus = {
+      complete: false,
+      canvas: { state: canvasState, sites: canvasSites },
+      calendar: src.calendar,
+      availability: src.settings?.studyWindow ? "set" : "assumed",
+      tasks: src.complete.todos && src.complete.sessions ? "ok" : "partial",
+      history: src.complete.history ? "ok" : "partial",
+      undated: { count: undated.length, lowerMinutes: lowerSum, upperMinutes: upperSum },
+      oldOverdue,
+      beyondHorizon,
+      needsReview: tasks.filter((t) => t.overEstimate).length
+    };
+    dataStatus.complete = (canvasState === "ok" || canvasState === "none") && src.calendar !== "failed" && dataStatus.tasks === "ok" && dataStatus.history === "ok" && !dataStatus.needsReview;
+    tasks.sort((a, b) => a.rank - b.rank || a.due - b.due || (a.id < b.id ? -1 : 1));
+    return { nowWall, clock, timezone: src.timezone, windowStart, windowEnd, simDays, prefs, settings, tasks, busy, dataStatus };
+  }
+  var lengthOf = (t, s) => s === "lower" ? t.lower : s === "upper" ? t.upper : t.planning;
+  function schedulerInput(input, scenario = "planning") {
+    const tasks = [];
+    const busy = [...input.busy];
+    for (const t of input.tasks) {
+      if (t.selfPlanned) {
+        for (const s of t.sittings) if (!s.done) busy.push({ start: s.start, end: s.end, study: true, label: t.title });
+        continue;
+      }
+      tasks.push({
+        id: t.id,
+        label: t.title,
+        rank: t.rank,
+        total: t.steps ? t.planning : lengthOf(t, scenario),
+        logged: t.logged,
+        due: t.due,
+        sittings: t.sittings.map((s) => ({ id: s.id, start: s.start, end: s.end, done: s.done, pinned: s.pinned, started: s.started, ...s.stepId ? { stepId: s.stepId } : {} })),
+        ...t.steps ? { steps: t.steps } : {},
+        ...t.count ? { count: t.count } : {},
+        ...t.high ? { high: true } : {},
+        ...t.from !== void 0 ? { from: t.from } : {},
+        ...t.until !== void 0 ? { until: t.until } : {}
+      });
+    }
+    return { tasks, busy, prefs: input.prefs, now: input.nowWall, days: input.simDays, weekday0: input.clock.weekdayOf(0) };
+  }
+  function simulate(input, scenario = "planning") {
+    const result = schedule(schedulerInput(input, scenario));
+    const removed = new Set(result.remove.map((r) => r.id));
+    const placed = /* @__PURE__ */ new Map();
+    const moved = /* @__PURE__ */ new Map();
+    for (const p of result.place) {
+      if (p.id) moved.set(p.id, p);
+      else placed.set(p.taskId, [...placed.get(p.taskId) ?? [], p]);
+    }
+    const now = input.nowWall;
+    const outcomes = /* @__PURE__ */ new Map();
+    for (const t of input.tasks) {
+      const after = [
+        ...t.sittings.filter((s) => !removed.has(s.id)).map((s) => {
+          const m = moved.get(s.id);
+          return { start: m?.start ?? s.start, end: m?.end ?? s.end, done: s.done, started: s.started, kept: !m };
+        }),
+        ...(placed.get(t.id) ?? []).map((p) => ({ start: p.start, end: p.end, done: false, started: false, kept: false }))
+      ];
+      const len = t.steps ? t.planning : lengthOf(t, scenario);
+      const doneMin = t.sittings.filter((s) => s.done).reduce((n, s) => n + s.end - s.start, 0);
+      const remaining = t.steps ? t.planning : t.overEstimate && scenario === "planning" ? 0 : Math.max(0, len - Math.max(t.logged, doneMin));
+      const overdue = t.due <= now;
+      let onTime = 0, inWindow = 0, afterDeadline = 0;
+      for (const s of after) {
+        if (s.done || s.end <= now) continue;
+        const a = s.start < now && !s.started ? s.start : Math.max(s.start, now);
+        const span = s.end - a;
+        const before = overdue ? span : overlap(a, s.end, a, t.due);
+        onTime += before;
+        afterDeadline += span - before;
+        inWindow += overdue ? overlap(a, s.end, input.windowStart, input.windowEnd) : overlap(a, Math.min(s.end, t.due), input.windowStart, input.windowEnd);
+      }
+      let unallocated = Math.max(0, remaining - onTime);
+      if (unallocated < 5 || unallocated < input.prefs.shortest && unallocated < len) unallocated = 0;
+      outcomes.set(t.id, { remaining, onTime, inWindow, afterDeadline, unallocated, sittings: after.map((s) => ({ start: s.start, end: s.end, done: s.done })) });
+    }
+    return { result, outcomes };
+  }
+  function capacity(input) {
+    const { windowStart, windowEnd, prefs, clock } = input;
+    const firstDay = Math.floor(windowStart / DAY2), lastDay = Math.ceil(windowEnd / DAY2);
+    let hours = [];
+    for (let d = firstDay - 1; d < lastDay; d++) {
+      const w = prefs.windowFor(clock.weekdayOf(d));
+      if (w) hours.push([d * DAY2 + w[0], d * DAY2 + w[1]]);
+    }
+    hours = merge(hours).map(([a, z]) => [Math.max(a, windowStart), Math.min(z, windowEnd)]).filter(([a, z]) => z > a);
+    const blocked = merge(input.busy.map((b) => [b.start, b.end]));
+    const segs = minus(hours, blocked);
+    const perDay = [];
+    for (let d = Math.floor(windowStart / DAY2); d < Math.ceil(windowEnd / DAY2); d++) {
+      let open = segs.reduce((n, [a, z]) => n + overlap(a, z, d * DAY2, (d + 1) * DAY2), 0);
+      if (prefs.maxPerDay) {
+        const otherStudy = total(merge(input.busy.filter((b) => b.study).map((b) => [b.start, b.end])).map(([a, z]) => [Math.max(a, d * DAY2), Math.min(z, (d + 1) * DAY2)]).filter(([a, z]) => z > a));
+        open = Math.min(open, Math.max(0, prefs.maxPerDay - otherStudy));
+      }
+      perDay.push(open);
+    }
+    return { perDay, segs };
+  }
+  function analyse(input, sims) {
+    const now = input.nowWall;
+    const tasks = input.tasks.map((t) => {
+      const p = sims.planning.outcomes.get(t.id), lo = sims.lower.outcomes.get(t.id), up = sims.upper.outcomes.get(t.id);
+      const overdue = t.due <= now;
+      const dueInWindow = t.due <= input.windowEnd;
+      const doneMin = t.sittings.filter((s) => s.done).reduce((n, s) => n + s.end - s.start, 0);
+      const progress = t.steps ? 0 : Math.max(t.logged, doneMin);
+      const remLo = Math.min(p.remaining, Math.max(0, t.lower - progress)), remHi = Math.max(p.remaining, Math.max(0, t.upper - progress));
+      const windowMinutes = overdue || dueInWindow ? p.remaining : p.inWindow;
+      const share = p.remaining ? windowMinutes / p.remaining : 0;
+      let level;
+      if (t.overEstimate) level = "needs-review";
+      else if (t.selfPlanned) level = p.unallocated ? "self-planned" : "fits";
+      else if (overdue) level = "overdue";
+      else if (!p.unallocated) level = "fits";
+      else level = lo.unallocated ? "at-risk" : "fits-if-quicker";
+      if (level === "fits" && input.dataStatus.calendar === "failed") level = "unknown";
+      return {
+        id: t.id,
+        source: t.source,
+        ...t.todoId ? { todoId: t.todoId } : {},
+        ...t.assignmentKey ? { assignmentKey: t.assignmentKey } : {},
+        title: t.title,
+        courseKey: t.courseKey,
+        courseName: t.courseName,
+        ...t.url ? { url: t.url } : {},
+        dueAt: t.dueAt,
+        dueDate: input.clock.dateOf(Math.floor(Math.max(t.due, -1e9) / DAY2)),
+        dueInWindow,
+        overdue,
+        level,
+        tightIfLonger: level === "fits" && up.unallocated > 0,
+        estimateSource: t.estimateSource,
+        remainingMinutes: p.remaining,
+        remainingRange: { lowerMinutes: remLo, upperMinutes: remHi },
+        loggedMinutes: t.logged,
+        scheduledOnTimeMinutes: p.onTime,
+        scheduledInWindowMinutes: p.inWindow,
+        windowMinutes,
+        windowRange: { lowerMinutes: Math.round(remLo * share), upperMinutes: Math.round(remHi * share) },
+        unallocatedMinutes: p.unallocated,
+        unallocatedIfQuickerMinutes: lo.unallocated,
+        afterDeadlineMinutes: p.afterDeadline
+      };
+    });
+    return tasks;
+  }
+  var shortfall = (sim) => [...sim.outcomes.values()].reduce((n, o) => n + o.unallocated, 0);
+  function forecast(input, opts = {}) {
+    const sims = { planning: simulate(input, "planning"), lower: simulate(input, "lower"), upper: simulate(input, "upper") };
+    const tasks = analyse(input, sims);
+    const cap = capacity(input);
+    const firstDay = Math.floor(input.windowStart / DAY2);
+    const inWin = (t) => t.overdue || t.dueInWindow;
+    const counted = tasks.filter((t) => t.level !== "needs-review");
+    const planningMinutes = counted.reduce((n, t) => n + t.windowMinutes, 0);
+    const scheduledMinutes = counted.reduce((n, t) => n + t.scheduledInWindowMinutes, 0);
+    const unallocatedMinutes = counted.filter(inWin).reduce((n, t) => n + t.unallocatedMinutes, 0);
+    const workloadRange = { lowerMinutes: counted.reduce((n, t) => n + t.windowRange.lowerMinutes, 0), upperMinutes: counted.reduce((n, t) => n + t.windowRange.upperMinutes, 0) };
+    const availableMinutes = cap.perDay.reduce((a, b) => a + b, 0);
+    const dailyBreakdown = cap.perDay.map((available, i) => {
+      const d = firstDay + i, a = d * DAY2, z = (d + 1) * DAY2;
+      let scheduled = 0;
+      for (const t of input.tasks) {
+        const o = sims.planning.outcomes.get(t.id);
+        if (t.overEstimate) continue;
+        for (const s of o.sittings) {
+          if (s.done) continue;
+          const from = Math.max(s.start, input.nowWall), to = t.due <= input.nowWall ? s.end : Math.min(s.end, t.due);
+          scheduled += overlap(from, to, Math.max(a, input.windowStart), Math.min(z, input.windowEnd));
+        }
+      }
+      const due = counted.filter((t) => !t.overdue && t.dueDate === input.clock.dateOf(d));
+      return {
+        date: input.clock.dateOf(d),
+        weekday: input.clock.weekdayOf(d),
+        availableMinutes: available,
+        scheduledMinutes: scheduled,
+        dueMinutes: due.reduce((n, t) => n + t.remainingMinutes, 0),
+        dueRange: { lowerMinutes: due.reduce((n, t) => n + t.remainingRange.lowerMinutes, 0), upperMinutes: due.reduce((n, t) => n + t.remainingRange.upperMinutes, 0) },
+        dueCount: due.length
+      };
+    });
+    const courses = /* @__PURE__ */ new Map();
+    for (const t of counted) {
+      if (!t.windowMinutes) continue;
+      const k = t.courseKey ?? "";
+      const c = courses.get(k) ?? { courseKey: t.courseKey, courseName: t.courseName, windowMinutes: 0, lowerMinutes: 0, upperMinutes: 0, scheduledMinutes: 0, unallocatedMinutes: 0, taskCount: 0 };
+      c.windowMinutes += t.windowMinutes;
+      c.lowerMinutes += t.windowRange.lowerMinutes;
+      c.upperMinutes += t.windowRange.upperMinutes;
+      c.scheduledMinutes += t.scheduledInWindowMinutes;
+      c.unallocatedMinutes += inWin(t) ? t.unallocatedMinutes : 0;
+      c.taskCount++;
+      courses.set(k, c);
+    }
+    const courseBreakdown = [...courses.values()].sort((a, b) => b.windowMinutes - a.windowMinutes || String(a.courseName).localeCompare(String(b.courseName)));
+    const RISKY = ["at-risk", "fits-if-quicker", "overdue", "needs-review", "self-planned"];
+    const taskRisks = tasks.filter((t) => RISKY.includes(t.level) && (inWin(t) || t.unallocatedMinutes > 0)).sort((a, b) => a.dueAt < b.dueAt ? -1 : a.dueAt > b.dueAt ? 1 : 0);
+    const laterRisks = tasks.filter((t) => !inWin(t) && t.unallocatedMinutes > 0 && t.level !== "needs-review").length;
+    const windowRisk = tasks.some((t) => inWin(t) && (t.unallocatedMinutes > 0 || t.level === "overdue"));
+    const status = planningMinutes > availableMinutes && planningMinutes > 0 ? "over-capacity" : windowRisk ? "deadline-risk" : !input.dataStatus.complete ? "incomplete" : planningMinutes === 0 ? "empty" : "on-track";
+    const fingerprint = fingerprintOf(input);
+    const base = {
+      windowStart: input.clock.iso(input.windowStart),
+      windowEnd: input.clock.iso(input.windowEnd),
+      startDate: input.clock.dateOf(firstDay),
+      endDate: input.clock.dateOf(Math.ceil(input.windowEnd / DAY2) - 1),
+      timezone: input.timezone,
+      status,
+      workloadRange,
+      planningMinutes,
+      availableMinutes,
+      scheduledMinutes,
+      unallocatedMinutes,
+      laterRisks,
+      dailyBreakdown,
+      courseBreakdown,
+      tasks,
+      taskRisks,
+      recommendations: [],
+      dataStatus: input.dataStatus,
+      fingerprint,
+      methodologyVersion: FORECAST_VERSION
+    };
+    if (opts.recommendations !== false) base.recommendations = recommend(input, sims.planning, tasks, cap.segs);
+    return base;
+  }
+  var forecastFrom = (src, opts) => forecast(normalize(src), opts);
+  function withTask(input, id, change) {
+    return { ...input, tasks: input.tasks.map((t) => t.id === id ? change(t) : t) };
+  }
+  function withHours(input, weekday, w) {
+    const schedule2 = { ...input.settings.schedule ?? {}, days: { ...input.settings.schedule?.days ?? {}, [String(weekday)]: w } };
+    const settings = { ...input.settings, schedule: schedule2 };
+    return { ...input, settings, prefs: resolvePrefs(settings) };
+  }
+  function recommend(input, base, tasks, open) {
+    const before = shortfall(base);
+    if (!before) return [];
+    const short = tasks.filter((t) => t.unallocatedMinutes > 0 && (t.level === "at-risk" || t.level === "fits-if-quicker" || t.level === "overdue")).sort((a, b) => input.tasks.find((x) => x.id === a.id).due - input.tasks.find((x) => x.id === b.id).due).slice(0, 5);
+    const now = input.nowWall, today = Math.floor(now / DAY2);
+    const candidates = [];
+    const seen = /* @__PURE__ */ new Set();
+    const add = (c) => {
+      if (!seen.has(c.id)) {
+        seen.add(c.id);
+        candidates.push(c);
+      }
+    };
+    const planned = merge([...base.outcomes.values()].flatMap((o) => o.sittings.filter((s) => !s.done).map((s) => [s.start, s.end + input.prefs.brk])));
+    const todayOpen = minus(open.map(([a, z]) => [Math.max(a, now), Math.min(z, (today + 1) * DAY2)]).filter(([a, z]) => z > a), planned).map(([a, z]) => [Math.ceil(a / 5) * 5, z]).filter(([a, z]) => z - a >= input.prefs.shortest);
+    for (const tf of short) {
+      const t = input.tasks.find((x) => x.id === tf.id);
+      const isTodo = !!t.todoId;
+      const seg = todayOpen.find(([a]) => a < t.due || t.due <= now);
+      if (seg && !t.steps) {
+        const len = Math.min(tf.unallocatedMinutes, input.prefs.longest, seg[1] - seg[0], t.due > now ? t.due - seg[0] : Infinity);
+        if (len >= Math.min(input.prefs.shortest, tf.unallocatedMinutes)) {
+          const slot = { start: seg[0], end: seg[0] + Math.round(len / 5) * 5 };
+          add({
+            id: `start-today:${t.id}`,
+            kind: "start-today",
+            disruption: 1,
+            apply: (i) => withTask(i, t.id, (x) => ({ ...x, sittings: [...x.sittings, { id: `rec:${t.id}`, start: slot.start, end: slot.end, done: false, pinned: true, started: false }] })),
+            rec: { id: `start-today:${t.id}`, kind: "start-today", taskId: t.id, ...t.todoId ? { todoId: t.todoId } : {}, taskTitle: t.title, date: input.clock.dateOf(today), slot: { start: input.clock.iso(slot.start), end: input.clock.iso(slot.end) }, applicable: isTodo }
+          });
+        }
+      }
+      if (t.count) add({
+        id: `split:${t.id}`,
+        kind: "split",
+        disruption: 1,
+        apply: (i) => withTask(i, t.id, (x) => {
+          const { count: _c, ...rest } = x;
+          return rest;
+        }),
+        rec: { id: `split:${t.id}`, kind: "split", taskId: t.id, ...t.todoId ? { todoId: t.todoId } : {}, taskTitle: t.title, applicable: isTodo }
+      });
+      if (t.from !== void 0 && t.from > now) add({
+        id: `start-earlier:${t.id}`,
+        kind: "start-earlier",
+        disruption: 1,
+        apply: (i) => withTask(i, t.id, (x) => {
+          const { from: _f, ...rest } = x;
+          return rest;
+        }),
+        rec: { id: `start-earlier:${t.id}`, kind: "start-earlier", taskId: t.id, ...t.todoId ? { todoId: t.todoId } : {}, taskTitle: t.title, applicable: isTodo }
+      });
+      if (!input.settings.studyWindow.off) {
+        const lastDay = Math.min(Math.floor((t.due - 1) / DAY2), input.simDays - 1);
+        const tried = /* @__PURE__ */ new Set();
+        for (let d = today + 1; d <= lastDay && tried.size < 7; d++) {
+          const wd = input.clock.weekdayOf(d);
+          if (tried.has(wd)) continue;
+          tried.add(wd);
+          const w = input.prefs.windowFor(wd);
+          if (!w || w[1] > DAY2) continue;
+          const options = [];
+          if (w[1] < LATEST_END) options.push([w[0], Math.min(LATEST_END, w[1] + 60)]);
+          if (w[0] > EARLIEST_START) options.push([Math.max(EARLIEST_START, w[0] - 60), w[1]]);
+          for (const [a, z] of options) {
+            const extra = a < w[0] ? [d * DAY2 + a, d * DAY2 + w[0]] : [d * DAY2 + w[1], d * DAY2 + z];
+            if (total(minus([extra], merge(input.busy.map((b) => [b.start, b.end])))) < 30) continue;
+            const hours = { start: hhmm(a), end: hhmm(z) };
+            const id = `more-hours:${wd}:${hours.start}-${hours.end}`;
+            add({
+              id,
+              kind: "more-hours",
+              disruption: 2,
+              apply: (i) => withHours(i, wd, hours),
+              rec: { id, kind: "more-hours", weekday: wd, hours, previousHours: { start: hhmm(w[0]), end: hhmm(w[1]) }, date: input.clock.dateOf(d), applicable: true }
+            });
+          }
+        }
+      }
+    }
+    const baseShort = new Map([...base.outcomes].map(([id, o]) => [id, o.unallocated]));
+    const kept = [];
+    for (const c of candidates) {
+      const sim = simulate(c.apply(input), "planning");
+      const after = shortfall(sim);
+      const worse = [...sim.outcomes].some(([id, o]) => o.unallocated > (baseShort.get(id) ?? 0) + 4);
+      if (worse || before - after < MIN_IMPROVEMENT) continue;
+      const resolves = [...sim.outcomes].filter(([id, o]) => !o.unallocated && (baseShort.get(id) ?? 0) > 0).map(([id]) => id);
+      kept.push({ ...c.rec, unallocatedBefore: before, unallocatedAfter: after, reducedMinutes: before - after, resolves, _d: c.disruption });
+    }
+    return kept.sort((a, b) => b.reducedMinutes - a.reducedMinutes || b.resolves.length - a.resolves.length || a._d - b._d || (a.id < b.id ? -1 : 1)).slice(0, 3).map(({ _d, ...r }) => r);
+  }
+  function fingerprintOf(input) {
+    const shape = {
+      day: input.clock.dateOf(0),
+      tz: input.timezone,
+      w: [input.windowEnd - Math.floor(input.windowStart / DAY2) * DAY2],
+      s: input.settings,
+      t: input.tasks.map((t) => [
+        t.id,
+        t.due,
+        t.planning,
+        t.lower,
+        t.upper,
+        t.logged,
+        t.count ?? 0,
+        t.from ?? -1,
+        t.until ?? -1,
+        t.high ? 1 : 0,
+        t.selfPlanned ? 1 : 0,
+        t.steps?.map((x) => [x.id, x.minutes]) ?? 0,
+        t.sittings.map((s) => [s.id, s.start, s.end, s.done ? 1 : 0, s.pinned ? 1 : 0, s.started ? 1 : 0])
+      ]),
+      b: input.busy.map((b) => [b.start, b.end, b.study ? 1 : 0])
+    };
+    const text = JSON.stringify(shape);
+    let h = 2166136261;
+    for (let i = 0; i < text.length; i++) {
+      h ^= text.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    return h.toString(16).padStart(8, "0");
+  }
+  function nextMonday(timezone, nowMs) {
+    const c = localClock(timezone, nowMs);
+    const wd = c.weekdayOf(0);
+    return c.dateOf(wd === 0 ? 1 : 8 - wd);
+  }
+  return __toCommonJS(forecast_exports);
+})();

@@ -11,3 +11,4 @@ Check them against a real Canvas page before trusting a selector change.
 - `planner.html`: Dashboard List View / Planner (`#dashboard-planner`, `Day-styles__root` days).
 - `assignments.html`: a course's Assignments page (`#ag-list`, `.ig-row a.ig-title`).
 - `calendar.html`: Calendar with month-grid events (`a.fc-event`), the agenda list and an open event's details.
+- `dashboard.html`: Dashboard Card View (`#dashboard`, `.ic-Dashboard-header`, `#DashboardCard_Container`), where the workload card (extension/forecast-card.js) goes.

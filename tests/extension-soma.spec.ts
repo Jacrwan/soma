@@ -1137,3 +1137,157 @@ test('the store build has no development addresses, and ships every file the ext
   const loaded = [...m.content_scripts.flatMap(c => c.js), ...(read('dist-extension/soma-for-canvas/background.js').match(/importScripts\(([^)]*)\)/)![1].match(/'[^']+'/g)!.map(x => x.slice(1, -1)))];
   for (const f of new Set(loaded)) expect(() => read(`dist-extension/soma-for-canvas/${f}`), f).not.toThrow();
 });
+
+// ── Workload forecast (Stage 3): the background service ────────────────────
+
+/** The worker plus the forecast (extension/forecast.js + forecast-service.js), with notifications and storage events stubbed. */
+async function forecastWorker(page: Page, db: Db, opts: Parameters<typeof worker>[2] = {}) {
+  await worker(page, db, opts);
+  await page.addScriptTag({ content: `(() => {
+    const listeners = [], shown = {};
+    chrome.storage.onChanged = { addListener: f => listeners.push(f) };
+    window.__fire = c => { for (const f of listeners) f(c, 'local'); };
+    window.__notes = [];
+    chrome.notifications = {
+      create: (id, o) => { shown[id] = o; window.__notes.push({ id, ...o }); },
+      getAll: cb => cb({ ...shown }), clear: id => { delete shown[id]; }, onClicked: { addListener: () => {} },
+    };
+    chrome.tabs = { create: () => {} };
+  })();` });
+  for (const f of ['forecast.js', 'forecast-service.js']) await page.addScriptTag({ content: read(`extension/${f}`) });
+}
+const forecastDb = () => {
+  const db = emptyDb();
+  db.subjects = [{ id: 'cs', user_id: 'u1', name: 'CS 61A', color: '#000', canvas_course_id: 61, archived: false }];
+  db.settings = [{ user_id: 'u1', data: { studyWindow: { start: '18:00', end: '20:00' }, schedule: { usual: 120, longest: 120, breakMinutes: 0 } } }];
+  return db;
+};
+/** A 10-hour project due at the end of the next local day. */
+const bigProject = (due: string) => ({ id: 'p1', user_id: 'u1', text: 'Project', subject_id: 'cs', status: 'nothing', due_date: due, estimated_minutes: 600, auto_schedule: true });
+const reads = (db: Db, table: string) => db.calls.filter(c => c.startsWith(`GET /rest/v1/${table}`)).length;
+const fire = (page: Page, c: Row) => page.evaluate(x => (window as unknown as { __fire: (c: unknown) => void }).__fire(x), c);
+
+test.describe('forecast service', () => {
+  test.use({ timezoneId: 'America/Los_Angeles' });
+  const tomorrow = () => { const d = new Date(Date.now() + 86_400_000); return d.toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }); };
+
+  test('forecast: only from a Canvas tab with nothing else in the message; signed out it reads nothing', async ({ page }) => {
+    const db = forecastDb();
+    await forecastWorker(page, db);
+    expect(await api(page, { type: 'soma_forecast' }, CANVAS)).toMatchObject({ ok: false, signedOut: true });
+    expect(db.calls.filter(c => c.includes('/rest/v1/'))).toEqual([]);
+    await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
+    expect(await api(page, { type: 'soma_forecast' })).toMatchObject({ ok: false, error: 'not from Canvas' });
+    expect(await api(page, { type: 'soma_forecast' }, { tab: { id: 1, url: 'https://evil.example/' } })).toMatchObject({ ok: false, error: 'not from Canvas' });
+    expect(await api(page, { type: 'soma_forecast', userId: 'someone-else' }, CANVAS)).toMatchObject({ ok: false, error: 'bad request' });
+  });
+
+  test('forecast: the card gets a small view (no ids, history or tokens); nothing is written; it’s the app’s forecast for the same rows', async ({ page }) => {
+    const db = forecastDb();
+    db.todos = [bigProject(tomorrow())];
+    await forecastWorker(page, db);
+    await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
+    const r = await api(page, { type: 'soma_forecast' }, CANVAS) as { ok: boolean; forecast: Row };
+    expect(r.ok).toBe(true);
+    expect(r.forecast).toMatchObject({ status: 'deadline-risk', data: { complete: true, calendar: 'ok', availability: 'set', canvas: 'none' } });
+    expect((r.forecast.risks as Row[])[0]).toMatchObject({ title: 'Project', course: 'CS 61A', level: 'at-risk' });
+    const text = JSON.stringify(r.forecast);
+    for (const secret of ['"p1"', 'u1', 'a1', 'r1', 'fingerprint', 'todoId', 'anon-key']) expect(text).not.toContain(secret);
+    expect(db.calls.filter(c => c.includes('/rest/v1/') && !c.startsWith('GET'))).toEqual([]);
+    // The same source, worked out by the app's own module here: the same forecast.
+    const src = await page.evaluate(() => (self as unknown as { somaForecastService: { sourceOf: () => Promise<{ source: unknown }> } }).somaForecastService.sourceOf().then(x => x.source));
+    const fromExt = await page.evaluate(s => (self as unknown as { somaForecast: { forecastFrom: (s: unknown) => unknown } }).somaForecast.forecastFrom(s), src);
+    const { forecastFrom } = await import('../src/lib/forecast');
+    expect(fromExt).toEqual(JSON.parse(JSON.stringify(forecastFrom(src as never))));
+  });
+
+  test('forecast: kept 2 minutes and shared by concurrent asks; a Focus stop, a Canvas sync or a new account drops it', async ({ page }) => {
+    const db = forecastDb();
+    db.todos = [bigProject(tomorrow())];
+    await forecastWorker(page, db);
+    await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
+    await Promise.all([1, 2, 3].map(() => api(page, { type: 'soma_forecast' }, CANVAS)));
+    expect(reads(db, 'todos?')).toBe(1);
+    await api(page, { type: 'soma_forecast' }, CANVAS);
+    expect(reads(db, 'todos?')).toBe(1);
+    for (const change of [{ somaEstimatesRev: { newValue: 2 } }, { snapshots: { newValue: {} } }, { settings: { newValue: {} } }]) {
+      const before = reads(db, 'todos?');
+      await fire(page, change);
+      await api(page, { type: 'soma_forecast' }, CANVAS);
+      expect(reads(db, 'todos?'), JSON.stringify(change)).toBe(before + 1);
+    }
+  });
+
+  test('forecast: an answer worked out for an account that signed out meanwhile is thrown away', async ({ page }) => {
+    const db = forecastDb();
+    db.todos = [bigProject(tomorrow())];
+    await forecastWorker(page, db);
+    await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
+    const r = await page.evaluate(() => {
+      const svc = (self as unknown as { somaForecastService: { current: () => Promise<unknown>; drop: () => void } }).somaForecastService;
+      const p = svc.current();
+      svc.drop();                       // what a sign-out or account switch does (storage change)
+      return p;
+    });
+    expect(r).toBeNull();
+  });
+
+  test('forecast: a calendar that fails is unknown availability and partial data, never free time', async ({ page }) => {
+    const db = forecastDb();
+    db.todos = [bigProject(tomorrow())];
+    await forecastWorker(page, db, { calendar: 'fail' });
+    await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
+    const r = await api(page, { type: 'soma_forecast' }, CANVAS) as { forecast: { data: Row } };
+    expect(r.forecast.data).toMatchObject({ calendar: 'failed', complete: false });
+  });
+
+  // Sunday 2026-12-06, Pacific. The coming week: Monday 7 to Sunday 13.
+  const SUN = (time: string) => new Date(`2026-12-06T${time}:00-08:00`);
+  const weekly = (page: Page, at: Date) => page.evaluate(ms => (self as unknown as { somaForecastService: { weekly: (d: Date) => Promise<unknown> } }).somaForecastService.weekly(new Date(ms)), +at);
+  const notes = (page: Page) => page.evaluate(() => (window as unknown as { __notes: Row[] }).__notes);
+
+  test('weekly: Sunday from 6 PM local, once per week and account, generic words, only when the coming week is over or at risk', async ({ page }) => {
+    const db = forecastDb();
+    db.todos = [bigProject('2026-12-07')];
+    await forecastWorker(page, db);
+    await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
+    // Not Sunday evening: nothing read, nothing sent.
+    expect(await weekly(page, SUN('17:59'))).toBeNull();
+    expect(await weekly(page, new Date('2026-12-05T20:00:00-08:00'))).toBeNull();
+    // Monday 00:30 UTC is still Sunday 4:30 PM in Pacific: not yet.
+    expect(await weekly(page, new Date('2026-12-07T00:30:00Z'))).toBeNull();
+    expect(await notes(page)).toEqual([]);
+    expect(await weekly(page, SUN('19:00'))).toMatchObject({ sent: true });
+    const n = await notes(page);
+    expect(n).toHaveLength(1);
+    expect(n[0]).toMatchObject({ id: 'somaweek:2026-12-07', message: 'Review your workload in Soma.' });
+    expect(JSON.stringify(n[0])).not.toContain('Project');          // nothing about the work on the lock screen
+    // The 15-minute alarm runs again: no second notice.
+    expect(await weekly(page, SUN('19:15'))).toBeNull();
+    expect(await weekly(page, SUN('23:45'))).toBeNull();
+    expect(await notes(page)).toHaveLength(1);
+  });
+
+  test('weekly: off in the popup, reminders off, or partial data: nothing is sent', async ({ page }) => {
+    const db = forecastDb();
+    db.todos = [bigProject('2026-12-07')];
+    await forecastWorker(page, db, { calendar: 'fail' });
+    await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
+    expect(await weekly(page, SUN('19:00'))).toMatchObject({ sent: false, status: 'deadline-risk' });
+    const store = (s: Row) => page.evaluate(x => Object.assign((window as unknown as { __store: Row }).__store, x), s);
+    await store({ weeklyNotice: {}, settings: { weekly: false } });
+    expect(await weekly(page, SUN('20:00'))).toBeNull();
+    await store({ settings: { reminders: false } });
+    expect(await weekly(page, SUN('20:00'))).toBeNull();
+    expect(await notes(page)).toEqual([]);
+  });
+
+  test('weekly: a fine week sends nothing', async ({ page }) => {
+    const db = forecastDb();
+    db.todos = [{ ...bigProject('2026-12-12'), estimated_minutes: 60 }];
+    await forecastWorker(page, db);
+    await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
+    expect(await weekly(page, SUN('19:00'))).toMatchObject({ sent: false, status: 'on-track' });
+    expect(await notes(page)).toEqual([]);
+  });
+});
