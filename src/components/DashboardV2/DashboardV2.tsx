@@ -42,6 +42,8 @@ export interface DashboardRuntime {
  dump?: ReactNode;
  /** Habits (live dashboard only), as a widget. */
  habits?: ReactNode;
+ /** This week's workload (live dashboard only), as a widget. */
+ forecast?: ReactNode;
  /** The student's widgets, and saving a new arrangement (lib/dashboardLayout.ts). */
  layout?: DashboardLayout; onLayout?: (layout: DashboardLayout) => Promise<void>;
  /** Synced Canvas work not handed in yet, by day: fills the subject bar and week strip when nothing is planned. */
