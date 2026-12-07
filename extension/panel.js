@@ -28,7 +28,8 @@
 
   const send = msg => { try { return chrome.runtime.sendMessage(msg).catch(() => null); } catch { return Promise.resolve(null); } };
   const label = mins => mins >= 60 ? `${Math.floor(mins / 60)}h${mins % 60 ? ` ${mins % 60}m` : ''}` : `${mins} min`;
-  const clock = s => { const h = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60), ss = s % 60; return `${h ? `${h}:` : ''}${String(mm).padStart(h ? 2 : 1, '0')}:${String(ss).padStart(2, '0')}`; };
+  // The website's Focus clock format (TimerOverlay fmtElapsed), as in the floating timer: 00:12:03.
+  const clock = s => [Math.floor(s / 3600), Math.floor((s % 3600) / 60), s % 60].map(n => String(n).padStart(2, '0')).join(':');
   const facts = self.somaFacts;
   const pct = share => share < 0.01 ? 'under 1%' : share < 0.095 ? `${Math.round(share * 1000) / 10}%` : `${Math.round(share * 100)}%`;
   const asset = p => { try { return chrome.runtime.getURL(p); } catch { return ''; } };
@@ -367,6 +368,7 @@
     infoGen++;
     renderTimer();
     if (!$('picker').hidden) renderPicker();
+    announce();
   }
 
   /** The drawer: when it fits and its sittings · what it is worth · why this estimate. */
@@ -398,6 +400,12 @@
   const taskText = () => (info && info.todo && info.todo.text) || (assignment && assignment.name) || '';
   /** The running session is this assignment's: its task (stable id), or for an older session with no task, the same title. */
   const isMine = () => !!timer && (timer.todoId && info && info.todo ? timer.todoId === info.todo.id : timer.task === taskText());
+
+  // The floating Focus timer (focus-pill.js) stays out of the way while this card shows the same session in view.
+  let inView = true;
+  self.somaPanelFocus = () => !!(info && timer && isMine() && host.isConnected && host.style.display !== 'none' && !$('body').hidden && inView);
+  const announce = () => { try { document.dispatchEvent(new Event('soma-panel-focus')); } catch { /* old page */ } };
+  try { new IntersectionObserver(es => { for (const e of es) inView = e.isIntersecting; announce(); }).observe(host); } catch { /* no observer: always counts as in view */ }
 
   const NEW = '__new';
   /** The compact course choice (Stage 5B option B), only when nothing knows the course yet. */
@@ -549,7 +557,7 @@
     say((r && r.error) || 'Soma didn’t answer. Try again in a minute.');
   }
 
-  function setTimer(t) { timer = t; timerAt = Date.now(); renderTimer(); }
+  function setTimer(t) { timer = t; timerAt = Date.now(); renderTimer(); announce(); }
 
   async function load() {
     const acct = await send({ type: 'soma_account' });
@@ -606,13 +614,14 @@
     $('picker').hidden = true; $('picker').replaceChildren();
     $('facts').replaceChildren();
     say('');
+    announce();
   }
 
   (async () => {
     try {
       const { settings = {} } = await chrome.storage.local.get('settings');
       // Settings → "Soma card on assignment pages": on unless turned off.
-      const show = on => { host.style.display = on ? '' : 'none'; };
+      const show = on => { host.style.display = on ? '' : 'none'; announce(); };
       show(settings.card !== false);
       chrome.storage.onChanged.addListener((c, area) => { if (area === 'local' && c.settings) show((c.settings.newValue || {}).card !== false); });
     } catch { /* reloaded */ }

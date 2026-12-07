@@ -9,6 +9,14 @@ still needed.
 
 ---
 
+## 2026-12-07 — Stage 5B phase C: floating Focus timer on Canvas (option D1) (branch claude/project-thread-9djtfl)
+
+- **What:** `extension/focus-pill.js` (new content script on Canvas pages, after panel.js): a port of the website's Focus pill (TimerOverlay) showing the account's running session (task, course, 00:00:00 clock, Paused) with Pause/Resume and Stop and save. Reads `active_timer` through the existing `soma_timer` get every 5 s while the tab is visible and on sign-in changes; ticks locally. It starts nothing and writes nothing by itself; Pause/Resume/Stop use the existing timer path (same as the popup and card). Hidden while the assignment card shows the same session in view (`self.somaPanelFocus`, IntersectionObserver). Lifted above the card when the card floats. Title links to the assignment only when the task records its site, course and assignment and the tab is on that site (`soma-api.js` `assignmentLink`, cached per task); otherwise opens Soma. Light/dark from Canvas's background, reduced motion respected, full width under 640 px.
+- **Also:** the card's Focus clock uses the website's format (00:12:03) so both surfaces match.
+- **Not ported:** dragging the pill (website feature); add if wanted.
+- **Guards:** `tests/extension-soma.spec.ts` › "5B floating Focus timer" (website-started session, controls and no other writes; hidden with no session/signed out, Soma link fallback; yields to the card on the same assignment; link only for same site and recorded ids, read-only).
+- **Setup:** none (manifest content script added).
+
 ## 2026-12-07 — Stage 5B phase B: minimal Canvas assignment toolbar (option B) (branch claude/project-thread-9djtfl)
 
 - **What:** the Canvas assignment card (`extension/panel.js`) becomes one strip: estimate range (amber when part won't fit) · next sitting | Focus · Pick a time · Details. Plan, grade facts and "Why this estimate" moved into a Details drawer (closed by default; opens once by itself when part of the work won't fit before it's due). While focusing on this assignment the strip shows dot, clock, Focusing/Paused, Pause/Resume and Stop and save. Done/handed in: Done · Took X · score. The course question is a compact select on the strip, only when nothing knows the course (subject match, the running session's subject, or a pick). Narrow columns (container ≤480px) give the actions their own row. Removed: the fold/collapse control and the large stats/focus sections.

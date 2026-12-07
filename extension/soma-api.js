@@ -700,10 +700,31 @@
     return Array.isArray(changed) && changed.length ? body : null;
   }
 
+  /** todo id → its Canvas link parts (kept per worker; a task's site, course and assignment don't change). */
+  const linkParts = new Map();
+  async function assignmentLink(todoId, site) {
+    const id = await uid();
+    const key = `${id}|${todoId}`;
+    if (!linkParts.has(key)) {
+      const rows = await rest(`todos?select=assignment_id,canvas_host,canvas_course_id&id=eq.${enc(todoId)}&user_id=eq.${id}&limit=1`);
+      const r = Array.isArray(rows) && rows[0];
+      linkParts.set(key, r ? { host: String(r.canvas_host || '').toLowerCase(), course: Number(r.canvas_course_id), assignment: Number(r.assignment_id) } : null);
+    }
+    const p = linkParts.get(key);
+    if (!p || p.host !== String(site).toLowerCase() || !(p.course > 0) || !(p.assignment > 0) || !Number.isInteger(p.course) || !Number.isInteger(p.assignment)) return null;
+    return `https://${p.host}/courses/${p.course}/assignments/${p.assignment}`;
+  }
+
   async function timer(action, args = {}) {
     const row = await timerRow();
     const now = new Date();
-    if (action === 'get') return timerView(row);
+    if (action === 'get') {
+      const view = timerView(row);
+      // The floating Focus timer (Stage 5B D1) links its title to the assignment, only on the same Canvas site
+      // as the asking tab and only from the task's own recorded site, course and assignment ids.
+      if (view && args.link && row.todo_id && args.site) view.link = await assignmentLink(row.todo_id, args.site).catch(() => null);
+      return view;
+    }
     if (action === 'start') {
       if (row) return timerView(row);
       if (typeof args.subjectId !== 'string' || !args.subjectId) throw authErr('pick a course', 400);

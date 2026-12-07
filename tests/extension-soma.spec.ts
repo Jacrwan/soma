@@ -1015,7 +1015,7 @@ test('a new Soma course from the card: named after the Canvas course, not linked
 
 // ── The panel on a Canvas assignment page ───────────────────────────────────
 
-type CanvasData = { assignment?: Row; course?: Row; groups?: Row[] | null; settings?: Row };
+type CanvasData = { assignment?: Row; course?: Row; groups?: Row[] | null; settings?: Row; path?: string; pill?: boolean };
 async function canvasPage(page: Page, replies: Record<string, unknown>, data: CanvasData = {}) {
   const sent: Row[] = [];
   await page.route('https://school.instructure.com/**', route => {
@@ -1036,8 +1036,8 @@ async function canvasPage(page: Page, replies: Record<string, unknown>, data: Ca
       storage: { onChanged: { addListener: (f: unknown) => { const w = window as unknown as { __ls?: unknown[] }; (w.__ls ||= []).push(f); } }, ...(settings ? { local: { get: async () => ({ settings }), set: async () => {} } } : {}) },
     };
   }, data.settings ?? null);
-  await page.goto('https://school.instructure.com/courses/61/assignments/900');
-  for (const f of ['estimate.js', 'estimator.js', 'canvas-meta.js', 'facts.js', 'session-picker.js', 'panel.js']) await page.addScriptTag({ content: read(`extension/${f}`) });
+  await page.goto(`https://school.instructure.com${data.path ?? '/courses/61/assignments/900'}`);
+  for (const f of ['estimate.js', 'estimator.js', 'canvas-meta.js', 'facts.js', 'session-picker.js', 'panel.js', ...(data.pill ? ['focus-pill.js'] : [])]) await page.addScriptTag({ content: read(`extension/${f}`) });
   return sent;
 }
 
@@ -1442,6 +1442,89 @@ test.describe('5B Canvas toolbar', () => {
     await expect(card.locator('#drawer')).toBeHidden();
     // Icon-only controls have a visible tooltip matching their name.
     await expect(card.getByRole('button', { name: 'Pick a time' })).toHaveAttribute('title', 'Pick a time');
+  });
+});
+
+test.describe('5B floating Focus timer', () => {
+  const signedInReply = { ok: true, account: { email: 'student@example.com' } };
+  const running = { subjectId: 'bio', subject: 'Biology', task: 'Read chapter 4', todoId: 't9', paused: false, elapsed: 600, link: 'https://school.instructure.com/courses/62/assignments/77' };
+
+  test('a session started on the website shows on any Canvas page: task, course, time, a link to its assignment; Pause, Resume and Stop go through the timer, nothing else is written', async ({ page }) => {
+    const replies: Record<string, unknown> = {
+      soma_account: signedInReply,
+      timer_get: { ok: true, timer: running },
+      timer_pause: { ok: true, timer: { ...running, link: undefined, paused: true, elapsed: 610 } },
+      timer_resume: { ok: true, timer: { ...running, link: undefined, elapsed: 610 } },
+      timer_stop: { ok: true, timer: null },
+    };
+    const sent = await canvasPage(page, replies, { path: '/courses/61', pill: true });
+    const pill = page.locator('#soma-focus-pill');
+    const bar = pill.getByRole('complementary', { name: 'Focus timer' });
+    await expect(bar).toBeVisible();
+    await expect(bar.getByText('Read chapter 4')).toBeVisible();
+    await expect(bar.getByText('Biology')).toBeVisible();
+    await expect(bar.getByRole('timer', { name: 'Focus time' })).toHaveText(/^00:1\d:\d\d$/);
+    await expect(bar.getByRole('link', { name: 'Focus: Read chapter 4. Open the assignment.' })).toHaveAttribute('href', running.link);
+    // Reading only, until the student acts.
+    expect(sent.every(m => m.type !== 'soma_timer' || m.action === 'get')).toBe(true);
+    await bar.getByRole('button', { name: 'Pause focus' }).click();
+    await expect(bar.getByText('Paused', { exact: true })).toBeVisible();
+    // The link the last read gave stays until the next one.
+    await expect(bar.getByRole('link', { name: /Open the assignment/ })).toHaveAttribute('href', running.link);
+    await bar.getByRole('button', { name: 'Resume focus' }).click();
+    await expect(bar.getByRole('button', { name: 'Pause focus' })).toBeVisible();
+    await bar.getByRole('button', { name: 'Stop focus and save' }).click();
+    await expect(pill).toBeHidden();
+    expect(sent.filter(m => m.type === 'soma_timer' && m.action !== 'get').map(m => m.action)).toEqual(['pause', 'resume', 'stop']);
+    expect(sent.some(m => ['soma_add', 'soma_sessions', 'soma_course'].includes(String(m.type)))).toBe(false);
+  });
+
+  test('no session, or signed out: nothing shows; a task with no Canvas link opens Soma instead', async ({ page }) => {
+    const replies: Record<string, unknown> = { soma_account: signedInReply, timer_get: { ok: true, timer: null } };
+    await canvasPage(page, replies, { path: '/courses/61', pill: true });
+    await page.waitForTimeout(300);
+    await expect(page.locator('#soma-focus-pill')).toBeHidden();
+    replies.timer_get = { ok: false, signedOut: true };
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(page.locator('#soma-focus-pill')).toBeHidden();
+    replies.timer_get = { ok: true, timer: { ...running, link: null } };
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    const link = page.locator('#soma-focus-pill').getByRole('link', { name: 'Focus: Read chapter 4. Open Soma.' });
+    await expect(link).toHaveAttribute('href', 'https://somastudy.app/dashboard');
+    await expect(link).toHaveAttribute('target', '_blank');
+  });
+
+  test('on the assignment being focused on, the card shows the session and the floating timer stays away; another assignment’s session shows in it', async ({ page }) => {
+    const mine = { subjectId: 'cs', subject: 'CS 61A', task: 'Homework 3 <img src=x onerror=alert(1)>', todoId: 't1', paused: false, elapsed: 60 };
+    const replies: Record<string, unknown> = {
+      soma_account: signedInReply,
+      soma_info: { ok: true, subject: { id: 'cs', name: 'CS 61A' }, subjects: [], todo: { id: 't1', text: 'Homework 3 <img src=x onerror=alert(1)>', done: false }, estimate: { minutes: 70, range: '1–1.5h', explanation: 'x' }, logged: 0 },
+      timer_get: { ok: true, timer: mine },
+    };
+    await canvasPage(page, replies, { pill: true });
+    await expect(page.locator('#soma-panel').getByRole('button', { name: 'Stop and save' })).toBeVisible();
+    await expect(page.locator('#soma-focus-pill')).toBeHidden();
+    replies.timer_get = { ok: true, timer: running };
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(page.locator('#soma-focus-pill').getByText('Read chapter 4')).toBeVisible();
+    await expect(page.locator('#soma-panel').getByRole('button', { name: 'Start focusing' })).toBeDisabled();
+  });
+
+  test('timer link: only the task’s own site, course and assignment, and only for a tab on that site', async ({ page }) => {
+    const db = emptyDb();
+    db.todos = [{ id: 't9', user_id: 'u1', text: 'Read chapter 4', status: 'nothing', subject_id: 'bio', assignment_id: 77, canvas_host: 'school.instructure.com', canvas_course_id: 62 },
+      { id: 't8', user_id: 'u1', text: 'Old', status: 'nothing', subject_id: 'bio', assignment_id: 78, canvas_host: null }];
+    db.active_timer = [{ user_id: 'u1', subject_id: 'bio', subject_name: 'Biology', task_text: 'Read chapter 4', todo_id: 't9', is_paused: false, accumulated_seconds: 0, start_time: new Date().toISOString(), session_start_time: new Date().toISOString(), updated_at: new Date().toISOString() }];
+    await worker(page, db);
+    await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
+    const get = (url: string, link = true) => api(page, { type: 'soma_timer', action: 'get', ...(link ? { link: true } : {}) }, { tab: { url } }) as Promise<{ timer: Row }>;
+    expect((await get('https://school.instructure.com/courses/1')).timer.link).toBe('https://school.instructure.com/courses/62/assignments/77');
+    expect((await get('https://other.instructure.com/courses/1')).timer.link).toBeNull();
+    expect((await get('https://school.instructure.com/courses/1', false)).timer.link).toBeUndefined();
+    db.active_timer[0].todo_id = 't8';
+    expect((await get('https://school.instructure.com/courses/1')).timer.link).toBeNull();
+    // Reading the link writes nothing.
+    expect(db.calls.filter(c => /^(POST|PATCH|DELETE) \/rest\//.test(c))).toEqual([]);
   });
 });
 

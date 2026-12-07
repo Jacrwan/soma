@@ -34,6 +34,7 @@
         "facts.js",
         "session-picker.js",
         "panel.js",
+        "focus-pill.js",
         "forecast-card.js",
         "chips.js"
       ],
