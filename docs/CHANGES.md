@@ -9,6 +9,14 @@ still needed.
 
 ---
 
+## 2026-12-07 — Stage 5B phase B: minimal Canvas assignment toolbar (option B) (branch claude/project-thread-9djtfl)
+
+- **What:** the Canvas assignment card (`extension/panel.js`) becomes one strip: estimate range (amber when part won't fit) · next sitting | Focus · Pick a time · Details. Plan, grade facts and "Why this estimate" moved into a Details drawer (closed by default; opens once by itself when part of the work won't fit before it's due). While focusing on this assignment the strip shows dot, clock, Focusing/Paused, Pause/Resume and Stop and save. Done/handed in: Done · Took X · score. The course question is a compact select on the strip, only when nothing knows the course (subject match, the running session's subject, or a pick). Narrow columns (container ≤480px) give the actions their own row. Removed: the fold/collapse control and the large stats/focus sections.
+- **Intended behaviour changes (tests updated, not weakened):** another Focus session no longer shows "Running on …" with Stop in this card; Focus is disabled with a tooltip naming it, and the floating Focus timer (phase C) owns it. Focus with no course now asks for the course instead of being disabled. "Pick a time" appears once (strip), not also in the drawer. "Focusing · syncs with Soma" → "Focusing".
+- **Defect fixed:** the 5-second poll re-rendered the strip's buttons every time, which dropped keyboard focus and could swallow a click. It now re-renders only when the strip's state changed.
+- **Guards:** `tests/extension-soma.spec.ts` › "5B Canvas toolbar" (mid-session course not asked again; refresh keeps focus, confirmed failing without the fix; Details disclosure by keyboard), plus the updated "panel …" tests.
+- **Setup:** none. Reload the unpacked extension.
+
 ## 2026-12-07 — Stage 5B phase A: Focus links its assignment, account snapshots, forecast freshness, shared weekly rounding (branch claude/project-thread-9djtfl)
 
 - Course choice forgotten (Stage 5A defect A): the card's course dropdown lived only in the page. `extension/panel.js` now takes the course from the running session when it is this assignment's (`active_timer.subject_id`), and from the linked task once there is one (`todos.subject_id`, as before). Whether the session is this assignment's goes by the task id (`timerView` now returns `todoId`), with the title only for older sessions without one. Nothing is written to `subjects.canvas_course_id` (it has no site).

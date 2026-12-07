@@ -74,123 +74,105 @@
   const host = document.createElement('div');
   host.id = 'soma-panel';
   const root = host.attachShadow({ mode: 'open' });
+  // Stage 5B (approved option B): one toolbar strip under Canvas's own title and due line, with one
+  // drawer of details. Canvas already shows the title, due date and points, so the strip never repeats them.
   root.innerHTML = `
     <style>
-      /* Spacing scale: 4 · 8 · 12 · 16 · 24. The card spans Canvas's content
-         column (the same width as the Due/Points rule above it); sections
-         are separated by hairlines, never boxes inside the box. */
-      :host { all: initial; display: block; margin: 24px 0 28px; }
-      :host(.floating) { position: fixed; right: 16px; bottom: 16px; z-index: 2147483000; width: 360px; margin: 0; }
+      :host { all: initial; display: block; margin: 16px 0 20px; }
+      :host(.floating) { position: fixed; right: 16px; bottom: 16px; z-index: 2147483000; width: 380px; margin: 0; }
       .card {
         --bg: oklch(99% .003 265); --bg3: oklch(94.5% .005 265); --border: oklch(91% .006 265);
         --t1: oklch(22% .008 265); --t2: oklch(43% .008 265); --t3: oklch(52% .006 265);
         --accent: oklch(55% .22 266); --accent-hover: oklch(50% .22 266); --on-accent: oklch(99% .003 265); --success: oklch(50% .16 145); --warn: oklch(52% .15 55);
-        font: 14px/1.45 'Soma DM Sans', 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif; color: var(--t1);
-        background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 16px 24px 4px; box-sizing: border-box; width: 100%;
+        font: 13.5px/1.4 'Soma DM Sans', 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif; color: var(--t1);
+        background: var(--bg); border: 1px solid var(--border); border-radius: 10px; box-sizing: border-box; width: 100%; container-type: inline-size;
       }
-      :host(.floating) .card { box-shadow: 0 8px 28px oklch(15% .01 265 / .16); padding: 16px 20px 4px; }
+      :host(.floating) .card { box-shadow: 0 8px 28px oklch(15% .01 265 / .16); }
       .card.dark {
         --bg: oklch(27% .008 265); --bg3: oklch(33% .01 265); --border: oklch(38% .011 265);
         --t1: oklch(95% .004 265); --t2: oklch(78% .008 265); --t3: oklch(68% .008 265);
         --accent: oklch(68% .16 266); --accent-hover: oklch(73% .16 266); --on-accent: oklch(18% .01 265); --success: oklch(72% .15 145); --warn: oklch(78% .14 70);
       }
       * { box-sizing: border-box; }
-      .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; }
-      .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 16px; letter-spacing: -.5px; }
-      .brand img { width: 18px; height: 18px; border-radius: 4px; }
-      .tag { color: var(--t3); font-size: 12.5px; display: flex; align-items: center; gap: 4px; min-width: 0; }
-      .tag span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .icon-btn { border: 0; background: none; color: var(--t3); padding: 4px; border-radius: 6px; cursor: pointer; display: grid; place-items: center; }
-      .icon-btn:hover { background: var(--bg3); color: var(--t1); }
-      .collapsed { padding-bottom: 16px; }
-      .collapsed .icon-btn svg { transform: rotate(-90deg); }
-      .collapsed .body { display: none; }
-      .sec { border-top: 1px solid var(--border); padding: 16px 0; }
-      .sec:empty, .sec[hidden] { display: none; }
-      .head + .body > .sec:first-child { border-top: 0; padding-top: 16px; }
-      .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px 24px; }
-      .k { color: var(--t3); font-size: 12.5px; }
-      .v { font-size: 24px; font-weight: 600; letter-spacing: -.5px; line-height: 1.25; margin-top: 4px; font-variant-numeric: tabular-nums; }
-      .v.muted { color: var(--t3); font-weight: 500; font-size: 18px; line-height: 1.65; }
-      .basis { color: var(--t2); font-size: 13px; margin: 8px 0 0; }
-      .fit { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; margin: 8px 0 0; color: var(--success); }
-      .fit.short { color: var(--warn); }
-      .fit:empty { display: none; }
-      .hint { color: var(--t3); font-size: 12.5px; margin-top: 2px; }
-      .hint:empty { display: none; }
-      .course { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 13.5px; color: var(--t1); font-weight: 500; }
-      .head + .body > .course:first-child { padding-bottom: 0; }
-      .course[hidden] + .sec { border-top: 0; }
-      .out { border-top: 1px solid var(--border); padding: 12px 0 16px; }
-      .out p { margin: 0 0 12px; color: var(--t2); }
-      .facts { list-style: none; margin: 0; display: grid; gap: 4px; font-size: 13.5px; color: var(--t2); }
-      .facts li { display: flex; align-items: center; flex-wrap: wrap; gap: 0 4px; }
-      .facts .aim { font: inherit; font-weight: 600; width: 3.4em; text-align: center; padding: 2px 4px; margin: 0 2px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--t1); }
-      .facts .aim:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-      .facts b { color: var(--t1); font-weight: 600; font-variant-numeric: tabular-nums; }
-      .focus { display: flex; align-items: center; justify-content: space-between; gap: 12px 24px; flex-wrap: wrap; }
-      .focus-left { display: flex; align-items: baseline; gap: 12px; min-width: 0; flex-wrap: wrap; }
-      .clock { font-size: 24px; font-weight: 600; letter-spacing: -.5px; font-variant-numeric: tabular-nums; line-height: 1.25; }
-      .clock.idle { color: var(--t3); }
-      .sub { color: var(--t2); font-size: 13px; margin: 0; }
-      .row { display: flex; gap: 8px; flex-wrap: wrap; }
-      button.b, a.b { font: inherit; font-weight: 500; font-size: 13.5px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap;
-        border-radius: 8px; padding: 8px 16px; cursor: pointer; text-decoration: none; border: 1px solid var(--border); background: var(--bg); color: var(--t1); }
+      .strip { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; min-height: 46px; padding: 6px 8px 6px 12px; }
+      .lead { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 auto; }
+      .mark { width: 16px; height: 16px; border-radius: 4px; flex: none; }
+      .est { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+      .est.risk { color: var(--warn); }
+      .sep { width: 1px; height: 18px; background: var(--border); flex: none; }
+      .next { color: var(--t2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+      .muted { color: var(--t3); }
+      .ok { color: var(--success); display: inline-flex; align-items: center; gap: 6px; font-weight: 500; white-space: nowrap; }
+      .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--success); flex: none; }
+      .dot.paused { background: var(--warn); }
+      .clock { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+      .acts { display: flex; align-items: center; gap: 6px; margin-left: auto; flex: none; }
+      button.b, a.b { font: inherit; font-weight: 500; display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap;
+        border-radius: 8px; height: 32px; padding: 0 12px; cursor: pointer; text-decoration: none; border: 1px solid var(--border); background: var(--bg); color: var(--t1); }
       button.b:hover, a.b:hover { background: var(--bg3); }
+      button.ico { width: 32px; padding: 0; color: var(--t2); }
       .primary { background: var(--accent) !important; border-color: var(--accent) !important; color: var(--on-accent) !important; }
       .primary:hover { background: var(--accent-hover) !important; border-color: var(--accent-hover) !important; }
-      .foot { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding: 8px 0 12px; }
-      .foot > :first-child { margin-left: -10px; }
-      button.text, a.text { font: inherit; font-size: 13.5px; font-weight: 500; border: 0; background: none; color: var(--t2); cursor: pointer; display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; text-decoration: none; }
-      button.text:hover, a.text:hover { background: var(--bg3); color: var(--t1); }
-      .done { color: var(--success); display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 500; padding: 6px 10px; }
-      .msg { color: var(--t2); font-size: 12.5px; margin: 0 0 12px; }
+      button.text, a.text { font: inherit; font-weight: 500; border: 0; background: none; color: var(--accent); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px; margin: 0 -6px; border-radius: 6px; text-decoration: none; }
+      button.text:hover, a.text:hover { background: var(--bg3); }
+      select { font: inherit; font-size: 13px; height: 30px; max-width: 220px; padding: 0 26px 0 8px; border-radius: 7px; border: 1px dashed var(--warn); color: var(--t1); appearance: none; -webkit-appearance: none; cursor: pointer;
+        background: var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a8f98' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 6px center / 14px; }
+      .chev svg { transition: none; }
+      .chev[aria-expanded="true"] svg { transform: rotate(180deg); }
+      .drawer { border-top: 1px solid var(--border); padding: 10px 12px 12px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 20px; font-size: 12.5px; color: var(--t2); }
+      .drawer b, .drawer .h { color: var(--t1); font-weight: 600; }
+      .drawer .h { display: block; margin-bottom: 2px; }
+      .drawer .h.risk { color: var(--warn); }
+      .drawer p { margin: 0 0 4px; }
+      .facts { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+      .facts .aim { font: inherit; font-weight: 600; width: 3.2em; text-align: center; padding: 1px 4px; margin: 0 2px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--t1); }
+      .row { display: flex; gap: 4px 14px; flex-wrap: wrap; margin-top: 4px; }
+      .picker { border-top: 1px solid var(--border); padding: 12px; }
+      .out { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 8px 6px 12px; min-height: 46px; }
+      .out p { margin: 0; color: var(--t2); flex: 1 1 220px; }
+      .msg { color: var(--t2); font-size: 12.5px; margin: 0; padding: 0 12px 10px; }
       .msg:empty { display: none; }
-      select { font: inherit; font-size: 13px; padding: 6px 28px 6px 10px; border-radius: 8px; border: 1px solid var(--border); color: var(--t1); appearance: none; -webkit-appearance: none; cursor: pointer;
-        background: var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a8f98' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 8px center / 14px; }
-      button:disabled { opacity: .55; cursor: default; }
-      button:focus-visible, a:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+      .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+      button:disabled { opacity: .5; cursor: default; }
+      button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
       [hidden] { display: none !important; }
-      @media (prefers-reduced-motion: no-preference) { .icon-btn svg { transition: transform .2s cubic-bezier(.22, 1, .36, 1); } }
+      /* Narrow column: the next sitting moves into the drawer, actions take their own row, the drawer stacks. */
+      @container (max-width: 480px) {
+        .wide { display: none !important; }
+        .acts { margin-left: 0; width: 100%; }
+        .acts > .grow { flex: 1; }
+        .drawer { grid-template-columns: minmax(0, 1fr); }
+      }
+      @media (prefers-reduced-motion: no-preference) { .chev svg { transition: transform .2s cubic-bezier(.22, 1, .36, 1); } }
     </style>
     <section class="card" aria-label="Soma">
-      <div class="head">
-        <span class="brand"><img alt="" id="logo">soma</span>
-        <span class="tag"><span id="tag">Study planner</span><button class="icon-btn" id="fold" aria-expanded="true" aria-label="Collapse Soma">${ICON.chevron}</button></span>
-      </div>
       <div class="out" id="out" hidden>
-        <p>Plan this with your own study time: estimates from how long your work takes, a focus timer and your schedule.</p>
-        <div class="row" id="outActions"></div>
+        <img class="mark" alt="" data-logo>
+        <p>Plan this with your own study time: estimates, a Focus timer and your schedule.</p>
+        <span class="acts" id="outActions"></span>
       </div>
-      <div class="body" id="body">
-        <div class="sec course" id="courseRow" hidden>
-          <label for="pick">Which Soma course is this?</label>
-          <select id="pick"></select>
+      <div id="body">
+        <div class="strip">
+          <div class="lead" id="lead"></div>
+          <div class="acts" id="acts"></div>
         </div>
-        <div class="sec">
-          <div class="stats">
-            <div><div class="k" id="estK">Estimated time</div><div class="v" id="est">…</div></div>
-            <div><div class="k" id="nextK">Next sitting</div><div class="v" id="next">…</div><div class="hint" id="nextHint"></div></div>
-          </div>
-          <p class="basis" id="basis"></p>
-          <p class="fit" id="fit"></p>
+        <div class="drawer" id="drawer" hidden>
+          <div id="dPlan"></div>
+          <div id="dGrade"><ul class="facts" id="facts"></ul></div>
+          <div id="dWhy"></div>
         </div>
-        <ul class="sec facts" id="facts"></ul>
-        <div class="sec focus" id="focus">
-          <div class="focus-left">
-            <div class="clock idle" id="clock" aria-label="Focus time">0:00</div>
-            <p class="sub" id="focusSub">Focus session</p>
-          </div>
-          <div class="row" id="focusActions"></div>
-        </div>
-        <div class="sec" id="picker" hidden></div>
-        <div class="sec foot" id="plan"></div>
+        <div class="picker" id="picker" hidden></div>
         <p class="msg" id="msg" role="status" aria-live="polite"></p>
+        <span class="sr" id="live" aria-live="polite"></span>
       </div>
     </section>`;
   const $ = id => root.getElementById(id);
   const logo = asset('icons/icon-32.png');
-  if (logo) $('logo').src = logo; else $('logo').hidden = true;
+  const mark = () => { const i = document.createElement('img'); i.className = 'mark'; i.alt = ''; if (logo) i.src = logo; else i.hidden = true; return i; };
+  for (const i of root.querySelectorAll('[data-logo]')) { if (logo) i.src = logo; else i.hidden = true; }
+  // A <select> needs a node to live in across renders (its value is the student's choice until it's saved with the task).
+  const pick = document.createElement('select');
+  pick.id = 'pick'; pick.setAttribute('aria-label', 'Which Soma course is this?');
 
   /**
    * In the page, under the assignment's title and due date: Canvas's classic
@@ -250,17 +232,6 @@
     const dark = rgb.length >= 3 && (rgb[3] === undefined || rgb[3] > 0) && (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) < 110;
     root.querySelector('.card').classList.toggle('dark', dark);
   }
-
-  const fold = collapsed => {
-    root.querySelector('.card').classList.toggle('collapsed', collapsed);
-    $('fold').setAttribute('aria-expanded', String(!collapsed));
-    $('fold').setAttribute('aria-label', collapsed ? 'Expand Soma' : 'Collapse Soma');
-  };
-  $('fold').addEventListener('click', () => {
-    const collapsed = !root.querySelector('.card').classList.contains('collapsed');
-    fold(collapsed);
-    try { chrome.storage.local.set({ panelCollapsed: collapsed }); } catch { /* reloaded */ }
-  });
 
   const text = t => { const s = document.createElement('span'); s.textContent = t; return s; };
   const withIcon = (icon, t) => {
@@ -345,53 +316,31 @@
     }));
   }
 
-  /** Not done yet: the estimate and Focus (undoes renderDone). */
-  function working() {
-    $('estK').textContent = 'Estimated time'; $('nextK').textContent = 'Next sitting';
-    $('est').classList.remove('muted'); $('focus').hidden = false;
+  /** The strip's left side. */
+  function lead(...nodes) { $('lead').replaceChildren(mark(), ...nodes.filter(Boolean)); }
+  const span = (cls, t) => { const s = document.createElement('span'); if (cls) s.className = cls; s.textContent = t; return s; };
+  const sep = () => { const s = document.createElement('span'); s.className = 'sep wide'; s.setAttribute('aria-hidden', 'true'); return s; };
+  let drawerOpen = false, drawerAuto = false;
+  /** Details chevron: one drawer, closed by default (and on every new page). */
+  function chevron() {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'b ico chev'; b.innerHTML = ICON.chevron;
+    b.setAttribute('aria-label', 'Details'); b.setAttribute('aria-controls', 'drawer'); b.setAttribute('aria-expanded', String(drawerOpen)); b.title = 'Details';
+    b.addEventListener('click', () => { drawerOpen = !drawerOpen; $('drawer').hidden = !drawerOpen; b.setAttribute('aria-expanded', String(drawerOpen)); });
+    return b;
   }
+  const iconBtn = (icon, name, onClick) => { const b = btn(icon, '', onClick, 'b ico'); b.setAttribute('aria-label', name); b.title = name; return b; };
+  const block = (head, lines, risk = false) => {
+    const f = document.createDocumentFragment();
+    const h = span(risk ? 'h risk' : 'h', head); f.append(h);
+    for (const l of lines.filter(Boolean)) { if (l instanceof Node) f.append(l); else { const p = document.createElement('p'); p.textContent = l; f.append(p); } }
+    return f;
+  };
 
-  /** Handed in: the time it took (Soma's Focus) and the score, no estimate or Focus. */
-  function renderDone() {
-    showBody();
-    $('estK').textContent = 'Time taken';
-    const logged = info ? info.logged : 0;
-    $('est').textContent = info ? (logged ? label(logged) : 'Not timed') : '—';
-    $('est').classList.toggle('muted', !logged);
-    $('nextK').textContent = handedIn() && (assignment.submission || {}).workflow_state === 'graded' ? 'Score' : 'Status';
-    $('next').textContent = scoreLabel();
-    $('next').classList.remove('muted');
-    $('basis').textContent = !info ? 'Connect Soma to see how long your work takes.' : logged ? 'From your Focus sessions in Soma.' : 'Time your next one with Focus and Soma learns your pace.';
-    const mine = isMine();
-    $('focus').hidden = !mine;
-    $('picker').hidden = true; $('fit').replaceChildren(); $('nextHint').textContent = '';
-    const chip = document.createElement('span');
-    chip.className = 'done'; chip.append(withIcon(ICON.check, 'Done'));
-    $('plan').replaceChildren(chip, info ? linkTo('', 'Open Soma', `${SOMA}/dashboard`, 'text') : linkTo('', 'Connect Soma', CONNECT_URL, 'text'));
-    renderFacts();
-  }
-
-  // No Soma course for this Canvas course: the student says which (never a silent first pick).
-  // Stage 5B (A): a Focus session running on this assignment already knows its course (active_timer), so
-  // coming back to the page mid-session doesn't ask again; an added task knows it from todos.subject_id.
-  const timerSubject = () => (isMine() && timer.subjectId ? { id: timer.subjectId, name: timer.subject || '' } : null);
-  const picked = () => ($('pick').value && $('pick').value !== NEW ? { id: $('pick').value, name: ($('pick').selectedOptions[0] || {}).textContent || '' } : null);
-  const courseOf = () => (info && info.subject) || timerSubject() || picked();
-  const subjectId = () => (courseOf() || {}).id || '';
-  const subjectName = () => (courseOf() || {}).name || '';
-  /** The running session is this assignment's: its task (stable id), or for an older session with no task, the same title. */
-  const isMine = () => !!timer && (timer.todoId && info && info.todo ? timer.todoId === info.todo.id : timer.task === taskText());
-  const taskText = () => (info && info.todo && info.todo.text) || (assignment && assignment.name) || '';
-
-  /**
-   * Signed out (2026-12-05 rule): no estimates, forecasts or grade facts, and
-   * no Canvas reads for them; one small Connect strip, which "Not now" puts
-   * away for two weeks on every page, so it never nags across Canvas.
-   */
+  /** Signed out (2026-12-05 rule): one Connect strip, no reads; "Not now" puts it away for two weeks on every page. */
   const SNOOZE = 'somaConnectSnoozedUntil';
   function renderSignedOut() {
     info = null; aim = '';
-    $('tag').textContent = 'Study planner';
     $('body').hidden = true;
     $('out').hidden = false;
     $('outActions').replaceChildren(
@@ -399,86 +348,137 @@
       btn('', 'Not now', async () => {
         try { await chrome.storage.local.set({ [SNOOZE]: Date.now() + 14 * 86400000 }); } catch { /* reloaded */ }
         gone = true; host.remove();
-      }, 'text'),
+      }, 'b'),
     );
   }
   function showBody() { $('out').hidden = true; $('body').hidden = false; }
 
+  /** "Today 4 PM". */
+  const shortWhen = iso => whenLabel(iso).replace(', ', ' ');
+
   function renderInfo() {
     showBody();
-    $('tag').textContent = info.subject ? info.subject.name : 'Study planner';
-    if (done()) { renderDone(); renderTimer(); return; }
-    working();
-    // Formatted by the shared estimator in the background; shown as given, never worked out here.
-    $('est').textContent = info.estimate.range || label(info.estimate.minutes);
-    $('basis').textContent = (info.estimate.explanation || '') + (info.logged ? `. ${label(info.logged)} focused so far.` : '.');
-    $('next').classList.toggle('muted', !info.nextAt);
-    $('next').textContent = info.nextAt ? whenLabel(info.nextAt) : info.todo ? (info.todo.done ? 'Done' : 'Planned when Soma opens') : 'Not planned yet';
-    renderFit();
-    // No Soma course for this Canvas course yet: let the student pick one.
-    renderCourse();
-    if (info.todo) {
-      const done = document.createElement('span');
-      done.className = 'done'; done.append(withIcon(ICON.check, info.todo.done ? 'Done in Soma' : 'In your Soma schedule'));
-      $('plan').replaceChildren(done, btn(ICON.clock, 'Pick a time', togglePicker, 'text'), linkTo('', 'Open Soma', `${SOMA}/dashboard`, 'text'));
-    } else {
-      $('plan').replaceChildren(btn(ICON.cal, 'Add to Soma schedule', add, 'text'), btn(ICON.clock, 'Pick a time', togglePicker, 'text'));
-    }
-    if (!$('picker').hidden) renderPicker();
-    renderFacts();
+    if (done()) return renderDone();
+    const sch = info.schedule || null;
+    const short = sch && sch.planned ? sch.short || 0 : 0;
+    // A real deadline risk is never hidden behind the closed drawer: the range turns amber and the drawer opens once.
+    if (short && !drawerAuto) { drawerAuto = true; drawerOpen = true; }
+    renderDrawer(sch, short);
+    infoGen++;
     renderTimer();
+    if (!$('picker').hidden) renderPicker();
   }
+
+  /** The drawer: when it fits and its sittings · what it is worth · why this estimate. */
+  function renderDrawer(sch, short) {
+    const plan = [];
+    if (info.todo) plan.push(info.nextAt ? `Next sitting ${whenLabel(info.nextAt)}` : info.todo.done ? 'Done in Soma' : 'In your Soma tasks; planned when Soma opens');
+    else if (sch && sch.planned && sch.nextAt) plan.push(`Soma would start ${whenLabel(sch.nextAt)}`);
+    else plan.push('Not planned yet');
+    if (sch && sch.reason === 'calendar') plan.push('Your calendar couldn’t be read, so nothing moved.');
+    const head = !sch || !sch.planned ? (info.todo ? 'In your Soma schedule' : 'Not in Soma yet') : short ? `${label(short)} won’t fit before it’s due` : 'Fits before it’s due';
+    const actions = document.createElement('div'); actions.className = 'row';
+    // Pick a time lives on the strip only (one control, one name).
+    if (!info.todo) actions.append(btn('', 'Add to Soma schedule', add, 'text'));
+    $('dPlan').replaceChildren(block(head, [...plan, actions.childNodes.length ? actions : null], !!short));
+    renderFacts();
+    const why = [(info.estimate.explanation || '') + (info.logged ? `. ${label(info.logged)} focused so far.` : '.'), linkTo('', 'Open Soma', `${SOMA}/dashboard`, 'text')];
+    $('dWhy').replaceChildren(block(`Why ${info.estimate.range || label(info.estimate.minutes)}`, why));
+    $('drawer').hidden = !drawerOpen;
+  }
+
+  // No Soma course for this Canvas course: the student says which (never a silent first pick).
+  // Stage 5B (A): a Focus session running on this assignment already knows its course (active_timer), so
+  // coming back to the page mid-session doesn't ask again; an added task knows it from todos.subject_id.
+  const timerSubject = () => (isMine() && timer.subjectId ? { id: timer.subjectId, name: timer.subject || '' } : null);
+  const picked = () => (pick.value && pick.value !== NEW ? { id: pick.value, name: (pick.selectedOptions[0] || {}).textContent || '' } : null);
+  const courseOf = () => (info && info.subject) || timerSubject() || picked();
+  const subjectId = () => (courseOf() || {}).id || '';
+  const subjectName = () => (courseOf() || {}).name || '';
+  const taskText = () => (info && info.todo && info.todo.text) || (assignment && assignment.name) || '';
+  /** The running session is this assignment's: its task (stable id), or for an older session with no task, the same title. */
+  const isMine = () => !!timer && (timer.todoId && info && info.todo ? timer.todoId === info.todo.id : timer.task === taskText());
 
   const NEW = '__new';
-  function renderCourse() {
-    const need = !!info && !info.subject && !timerSubject();
-    $('courseRow').hidden = !need;
-    if (!need || $('pick').options.length) return;
-    const opt = (value, label) => { const o = document.createElement('option'); o.value = value; o.textContent = label; return o; };
-    $('pick').append(opt('', 'Choose a course'), ...info.subjects.map(s => opt(s.id, s.name)));
-    const canvasName = course && course.name ? String(course.name).slice(0, 100) : '';
-    if (canvasName) $('pick').append(opt(NEW, `New course: ${canvasName}`));
-    $('pick').addEventListener('change', async () => {
-      if ($('pick').value === NEW) {
-        say('Adding the course…');
-        const r = await send({ type: 'soma_course', name: canvasName });
-        if (!r || !r.ok) { $('pick').value = ''; return failed(r); }
-        const o = opt(r.id, r.name); $('pick').insertBefore(o, $('pick').lastChild); $('pick').value = r.id;
-        say(`Added ${r.name} to your Soma courses.`);
-      }
-      renderTimer();
-    });
+  /** The compact course choice (Stage 5B option B), only when nothing knows the course yet. */
+  function courseNeeded() {
+    if (!info || info.subject || timerSubject()) return null;
+    if (!pick.options.length) {
+      const opt = (value, text) => { const o = document.createElement('option'); o.value = value; o.textContent = text; return o; };
+      pick.append(opt('', 'Course?'), ...info.subjects.map(s => opt(s.id, s.name)));
+      const canvasName = course && course.name ? String(course.name).slice(0, 100) : '';
+      if (canvasName) pick.append(opt(NEW, `New course: ${canvasName}`));
+      pick.addEventListener('change', async () => {
+        if (pick.value === NEW) {
+          say('Adding the course…');
+          const r = await send({ type: 'soma_course', name: canvasName });
+          if (!r || !r.ok) { pick.value = ''; return failed(r); }
+          const o = opt(r.id, r.name); pick.insertBefore(o, pick.lastChild); pick.value = r.id;
+          say(`Added ${r.name} to your Soma courses.`);
+        } else say('');
+        // Choosing a course starts nothing by itself.
+      });
+    }
+    return pick;
   }
   /** Course chosen, or ask for one. */
-  const needCourse = () => { if (subjectId()) return false; say('Choose which Soma course this is first.'); $('pick').focus(); return true; };
+  const needCourse = () => { if (subjectId()) return false; say('Choose which Soma course this is first.'); pick.focus(); return true; };
 
+  /** The strip: estimate · next sitting | Focus · Pick a time · Details — or, focusing, the clock and its controls. */
+  // The 5-second poll re-renders only when something on the strip changed, so a button being clicked or
+  // holding keyboard focus is never swapped out from under the student.
+  let infoGen = 0, stripSig = '';
   function renderTimer() {
     if (!info) return;
+    if (done()) return renderDone();
     const mine = isMine();
-    if (!timer) {
-      $('clock').textContent = '0:00'; $('clock').classList.add('idle');
-      $('focusSub').textContent = 'Focus session · syncs with Soma';
-      const start = btn(ICON.play, 'Start focusing', () => void timerDo('start'), 'b primary');
-      start.disabled = !subjectId();
-      $('focusActions').replaceChildren(start);
+    const sig = JSON.stringify([infoGen, mine, !!timer, timer && timer.paused, timer && (timer.todoId || timer.task || timer.subject)]);
+    if (sig === stripSig && $('acts').childNodes.length) { tick(); return; }
+    stripSig = sig;
+    const sch = info.schedule || null;
+    const short = sch && sch.planned ? sch.short || 0 : 0;
+    if (mine) {
+      const d = document.createElement('span'); d.className = timer.paused ? 'dot paused' : 'dot'; d.setAttribute('aria-hidden', 'true');
+      const c = span('clock', ''); c.id = 'clock'; c.setAttribute('role', 'timer'); c.setAttribute('aria-label', 'Focus time');
+      lead(d, c, span('next', timer.paused ? 'Paused' : 'Focusing'));
+      tick();
+      const pr = timer.paused ? btn(ICON.play, 'Resume', () => void timerDo('resume'), 'b primary') : btn('', 'Pause', () => void timerDo('pause'));
+      const stop = btn('', 'Stop and save', () => void timerDo('stop'));
+      pr.classList.add('grow'); stop.classList.add('grow');
+      $('acts').replaceChildren(pr, stop, chevron());
+      $('live').textContent = timer.paused ? 'Focus paused' : 'Focusing';
       return;
     }
-    $('clock').classList.remove('idle');
-    tick();
-    $('focusSub').textContent = mine ? (timer.paused ? 'Paused' : 'Focusing · syncs with Soma') : `Running on ${timer.task || timer.subject || 'another task'}`;
-    $('focusActions').replaceChildren(
-      ...(mine ? [timer.paused ? btn(ICON.play, 'Resume', () => void timerDo('resume'), 'b primary') : btn('', 'Pause', () => void timerDo('pause'))] : []),
-      btn('', 'Stop and save', () => void timerDo('stop')),
-    );
+    const est = span(short ? 'est risk' : 'est', info.estimate.range || label(info.estimate.minutes));
+    if (short) est.title = `${label(short)} won’t fit before it’s due`;
+    const next = info.nextAt ? span('next wide', shortWhen(info.nextAt)) : null;
+    lead(est, next && sep(), next, courseNeeded());
+    // Another session is running (here or in Soma): it shows in the floating Focus timer, with its own controls.
+    const focus = btn(ICON.play, 'Focus', () => { if (!needCourse()) void timerDo('start'); }, 'b primary grow');
+    focus.setAttribute('aria-label', 'Start focusing');
+    if (timer) { focus.disabled = true; focus.title = `Focus is running on ${timer.task || timer.subject || 'another task'}`; }
+    $('acts').replaceChildren(focus, iconBtn(ICON.cal, 'Pick a time', togglePicker), chevron());
+    $('live').textContent = '';
+  }
+
+  /** Handed in or done in Soma: the time it took and the score; no estimate or Focus. */
+  function renderDone() {
+    showBody();
+    const logged = info ? info.logged : 0;
+    const graded = handedIn() && (assignment.submission || {}).workflow_state === 'graded';
+    const ok = span('ok', ''); ok.append(withIcon(ICON.check, 'Done'));
+    lead(ok, sep(), span('next', `${logged ? `Took ${label(logged)}` : 'Not timed'}`), sep(), span('next', graded ? `Score ${scoreLabel()}` : scoreLabel()));
+    $('acts').replaceChildren(...(isMine() ? [btn('', 'Stop and save', () => void timerDo('stop'))] : []), info ? linkTo('', 'Open Soma', `${SOMA}/dashboard`, 'b') : linkTo('', 'Connect Soma', CONNECT_URL, 'b'));
+    $('drawer').hidden = true; $('picker').hidden = true;
+    renderFacts();
   }
 
   function tick() {
-    if (!timer) return;
+    if (!timer || !$('clock')) return;
     const s = timer.paused ? timer.elapsed : timer.elapsed + Math.floor((Date.now() - timerAt) / 1000);
     $('clock').textContent = clock(Math.max(0, s));
   }
 
-  // ── Actions ───────────────────────────────────────────────────────────────
   async function add() {
     if (!assignment || needCourse()) return;
     say('Adding…');
@@ -488,21 +488,7 @@
     await load();
   }
 
-  // ── Fits before it's due, and Pick a time ─────────────────────────────────
-  function renderFit() {
-    const sch = info && info.schedule;
-    $('nextHint').textContent = '';
-    if (!sch) { $('fit').replaceChildren(); return; }
-    if (!sch.planned) {
-      $('fit').replaceChildren();
-      if (sch.reason === 'calendar') $('nextHint').textContent = 'Your calendar couldn’t be read, so nothing moved';
-      return;
-    }
-    if (!info.todo && sch.nextAt) $('nextHint').textContent = `Soma would start ${whenLabel(sch.nextAt)}`;
-    $('fit').className = sch.short ? 'fit short' : 'fit';
-    $('fit').replaceChildren(withIcon(sch.short ? ICON.warn : ICON.check, sch.short ? `${label(sch.short)} won’t fit in your study hours before it’s due` : 'Fits before it’s due'));
-  }
-
+  // ── Pick a time ──────────────────────────────────────────────────────────
   function togglePicker() {
     if ($('picker').hidden && needCourse()) return;
     const open = $('picker').hidden;
@@ -616,7 +602,7 @@
   function forget() {
     started = false;
     assignment = null; course = null; groups = null; scale = null; info = null; timer = null;
-    $('pick').replaceChildren();
+    pick.replaceChildren(); drawerOpen = false; drawerAuto = false; stripSig = '';
     $('picker').hidden = true; $('picker').replaceChildren();
     $('facts').replaceChildren();
     say('');
@@ -631,7 +617,6 @@
       chrome.storage.onChanged.addListener((c, area) => { if (area === 'local' && c.settings) show((c.settings.newValue || {}).card !== false); });
     } catch { /* reloaded */ }
     theme();
-    try { const { panelCollapsed } = await chrome.storage.local.get('panelCollapsed'); fold(!!panelCollapsed); } catch { /* reloaded */ }
     const acct = await send({ type: 'soma_account' });
     if (acct && acct.ok && acct.account) await start();
     else {

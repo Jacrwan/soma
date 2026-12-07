@@ -1025,7 +1025,11 @@ async function canvasPage(page: Page, replies: Record<string, unknown>, data: Ca
     if (p === '/api/v1/courses/61/assignment_groups') return data.groups ? route.fulfill({ json: data.groups }) : route.fulfill({ status: 404, json: {} });
     return route.fulfill({ contentType: 'text/html', body: '<html><body><div id="application" class="ic-app"><div id="assignment_show"><h1 class="assignment-title">Homework 3</h1><ul class="student-assignment-overview"><li>Due Dec 9</li></ul><div class="description">Do it.</div></div></div></body></html>' });
   });
-  await page.exposeFunction('__reply', (msg: Row) => { sent.push(msg); return replies[msg.type === 'soma_timer' ? `timer_${msg.action}` : String(msg.type)] ?? { ok: false }; });
+  await page.exposeFunction('__reply', (msg: Row) => {
+    sent.push(msg);
+    const r = replies[msg.type === 'soma_timer' ? `timer_${msg.action}` : String(msg.type)];
+    return (typeof r === 'function' ? (r as (m: Row[]) => unknown)(sent) : r) ?? { ok: false };
+  });
   await page.addInitScript(settings => {
     (window as unknown as { chrome: unknown }).chrome = {
       runtime: { sendMessage: (m: unknown) => (window as unknown as { __reply: (m: unknown) => Promise<unknown> }).__reply(m) },
@@ -1071,40 +1075,52 @@ test('panel: signing out elsewhere clears the card to Connect, with nothing pers
 
 test('panel signed in: estimate from history, Add to Soma, and Start focus for this assignment', async ({ page }) => {
   const info = { ok: true, subject: { id: 'cs', name: 'CS 61A' }, subjects: [{ id: 'cs', name: 'CS 61A' }], todo: null, estimate: { minutes: 115, lower: 90, upper: 120, range: '1h 30m–2h', explanation: 'Based on your last 5 homework assignments in CS 61A', source: 'course-type', sampleSize: 5 }, logged: 0 };
-  const sent = await canvasPage(page, {
+  const running = { subjectId: 'cs', subject: 'CS 61A', task: 'Homework 3 <img src=x onerror=alert(1)>', paused: false, elapsed: 0 };
+  const replies: Record<string, unknown> = {
     soma_account: { ok: true, account: { email: 'student@example.com' } },
     soma_info: info,
-    timer_get: { ok: true, timer: null },
+    // The account has the session once it's started (the card reloads after a start that added the task).
+    timer_get: (sent: Row[]) => ({ ok: true, timer: sent.some(m => m.type === 'soma_timer' && m.action === 'start') ? running : null }),
     soma_add: { ok: true, id: 't1', already: false },
-    timer_start: { ok: true, timer: { subjectId: 'cs', subject: 'CS 61A', task: 'Homework 3 <img src=x onerror=alert(1)>', paused: false, elapsed: 0 } },
-  });
+    timer_start: { ok: true, timer: running },
+  };
+  const sent = await canvasPage(page, replies);
   // The range and explanation as the background formatted them: the card works nothing out.
+  // Stage 5B (option B, intended change): one strip; the plan and the reasoning sit in the Details drawer.
   await expect(page.getByText('1h 30m–2h', { exact: true })).toBeVisible();
+  await expect(page.getByText('Not planned yet')).toBeHidden();
+  await page.getByRole('button', { name: 'Details' }).click();
+  await expect(page.getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByText('Based on your last 5 homework assignments in CS 61A.')).toBeVisible();
   await expect(page.getByText('Not planned yet')).toBeVisible();
   await page.getByRole('button', { name: 'Add to Soma schedule' }).click();
   await expect.poll(() => sent.find(m => m.type === 'soma_add')).toMatchObject({ assignmentId: 900, subjectId: 'cs', dueAt: '2026-12-09T07:59:00Z' });
   await page.getByRole('button', { name: 'Start focusing' }).click();
-  await expect.poll(() => sent.find(m => m.type === 'soma_timer' && m.action === 'start')).toMatchObject({ subjectId: 'cs', subjectName: 'CS 61A' });
-  await expect(page.getByText('Focusing · syncs with Soma')).toBeVisible();
+  await expect.poll(() => sent.find(m => m.type === 'soma_timer' && m.action === 'start')).toMatchObject({ subjectId: 'cs', subjectName: 'CS 61A', assignmentId: 900 });
+  await expect(page.locator('#soma-panel .strip').getByText('Focusing', { exact: true })).toBeVisible();
+  await expect(page.getByRole('timer', { name: 'Focus time' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Stop and save' })).toBeVisible();
   // Canvas's title is text, never HTML.
   expect(await page.locator('img[src="x"]').count()).toBe(0);
 });
 
-test('panel: Focus running on something else shows it and can stop it, not pause it', async ({ page }) => {
+test('panel: Focus running on something else: this card can’t start another, and never pauses or stops it (the floating timer does)', async ({ page }) => {
   await canvasPage(page, {
     soma_account: { ok: true, account: { email: 'student@example.com' } },
     soma_info: { ok: true, subject: { id: 'cs', name: 'CS 61A' }, subjects: [], todo: { id: 't1', text: 'Homework 3 <img src=x onerror=alert(1)>', done: false }, estimate: { minutes: 70, lower: 45, upper: 75, range: '45m–1h 15m', explanation: 'General estimate; Soma learns your pace', source: 'generic', sampleSize: 0 }, logged: 20, nextAt: new Date(new Date().setHours(23, 0, 0, 0)).toISOString() },
     timer_get: { ok: true, timer: { subjectId: 'bio', subject: 'Biology', task: 'Read chapter 4', paused: false, elapsed: 600 } },
   });
-  await expect(page.getByText('In your Soma schedule')).toBeVisible();
-  await expect(page.getByText('General estimate; Soma learns your pace. 20 min focused so far.')).toBeVisible();
-  // The next sitting Soma planned for it.
-  await expect(page.getByText(/^Today, 11/)).toBeVisible();
-  await expect(page.getByText('Running on Read chapter 4')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Stop and save' })).toBeVisible();
+  // The next sitting Soma planned for it, on the strip.
+  await expect(page.getByText(/^Today 11/)).toBeVisible();
+  // Stage 5B (intended change): the other session shows in the floating Focus timer, not in this card.
+  const focus = page.getByRole('button', { name: 'Start focusing' });
+  await expect(focus).toBeDisabled();
+  await expect(focus).toHaveAttribute('title', 'Focus is running on Read chapter 4');
   await expect(page.getByRole('button', { name: 'Pause' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Details' }).click();
+  await expect(page.getByText('Next sitting Today, 11', { exact: false })).toBeVisible();
+  await expect(page.getByText('General estimate; Soma learns your pace. 20 min focused so far.')).toBeVisible();
 });
 
 // ── What the page says about the assignment (extension/facts.js) ──────────
@@ -1175,6 +1191,7 @@ test('panel: worth X% of your grade and the score that keeps the letter; the ass
     soma_info: { ok: true, subject: { id: 'cs', name: 'CS 61A' }, subjects: [], todo: null, estimate: { minutes: 105, lower: 60, upper: 120, range: '1–2h', explanation: 'Typical for homework; Soma learns your pace', source: 'typical', sampleSize: 0 }, logged: 0 },
     timer_get: { ok: true, timer: null },
   }, { course: { apply_assignment_group_weights: true }, groups, assignment: { points_possible: 40, assignment_group_id: 2 } });
+  await page.locator('#soma-panel').getByRole('button', { name: 'Details' }).click();
   const facts = page.locator('#soma-panel').locator('#facts');
   await expect(facts).toContainText('Worth 20% of your grade');
   // The next grade up by default (B+ to A-: 95% of 40), in points; the share of the grade stays a percent.
@@ -1217,10 +1234,9 @@ test('panel: once handed in, the time it took and the score, not an estimate or 
     timer_get: { ok: true, timer: null },
   }, { assignment: { submission: { submitted_at: '2026-12-01T00:00:00Z', workflow_state: 'graded', score: 9.5 } } });
   const card = page.locator('#soma-panel');
-  await expect(card.getByText('Time taken')).toBeVisible();
-  await expect(card.getByText('1h 40m', { exact: true })).toBeVisible();
-  await expect(card.getByText('9.5/10')).toBeVisible();
-  await expect(card.getByText('From your Focus sessions in Soma.')).toBeVisible();
+  await expect(card.getByText('Done', { exact: true })).toBeVisible();
+  await expect(card.getByText('Took 1h 40m', { exact: true })).toBeVisible();
+  await expect(card.getByText('Score 9.5/10')).toBeVisible();
   await expect(card.getByRole('button', { name: 'Start focusing' })).toBeHidden();
   await expect(card.getByRole('button', { name: 'Add to Soma schedule' })).toHaveCount(0);
 });
@@ -1243,6 +1259,7 @@ test('panel: fits before it’s due, where Soma would start, and Pick a time sho
     soma_sessions: { ok: true, id: 't1', saved: 1, nextAt: at(1, 17) },
   });
   const card = page.locator('#soma-panel');
+  await card.getByRole('button', { name: 'Details' }).click();
   await expect(card.getByText('Fits before it’s due')).toBeVisible();
   await expect(card.getByText(/^Soma would start Tomorrow, 4/)).toBeVisible();
   await card.getByRole('button', { name: 'Pick a time' }).click();
@@ -1260,7 +1277,7 @@ test('panel: fits before it’s due, where Soma would start, and Pick a time sho
   await page.mouse.move(box.x + box.width / 2, box.y + 10 + 22, { steps: 3 });
   await page.mouse.move(box.x + box.width / 2, box.y + 10 + 45, { steps: 3 });
   await page.mouse.up();
-  await expect(card.getByLabel('Start')).toHaveValue('17:00');
+  await expect(card.getByLabel('Start', { exact: true })).toHaveValue('17:00');
   // On top of another block: can't save until it moves.
   await card.getByLabel('Length in minutes').fill('120');
   await card.getByLabel('Length in minutes').press('Tab');
@@ -1314,9 +1331,12 @@ test('panel: no Soma course for this Canvas course: asks which, never files it u
   const card = page.locator('#soma-panel');
   const pick = card.getByRole('combobox', { name: 'Which Soma course is this?' });
   await expect(pick).toHaveValue('');
-  await expect(card.getByRole('button', { name: 'Start focusing' })).toBeDisabled();
-  await card.getByRole('button', { name: 'Add to Soma schedule' }).click();
+  // Stage 5B: Focus stays enabled and asks for the course instead of starting under a guessed one.
+  await card.getByRole('button', { name: 'Start focusing' }).click();
   await expect(card.getByText('Choose which Soma course this is first.')).toBeVisible();
+  expect(sent.some(m => m.type === 'soma_timer' && m.action === 'start')).toBe(false);
+  await card.getByRole('button', { name: 'Details' }).click();
+  await card.getByRole('button', { name: 'Add to Soma schedule' }).click();
   expect(sent.some(m => m.type === 'soma_add')).toBe(false);
   // A new course named after the Canvas one.
   await pick.selectOption({ label: 'New course: COMPSCI 61A' });
@@ -1356,7 +1376,9 @@ test('panel: says plainly how much won’t fit before it’s due', async ({ page
     soma_info: { ok: true, subject: { id: 'cs', name: 'CS 61A' }, subjects: [], todo: { id: 't1', text: 'Homework 3 <img src=x onerror=alert(1)>', done: false }, estimate: { minutes: 300, range: '4–5h', explanation: 'x' }, logged: 0, nextAt: null, schedule: { planned: true, short: 150, nextAt: null, sittings: [], days: null } },
     timer_get: { ok: true, timer: null },
   });
-  await expect(page.locator('#soma-panel').getByText('2h 30m won’t fit in your study hours before it’s due')).toBeVisible();
+  // A real deadline risk is never hidden behind the closed drawer: it opens once, and the range turns amber.
+  await expect(page.locator('#soma-panel').getByText('2h 30m won’t fit before it’s due')).toBeVisible();
+  await expect(page.locator('#soma-panel .est.risk')).toHaveText('4–5h');
 });
 
 test('panel: checked off in Soma but not handed in: done, with no Focus', async ({ page }) => {
@@ -1366,10 +1388,61 @@ test('panel: checked off in Soma but not handed in: done, with no Focus', async 
     timer_get: { ok: true, timer: null },
   }, { assignment: { submission: { workflow_state: 'unsubmitted' } } });
   const card = page.locator('#soma-panel');
-  await expect(card.getByText('Time taken')).toBeVisible();
-  await expect(card.getByText('12 min', { exact: true })).toBeVisible();
+  await expect(card.getByText('Took 12 min', { exact: true })).toBeVisible();
   await expect(card.getByText('Done in Soma')).toBeVisible();
   await expect(card.getByRole('button', { name: 'Start focusing' })).toBeHidden();
+});
+
+test.describe('5B Canvas toolbar', () => {
+  const est = { minutes: 105, lower: 60, upper: 120, range: '1–2h', explanation: 'Typical for homework; Soma learns your pace', source: 'typical', sampleSize: 0 };
+
+  test('coming back mid-session: the course comes from the running session, so it isn’t asked again', async ({ page }) => {
+    // No Soma course matches this Canvas course by name, and the task isn't recorded yet: only active_timer knows.
+    await canvasPage(page, {
+      soma_account: { ok: true, account: { email: 'student@example.com' } },
+      soma_info: { ok: true, subject: null, subjects: [{ id: 'cs', name: 'CS 61A' }, { id: 'bio', name: 'Biology' }], todo: null, estimate: est, logged: 0 },
+      timer_get: { ok: true, timer: { subjectId: 'cs', subject: 'CS 61A', task: 'Homework 3 <img src=x onerror=alert(1)>', paused: true, elapsed: 300 } },
+    });
+    const card = page.locator('#soma-panel');
+    await expect(card.locator('.strip').getByText('Paused', { exact: true })).toBeVisible();
+    await expect(card.getByRole('button', { name: 'Resume' })).toBeVisible();
+    await expect(card.getByRole('button', { name: 'Stop and save' })).toBeVisible();
+    await expect(card.getByRole('combobox', { name: 'Which Soma course is this?' })).toHaveCount(0);
+  });
+
+  test('the 5-second refresh never swaps a button out from under keyboard focus', async ({ page }) => {
+    const sent = await canvasPage(page, {
+      soma_account: { ok: true, account: { email: 'student@example.com' } },
+      soma_info: { ok: true, subject: { id: 'cs', name: 'CS 61A' }, subjects: [], todo: null, estimate: est, logged: 0 },
+      timer_get: { ok: true, timer: null },
+    });
+    const focus = page.locator('#soma-panel').getByRole('button', { name: 'Start focusing' });
+    await focus.focus();
+    const before = sent.filter(m => m.type === 'soma_timer' && m.action === 'get').length;
+    await expect.poll(() => sent.filter(m => m.type === 'soma_timer' && m.action === 'get').length, { timeout: 8000 }).toBeGreaterThan(before);
+    await expect(focus).toBeFocused();
+  });
+
+  test('Details is a real disclosure: closed by default, names what it controls, opens and closes by keyboard', async ({ page }) => {
+    await canvasPage(page, {
+      soma_account: { ok: true, account: { email: 'student@example.com' } },
+      soma_info: { ok: true, subject: { id: 'cs', name: 'CS 61A' }, subjects: [], todo: null, estimate: est, logged: 0 },
+      timer_get: { ok: true, timer: null },
+    });
+    const card = page.locator('#soma-panel');
+    const details = card.getByRole('button', { name: 'Details' });
+    await expect(details).toHaveAttribute('aria-expanded', 'false');
+    await expect(details).toHaveAttribute('aria-controls', 'drawer');
+    await expect(card.locator('#drawer')).toBeHidden();
+    await details.focus();
+    await page.keyboard.press('Enter');
+    await expect(card.locator('#drawer')).toBeVisible();
+    await expect(card.getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press('Enter');
+    await expect(card.locator('#drawer')).toBeHidden();
+    // Icon-only controls have a visible tooltip matching their name.
+    await expect(card.getByRole('button', { name: 'Pick a time' })).toHaveAttribute('title', 'Pick a time');
+  });
 });
 
 // ── Connect, in Soma ────────────────────────────────────────────────────────
