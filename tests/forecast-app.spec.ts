@@ -76,10 +76,29 @@ test('Insights: this week’s workload from the shared forecast: range, open tim
   await expect(s.locator('dl')).toContainText('14h');
   await expect(s.locator('dl')).toContainText('4h');
   await expect(s).toContainText('Can’t fit, even if quick: 4h short');
-  await expect(s.getByRole('row', { name: /Tue 08/ })).toContainText('1 · 8h');
-  await expect(s.getByRole('row', { name: /CS 61A/ })).toContainText('4h');
-  await expect(s.getByRole('img')).toHaveAttribute('aria-label', '4h planned of 14h open, 4h can’t be planned before it’s due');
+  // Stage 5B (approved E4, intended change): charts replace the by-day and by-course tables; exact
+  // minutes stay in each chart's accessible name and tooltips.
+  const days = s.getByRole('img', { name: /^Open study time and planned work by day/ });
+  await expect(days).toHaveAttribute('aria-label', /Tue: \d+h( \d+m)? open, \d+h( \d+m)? planned, 1 due/);
+  await expect(s.locator('[title^="Tue:"]')).toContainText('1 due');
+  await expect(s.getByRole('listitem', { name: /^CS 61A: likely .*can’t be planned before due$/ })).toContainText('CS 61A');
+  await expect(s.getByRole('row')).toHaveCount(0);
+  // The summary bar is the dashboard widget's; Insights draws the week by day instead.
+  await expect(s.getByRole('img', { name: '4h planned of 14h open, 4h can’t be planned before it’s due' })).toHaveCount(0);
   await page.waitForTimeout(800);
+  expect(state.writes).toEqual([]);
+});
+
+test('5B E4: overdue work Soma doesn’t plan is one line pointing to Tasks, not part of the charts; nothing is written', async ({ page }) => {
+  const state = await setup(page, { todos: [
+    { id: 'p1', user_id: account.id, text: 'Project', subject_id: 'cs', status: 'nothing', date: '2026-12-01', due_date: '2026-12-08', estimated_minutes: 480, auto_schedule: true },
+    { id: 'o1', user_id: account.id, text: 'Old reading', subject_id: 'cs', status: 'nothing', date: '2026-11-20', due_date: '2026-12-03', estimated_minutes: 60, auto_schedule: false },
+  ] });
+  await page.goto('/insights');
+  const s = section(page);
+  await expect(s.getByText('1 overdue item isn’t in this week’s total.')).toBeVisible();
+  await expect(s.getByRole('link', { name: 'Review in Tasks' })).toHaveAttribute('href', '/tasks');
+  await page.waitForTimeout(500);
   expect(state.writes).toEqual([]);
 });
 

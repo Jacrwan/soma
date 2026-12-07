@@ -53,7 +53,7 @@ async function dashboard(page: Page, opts: Opts = {}) {
     w.chrome = {
       runtime: { sendMessage: (m: unknown) => (window as unknown as { __reply: (m: unknown) => Promise<unknown> }).__reply(m), getURL: (p: string) => `chrome-extension://x/${p}` },
       storage: {
-        local: { get: async (k: string | string[]) => Object.fromEntries((Array.isArray(k) ? k : [k]).filter(x => x in store).map(x => [x, store[x]])), set: async () => {} },
+        local: { get: async (k: string | string[]) => Object.fromEntries((Array.isArray(k) ? k : [k]).filter(x => x in store).map(x => [x, store[x]])), set: async (o: Record<string, unknown>) => { Object.assign(store, o); } },
         onChanged: { addListener: (f: (c: Record<string, unknown>, area: string) => void) => listeners.push(f) },
       },
     };
@@ -64,66 +64,108 @@ async function dashboard(page: Page, opts: Opts = {}) {
 }
 
 const card = (page: Page) => page.locator('[data-soma-forecast]');
-const inCard = (page: Page) => card(page).locator('section');
+const inCard = (page: Page) => card(page).locator('.alert');
 const set = (page: Page, changes: Row) => page.evaluate(c => (window as unknown as { __set: (c: unknown) => void }).__set(c), changes);
 const asks = (sent: Row[]) => sent.filter(m => m.type === 'soma_forecast');
 
-test('card: one card above the course cards, with the week, work, open time, what doesn’t fit, and a Details button', async ({ page }) => {
-  const { sent } = await dashboard(page);
+// Stage 5B (approved E3, intended change): the card is contextual only. The weekly summary, figures,
+// bar and Details list moved to Soma (Insights); the Canvas dashboard shows one real issue at a time.
+const FITS = { ...VIEW, status: 'on-track', unallocatedMinutes: 0, risks: [], laterRisks: 0, recommendations: [] };
+const TWO = { ...VIEW, risks: [...VIEW.risks, { ...VIEW.risks[0], title: 'Essay 2', dueAt: '2026-12-11T07:59:00Z', level: 'fits-if-quicker', url: null, unallocatedMinutes: 60 }] };
+
+test('E3: one alert above the course cards naming the assignment, Soma’s suggestion, a way to review it in Soma, and Not now', async ({ page }) => {
+  const { sent } = await dashboard(page, { reply: { ok: true, forecast: { ...VIEW, recommendations: [{ ...VIEW.recommendations[0], taskTitle: VIEW.risks[0].title, kind: 'start-today', slot: { start: '2026-12-08T00:00:00Z', end: '2026-12-08T01:30:00Z' } }] } } });
   await expect(card(page)).toHaveCount(1);
   expect(await card(page).evaluate(h => h.nextElementSibling?.id)).toBe('DashboardCard_Container');
-  await expect(inCard(page)).toContainText('This week');
-  await expect(inCard(page)).toContainText('Dec 7–13');
-  await expect(inCard(page)).toContainText('1 assignment may not fit before it’s due');
-  await expect(inCard(page)).toContainText('Work about 7h–11h');
-  await expect(inCard(page)).toContainText('Open study time 12h');
-  await expect(inCard(page)).toContainText('Can’t be planned before due about 4h');
+  const alert = inCard(page);
+  await expect(alert).toHaveAttribute('role', 'status');
+  await expect(alert.getByRole('link', { name: 'Project <img src=x onerror="window.__xss=1">' })).toHaveAttribute('href', VIEW.risks[0].url);
+  await expect(alert).toContainText(/may not fit before (Tue|Wed)/);
+  await expect(alert).toContainText('Starting today at 4 PM would help');
+  // Changes are previewed and made in Soma, never from Canvas.
+  await expect(alert.getByRole('link', { name: 'Review in Soma' })).toHaveAttribute('href', 'https://somastudy.app/insights#workload');
+  await expect(alert.getByRole('button', { name: 'Not now' })).toBeVisible();
+  // Nothing of the week's summary: no figures, no bar, no details list.
+  await expect(alert).not.toContainText('Open study time');
+  await expect(card(page).getByRole('button', { name: 'Details' })).toHaveCount(0);
   // The message asks for nothing but the forecast: no ids or data from the page.
   expect(asks(sent)[0]).toEqual({ type: 'soma_forecast' });
-  // Progressive disclosure: details hidden until asked, and the button says so.
-  const more = inCard(page).getByRole('button', { name: 'Details' });
-  await expect(more).toHaveAttribute('aria-expanded', 'false');
-  await expect(inCard(page).getByText('May not fit', { exact: true })).toBeHidden();
-  await more.click();
-  await expect(inCard(page).getByRole('button', { name: 'Hide details' })).toHaveAttribute('aria-expanded', 'true');
-  await expect(inCard(page).getByText('May not fit', { exact: true })).toBeVisible();
-  await expect(inCard(page)).toContainText('Study until 9 PM on Mondays (now 8 PM)');
-  await expect(inCard(page).getByRole('link', { name: 'Review and make a change in Soma' })).toHaveAttribute('href', 'https://somastudy.app/insights#workload');
-  // A title is text, never HTML.
-  await expect(inCard(page)).toContainText('Project <img src=x');
   expect(await page.evaluate(() => (window as unknown as { __xss?: number }).__xss)).toBeUndefined();
 });
 
-test('card: Canvas redrawing the page doesn’t duplicate it; the same answer isn’t redrawn (details stay open)', async ({ page }) => {
+test('E3: nothing when the week fits and the data is complete, when it is empty, or when Soma didn’t answer; overdue backlog is never an alert', async ({ page }) => {
+  const { state, sent } = await dashboard(page, { reply: { ok: true, forecast: FITS } });
+  await expect.poll(() => asks(sent).length).toBeGreaterThan(0);
+  await page.waitForTimeout(300);
+  await expect(card(page)).toHaveCount(0);
+  state.reply = { ok: true, forecast: { ...FITS, status: 'empty', planningMinutes: 0 } };
+  await set(page, { snapshots: { a: 1 } });
+  await page.waitForTimeout(300);
+  await expect(card(page)).toHaveCount(0);
+  state.reply = null;
+  await set(page, { snapshots: { a: 2 } });
+  await page.waitForTimeout(300);
+  await expect(card(page)).toHaveCount(0);
+  state.reply = { ok: true, forecast: { ...VIEW, risks: [{ ...VIEW.risks[0], level: 'overdue', overdue: true }] } };
+  await set(page, { snapshots: { a: 3 } });
+  await page.waitForTimeout(300);
+  await expect(card(page)).toHaveCount(0);
+});
+
+test('E3: Not now hides that risk until it changes, and moves to the next real one; a changed risk comes back', async ({ page }) => {
+  const { state } = await dashboard(page, { reply: { ok: true, forecast: TWO } });
+  await expect(inCard(page)).toContainText('Project <img');
+  await expect(inCard(page)).toContainText('+1 more in Soma');
+  await inCard(page).getByRole('button', { name: 'Not now' }).click();
+  await expect(inCard(page)).toContainText('Essay 2');
+  await expect(inCard(page)).toContainText('only if it goes quicker');
+  await expect(inCard(page)).not.toContainText('more in Soma');
+  await inCard(page).getByRole('button', { name: 'Not now' }).click();
+  await expect(card(page)).toHaveCount(0);
+  // The same risks on the next pass: still put off.
+  await set(page, { snapshots: { b: 1 } });
+  await page.waitForTimeout(300);
+  await expect(card(page)).toHaveCount(0);
+  // The project's shortfall grows by an hour: a new risk, shown again.
+  state.reply = { ok: true, forecast: { ...TWO, risks: [{ ...TWO.risks[0], unallocatedMinutes: 300 }, TWO.risks[1]] } };
+  await set(page, { snapshots: { b: 2 } });
+  await expect(inCard(page)).toContainText('Project <img');
+});
+
+test('E3: missing data gets one quiet line only when it could hide a risk; small staleness stays silent', async ({ page }) => {
+  const { state } = await dashboard(page, { reply: { ok: true, forecast: { ...FITS, status: 'incomplete', data: { ...VIEW.data, complete: false, canvas: 'stale' } } } });
+  await page.waitForTimeout(400);
+  await expect(card(page)).toHaveCount(0);
+  state.reply = { ok: true, forecast: { ...FITS, status: 'incomplete', data: { ...VIEW.data, complete: false, canvas: 'none' } } };
+  await set(page, { snapshots: { c: 1 } });
+  await expect(inCard(page)).toContainText('No Canvas data has synced yet');
+  await expect(inCard(page)).toHaveClass(/muted/);
+  await expect(inCard(page).getByRole('link', { name: 'Open Soma' })).toBeVisible();
+  // A real risk outranks the data line.
+  state.reply = { ok: true, forecast: { ...VIEW, data: { ...VIEW.data, complete: false, calendar: 'failed' } } };
+  await set(page, { snapshots: { c: 2 } });
+  await expect(inCard(page)).toContainText('may not fit');
+});
+
+test('E3: over capacity with no single assignment at risk says so once, with Soma’s suggestion', async ({ page }) => {
+  await dashboard(page, { reply: { ok: true, forecast: { ...VIEW, status: 'over-capacity', risks: [], unallocatedMinutes: 150 } } });
+  await expect(inCard(page)).toContainText('More work than open study time this week (about 2.5h short)');
+  await expect(inCard(page)).toContainText('Studying until 9 PM on Mondays would help');
+});
+
+test('card: Canvas redrawing the page doesn’t duplicate it; the same answer isn’t redrawn (focus stays)', async ({ page }) => {
   const { sent } = await dashboard(page);
   await expect(card(page)).toHaveCount(1);
-  await inCard(page).getByRole('button', { name: 'Details' }).click();
+  await inCard(page).getByRole('button', { name: 'Not now' }).focus();
   // Canvas re-renders the dashboard (client-side navigation, card view reload).
   await page.evaluate(() => { const c = document.querySelector('#DashboardCard_Container')!; c.replaceWith(c.cloneNode(true)); document.body.append(document.createElement('div')); });
   await expect.poll(() => asks(sent).length).toBeGreaterThan(1);
   await page.waitForTimeout(300);
   await expect(card(page)).toHaveCount(1);
-  await expect(inCard(page).getByRole('button', { name: 'Hide details' })).toBeVisible();
+  await expect(inCard(page).getByRole('button', { name: 'Not now' })).toBeFocused();
   // A second card inserted by mistake (an old script) is cleaned up on the next pass.
   await page.evaluate(() => { const d = document.createElement('div'); d.setAttribute('data-soma-forecast', ''); document.querySelector('#dashboard')!.prepend(d); });
   await expect(card(page)).toHaveCount(1);
-});
-
-test('card: no answer is "couldn’t load", never "nothing due"; empty and partial weeks say what they are', async ({ page }) => {
-  const { state } = await dashboard(page, { reply: null });
-  await expect(inCard(page)).toContainText('Couldn’t load your workload');
-  await expect(inCard(page)).not.toContainText('Nothing due');
-  state.reply = { ok: true, forecast: { ...VIEW, status: 'empty', planningMinutes: 0, scheduledMinutes: 0, unallocatedMinutes: 0, workloadRange: { lowerMinutes: 0, upperMinutes: 0 }, risks: [], laterRisks: 0, courses: [], recommendations: [] } };
-  await set(page, { snapshots: {} });
-  await expect(inCard(page)).toContainText('Nothing due this week');
-  await expect(inCard(page)).toContainText('Work none');
-  state.reply = { ok: true, forecast: { ...VIEW, status: 'incomplete', unallocatedMinutes: 0, risks: [], data: { ...VIEW.data, complete: false, canvas: 'partial' } } };
-  await set(page, { snapshots: { x: 1 } });
-  await expect(inCard(page)).toContainText('Based on partial information');
-  await expect(inCard(page)).toContainText('Some Canvas courses couldn’t be read in full.');
-  state.reply = { ok: true, forecast: { ...VIEW, data: { ...VIEW.data, complete: false, calendar: 'failed' } } };
-  await set(page, { snapshots: { x: 2 } });
-  await expect(inCard(page)).toContainText('Open study time up to 12h');
 });
 
 test('card: signed out, nothing is asked or shown; signing out removes it; the switch in the popup hides it', async ({ page }) => {
@@ -162,7 +204,8 @@ test('card: only on the Dashboard (not a course’s Assignments page); a failing
   const p2 = await page.context().newPage();
   p2.on('pageerror', e => errors.push(e.message));
   await dashboard(p2, { reply: { ok: false, error: 'boom' } });
-  await expect(inCard(p2)).toContainText('Couldn’t load your workload');
+  await p2.waitForTimeout(400);
+  await expect(card(p2)).toHaveCount(0);
   await expect(p2.locator('#DashboardCard_Container')).toBeVisible();
   expect(errors).toEqual([]);
 });

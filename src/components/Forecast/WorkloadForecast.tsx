@@ -81,6 +81,66 @@ function Bar({ f }: { f: Forecast }) {
   );
 }
 
+/**
+ * Stage 5B (approved E4): open study time and planned work per day, on one scale. Labels use the summary
+ * rounding; each day's exact minutes are in its tooltip and the chart's accessible name.
+ */
+function DayChart({ f }: { f: Forecast }) {
+  const days = f.dailyBreakdown;
+  const max = Math.max(60, ...days.map(d => Math.max(d.availableMinutes, d.scheduledMinutes)));
+  const said = (d: Forecast['dailyBreakdown'][number]) =>
+    `${shortDay.format(new Date(`${d.date}T12:00:00Z`))}: ${hm(d.availableMinutes)} open, ${hm(d.scheduledMinutes)} planned${d.dueCount ? `, ${d.dueCount} due` : ''}`;
+  return (
+    <figure className={styles.dayChart}>
+      <h3 className={styles.chartTitle}>By day</h3>
+      <div className={styles.days} role="img" aria-label={`Open study time and planned work by day. ${days.map(said).join('. ')}.`}>
+        {days.map(d => (
+          <div key={d.date} className={styles.dayCol} title={said(d)}>
+            <span className={styles.dayValue} aria-hidden="true">{d.availableMinutes ? summaryDuration(d.availableMinutes) : ''}</span>
+            <span className={styles.dayTrack} aria-hidden="true">
+              <span className={styles.dayOpen} style={{ height: `${(d.availableMinutes / max) * 100}%` }} />
+              <span className={styles.dayPlanned} style={{ height: `${(Math.min(d.scheduledMinutes, max) / max) * 100}%` }} />
+            </span>
+            <span className={styles.dayLabel} aria-hidden="true">{shortDay.format(new Date(`${d.date}T12:00:00Z`))}</span>
+            <span className={styles.dayDue} aria-hidden="true">{d.dueCount ? `${d.dueCount} due` : ''}</span>
+          </div>
+        ))}
+      </div>
+      <figcaption className={styles.legend}><i className={styles.keyOpen} aria-hidden="true" />Open study time <i className={styles.keyPlanned} aria-hidden="true" />Planned work</figcaption>
+    </figure>
+  );
+}
+
+/** Each course's likely range as a band, and the length Soma plans this week as a mark (E4). */
+function CourseBands({ f }: { f: Forecast }) {
+  const rows = f.courseBreakdown.filter(c => c.upperMinutes > 0);
+  if (!rows.length) return null;
+  const max = Math.max(30, ...rows.map(c => Math.max(c.upperMinutes, c.windowMinutes)));
+  const pct = (m: number) => `${(Math.min(m, max) / max) * 100}%`;
+  return (
+    <figure className={styles.courses}>
+      <h3 className={styles.chartTitle}>By course</h3>
+      <ul aria-label="Work by course">
+        {rows.map(c => {
+          const name = c.courseName ?? 'No course';
+          const said = `${name}: likely ${range(c.lowerMinutes, c.upperMinutes)}, Soma plans ${hm(c.windowMinutes)}${c.unallocatedMinutes ? `, ${hm(c.unallocatedMinutes)} can’t be planned before due` : ''}`;
+          return (
+            <li key={c.courseKey ?? 'none'} className={styles.courseRow} title={said} aria-label={said}>
+              <span className={styles.courseName} aria-hidden="true">{name}</span>
+              <span className={styles.courseTrack} aria-hidden="true">
+                <span className={styles.courseBand} style={{ left: pct(c.lowerMinutes), width: `calc(${pct(c.upperMinutes)} - ${pct(c.lowerMinutes)})` }} />
+                <span className={`${styles.courseMark}${c.unallocatedMinutes ? ` ${styles.courseShort}` : ''}`} style={{ left: pct(c.windowMinutes) }} />
+              </span>
+              <span className={styles.courseRange} aria-hidden="true">{summaryRange(c.lowerMinutes, c.upperMinutes)}</span>
+            </li>
+          );
+        })}
+      </ul>
+      <figcaption className={styles.legend}>Band: likely range · Mark: what Soma plans this week</figcaption>
+    </figure>
+  );
+}
+
 function RiskList({ tasks, limit }: { tasks: TaskForecast[]; limit?: number }) {
   const shown = limit ? tasks.slice(0, limit) : tasks;
   return (
@@ -187,8 +247,14 @@ export default function WorkloadForecast({ userId, variant = 'widget' }: { userI
         <div><dt>Open study time</dt><dd>{summaryDuration(f.availableMinutes)}</dd></div>
         {f.unallocatedMinutes > 0 && <div><dt>Can’t be planned before due</dt><dd className={styles.warnText}>{summaryDuration(f.unallocatedMinutes)}</dd></div>}
       </dl>
-      <Bar f={f} />
+      {variant === 'widget' && <Bar f={f} />}
     </>}
+    {variant === 'full' && f.status !== 'empty' && <div className={styles.charts}><DayChart f={f} /><CourseBands f={f} /></div>}
+    {variant === 'full' && f.dataStatus.overdue.actionable > 0 && (
+      <p className={styles.backlog}>
+        {f.dataStatus.overdue.actionable} overdue item{f.dataStatus.overdue.actionable === 1 ? '' : 's'} {f.dataStatus.overdue.actionable === 1 ? 'isn’t' : 'aren’t'} in this week’s total. <a href="/tasks">Review in Tasks</a>
+      </p>
+    )}
     {notes.length > 0 && !f.dataStatus.complete && <p className={styles.note}>Some data is missing, so this may be off.</p>}
     {notice && <p className={styles.notice} data-tone={notice.tone} role="status">{notice.text}</p>}
 
@@ -208,22 +274,6 @@ export default function WorkloadForecast({ userId, variant = 'widget' }: { userI
         {f.recommendations.length > 0 && <>
           <h3>Changes that could help</h3>
           <ul className={styles.recs}>{f.recommendations.map(r => <Recommendation key={r.id} rec={r} f={f} busy={busy} onApply={() => void apply(f, r)} />)}</ul>
-        </>}
-        <h3>By day</h3>
-        <table className={styles.table}>
-          <thead><tr><th scope="col">Day</th><th scope="col">Open</th><th scope="col">Planned</th><th scope="col">Due</th></tr></thead>
-          <tbody>{f.dailyBreakdown.map(d => (
-            <tr key={d.date}><th scope="row">{shortDay.format(new Date(`${d.date}T12:00:00Z`))} {d.date.slice(8)}</th><td>{hm(d.availableMinutes)}</td><td>{hm(d.scheduledMinutes)}</td><td>{d.dueCount ? `${d.dueCount} · ${range(d.dueRange.lowerMinutes, d.dueRange.upperMinutes)}` : '–'}</td></tr>
-          ))}</tbody>
-        </table>
-        {f.courseBreakdown.length > 0 && <>
-          <h3>By course</h3>
-          <table className={styles.table}>
-            <thead><tr><th scope="col">Course</th><th scope="col">Work</th><th scope="col">Planned</th><th scope="col">Short</th></tr></thead>
-            <tbody>{f.courseBreakdown.map(c => (
-              <tr key={c.courseKey ?? 'none'}><th scope="row">{c.courseName ?? 'No course'}</th><td>{range(c.lowerMinutes, c.upperMinutes)}</td><td>{hm(c.scheduledMinutes)}</td><td>{c.unallocatedMinutes ? hm(c.unallocatedMinutes) : '–'}</td></tr>
-            ))}</tbody>
-          </table>
         </>}
         {notes.length > 0 && <><h3>About this data</h3><ul className={styles.notes}>{notes.map(n => <li key={n}>{n}</li>)}</ul></>}
         <p className={styles.fine}>Worked out from your plan, study hours, calendar and how long similar work took you. No AI. Ranges show how long work usually takes; planning uses one length.</p>
