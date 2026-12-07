@@ -64,6 +64,8 @@ var somaEstimator = (() => {
     residualCorrection: () => residualCorrection,
     revisionOf: () => revisionOf,
     shapeRange: () => shapeRange,
+    summaryDuration: () => summaryDuration,
+    summaryRange: () => summaryRange,
     targetOf: () => targetOf,
     usableSample: () => usableSample,
     weightedPercentile: () => weightedPercentile,
@@ -867,6 +869,17 @@ ${text}`);
     const { lowerMinutes: lo, upperMinutes: hi } = e;
     if (lo % 60 === 0 && hi % 60 === 0) return `${lo / 60}–${hi / 60}h`;
     return `${minutesLabel(lo)}–${minutesLabel(hi)}`;
+  }
+  function summaryDuration(m) {
+    const v = Math.max(0, m);
+    if (v === 0) return "0h";
+    if (v < 30) return `${Math.max(5, Math.round(v / 5) * 5)}m`;
+    return `${Math.round(v / 30) / 2}h`;
+  }
+  function summaryRange(lo, hi) {
+    const a = summaryDuration(lo), b = summaryDuration(hi);
+    if (a === b) return a;
+    return a.endsWith("h") && b.endsWith("h") ? `${a.slice(0, -1)}–${b}` : `${a}–${b}`;
   }
   var estimateLine = (e) => `${formatRange(e)} · ${e.explanation}`;
   var originalEstimateOf = (e, at) => ({

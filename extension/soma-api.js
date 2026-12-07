@@ -189,12 +189,26 @@
   async function accountSnapshots(userId) {
     const [stored, rows] = await Promise.all([
       chrome.storage.local.get('snapshots').catch(() => ({})),
-      rest(`canvas_snapshots?select=host,owner:payload->>owner&user_id=eq.${userId}`).catch(() => null),
+      rest(`canvas_snapshots?select=host,synced_at,payload&user_id=eq.${userId}`).catch(() => null),
     ]);
     // Host → the Canvas student the account connected there ('' when not known: saved before owners existed).
-    const owners = new Map((Array.isArray(rows) ? rows : []).filter(r => r && typeof r.host === 'string').map(r => [r.host, typeof r.owner === 'string' ? r.owner : '']));
+    const valid = (Array.isArray(rows) ? rows : []).filter(r => r && typeof r.host === 'string');
+    const ownerOf = r => (r.payload && typeof r.payload.owner === 'string' ? r.payload.owner : typeof r.owner === 'string' ? r.owner : '');
+    const owners = new Map(valid.map(r => [r.host, ownerOf(r)]));
     // Same site, and (when the account knows who it connected) the same Canvas student (Stage 4C): the app's canvasExtension.sameCanvasStudent.
-    return Object.values((stored && stored.snapshots) || {}).filter(s => s && owners.has(s.host) && (!owners.get(s.host) || (typeof s.owner === 'string' && s.owner === owners.get(s.host))));
+    const local = Object.values((stored && stored.snapshots) || {}).filter(s => s && owners.has(s.host) && (!owners.get(s.host) || (typeof s.owner === 'string' && s.owner === owners.get(s.host))));
+    // Stage 5B (B1): the account's own copy of a connected site counts too, so a site synced on another
+    // device (or by the website) isn't "no Canvas data" here. Per site, the newer copy wins; the server
+    // copy is the account's row for that host, so it is already that account's student. Nothing else is read.
+    const at = s => Date.parse(s && s.syncedAt) || 0;
+    const best = new Map(local.map(s => [s.host, s]));
+    for (const r of valid) {
+      const p = r.payload;
+      if (!p || typeof p !== 'object' || p.host !== r.host || !at(p)) continue;
+      const mine = best.get(r.host);
+      if (!mine || at(p) > at(mine)) best.set(r.host, p);
+    }
+    return [...best.values()];
   }
 
   /**
@@ -583,7 +597,14 @@
     };
   }
 
-  async function addTask({ assignmentId, courseId, title, dueAt, subjectId, minutes, plan = true }, site = null) {
+  /** The account's synced settings (study hours, scheduling choices), or null. */
+  async function settingsData() {
+    const id = await uid();
+    const rows = await rest(`settings?select=data&user_id=eq.${id}&limit=1`);
+    return (Array.isArray(rows) && rows[0] && rows[0].data) || null;
+  }
+
+  async function addTask({ assignmentId, courseId, title, dueAt, subjectId, minutes, plan = true, autoSchedule }, site = null) {
     const id = await uid();
     // Already in Soma for this site (or a legacy task with no site, never copied twice); another school's assignment with this id isn't it.
     const rows = await rest(`todos?select=*&user_id=eq.${id}&assignment_id=eq.${enc(assignmentId)}&limit=20`);
@@ -601,17 +622,21 @@
       return { id: back.id, already: false, restored: true, nextAt: placed && placed.planned ? placed.nextAt : null, short: placed ? placed.short || 0 : 0 };
     }
     const kind = kindOf(title);
+    // Stage 5B: the id adoption would give it (canvasLifecycle.adoptionIdFor), so Add, Focus and the
+    // sync adopting it, on any device and at once, make one task.
+    const S = self.somaScheduler;
+    const rowId = S && S.adoptionIdFor && Number(assignmentId) > 0 ? await S.adoptionIdFor(id, { id: Number(assignmentId), host: host || undefined }) : crypto.randomUUID();
     const row = {
-      id: crypto.randomUUID(), user_id: id, text: title, status: 'nothing',
+      id: rowId, user_id: id, text: title, status: 'nothing',
       subject_id: subjectId || null, assignment_id: assignmentId,
       due_date: dueAt || null, kind: TODO_KINDS.includes(kind) ? kind : 'homework',
-      date: localDate(), auto_schedule: !!dueAt,
+      date: localDate(), auto_schedule: autoSchedule === undefined ? !!dueAt : !!dueAt && !!autoSchedule,
       // Which Canvas site and course (ids repeat across sites).
       ...(site ? { canvas_host: site, ...(Number(courseId) > 0 ? { canvas_course_id: Number(courseId) } : {}) } : {}),
       // The estimate the card showed, kept as the task's first prediction.
       ...(lastEstimate.get(`${id}|${assignmentId}`) ? originalColumns(lastEstimate.get(`${id}|${assignmentId}`)) : {}),
     };
-    await write('todos', { method: 'POST', body: row, prefer: 'return=minimal' });
+    await write('todos?on_conflict=id', { method: 'POST', body: row, prefer: 'resolution=ignore-duplicates,return=minimal' });
     dropHistory();
     // Its sittings now, by the app's rules, so it's on the plan without opening Soma.
     const placed = plan && dueAt && self.somaPlanner ? await self.somaPlanner.refresh(row.id, null, { force: true, guess: Number(minutes) || undefined }).catch(() => null) : null;
@@ -656,7 +681,7 @@
   }
   const elapsedOf = (row, now = Date.now()) => row.is_paused ? row.accumulated_seconds
     : row.accumulated_seconds + Math.max(0, Math.floor((now - Date.parse(row.start_time)) / 1000));
-  const timerView = row => row ? { subjectId: row.subject_id, subject: row.subject_name, task: row.task_text || '', paused: row.is_paused, elapsed: elapsedOf(row), sessionStart: row.session_start_time } : null;
+  const timerView = row => row ? { subjectId: row.subject_id, subject: row.subject_name, task: row.task_text || '', todoId: row.todo_id || null, paused: row.is_paused, elapsed: elapsedOf(row), sessionStart: row.session_start_time } : null;
 
   /**
    * Changes the running timer only if nobody else did since it was read
@@ -682,11 +707,22 @@
     if (action === 'start') {
       if (row) return timerView(row);
       if (typeof args.subjectId !== 'string' || !args.subjectId) throw authErr('pick a course', 400);
+      // Stage 5B: Focus on a Canvas assignment records that assignment as a Soma task (owner, 2026-12-07):
+      // the same Add (one task per site and assignment, a deleted one brought back, never a copy), so the
+      // session, its course and later visits all hang on the task. Only this assignment: the site isn't
+      // connected and nothing else is imported. It isn't placed now (the student is working on it), and
+      // Soma plans it later only if the account schedules imported work.
+      let todoId = typeof args.todoId === 'string' && /^[0-9a-f-]{36}$/i.test(args.todoId) ? args.todoId : null;
+      if (!todoId && Number(args.assignmentId) > 0) {
+        const prefs = self.somaScheduler && self.somaScheduler.availabilityFrom ? self.somaScheduler.availabilityFrom(await settingsData().catch(() => null)) : null;
+        const added = await addTask({ assignmentId: Number(args.assignmentId), courseId: args.courseId, title: String(args.task || '').slice(0, 500), dueAt: typeof args.dueAt === 'string' ? args.dueAt : null, subjectId: args.subjectId, minutes: args.minutes, plan: false, autoSchedule: !!prefs && (!prefs.schedule || prefs.schedule.autoImported !== false) }, args.site || null);
+        todoId = added && added.id ? added.id : null;
+      }
       const next = {
         subject_id: args.subjectId, subject_name: String(args.subjectName || '').slice(0, 200) || null,
         task_text: String(args.task || '').slice(0, 500) || null,
         session_start_time: now.toISOString(), start_time: now.toISOString(), accumulated_seconds: 0, is_paused: false,
-        ...(typeof args.todoId === 'string' && /^[0-9a-f-]{36}$/i.test(args.todoId) ? { todo_id: args.todoId } : {}),
+        ...(todoId ? { todo_id: todoId } : {}),
       };
       // Only if none is running by now (one started elsewhere meanwhile wins, and is shown).
       const id = await uid();
@@ -759,7 +795,7 @@
         return { ok: true, forecast: await self.somaForecastService.view(site) };
       }
       if (msg.type === 'soma_add') return { ok: true, ...(await addTask(msg, siteOf(sender))) };
-      if (msg.type === 'soma_timer') return { ok: true, timer: await timer(msg.action, msg) };
+      if (msg.type === 'soma_timer') return { ok: true, timer: await timer(msg.action, { ...msg, site: siteOf(sender) }) };
       if (msg.type === 'soma_sessions' && self.somaPlanner) {
         // Placed by hand in Pick a time: adds the assignment first if it isn't in Soma yet.
         const task = await addTask({ ...msg, plan: false }, siteOf(sender));

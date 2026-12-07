@@ -362,7 +362,7 @@
     $('next').textContent = scoreLabel();
     $('next').classList.remove('muted');
     $('basis').textContent = !info ? 'Connect Soma to see how long your work takes.' : logged ? 'From your Focus sessions in Soma.' : 'Time your next one with Focus and Soma learns your pace.';
-    const mine = timer && info && timer.task === taskText();
+    const mine = isMine();
     $('focus').hidden = !mine;
     $('picker').hidden = true; $('fit').replaceChildren(); $('nextHint').textContent = '';
     const chip = document.createElement('span');
@@ -372,8 +372,15 @@
   }
 
   // No Soma course for this Canvas course: the student says which (never a silent first pick).
-  const subjectId = () => (info && info.subject && info.subject.id) || ($('pick').value !== NEW ? $('pick').value : '') || '';
-  const subjectName = () => (info && info.subject && info.subject.name) || ($('pick').selectedOptions[0] || {}).textContent || '';
+  // Stage 5B (A): a Focus session running on this assignment already knows its course (active_timer), so
+  // coming back to the page mid-session doesn't ask again; an added task knows it from todos.subject_id.
+  const timerSubject = () => (isMine() && timer.subjectId ? { id: timer.subjectId, name: timer.subject || '' } : null);
+  const picked = () => ($('pick').value && $('pick').value !== NEW ? { id: $('pick').value, name: ($('pick').selectedOptions[0] || {}).textContent || '' } : null);
+  const courseOf = () => (info && info.subject) || timerSubject() || picked();
+  const subjectId = () => (courseOf() || {}).id || '';
+  const subjectName = () => (courseOf() || {}).name || '';
+  /** The running session is this assignment's: its task (stable id), or for an older session with no task, the same title. */
+  const isMine = () => !!timer && (timer.todoId && info && info.todo ? timer.todoId === info.todo.id : timer.task === taskText());
   const taskText = () => (info && info.todo && info.todo.text) || (assignment && assignment.name) || '';
 
   /**
@@ -424,7 +431,7 @@
 
   const NEW = '__new';
   function renderCourse() {
-    const need = !!info && !info.subject;
+    const need = !!info && !info.subject && !timerSubject();
     $('courseRow').hidden = !need;
     if (!need || $('pick').options.length) return;
     const opt = (value, label) => { const o = document.createElement('option'); o.value = value; o.textContent = label; return o; };
@@ -447,7 +454,7 @@
 
   function renderTimer() {
     if (!info) return;
-    const mine = timer && timer.task === taskText();
+    const mine = isMine();
     if (!timer) {
       $('clock').textContent = '0:00'; $('clock').classList.add('idle');
       $('focusSub').textContent = 'Focus session · syncs with Soma';
@@ -534,13 +541,14 @@
   }
 
   async function timerDo(action) {
-    const r = await send({ type: 'soma_timer', action, subjectId: subjectId(), subjectName: subjectName(), task: taskText(), ...(info && info.todo ? { todoId: info.todo.id } : {}) });
+    // Starting Focus records this assignment as a Soma task when it isn't one yet (Stage 5B, in the background's Add).
+    const r = await send({ type: 'soma_timer', action, subjectId: subjectId(), subjectName: subjectName(), task: taskText(), ...(info && info.todo ? { todoId: info.todo.id } : { assignmentId, courseId, dueAt: assignment.due_at || null, minutes: info ? info.estimate.minutes : null }) });
     if (!r || !r.ok) return failed(r);
     if (action === 'start' && r.timer && r.timer.task !== taskText()) say('Another Focus session is already running.');
     else if (action === 'stop') say('Saved to Soma.');
     else say('');
     setTimer(r.timer);
-    if (action === 'stop') await load();
+    if (action === 'stop' || (action === 'start' && info && !info.todo)) await load();
   }
 
   /** This assignment as the canonical record every estimate path uses (canvas-meta.js). */

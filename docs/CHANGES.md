@@ -9,6 +9,18 @@ still needed.
 
 ---
 
+## 2026-12-07 — Stage 5B phase A: Focus links its assignment, account snapshots, forecast freshness, shared weekly rounding (branch claude/project-thread-9djtfl)
+
+- Course choice forgotten (Stage 5A defect A): the card's course dropdown lived only in the page. `extension/panel.js` now takes the course from the running session when it is this assignment's (`active_timer.subject_id`), and from the linked task once there is one (`todos.subject_id`, as before). Whether the session is this assignment's goes by the task id (`timerView` now returns `todoId`), with the title only for older sessions without one. Nothing is written to `subjects.canvas_course_id` (it has no site).
+- Focus adds the assignment (owner, 2026-12-07). Found: no Focus start created a task before, on the website or in the extension; tasks appearing came from Canvas adoption on connected sites. Now `soma_timer start` with an assignment and no task runs the existing Add (`addTask`: reuses an open linked task, restores a deleted one, legacy tasks matched by site rules), then starts the timer with `todo_id`. Only that assignment: the site isn't connected, nothing else imported. Not placed now; `auto_schedule` follows the account's "Schedule imported assignments" (off, or no study hours on the account: not set to be planned). A session already running: nothing added. `addTask` now inserts under `canvasLifecycle.adoptionIdFor` with `on_conflict=id` ignore-duplicates, so Add, Focus and sync adoption from any client make one row.
+- Account snapshots (defect B1): `accountSnapshots` also reads the account's `canvas_snapshots.payload`; per connected site the newer of this browser's copy and the account's wins. Another student's copy, a row whose payload names another site, and unconnected sites are still excluded; a failed read still gives nothing.
+- Forecast freshness (defect B2): `forecastData.loadForecast` answered from a settled request forever, so the 2-minute cache never expired in an open page. The settled request is now dropped, and `WorkloadForecast` asks again when its tab or window comes back (cache answers if fresh, no polling).
+- Weekly totals (owner: same rules on website and extension): `estimator.summaryDuration` / `summaryRange` (half hours from 30 min, 5 min below, never a nonzero 0). Website widget/Insights figures use them; assignment ranges, sessions, timers unchanged. Extension card follows in phase D.
+- Guards: tests/extension-soma.spec.ts "5B Focus links its assignment" (4), "5B snapshots the account already has", "5B duration formatting"; tests/forecast-app.spec.ts "5B: a forecast left open…" (fails without the forecastData fix).
+- Pre-existing, clock-dependent (fails on the base too at this hour): extension-soma "schedule: not added yet, the card previews…" (:938).
+
+---
+
 ## 2026-12-06 — Stage 4E: the extension's planner runs one plan at a time (branch claude/project-thread-9djtfl)
 
 - Found (Juwan's overlap question): two tasks planned at the same moment in one browser (a card and a sync's adoption, or two tabs) both read the same slot as free and both took it. Shown by the new test before the fix.

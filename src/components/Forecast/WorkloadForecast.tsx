@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { applyRecommendation, cachedForecast, FORECAST_CHANGED, loadForecast } from '../../lib/forecastData';
+import { summaryDuration, summaryRange } from '../../lib/estimator';
 import type { ForecastRecommendation, RiskLevel, TaskForecast, WorkloadForecast as Forecast } from '../../lib/forecast';
 import styles from './WorkloadForecast.module.css';
 
@@ -135,8 +136,14 @@ export default function WorkloadForecast({ userId, variant = 'widget' }: { userI
     let gone = false;
     const load = () => { setLoading(true); loadForecast(userId).then(e => { if (!gone) { setEntry(e); setLoading(false); } }); };
     load();
+    // Stage 5B (B2): open study time runs from "now", so a forecast left open goes out of date as the
+    // clock moves. Coming back to the tab or window asks again: loadForecast answers from its 2-minute
+    // cache when that is still fresh (no requests), and works it out anew when it isn't.
+    const back = () => { if (document.visibilityState === 'visible') load(); };
     window.addEventListener(FORECAST_CHANGED, load);
-    return () => { gone = true; window.removeEventListener(FORECAST_CHANGED, load); };
+    document.addEventListener('visibilitychange', back);
+    window.addEventListener('focus', back);
+    return () => { gone = true; window.removeEventListener(FORECAST_CHANGED, load); document.removeEventListener('visibilitychange', back); window.removeEventListener('focus', back); };
   }, [userId]);
 
   // A link to /insights#workload (the Canvas card, the weekly notice): scroll here once it has drawn.
@@ -176,9 +183,9 @@ export default function WorkloadForecast({ userId, variant = 'widget' }: { userI
     <p className={styles.status} data-status={f.status}>{STATUS_TEXT[f.status]}</p>
     {f.status !== 'empty' && <>
       <dl className={styles.figures}>
-        <div><dt>Work</dt><dd>about {range(f.workloadRange.lowerMinutes, f.workloadRange.upperMinutes)}</dd></div>
-        <div><dt>Open study time</dt><dd>{hm(f.availableMinutes)}</dd></div>
-        {f.unallocatedMinutes > 0 && <div><dt>Can’t be planned before due</dt><dd className={styles.warnText}>{hm(f.unallocatedMinutes)}</dd></div>}
+        <div><dt>Work</dt><dd>about {summaryRange(f.workloadRange.lowerMinutes, f.workloadRange.upperMinutes)}</dd></div>
+        <div><dt>Open study time</dt><dd>{summaryDuration(f.availableMinutes)}</dd></div>
+        {f.unallocatedMinutes > 0 && <div><dt>Can’t be planned before due</dt><dd className={styles.warnText}>{summaryDuration(f.unallocatedMinutes)}</dd></div>}
       </dl>
       <Bar f={f} />
     </>}

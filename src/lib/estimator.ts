@@ -713,6 +713,27 @@ export function formatRange(e: Pick<AssignmentEstimate, 'lowerMinutes' | 'upperM
   return `${minutesLabel(lo)}–${minutesLabel(hi)}`;
 }
 
+/**
+ * Weekly totals (workload, open study time), as the website and the extension
+ * both show them (Stage 5B): to the half hour from 30 minutes up ("2h", "5.5h",
+ * "61.5h"), and to 5 minutes below that, so a small nonzero amount never reads
+ * as 0 ("25m"). Presentation only: assignment estimates keep formatRange,
+ * sessions their real length, timers their seconds.
+ */
+export function summaryDuration(m: number): string {
+  const v = Math.max(0, m);
+  if (v === 0) return '0h';
+  if (v < 30) return `${Math.max(5, Math.round(v / 5) * 5)}m`;
+  return `${Math.round(v / 30) / 2}h`;
+}
+
+/** "2–5.5h", "25m–1.5h", "3h" (a range whose ends round alike shows once). */
+export function summaryRange(lo: number, hi: number): string {
+  const a = summaryDuration(lo), b = summaryDuration(hi);
+  if (a === b) return a;
+  return a.endsWith('h') && b.endsWith('h') ? `${a.slice(0, -1)}–${b}` : `${a}–${b}`;
+}
+
 /** "1h 30m–2h · Based on your last 5 in Problem Sets". */
 export const estimateLine = (e: AssignmentEstimate) => `${formatRange(e)} · ${e.explanation}`;
 

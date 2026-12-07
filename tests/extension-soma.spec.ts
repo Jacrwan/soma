@@ -1881,3 +1881,123 @@ test('4E overlap: one left by another device is moved off by the next plan of th
   const mine = db.todo_sessions.filter(s => s.todo_id === 't1');
   for (const s of mine) expect(Date.parse(String(s.start_time)) < Date.parse(at.end_time) && Date.parse(at.start_time) < Date.parse(String(s.end_time))).toBe(false);
 });
+
+// ── Stage 5B, phase A ─────────────────────────────────────────────────────
+test.describe('5B Focus links its assignment', () => {
+  const site = 'friend.instructure.com';
+  const tab = { tab: { url: `https://${site}/courses/61/assignments/900` } };
+  const start = (page: Page, more: Row = {}) => api(page, { type: 'soma_timer', action: 'start', subjectId: 'cs', subjectName: 'CS 61A', task: 'Homework 3', assignmentId: 900, courseId: 61, dueAt: '2026-12-10T07:59:00Z', ...more }, tab);
+  async function world(page: Page, db: Db, schedule: Row | null = {}) {
+    db.subjects = [{ id: 'cs', user_id: 'u1', name: 'CS 61A', color: '#000', archived: false }];
+    db.settings = schedule ? [{ user_id: 'u1', data: { studyWindow: { start: '08:00', end: '23:00' }, schedule } }] : [];
+    await worker(page, db, { planner: true });
+    await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
+  }
+  const adoptionId = async (host: string, id: number) => {
+    const d = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`u1|canvas-task|${host}|${id}`)));
+    const h = Array.from(d.slice(0, 16), b => b.toString(16).padStart(2, '0')).join('');
+    return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+  };
+
+  test('Focus on an assignment that isn’t a task adds it (adoption’s id, its site and course), links the session, and places nothing now', async ({ page }) => {
+    const db = emptyDb();
+    await world(page, db);
+    const r = await start(page) as { timer: { todoId: string; subjectId: string } };
+    expect(db.todos).toHaveLength(1);
+    expect(db.todos[0]).toMatchObject({ id: await adoptionId(site, 900), assignment_id: 900, canvas_host: site, canvas_course_id: 61, subject_id: 'cs', auto_schedule: true, status: 'nothing' });
+    expect(db.active_timer[0].todo_id).toBe(db.todos[0].id);
+    expect(r.timer).toMatchObject({ todoId: db.todos[0].id, subjectId: 'cs' });
+    // Not placed while the student is working on it; the site isn't connected and nothing else is imported.
+    expect(db.todo_sessions).toHaveLength(0);
+    expect(db.canvas_snapshots).toHaveLength(0);
+    // The session is saved under the task, with its assignment.
+    Object.assign(db.active_timer[0], { session_start_time: new Date(Date.now() - 600_000).toISOString(), start_time: new Date(Date.now() - 600_000).toISOString() });
+    await api(page, { type: 'soma_timer', action: 'stop' }, tab);
+    expect(db.timer_sessions[0]).toMatchObject({ todo_id: db.todos[0].id, canvas_host: site, canvas_assignment_id: 900, subject_id: 'cs' });
+    // Next time: the same task, never a copy.
+    await start(page);
+    expect(db.todos).toHaveLength(1);
+    expect(db.active_timer[0].todo_id).toBe(db.todos[0].id);
+  });
+
+  test('an existing task (old random id) is reused; a deleted one is brought back, not copied; a running session adds nothing', async ({ page }) => {
+    const db = emptyDb();
+    await world(page, db);
+    db.todos.push({ id: '11111111-1111-4111-8111-111111111111', user_id: 'u1', text: 'Homework 3', status: 'nothing', subject_id: 'cs', assignment_id: 900, canvas_host: site, dismissed_at: '2026-12-01T00:00:00Z' });
+    await start(page);
+    expect(db.todos).toHaveLength(1);
+    expect(db.todos[0].dismissed_at).toBeNull();
+    expect(db.active_timer[0].todo_id).toBe('11111111-1111-4111-8111-111111111111');
+    // Another session already running: Focus here starts nothing and adds nothing.
+    db.todos = []; db.active_timer[0].todo_id = null;
+    await start(page, { assignmentId: 901, task: 'Homework 4' });
+    expect(db.todos).toHaveLength(0);
+  });
+
+  test('two clients starting Focus at once make one task', async ({ page }) => {
+    const db = emptyDb();
+    await world(page, db);
+    const id = await adoptionId(site, 900);
+    db.beforeWrite = (method, table) => { if (table === 'todos' && method === 'POST' && !db.todos.length) db.todos.push({ id, user_id: 'u1', text: 'Homework 3', status: 'nothing', subject_id: 'cs', assignment_id: 900, canvas_host: site }); };
+    await start(page);
+    expect(db.todos).toHaveLength(1);
+    expect(db.active_timer[0].todo_id).toBe(id);
+  });
+
+  test('the account doesn’t schedule imported work: the task is recorded but not set to be planned', async ({ page }) => {
+    const db = emptyDb();
+    await world(page, db, { autoImported: false });
+    await start(page);
+    expect(db.todos[0].auto_schedule).toBe(false);
+    const none = emptyDb();
+    await world(page, none, null);
+    await start(page);
+    expect(none.todos[0].auto_schedule).toBe(false);
+  });
+});
+
+test.describe('5B snapshots the account already has', () => {
+  const mine = 'bcourses.berkeley.edu', theirs = 'friend.instructure.com';
+  const snap = (host: string, syncedAt: string, owner?: string) => ({ v: 1, kind: 'canvas', host, syncedAt, ...(owner ? { owner } : {}), courses: [], groups: [], announcements: [], assignments: [] });
+  const read = (page: Page) => page.evaluate(() => (self as unknown as { somaApi: { internals: { accountSnapshots: (u: string) => Promise<{ host: string; syncedAt: string }[]> } } }).somaApi.internals.accountSnapshots('u1'));
+  const setStore = (page: Page, snapshots: Row) => page.evaluate(s => { (window as unknown as { __store: Record<string, unknown> }).__store.snapshots = s; }, snapshots);
+
+  test('a connected site synced elsewhere counts here; the newer copy wins; an unconnected site in this browser never does', async ({ page }) => {
+    const db = emptyDb();
+    await worker(page, db);
+    await connect(page, { tokenHash: 'good_code_123456', supabaseUrl: SUPA, anonKey: 'anon-key-123' });
+    // Only the friend's site is in this browser; the account has bCourses (synced on the website).
+    await setStore(page, { [theirs]: snap(theirs, '2026-12-06T10:00:00Z') });
+    db.canvas_snapshots = [{ user_id: 'u1', host: mine, synced_at: '2026-12-06T08:00:00Z', payload: snap(mine, '2026-12-06T08:00:00Z') }];
+    expect((await read(page)).map(s => s.host)).toEqual([mine]);
+    // This browser's copy is newer: it wins; older: the account's.
+    await setStore(page, { [mine]: snap(mine, '2026-12-06T09:00:00Z'), [theirs]: snap(theirs, '2026-12-06T10:00:00Z') });
+    expect(await read(page)).toEqual([expect.objectContaining({ host: mine, syncedAt: '2026-12-06T09:00:00Z' })]);
+    await setStore(page, { [mine]: snap(mine, '2026-12-06T07:00:00Z') });
+    expect(await read(page)).toEqual([expect.objectContaining({ host: mine, syncedAt: '2026-12-06T08:00:00Z' })]);
+    // Another Canvas student's copy in this browser: only the account's own.
+    const A = 'a'.repeat(32), B = 'b'.repeat(32);
+    db.canvas_snapshots = [{ user_id: 'u1', host: mine, synced_at: '2026-12-06T08:00:00Z', payload: snap(mine, '2026-12-06T08:00:00Z', A) }];
+    await setStore(page, { [mine]: snap(mine, '2026-12-06T09:00:00Z', B) });
+    expect(await read(page)).toEqual([expect.objectContaining({ host: mine, syncedAt: '2026-12-06T08:00:00Z' })]);
+    // A server row whose payload names another site is ignored.
+    db.canvas_snapshots = [{ user_id: 'u1', host: mine, synced_at: '2026-12-06T08:00:00Z', payload: snap(theirs, '2026-12-06T08:00:00Z') }];
+    await setStore(page, {});
+    expect(await read(page)).toEqual([]);
+  });
+});
+
+test('5B duration formatting: weekly totals to the half hour, never a nonzero zero; one formatter for the website and the extension', () => {
+  const ctx: Record<string, unknown> = { crypto };
+  vm.runInNewContext(read('extension/estimator.js'), ctx);
+  const E = ctx.somaEstimator as { summaryDuration: (m: number) => string; summaryRange: (a: number, b: number) => string; formatRange: (e: Row) => string };
+  expect(E.summaryRange(115, 331)).toBe('2–5.5h');
+  expect(E.summaryDuration(3695)).toBe('61.5h');
+  expect(E.summaryDuration(3790)).toBe('63h');
+  expect(E.summaryDuration(3)).toBe('5m');
+  expect(E.summaryDuration(0)).toBe('0h');
+  expect(E.summaryRange(20, 95)).toBe('20m–1.5h');
+  expect(E.summaryRange(95, 100)).toBe('1.5h');
+  // Assignment estimates keep their minutes.
+  expect(E.formatRange({ lowerMinutes: 45, upperMinutes: 75 })).toBe('45m–1h 15m');
+});

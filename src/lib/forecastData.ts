@@ -137,7 +137,9 @@ export async function loadForecast(userId: string | null, { fresh = false } = {}
   const promise = compute(userId)
     .then(forecast => ({ userId, at: Date.now(), forecast }))
     .catch((e: Error) => ({ userId, at: Date.now(), forecast: null, error: e.message || 'Couldn’t work out your week.' }))
-    .then(entry => { if (mine === gen) cache = entry; return entry; });
+    // Settled: the next ask after the cache expires works it out again (Stage 5B: a finished request
+    // used to be answered from forever, so a forecast left open never caught up with the clock).
+    .then(entry => { if (mine === gen) cache = entry; if (inFlight?.promise === promise) inFlight = null; return entry; });
   inFlight = { userId, gen: mine, promise };
   return promise;
 }

@@ -124,3 +124,22 @@ test('dashboard: the workload widget shows the week and links to the details in 
   await expect(w).toContainText('Project');
   await expect(w.getByRole('link', { name: 'See changes that could help' })).toHaveAttribute('href', '/insights#workload');
 });
+
+test('5B: a forecast left open is worked out again when its tab comes back after the 2-minute cache, not before; weekly totals use the shared rounding', async ({ page }) => {
+  const state = await setup(page);
+  await page.goto('/insights');
+  const s = section(page);
+  await expect(s.locator('dl')).toContainText('about 8h');
+  // Meanwhile, elsewhere: the project got shorter.
+  state.tables.todos[0].estimated_minutes = 300;
+  // Back within the cache: the cached answer stands (not worked out again).
+  await page.clock.setFixedTime(new Date(+now + 60_000));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.waitForTimeout(400);
+  await expect(s.locator('dl')).toContainText('about 8h');
+  // Back after it: worked out again, from the plan as it is now.
+  await page.clock.setFixedTime(new Date(+now + 3 * 60_000));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(s.locator('dl')).toContainText('about 5h');
+  expect(state.writes).toEqual([]);
+});
