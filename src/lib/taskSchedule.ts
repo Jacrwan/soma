@@ -16,7 +16,7 @@ import { formatClock } from './timeFormat';
 import { calendarReason, HANDED_IN_REASON, landedWords, leftWords, reasonOf, SERIES_REASON } from './moveReasons';
 import { listMoves, logMoves, type MoveEntry } from './moveLog';
 import { checkMoveAt } from './placementRules';
-import { carriedTo, carryPlan, carryReason, chainOf, loggedPerBlock } from './carryOver';
+import { carriedTo, carryPlan, carryReason, chainOf, loggedPerBlock, startedBlocks } from './carryOver';
 import { freeTime } from './aiPlanning';
 import { goesNext, type Held } from './goesNext';
 import { slideIn, type SlideBlock } from './slide';
@@ -109,9 +109,8 @@ function liveFocus(userId: string): { subjectId: string; task: string; start: nu
   return Number.isFinite(start) ? { subjectId: m.subjectId, task: m.task, start } : null;
 }
 
-function sittingsOf(todo: Todo, sessions: TodoSession[], history: History[], pins: Set<string>, live: ReturnType<typeof liveFocus> = null): TaskSitting[] {
-  const mine = history.filter(h => h.subject_id === todo.subjectId && h.task_text === todo.text && h.start_time && h.end_time);
-  const focusing = !!live && live.subjectId === todo.subjectId && live.task === todo.text;
+function sittingsOf(todo: Todo, sessions: TodoSession[], history: History[], pins: Set<string>, live: ReturnType<typeof liveFocus> = null, todos: Todo[] = [todo], now = Date.now()): TaskSitting[] {
+  const started = startedBlocks(todo, sessions, history, todos, live, now);
   return sessions.filter(s => s.todoId === todo.id && s.startTime && s.endTime).map(s => {
     const start = new Date(s.startTime!), end = new Date(s.endTime!);
     const hhmm = `${String(start.getHours()).padStart(2, '0')}:${String(start.getMinutes()).padStart(2, '0')}`;
@@ -119,9 +118,8 @@ function sittingsOf(todo: Todo, sessions: TodoSession[], history: History[], pin
       id: s.id, date: s.date, start, end, done: !!s.doneAt, ...(s.stepId ? { stepId: s.stepId } : {}),
       // Kept to a day the student named (dayKey) holds too: the scheduler moves work across days.
       pinned: !!s.pinned || heldOn(pins, todo.id, s.date, hhmm),
-      // Focus ran during it.
-      started: mine.some(h => +new Date(utcIso(h.start_time!)) < +end && +new Date(utcIso(h.end_time!)) > +start)
-        || (focusing && live!.start < +end && Date.now() > +start),
+      // Focus time counts for it (carryOver.ts startedBlocks): it stays where it is.
+      started: started.has(s.id),
     };
   }).sort((a, b) => +a.start - +b.start);
 }
@@ -188,9 +186,8 @@ function calendarClashes(userId: string, snapshot: Snapshot, managed: Set<string
     if (!session?.startTime || !session.endTime) return [];
     const pinned = !!session.pinned || pins.has(pinKey(b.todoId, session.date, b.time.slice(0, 5)));
     if (!on.some(movedOnto)) return [];
-    const focused = snapshot.history.some(h => h.subject_id === b.subjectId && h.task_text === b.title && h.start_time && h.end_time
-      && +new Date(utcIso(h.start_time)) < +new Date(session.endTime!) && +new Date(utcIso(h.end_time)) > +new Date(session.startTime!));
-    if (focused) return [];
+    // Started (Focus time counts for it, as on the day view): it stays.
+    if ((b.focusedSeconds ?? 0) > 0) return [];
     return [{ sessionId: b.sessionId, todoId: b.todoId, title: b.title, events: on.filter(movedOnto).map(e => e.title), start: a, end: z, pinned }];
   });
   return { clashes, remember };
@@ -208,7 +205,7 @@ export function tasksFrom(snapshot: Pick<Snapshot, 'todos' | 'sessions' | 'subje
   const auto = settings.schedule?.autoImported ?? true;
   const today = localDate(now), pins = pinnedKeys(userId), live = liveFocus(userId);
   return snapshot.todos.filter(t => t.status !== 'done' && t.dueDate).map(todo => {
-    const sittings = sittingsOf(todo, snapshot.sessions, snapshot.history, pins, live);
+    const sittings = sittingsOf(todo, snapshot.sessions, snapshot.history, pins, live, snapshot.todos, +now);
     const logged = loggedOn(todo, snapshot.history);
     const managed = isManaged(todo, auto, today), rank = rankOf(todo);
     if (todo.steps?.length) {
@@ -647,7 +644,7 @@ export async function runScheduler(userId: string): Promise<RescheduleResult> {
   const { clashes, remember } = calendarClashes(userId, snapshot, ids, origin, abs(now), pins);
   if (!managed.length && !clashes.length) { remember(); return nothing(); }
   const live = liveFocus(userId);
-  const info = new Map(managed.map(t => [t.id, { todo: t, sittings: sittingsOf(t, snapshot.sessions, snapshot.history, pins, live) }]));
+  const info = new Map(managed.map(t => [t.id, { todo: t, sittings: sittingsOf(t, snapshot.sessions, snapshot.history, pins, live, snapshot.todos, +now) }]));
   const dayStart = (date: string) => abs(new Date(`${date}T00:00:00`));
   const tasks: SchedTask[] = managed.map(t => {
     const all = info.get(t.id)!.sittings, mine = snapshot.sessions.filter(s => s.todoId === t.id);
