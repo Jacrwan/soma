@@ -861,7 +861,9 @@ export async function setSittingDone(userId: string, snapshot: Snapshot, todo: T
   }
   const sessions = snapshot.sessions.filter(s => !ahead.has(s.id)).map(s => s.id === sessionId || chain.has(s.id) ? { ...s, doneAt: done ? new Date().toISOString() : undefined } : s);
   const [task] = tasksFrom({ ...snapshot, sessions, todos: [{ ...todo, status: 'nothing' }] }, userId);
-  const status: Todo['status'] = task && task.left <= 0 ? 'done' : sessions.some(s => s.todoId === todo.id && s.doneAt) || task?.logged ? 'in_progress' : 'nothing';
+  // Steps are the task's parts: every one checked off finishes it, due date or not (2026-12-10).
+  const allSteps = !!todo.steps?.length && !openSteps(todo, sessions.filter(s => s.todoId === todo.id).map(s => ({ stepId: s.stepId, done: !!s.doneAt }))).length;
+  const status: Todo['status'] = allSteps || (task && task.left <= 0) ? 'done' : sessions.some(s => s.todoId === todo.id && s.doneAt) || task?.logged ? 'in_progress' : 'nothing';
   if (status !== todo.status) await storage.saveTodo({ ...todo, status });
   if (status === 'done') await clearFutureSittings(userId, sessions.filter(s => s.todoId === todo.id));
 }

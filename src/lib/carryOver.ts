@@ -11,7 +11,7 @@
  */
 
 export type CarrySession = { id: string; todoId: string; startTime?: string; endTime?: string; doneAt?: string; stepId?: string };
-export type CarryTodo = { id: string; text: string; subjectId?: string; status: string; steps?: { id: string; done?: boolean }[] | null };
+export type CarryTodo = { id: string; text: string; subjectId?: string; status: string; steps?: { id: string; title?: string; done?: boolean }[] | null };
 export type CarryLog = { subject_id: string; task_text: string; duration_seconds: number; date?: string; start_time?: string; end_time?: string };
 
 /** Nothing shorter is worth a block of its own. */
@@ -136,7 +136,23 @@ export function carryPlan({ sessions, todos, logs, now, since, live, scheduled }
 
 export const carryReason = (c: Pick<Carry, 'did' | 'planned'>) => c.did >= c.planned ? `You ran over on it and it isn’t checked off` : `You put in ${c.did} of ${c.planned} min`;
 
-export type Before = { todo: CarryTodo; session: CarrySession; did: number; planned: number };
+export type Before = { todo: CarryTodo; session: CarrySession; did: number; planned: number; /** Which part of the task this was (2026-12-10): its step, or its sitting of several. */ step?: string; part?: { n: number; of: number } };
+
+/**
+ * The part a block is of its task: the step it's for, else its place among
+ * the task's sittings when there's more than one (a carry-on counts with the
+ * block it carries on from). Nothing when the block is the whole task.
+ */
+export function partOf(s: CarrySession, todo: CarryTodo, sessions: CarrySession[]): Pick<Before, 'step' | 'part'> {
+  const step = s.stepId ? todo.steps?.find(x => x.id === s.stepId)?.title : undefined;
+  if (step) return { step };
+  const mine = sessions.filter(x => x.todoId === todo.id && x.startTime && x.endTime);
+  const heads = mine.filter(x => !carriedFrom(x, mine)).sort((a, b) => ms(a.startTime!) - ms(b.startTime!));
+  if (heads.length < 2) return {};
+  const head = chainOf(s, mine)[0];
+  const n = heads.findIndex(x => x.id === head.id);
+  return n >= 0 ? { part: { n: n + 1, of: heads.length } } : {};
+}
 /**
  * The block to ask about: what was worked on just before the running (or
  * latest) Focus session, still not checked off. One at most.
@@ -152,7 +168,7 @@ export function workedBefore({ sessions, todos, logs, live, since, now = Infinit
     const did = loggedPerBlock(todo, sessions, logs, todos);
     const s = sessions.filter(x => x.todoId === todo.id && x.startTime && x.endTime && (did.get(x.id) ?? 0) >= 5 && !finished(x, todo) && new Date(ms(x.startTime)).toDateString() === new Date(at).toDateString())
       .sort((a, b) => ms(b.startTime!) - ms(a.startTime!))[0];
-    if (s) return { todo, session: s, did: Math.round(did.get(s.id)!), planned: Math.round((ms(s.endTime!) - ms(s.startTime!)) / 60000) };
+    if (s) return { todo, session: s, did: Math.round(did.get(s.id)!), planned: Math.round((ms(s.endTime!) - ms(s.startTime!)) / 60000), ...partOf(s, todo, sessions) };
   }
   return null;
 }

@@ -1,6 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { ChevronRight, Plus, X } from 'lucide-react';
+import { ChevronRight, GripVertical, Plus, X } from 'lucide-react';
 import { storage } from '../../lib/storage';
+import { supabase } from '../../lib/supabase';
+import { carriedFrom, chainOf } from '../../lib/carryOver';
+import { clearFutureSittings } from '../../lib/taskSchedule';
 import { raiseTask, rescheduleTasks } from '../../lib/reschedule';
 import { autoPriority, dueMoment, priorityWhy, type Priority } from '../../lib/taskScheduler';
 import { parseLength, type TaskStep } from '../../lib/taskDetails';
@@ -16,6 +19,12 @@ import panelStyles from '../DashboardV2/DashboardV2.module.css';
  * sittings, or named steps that replace generic sittings (each step gets a
  * sitting of its own length, in order). Saving makes it a task Soma
  * schedules, and places it again at once (lib/taskScheduler.ts).
+ *
+ * 2026-12-10: steps are the task's subtasks. Drag one by its handle (or an
+ * arrow key on the handle) to change the order. A task Soma split into
+ * sittings on its own shows them here as parts; change any of them and they
+ * become steps, each keeping its sitting. Every step checked off finishes
+ * the task.
  */
 
 /** `todo`: an existing task. `seed`: a new one (a Canvas assignment with no task yet, or a brain dump line). */
@@ -74,9 +83,32 @@ export default function TaskDetail({ userId, target, subjects, sessions, guess, 
   const [count, setCount] = useState<number | ''>(todo?.sittingCount ?? '');
   const [from, setFrom] = useState(todo?.workFrom ?? '');
   const [until, setUntil] = useState(todo?.workUntil ?? '');
-  const [steps, setSteps] = useState<TaskStep[]>(() => (todo?.steps ?? []).map(s => ({
-    ...s, done: s.done || sessions.some(x => x.todoId === todo?.id && x.stepId === s.id && !!x.doneAt) || undefined,
-  })));
+  // The task's sittings, a block and what carried on from it as one, in order.
+  const [parts] = useState(() => {
+    if (todo?.steps?.length) return [];
+    const mine = sessions.filter(x => x.todoId === todo?.id && x.startTime && x.endTime);
+    const heads = mine.filter(x => !carriedFrom(x, mine)).sort((a, b) => +new Date(a.startTime!) - +new Date(b.startTime!));
+    return heads.length < 2 ? [] : heads.map((h, i) => {
+      const chain = chainOf(h, mine);
+      return { id: crypto.randomUUID().slice(0, 8), title: `Part ${i + 1}`, sessions: chain.map(x => x.id),
+        minutes: Math.max(5, Math.round(chain.reduce((n, x) => n + (+new Date(x.endTime!) - +new Date(x.startTime!)), 0) / 60000)), done: chain.some(x => !!x.doneAt) };
+    });
+  });
+  const [steps, setStepList] = useState<TaskStep[]>(() => parts.length
+    ? parts.map(p => ({ id: p.id, title: p.title, minutes: p.minutes, ...(p.done ? { done: true } : {}) }))
+    : (todo?.steps ?? []).map(s => ({
+      ...s, done: s.done || sessions.some(x => x.todoId === todo?.id && x.stepId === s.id && !!x.doneAt) || undefined,
+    })));
+  // Soma's own split, shown as parts until one is changed; then they're steps.
+  const [auto, setAuto] = useState(parts.length > 0);
+  const setSteps = (next: TaskStep[] | ((list: TaskStep[]) => TaskStep[])) => { setAuto(false); setStepList(next); };
+  const ownSteps = auto ? [] : steps;
+  const [drag, setDrag] = useState<string | null>(null);
+  const moveStep = (id: string, to: number) => setSteps(list => {
+    const from = list.findIndex(s => s.id === id);
+    if (from < 0 || to < 0 || to >= list.length || from === to) return list;
+    const next = [...list]; next.splice(to, 0, next.splice(from, 1)[0]); return next;
+  });
   const [priority, setPriority] = useState<Priority | null>(todo?.priority ?? null);
   // The rest, out of the way. Open when the task already uses some of it.
   const [more, setMore] = useState(() => !!(todo?.workFrom || todo?.workUntil || todo?.sittingCount || todo?.steps?.length));
@@ -105,13 +137,14 @@ export default function TaskDetail({ userId, target, subjects, sessions, guess, 
   const deleteButton = todo ? <button type="button" className={styles.danger} onClick={() => void deleteTask()} disabled={busy}>Delete task</button> : null;
 
   const today = dateOf(new Date());
-  const stepTotal = steps.reduce((n, s) => n + s.minutes, 0);
+  const stepTotal = ownSteps.reduce((n, s) => n + s.minutes, 0);
   const dueAt = dueDay ? new Date(`${dueDay}T${dueTime || '23:59'}:00`) : null;
   const moved = !!(imported && postedAt && dueAt && Math.abs(+dueAt - +postedAt) >= 60_000);
   // When each step is on the plan: its sitting's day and time.
   const clock = (d: Date) => d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
   const whenOf = (stepId: string): string => {
-    const sitting = sessions.find(x => x.todoId === todo?.id && x.stepId === stepId && x.startTime && x.endTime);
+    const part = parts.find(p => p.id === stepId);
+    const sitting = sessions.find(x => x.todoId === todo?.id && (part ? x.id === part.sessions[part.sessions.length - 1] : x.stepId === stepId) && x.startTime && x.endTime);
     if (!sitting) return '';
     const a = new Date(sitting.startTime!), z = new Date(sitting.endTime!);
     const day = dateOf(a) === today ? 'Today' : longDate(a);
@@ -124,7 +157,7 @@ export default function TaskDetail({ userId, target, subjects, sessions, guess, 
     if (from && until && until < from) return '“Until” comes before “from”.';
     if (until && dueDay && until > dueDay) return '“Until” is after it’s due.';
     if (from && dueDay && from > dueDay) return '“From” is after it’s due.';
-    if (steps.some(s => !s.title.trim())) return 'Name each step, or remove the empty one.';
+    if (ownSteps.some(s => !s.title.trim())) return 'Name each step, or remove the empty one.';
     return '';
   }
 
@@ -139,9 +172,12 @@ export default function TaskDetail({ userId, target, subjects, sessions, guess, 
         id: crypto.randomUUID(), text: title.trim(), status: 'nothing', date: today,
         ...(assignmentId ? { assignmentId, kind: asTodoKind(kindOf(title)) ?? 'homework' } : { kind: asTodoKind(kindOf(title)) }),
       };
-      const cleanSteps = steps.map(s => ({ id: s.id, title: s.title.trim(), minutes: s.minutes, ...(s.done ? { done: true } : {}) }));
+      const cleanSteps = ownSteps.map(s => ({ id: s.id, title: s.title.trim(), minutes: s.minutes, ...(s.done ? { done: true } : {}) }));
+      // Every step checked off: the task is done. One unchecked again: it isn't.
+      const status: Todo['status'] = cleanSteps.length && cleanSteps.every(s => s.done) ? 'done' : cleanSteps.length && base.status === 'done' ? 'in_progress' : base.status;
       const next: Todo = {
         ...base,
+        status,
         text: imported ? base.text : title.trim(),
         subjectId: subjectId || undefined,
         // Imported work keeps its posted date; a different one is yours.
@@ -157,7 +193,16 @@ export default function TaskDetail({ userId, target, subjects, sessions, guess, 
         ...(priority || todo?.priority ? { priority } : {}),
         ...(priority !== (todo?.priority ?? null) && todo?.rank != null ? { rank: null } : {}),
       };
+      // Parts that became steps keep their sittings: each sitting is now its step's.
+      for (const p of parts) {
+        if (auto || !cleanSteps.some(s => s.id === p.id)) continue;
+        for (const id of p.sessions) {
+          const { error: e } = await supabase.from('todo_sessions').update({ step_id: p.id }).eq('id', id).eq('user_id', userId);
+          if (e) throw new Error(/step_id/.test(e.message) ? 'Run task_details_migration.sql in Supabase to save steps.' : e.message);
+        }
+      }
       await storage.saveTodo(next);
+      if (status === 'done' && base.status !== 'done') await clearFutureSittings(userId, sessions.filter(x => x.todoId === next.id));
       if (priority === 'high' && todo?.priority !== 'high') await raiseTask(userId, next.id);
       else await rescheduleTasks(userId, 'task-details');
       window.dispatchEvent(new Event('soma_todos_changed'));
@@ -194,10 +239,10 @@ export default function TaskDetail({ userId, target, subjects, sessions, guess, 
           {imported && postedAt && <p className={styles.hint}>{moved ? `Posted as due ${longDate(postedAt)}. Soma works to yours.` : `As posted: ${longDate(postedAt)}. Change it if it’s due sooner for you.`}</p>}
         </fieldset>
 
-        {steps.length
+        {ownSteps.length
           ? <p className={`${styles.field} ${styles.hint}`}>{hm(stepTotal)} in all, from its steps.</p>
           : <label className={styles.field}><span>How long, in all</span>
-            <LengthInput label="How long, in all" value={minutes} onChange={setMinutes} />
+            <LengthInput label="How long, in all" value={minutes} onChange={m => { if (auto && m !== minutes) setSteps([]); setMinutes(m); }} />
           </label>}
 
         <button type="button" className={styles.more} aria-expanded={more} onClick={() => setMore(!more)}><ChevronRight size={15} aria-hidden="true" /> Advanced</button>
@@ -223,7 +268,13 @@ export default function TaskDetail({ userId, target, subjects, sessions, guess, 
         <fieldset className={styles.field}>
           <legend>Steps</legend>
           {steps.length > 0 && <ol className={styles.steps}>
-            {steps.map((s, i) => <li key={s.id}>
+            {steps.map((s, i) => <li key={s.id} data-dragging={drag === s.id || undefined}
+              onDragOver={e => { if (!drag) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (drag !== s.id) moveStep(drag, i); }}
+              onDrop={e => { e.preventDefault(); setDrag(null); }}>
+              <button type="button" className={styles.grip} draggable aria-label={`Move step ${i + 1}: ${s.title || 'unnamed'}`} title="Drag to reorder, or use ↑ and ↓"
+                onDragStart={e => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', s.id); const li = e.currentTarget.closest('li'); if (li) e.dataTransfer.setDragImage(li, 12, 12); setDrag(s.id); }}
+                onDragEnd={() => setDrag(null)}
+                onKeyDown={e => { if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return; e.preventDefault(); moveStep(s.id, i + (e.key === 'ArrowUp' ? -1 : 1)); requestAnimationFrame(() => (e.target as HTMLElement).focus()); }}><GripVertical size={14} aria-hidden="true" /></button>
               <input type="checkbox" aria-label={`Step ${i + 1} done`} checked={!!s.done} onChange={e => setStep(s.id, { done: e.target.checked || undefined })} />
               <input type="text" aria-label={`Step ${i + 1}`} placeholder={`Step ${i + 1}, e.g. Problems 1–3`} value={s.title} maxLength={120} onChange={e => setStep(s.id, { title: e.target.value })} />
               <LengthInput label={`Step ${i + 1} length`} value={s.minutes} onChange={m => setStep(s.id, { minutes: m })} />
@@ -232,12 +283,12 @@ export default function TaskDetail({ userId, target, subjects, sessions, guess, 
             </li>)}
           </ol>}
           <button type="button" className={styles.addStep} onClick={addStep}><Plus size={14} /> Add a step</button>
-          <p className={styles.hint}>{steps.length ? 'Each step gets its own time, in this order.' : 'Name the parts and each gets its own time.'}</p>
+          <p className={styles.hint}>{auto ? `Soma split this into ${steps.length} sittings. Rename, reorder or change one and they become steps.` : steps.length ? 'Each step gets its own time, in this order. Drag to reorder.' : 'Name the parts and each gets its own time.'}</p>
         </fieldset>
 
-        {!steps.length && <label className={styles.field}><span>Sittings</span>
+        {!ownSteps.length && <label className={styles.field}><span>Sittings</span>
           <input type="number" aria-label="Sittings" min={1} max={20} step={1} inputMode="numeric" placeholder="Automatic" value={count}
-            onChange={e => { const n = Math.round(Number(e.target.value)); setCount(e.target.value && n >= 1 ? Math.min(20, n) : ''); }} />
+            onChange={e => { const n = Math.round(Number(e.target.value)); if (auto) setSteps([]); setCount(e.target.value && n >= 1 ? Math.min(20, n) : ''); }} />
           <small className={styles.hint}>{count ? `${count} ${count === 1 ? 'sitting' : 'sittings'} of ${hm(Math.max(5, Math.round(minutes / count / 5) * 5))}.` : 'Leave blank and Soma splits it for you.'}</small>
         </label>}
         </div>}
