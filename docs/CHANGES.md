@@ -9,6 +9,16 @@ still needed.
 
 ---
 
+## 2026-12-10 — Task steps work as subtasks (branch claude/project-thread-xovz5e)
+
+- Asked (owner, with screenshots): drag to reorder steps; sittings Soma split a task into show in the list dropdown but not in the editor; Focus's "Did you finish …?" should be about the step, not the whole task, and the task is done once every step is; "How much more?" should take a typed number, not only 15/30/60.
+- Reorder: each step row in Task details has a drag handle (`TaskDetail.tsx`, HTML drag and drop; ↑/↓ on the handle moves it one place). The scheduler already keeps steps in the saved order.
+- Soma's own split: a task with no steps and two or more sittings shows them as "Part 1", "Part 2"… with their times (a carry-on counts with the block it carries on from). Left alone, saving keeps it a plain task. Rename, reorder, check, add or remove one and they become steps; each part's sittings get its `step_id`, so their times stay. Changing "How long, in all" or Sittings drops the parts (they no longer match).
+- Focus question (`BeforeThis.tsx`, `carryOver.ts partOf`): a step's block reads "Did you finish <step> of <task>?"; a sitting of several reads "<task> (part 2 of 3)". "It's done" on a step's block checks off that sitting (`setSittingDone`), even for a task Soma doesn't manage, instead of finishing the whole task. A block with a step counts as a sitting on the day view too (`liveData.ts`).
+- Done when every step is: `setSittingDone` marks the task done once no step is open, with or without a due date; checking every step in Task details and saving does the same (and clears its unstarted future sittings); unchecking one on a done task makes it in progress.
+- "How much more?": a text box takes any length ("90", "1h 30m", up to 8h) besides the 15/30/60 buttons.
+- Guard: tests/task-subtasks.spec.ts (6 tests).
+
 ## 2026-12-10 — Ask Soma plans up to a date or exam the student names, not only seven days (branch claude/project-thread-yn97wa)
 
 - Reported: "Starting tomorrow to the date of the cs final" (ten days out). Soma planned CS 61A review to Dec 17, and seven cards came back "outside the next seven days".

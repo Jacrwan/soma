@@ -647,6 +647,8 @@
 .beforeThis p{margin:0 0 8px;line-height:1.4;overflow-wrap:anywhere}
 .beforeThis p span{color:var(--text-secondary);white-space:nowrap}
 .beforeThis>div{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.beforeOther{display:inline-flex;align-items:center;gap:6px;margin:0}
+.beforeOther input{width:110px;min-height:28px;padding:3px 8px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--bg);color:var(--text-primary);font:inherit;font-size:var(--text-sm)}
 .r1 .beforeThis{margin:6px 0 8px;padding:8px 10px}
 .row[data-next]:not(.cell) .rowPin{align-self:center;margin:0}
 
