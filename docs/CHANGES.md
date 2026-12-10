@@ -9,6 +9,14 @@ still needed.
 
 ---
 
+## 2026-12-10 — Ask Soma plans up to a date or exam the student names, not only seven days (branch claude/project-thread-yn97wa)
+
+- Reported: "Starting tomorrow to the date of the cs final" (ten days out). Soma planned CS 61A review to Dec 17, and seven cards came back "outside the next seven days".
+- Fix: a reply still plans seven days, unless the message (or the student's turn before it) names a later date ("until 12/17", "Dec 17", "the 17th") or an exam ("to the cs final", "for my finals", or the only exam coming up). Then the plan, free time and the cards reach through that day, 30 days at most (`planReach.ts`, used in `askSoma`). Exams come from calendar events and exam/quiz tasks with a due date. Plain "plan my month" still gets seven days (the 30-day view taken out 2026-11-05 stays out).
+- When it widens, the plan is read a second time to that day; the usual reply reads it once as before. `ahead` starts after the widened days. Accept and re-placement read the plan through the card's day (`applyProposal`, `placeAgain`), not a fixed seven.
+- Prompt: `days`/`plan` describe the widened window; beyond it, Soma says the rest comes closer to the exam or once they ask to plan up to it.
+- Guard: tests/plan-reach.spec.ts (both tests; the second fails without the change). soma-context.spec.ts "plan my month…" and "without asking for longer…" still pass.
+
 ## 2026-12-07 — Stage 5B phase D: contextual Canvas forecast (E3) and Insights workload charts (E4) (branch claude/project-thread-9djtfl)
 
 - **E3, `extension/forecast-card.js` (intended change):** the Canvas Dashboard card is contextual only. Nothing when the week fits and the data is complete, when it's empty, or when Soma didn't answer. Otherwise one alert at a time: the assignment that may not fit (link to it), Soma's own matching recommendation as a short phrase, "Review in Soma" (Insights, where changes are previewed and applied; nothing changes from Canvas) and "Not now". Over capacity with no single assignment at risk says so once. Overdue work is backlog (Tasks / Loose Ends), never an alert. Missing data gets one quiet line only when it could hide a risk (no Canvas data, calendar failed, tasks partial). "Not now" is kept in `chrome.storage.local.forecastNotNow` by risk fingerprint (title, due, level, shortfall to the half hour; 30 kept), so a changed risk shows again. Durations use the website's summary rounding (estimator.js). The weekly figures, bar and Details list moved out of Canvas.
