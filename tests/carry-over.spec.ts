@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { carriedFrom, carryId, carryPlan, chainOf, loggedPerBlock, restOf, workedBefore, type CarryLog, type CarrySession, type CarryTodo } from '../src/lib/carryOver';
+import { carriedFrom, carryId, carryPlan, chainOf, loggedPerBlock, restOf, startedBlocks, workedBefore, type CarryLog, type CarrySession, type CarryTodo } from '../src/lib/carryOver';
 
 /** Started and not checked off isn't done (2026-12-02): what's left is planned again, and checking off either part finishes both. */
 const t0 = new Date(2026, 9, 29, 0, 0).getTime();
@@ -61,6 +61,24 @@ test('two blocks with one name don’t both claim the same time, and go on once'
   const two = { sessions: [S('a', 10, 11), S('b', 12, 13, { todoId: 'u' })], todos: [T(), T({ id: 'u' })], logs: [L(10, 150)] };
   expect([...loggedPerBlock(T(), two.sessions, two.logs, two.todos).entries()]).toEqual([['a', 120], ['b', 30]]);
   expect(run({ ...two, now: t0 + 14 * 3_600_000 }).add.map(c => c.from.id)).toEqual(['b']);
+});
+
+test('a block focused on early, late or right now counts as started, so the scheduler keeps it where it was (2026-12-10)', () => {
+  const blocks = [S('a', 10, 11), S('b', 15, 16)];
+  const ids = (logs: CarryLog[], live?: Parameters<typeof startedBlocks>[4], now?: number) => [...startedBlocks(T(), blocks, logs, [T()], live, now)].sort();
+  // Inside its time, as before.
+  expect(ids([L(10, 40)])).toEqual(['a']);
+  // Focused 8–9 AM, before its 10 AM block: that block was started; it must not read as missed and move.
+  expect(ids([L(8, 50)])).toEqual(['a']);
+  // Focused 12–1 PM, between the two: the one before it.
+  expect(ids([L(12, 50)])).toEqual(['a']);
+  // Another task's time doesn't count; no time, nothing started.
+  expect(ids([L(10, 40, 'Other')])).toEqual([]);
+  expect(ids([])).toEqual([]);
+  // The timer running now (not saved yet), started 2 PM for the 3 PM block.
+  expect(ids([], { subjectId: 'math', task: 'Reading 5', start: t0 + 14 * 3_600_000 }, t0 + 14.5 * 3_600_000)).toEqual(['a']);
+  expect(ids([], { subjectId: 'math', task: 'Reading 5', start: t0 + 15 * 3_600_000 + 60_000 }, t0 + 15.5 * 3_600_000)).toEqual(['b']);
+  expect(ids([], { subjectId: 'math', task: 'Other', start: t0 + 15 * 3_600_000 }, t0 + 15.5 * 3_600_000)).toEqual([]);
 });
 
 test('the question is about the one thing before this one, and only when it isn’t checked off', () => {
@@ -137,6 +155,17 @@ for (const [kind, extra] of [['with no due date', {}], ['with a due date', { due
     expect(sessionsOf(db, A).length).toBeLessThanOrEqual(2);
   });
 }
+
+test('a scheduled block focused on before its time stays where it was; only the rest is planned (2026-12-10)', async ({ page }) => {
+  // Two sittings of 2 hours of work (what's left is planned as before: task-scheduler.spec). Focus ran 9:00–9:40 on the 10–11 AM one (started early), not checked off.
+  // With the other sitting ahead the scheduler plans what's left, and it used to read this one as missed and move it.
+  const tomorrow = { ...ses(SB, A, '10:00', '10:30'), date: dateOf(1), start_time: at(1, '10:00'), end_time: at(1, '10:30') };
+  const db = await setup(page, { todos: [todo(A, 'Reading 5', { due_date: dateOf(3), kind: 'homework', auto_schedule: true, estimated_minutes: 120 })], todo_sessions: [ses(SA, A, '10:00', '11:00'), tomorrow], timer_sessions: [focus('l', 'Reading 5', '09:00', '09:40', 40)] });
+  await expect(page.locator('article[data-kind="study"]').filter({ hasText: '10:00 AM–11:00 AM' })).toBeVisible();
+  await page.clock.runFor(8000);
+  expect(sessionsOf(db, A).find(s => s.id === SA)).toMatchObject({ start_time: at(0, '10:00'), end_time: at(0, '11:00') });
+  expect(db.block_moves.filter(m => m.session_id === SA)).toEqual([]);
+});
 
 test('a step of a task: its rest comes before the next step', async ({ page }) => {
   const steps = [{ id: 's1', title: 'Outline', minutes: 60 }, { id: 's2', title: 'Write', minutes: 60 }];
