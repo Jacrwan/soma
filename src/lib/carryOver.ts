@@ -75,6 +75,20 @@ export function loggedPerBlock(todo: CarryTodo, sessions: CarrySession[], logs: 
   return out;
 }
 
+/**
+ * Blocks with Focus time counted for them: started, so they stay where they
+ * are (the task scheduler never moves them; what's left goes on a new block).
+ * Counted as the day view counts it (loggedPerBlock), the running timer too,
+ * so a block focused on early or late isn't read as missed and moved away
+ * while its time shows as logged (2026-12-10).
+ */
+export function startedBlocks(todo: CarryTodo, sessions: CarrySession[], logs: CarryLog[], todos: CarryTodo[] = [todo], live?: { subjectId: string; task: string; start: number } | null, now = Date.now()): Set<string> {
+  const all = live && live.subjectId === todo.subjectId && live.task === todo.text && now > live.start
+    ? [...logs, { subject_id: live.subjectId, task_text: live.task, duration_seconds: Math.round((now - live.start) / 1000), start_time: new Date(live.start).toISOString(), end_time: new Date(now).toISOString() }]
+    : logs;
+  return new Set([...loggedPerBlock(todo, sessions, all, todos)].filter(([, m]) => m > 0).map(([id]) => id));
+}
+
 export const restOf = (planned: number, did: number) => did >= planned ? RAN_OVER : Math.max(SHORTEST, Math.ceil((planned - did) / 5) * 5);
 
 export type Carry = { id: string; from: CarrySession; todo: CarryTodo; minutes: number; planned: number; did: number };

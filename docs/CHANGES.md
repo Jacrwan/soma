@@ -9,6 +9,14 @@ still needed.
 
 ---
 
+## 2026-12-10 — A started block stays where it was; only the rest is planned (branch claude/project-thread-93z7rp)
+
+- Reported: "when i have started on something and didnt mark it complete, it should never move; the block i started should stay where it was logged in the day view, and it should only create the remaining time in a new time."
+- Cause: the task scheduler (`taskSchedule.ts` sittingsOf) called a block started only if a Focus session overlapped the block's own hours. The day view, the carry-over and the "Did you finish" question count Focus time more loosely (`loggedPerBlock`: a session run before or after the block counts for the nearest block that day). So a block focused on early or late showed its logged time on the day view while the scheduler read it as missed and moved it whole. It showed when the task had another sitting ahead (multi-sitting tasks): then the carry-over leaves the rest to the scheduler, and the scheduler saw the block itself.
+- Fix: `startedBlocks` (`carryOver.ts`) counts started the same way as the day view, the running timer included; the scheduler uses it, so started blocks hold their time and only what's left is planned. The calendar-clash check uses the day view's count too.
+- Unchanged: a rest under the shortest sitting length is still not given a block of its own (2026-11-30).
+- Guard: tests/carry-over.spec.ts, "a block focused on early, late or right now counts as started…" and "a scheduled block focused on before its time stays where it was…" (the second fails without the fix).
+
 ## 2026-12-05 — Setup asks how they heard about Soma, and offers the email list (branch claude/project-thread-5unaev)
 
 - Asked: a step in setup (the steps before the dashboard: age, education, Canvas, Google Calendar) asking where the student heard about Soma, plus an email-list sign-up framed with its benefits. Not on the sign-up page itself (owner: "I want it as a step on that").
