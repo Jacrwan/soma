@@ -19,6 +19,14 @@ still needed.
 - "How much more?": a text box takes any length ("90", "1h 30m", up to 8h) besides the 15/30/60 buttons.
 - Guard: tests/task-subtasks.spec.ts (6 tests).
 
+## 2026-12-10 — Ask Soma plans up to a date or exam the student names, not only seven days (branch claude/project-thread-yn97wa)
+
+- Reported: "Starting tomorrow to the date of the cs final" (ten days out). Soma planned CS 61A review to Dec 17, and seven cards came back "outside the next seven days".
+- Fix: a reply still plans seven days, unless the message (or the student's turn before it) names a later date ("until 12/17", "Dec 17", "the 17th") or an exam ("to the cs final", "for my finals", or the only exam coming up). Then the plan, free time and the cards reach through that day, 30 days at most (`planReach.ts`, used in `askSoma`). Exams come from calendar events and exam/quiz tasks with a due date. Plain "plan my month" still gets seven days (the 30-day view taken out 2026-11-05 stays out).
+- When it widens, the plan is read a second time to that day; the usual reply reads it once as before. `ahead` starts after the widened days. Accept and re-placement read the plan through the card's day (`applyProposal`, `placeAgain`), not a fixed seven.
+- Prompt: `days`/`plan` describe the widened window; beyond it, Soma says the rest comes closer to the exam or once they ask to plan up to it.
+- Guard: tests/plan-reach.spec.ts (both tests; the second fails without the change). soma-context.spec.ts "plan my month…" and "without asking for longer…" still pass.
+
 ## 2026-12-05 — Setup asks how they heard about Soma, and offers the email list (branch claude/project-thread-5unaev)
 
 - Asked: a step in setup (the steps before the dashboard: age, education, Canvas, Google Calendar) asking where the student heard about Soma, plus an email-list sign-up framed with its benefits. Not on the sign-up page itself (owner: "I want it as a step on that").
