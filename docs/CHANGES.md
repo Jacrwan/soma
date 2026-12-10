@@ -9,6 +9,15 @@ still needed.
 
 ---
 
+## 2026-12-10 — "Do X right now" starts it now; suggestions read as rows (branch claude/project-thread-iw1k67)
+
+- Reported: "i want to do physics reading 14 right now". Soma said it would move the reading to now and shift HW 10 Review, but the card put the reading at 7:50 PM ("First open time"), ten minutes before where it was. The model sent a move with `"after":"now"` and no end; the app read that as a lower bound and took the first gap, which was tonight.
+- Fix (`assistant.ts`, `nowSpot`): when the student's own words start the work now ("right now", "now", "asap"; not "not now", "for now", "later", or a "from now until" range, which `statedRange` already reads) and the reply places exactly one block or move with `after: now` and no end, it goes at the current minute for its length, as a stated time: pinned, past study hours if need be. Applies to moves and new blocks.
+- Fix: a stated time on an `after`/`minutes` move (statedRange, "right after X", now) never cleared the way, because the placed spot was kept as `room` and `clearFor` was skipped; the card overlapped what was there. Now what's in the way moves (only blocks that can: not started, not on the timer, not pinned), the same as a move with a start and end.
+- UI (`DashboardV2.tsx`, `suggestionRow`, `.suggestRow`): on the plan, a timed suggestion (new block or move) is a row like the rest, tinted with a bar in the course colour, "Move here?" or "Suggested" over its time, one line (its reason, as before), and Accept / Keep both / Dismiss always shown. Suggestions never join an overlap box (one boxed itself with the block it moved). The block a suggestion would move stays put, faded, until it's accepted. Edit plan and off-the-clock / done / steps cards are unchanged.
+- Tests changed on purpose: ai-missed-tasks "inside that day's own study hours" and ai-replay-2026-10-21 no longer look for "Proposal ·".
+- Guard: tests/ai-move-now.spec.ts (first two fail without the fix).
+
 ## 2026-12-05 — Setup asks how they heard about Soma, and offers the email list (branch claude/project-thread-5unaev)
 
 - Asked: a step in setup (the steps before the dashboard: age, education, Canvas, Google Calendar) asking where the student heard about Soma, plus an email-list sign-up framed with its benefits. Not on the sign-up page itself (owner: "I want it as a step on that").
