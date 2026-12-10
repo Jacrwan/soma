@@ -17,6 +17,23 @@ still needed.
 - UI (`DashboardV2.tsx`, `suggestionRow`, `.suggestRow`): on the plan, a timed suggestion (new block or move) is a row like the rest, tinted with a bar in the course colour, "Move here?" or "Suggested" over its time, one line (its reason, as before), and Accept / Keep both / Dismiss always shown. Suggestions never join an overlap box (one boxed itself with the block it moved). The block a suggestion would move stays put, faded, until it's accepted. Edit plan and off-the-clock / done / steps cards are unchanged.
 - Tests changed on purpose: ai-missed-tasks "inside that day's own study hours" and ai-replay-2026-10-21 no longer look for "Proposal ·".
 - Guard: tests/ai-move-now.spec.ts (first two fail without the fix).
+## 2026-12-10 — Task steps work as subtasks (branch claude/project-thread-xovz5e)
+
+- Asked (owner, with screenshots): drag to reorder steps; sittings Soma split a task into show in the list dropdown but not in the editor; Focus's "Did you finish …?" should be about the step, not the whole task, and the task is done once every step is; "How much more?" should take a typed number, not only 15/30/60.
+- Reorder: each step row in Task details has a drag handle (`TaskDetail.tsx`, HTML drag and drop; ↑/↓ on the handle moves it one place). The scheduler already keeps steps in the saved order.
+- Soma's own split: a task with no steps and two or more sittings shows them as "Part 1", "Part 2"… with their times (a carry-on counts with the block it carries on from). Left alone, saving keeps it a plain task. Rename, reorder, check, add or remove one and they become steps; each part's sittings get its `step_id`, so their times stay. Changing "How long, in all" or Sittings drops the parts (they no longer match).
+- Focus question (`BeforeThis.tsx`, `carryOver.ts partOf`): a step's block reads "Did you finish <step> of <task>?"; a sitting of several reads "<task> (part 2 of 3)". "It's done" on a step's block checks off that sitting (`setSittingDone`), even for a task Soma doesn't manage, instead of finishing the whole task. A block with a step counts as a sitting on the day view too (`liveData.ts`).
+- Done when every step is: `setSittingDone` marks the task done once no step is open, with or without a due date; checking every step in Task details and saving does the same (and clears its unstarted future sittings); unchecking one on a done task makes it in progress.
+- "How much more?": a text box takes any length ("90", "1h 30m", up to 8h) besides the 15/30/60 buttons.
+- Guard: tests/task-subtasks.spec.ts (6 tests).
+
+## 2026-12-10 — Ask Soma plans up to a date or exam the student names, not only seven days (branch claude/project-thread-yn97wa)
+
+- Reported: "Starting tomorrow to the date of the cs final" (ten days out). Soma planned CS 61A review to Dec 17, and seven cards came back "outside the next seven days".
+- Fix: a reply still plans seven days, unless the message (or the student's turn before it) names a later date ("until 12/17", "Dec 17", "the 17th") or an exam ("to the cs final", "for my finals", or the only exam coming up). Then the plan, free time and the cards reach through that day, 30 days at most (`planReach.ts`, used in `askSoma`). Exams come from calendar events and exam/quiz tasks with a due date. Plain "plan my month" still gets seven days (the 30-day view taken out 2026-11-05 stays out).
+- When it widens, the plan is read a second time to that day; the usual reply reads it once as before. `ahead` starts after the widened days. Accept and re-placement read the plan through the card's day (`applyProposal`, `placeAgain`), not a fixed seven.
+- Prompt: `days`/`plan` describe the widened window; beyond it, Soma says the rest comes closer to the exam or once they ask to plan up to it.
+- Guard: tests/plan-reach.spec.ts (both tests; the second fails without the change). soma-context.spec.ts "plan my month…" and "without asking for longer…" still pass.
 
 ## 2026-12-05 — Setup asks how they heard about Soma, and offers the email list (branch claude/project-thread-5unaev)
 
