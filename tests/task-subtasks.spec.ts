@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { carryId, partOf, workedBefore, type CarrySession, type CarryTodo } from '../src/lib/carryOver';
+import { writeSlots } from '../src/lib/slotWrites';
 
 /**
  * Steps are a task's subtasks (2026-12-10): they reorder by dragging, Soma's
@@ -35,7 +36,7 @@ const todo = (id: string, text: string, x: Row = {}): Row => ({ id, user_id: acc
 const ses = (id: string, t: string, n: number, a: string, z: string, x: Row = {}): Row => ({ id, user_id: account.id, todo_id: t, date: dateOf(n), start_time: at(n, a), end_time: at(n, z), ...x });
 const focus = (id: string, text: string, a: string, z: string, min: number): Row => ({ id, user_id: account.id, subject_id: 'phys', subject_name: 'PHYS 5A', task_text: text, duration_seconds: min * 60, date: dateOf(0), start_time: at(0, a), end_time: at(0, z) });
 
-async function setup(page: Page, over: Record<string, Row[]>, path = '/dashboard') {
+async function setup(page: Page, over: Record<string, Row[]>, path = '/dashboard', opts: { unique?: boolean } = {}) {
   const tables: Record<string, Row[]> = { subjects: [{ id: 'phys', user_id: account.id, name: 'PHYS 5A', color: '#42a5f5', archived: false }], todos: [], todo_sessions: [], timer_sessions: [], active_timer: [], block_moves: [], ...over };
   await page.clock.install({ time: now });
   await page.addInitScript(a => localStorage.setItem('sb-soma-regression-auth-token', JSON.stringify({ access_token: 't', refresh_token: 'r', token_type: 'bearer', expires_at: Math.floor(Date.now() / 1000) + 36000, expires_in: 36000, user: a })), account);
@@ -44,6 +45,12 @@ async function setup(page: Page, over: Record<string, Row[]>, path = '/dashboard
     if (url.pathname.includes('/auth/v1/')) return route.fulfill({ json: account });
     if (table === 'settings') return route.fulfill({ json: { data: { onboardingCompleted: true, walkthroughCompleted: true, theme: 'light' } } });
     const id = url.searchParams.get('id')?.replace(/^eq\./, '');
+    // todo_sessions_todo_date_start_unique, as the database has it.
+    if (opts.unique && table === 'todo_sessions' && (req.method() === 'PATCH' || req.method() === 'POST')) {
+      const b = req.postDataJSON(), rowId = id ?? b.id, was = tables.todo_sessions.find(r => r.id === rowId) ?? {}, next = { ...was, ...b };
+      if (next.start_time && tables.todo_sessions.some(r => r.id !== rowId && r.todo_id === next.todo_id && r.date === next.date && +new Date(String(r.start_time)) === +new Date(String(next.start_time))))
+        return route.fulfill({ status: 409, json: { code: '23505', message: 'duplicate key value violates unique constraint "todo_sessions_todo_date_start_unique"', details: null, hint: null } });
+    }
     if (req.method() === 'GET') { let rows = tables[table] ?? []; if (id) rows = rows.filter(r => r.id === id); return route.fulfill({ json: req.headers().accept?.includes('vnd.pgrst.object') ? rows[0] ?? null : rows }); }
     if (req.method() === 'POST') { const b = req.postDataJSON(); for (const item of Array.isArray(b) ? b : [b]) { const was = (tables[table] ?? []).find(r => r.id === item.id); tables[table] = [...(tables[table] ?? []).filter(r => r.id !== item.id), { ...was, ...item }]; } }
     if (req.method() === 'PATCH' && id) tables[table] = (tables[table] ?? []).map(r => r.id === id ? { ...r, ...req.postDataJSON() } : r);
@@ -140,4 +147,37 @@ test('"How much more?" takes a typed length', async ({ page }) => {
   await ask.getByRole('button', { name: 'Set' }).click();
   await expect.poll(() => { const s = db.todo_sessions.find(x => x.id === carryId(SA))!; return +new Date(String(s.end_time)) - +new Date(String(s.start_time)); }).toBe(90 * 60_000);
   await expect(ask).toHaveCount(0);
+});
+
+test('reordering steps whose sittings trade times saves, with no database error', async ({ page }) => {
+  const four = [{ id: 'a', title: 'HW 10 Review', minutes: 60 }, { id: 'b', title: 'HW 11', minutes: 60 }, { id: 'c', title: 'Practice Final 1', minutes: 60 }, { id: 'd', title: 'Midterm Review', minutes: 60 }];
+  const db = await setup(page, {
+    todos: [todo(A, 'Final Exam', { due_date: dateOf(6), kind: 'homework', auto_schedule: true, steps: four, estimated_minutes: 240, work_from: dateOf(1), work_until: dateOf(1) })],
+    todo_sessions: [ses(SA, A, 1, '10:00', '11:00', { step_id: 'a' }), ses(SB, A, 1, '11:10', '12:10', { step_id: 'b' }), ses(SC, A, 1, '12:20', '13:20', { step_id: 'c' }), ses('77777777-7777-4777-8777-777777777777', A, 1, '13:30', '14:30', { step_id: 'd' })],
+  }, '/tasks', { unique: true });
+  await page.getByRole('button', { name: 'Details: Final Exam' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Task details' });
+  await dialog.getByRole('button', { name: 'Move step 3: Practice Final 1' }).press('ArrowUp');
+  await dialog.getByRole('button', { name: 'Move step 2: Practice Final 1' }).press('ArrowUp');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText(/duplicate key|constraint/)).toHaveCount(0);
+  const start = (step: string) => +new Date(String(db.todo_sessions.find(s => s.step_id === step)!.start_time));
+  await expect.poll(() => start('c') < start('a') && start('a') < start('b') && start('b') < start('d')).toBe(true);
+  expect(db.todo_sessions.filter(s => s.todo_id === A)).toHaveLength(4);
+  // Every sitting on a whole minute: none left set aside.
+  expect(db.todo_sessions.every(s => new Date(String(s.start_time)).getSeconds() === 0)).toBe(true);
+});
+
+test('sittings that trade times are written in an order that never puts two on one time', async () => {
+  // A fake table with the unique start: a at 10, b at 11, c at 12. a → 11 (b's), b → 12 (c's), c → 13; and a swap x ⇄ y.
+  const at = new Map<string, number>([['a', 10], ['b', 11], ['c', 12], ['x', 14], ['y', 15]]);
+  const order: string[] = [];
+  const move = (id: string, to: number) => ({ id, write: async () => [...at].some(([k, v]) => k !== id && v === to) ? { error: { message: 'duplicate key value', code: '23505' } } : (at.set(id, to), { error: null }), done: () => order.push(id) });
+  await writeSlots([move('a', 11), move('b', 12), move('c', 13), move('x', 15), move('y', 14)], async id => (at.set(id, at.get(id)! + 0.01), { error: null }), e => { if (e) throw new Error(e.message); }, 'stuck');
+  expect(Object.fromEntries(at)).toEqual({ a: 11, b: 12, c: 13, x: 15, y: 14 });
+  expect(order.sort()).toEqual(['a', 'b', 'c', 'x', 'y']);
+  // Onto a time held by something that isn't moving: a plain message, not the database's.
+  at.set('fixed', 20);
+  await expect(writeSlots([move('a', 20)], async () => ({ error: null }), () => {}, 'stuck')).rejects.toThrow('stuck');
 });

@@ -9,6 +9,14 @@ still needed.
 
 ---
 
+## 2026-12-10 — Saving reordered steps no longer fails with a database error (branch claude/project-thread-xovz5e-fix)
+
+- Reported (owner, two tasks, right after PR 37): Save in Task details showed `duplicate key value violates unique constraint "todo_sessions_todo_date_start_unique"`. Reordering steps makes the scheduler move a task's sittings onto times its other sittings still hold; the moves were written one by one, so a sitting landing on another's time before that one moved broke the unique start, and the run stopped halfway (todo saved, sittings half moved, steps out of order on the plan).
+- Fix: `slotWrites.ts writeSlots`. The scheduler's own sitting writes (`taskSchedule.ts` apply) go through it: a write onto a taken time waits and is tried again once others have moved; sittings that only swap are set aside by one second, then put in place. A time held by something that isn't moving ends with a plain message, never the database's text.
+- Task details never shows a raw database error (`plain` in `TaskDetail.tsx`).
+- Not a bug: blocks at 1–4 AM on Sat/Sun come from the owner's Hours by day (weekends start at 1:00 AM).
+- Guard: tests/task-subtasks.spec.ts, the last two tests. The end-to-end reorder test didn't reproduce the collision with mock data (the scheduler moved sittings elsewhere); the writeSlots test is the direct guard.
+
 ## 2026-12-10 — "Do X right now" starts it now; suggestions read as rows (branch claude/project-thread-iw1k67)
 
 - Reported: "i want to do physics reading 14 right now". Soma said it would move the reading to now and shift HW 10 Review, but the card put the reading at 7:50 PM ("First open time"), ten minutes before where it was. The model sent a move with `"after":"now"` and no end; the app read that as a lower bound and took the first gap, which was tonight.
