@@ -17,6 +17,7 @@ still needed.
 - UI (`DashboardV2.tsx`, `suggestionRow`, `.suggestRow`): on the plan, a timed suggestion (new block or move) is a row like the rest, tinted with a bar in the course colour, "Move here?" or "Suggested" over its time, one line (its reason, as before), and Accept / Keep both / Dismiss always shown. Suggestions never join an overlap box (one boxed itself with the block it moved). The block a suggestion would move stays put, faded, until it's accepted. Edit plan and off-the-clock / done / steps cards are unchanged.
 - Tests changed on purpose: ai-missed-tasks "inside that day's own study hours" and ai-replay-2026-10-21 no longer look for "Proposal ·".
 - Guard: tests/ai-move-now.spec.ts (first two fail without the fix).
+
 ## 2026-12-10 — Task steps work as subtasks (branch claude/project-thread-xovz5e)
 
 - Asked (owner, with screenshots): drag to reorder steps; sittings Soma split a task into show in the list dropdown but not in the editor; Focus's "Did you finish …?" should be about the step, not the whole task, and the task is done once every step is; "How much more?" should take a typed number, not only 15/30/60.
