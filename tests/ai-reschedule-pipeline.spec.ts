@@ -219,7 +219,7 @@ test('a new card never lands on a card from the turn before that is still waitin
   await expect(page.getByRole('log')).toContainText('Essay plan added.');
   // Not at 5:25, on the Project 4 move still waiting for Accept: right after it.
   await expect(page.getByRole('article').filter({ hasText: 'Essay plan' })).toContainText('6:15 PM–6:45 PM');
-  await expect(page.locator('article[class*="proposal"]').filter({ hasText: 'Project 4' })).toContainText('5:30 PM–6:15 PM');
+  await expect(page.locator('[data-kind=suggestion]').filter({ hasText: 'Project 4' })).toContainText('5:30 PM–6:15 PM');
 });
 
 test('a reply that says it moves something no card changes is retried, and the claim is cut when it stays', async ({ page }) => {

@@ -942,3 +942,19 @@
 .block.proposal{flex-wrap:wrap}
 .block.proposal > .blockBody{min-width:160px}
 .block.proposal > .actions{margin-left:auto}
+/* A suggestion on the plan (2026-12-10): a row like the rest, tinted, with its buttons always shown. */
+.suggestRow{align-items:center;margin:4px 0;padding:10px 8px;background:color-mix(in oklch,var(--tone),transparent 92%);box-shadow:inset 3px 0 0 var(--tone)}
+.suggestRow:hover,.suggestRow:focus-within{background:color-mix(in oklch,var(--tone),transparent 88%)}
+.suggestRow .rowTime em{color:var(--tone);font-size:var(--text-xs);letter-spacing:.01em}
+.suggestRow .rowSub{overflow-wrap:anywhere}
+.suggestActs{flex:none;display:flex;align-items:center;gap:6px}
+.page .suggestActs button{min-height:30px;padding:4px 12px;font-size:var(--text-sm)}
+.page .suggestActs .suggestAccept{background:var(--text-primary);border-color:var(--text-primary);color:var(--bg);font-weight:500}
+.page .suggestActs .suggestAccept:hover:not(:disabled){background:var(--text-primary);opacity:.88}
+.page .suggestActs .suggestDismiss{border-color:transparent;background:none;color:var(--text-secondary)}
+.page .suggestActs .suggestDismiss:hover:not(:disabled){background:color-mix(in oklch,var(--tone),transparent 85%)}
+/* The block a suggestion would move stays where it is, faded, until it's accepted. */
+.row[data-moving]{opacity:.6}
+.row[data-moving] .movedNote{color:var(--tone)}
+@media(max-width:780px){.suggestRow{flex-wrap:wrap}.suggestRow .rowBody{flex:1 1 60%}.suggestActs{order:5;flex:1 0 100%;padding-left:90px}.suggestRow .rowLen{display:none}}
+.page[data-theme=dark] .suggestRow{background:color-mix(in oklch,var(--tone),transparent 84%)}

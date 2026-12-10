@@ -179,7 +179,7 @@ test("Soma places work inside that day's own study hours", async ({ page }) => {
   const state = await setup(page, ctx => { seen = ctx; return { reply: "I'll fit the reading in tonight.", blocks: [{ title: 'Physics reading: 14 Special Relativity', subject: 'PHYSICS 5A', minutes: 60 }] }; }, friday, '18:30');
   await ask(page, 'fit the physics reading in tonight');
   // Not 6:30–7:30 PM today: today is full, so it goes to Saturday morning.
-  await expect(page.getByText('Proposal · Today is full')).toBeVisible();
+  await expect(page.getByText(/Today is full/)).toBeVisible();
   await expect(page.getByText('8:00 AM–9:00 AM')).toBeVisible();
   await expect(page.getByText(/6:30 PM–7:30 PM/)).toHaveCount(0);
   expect(seen!.days.find(d => d.d === TODAY)).toMatchObject({ w: 'Fri', h: '10:00–19:00' });
