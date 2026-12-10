@@ -1,3 +1,4 @@
+import { takenTime, writeSlots, type SlotWrite } from './slotWrites';
 import { deadlineOf, detailsFromRow } from './taskDetails';
 import { supabase } from './supabase';
 import { storage } from './storage';
@@ -123,6 +124,9 @@ function sittingsOf(todo: Todo, sessions: TodoSession[], history: History[], pin
     };
   }).sort((a, b) => +a.start - +b.start);
 }
+
+/** Two sittings of one task can't start at the same moment (todo_sessions_todo_date_start_unique). */
+const SAME_SLOT = 'Two study blocks for this task landed on the same time, so some didn’t move. Refresh and try again.';
 
 /** Scheduler ids for blocks moved off a calendar event: `block:<session id>`. */
 const BLOCK = 'block:';
@@ -715,7 +719,7 @@ export async function runScheduler(userId: string): Promise<RescheduleResult> {
   if (result.ahead && clash(result.ahead.taskId)) delete result.ahead;
   const moment = (minute: number) => new Date(origin.getFullYear(), origin.getMonth(), origin.getDate(), 0, minute);
 
-  const fail = (e: { message: string } | null) => { if (e) throw new Error(/step_id/.test(e.message) ? 'Run task_details_migration.sql in Supabase to schedule steps.' : /done_at|pinned/.test(e.message) ? 'Run task_scheduler_migration.sql in Supabase to schedule tasks.' : e.message); };
+  const fail = (e: { message: string; code?: string } | null) => { if (e) throw new Error(takenTime(e) ? SAME_SLOT : /step_id/.test(e.message) ? 'Run task_details_migration.sql in Supabase to schedule steps.' : /done_at|pinned/.test(e.message) ? 'Run task_scheduler_migration.sql in Supabase to schedule tasks.' : e.message); };
   // What changed (moveLog.ts): sittings taken off and added are changes too.
   const logged: Omit<MoveEntry, 'id' | 'at'>[] = [];
   const wd = (d: Date) => d.toLocaleDateString('en-US', { weekday: 'short' });
@@ -740,6 +744,8 @@ export async function runScheduler(userId: string): Promise<RescheduleResult> {
   const taskDue = (taskId: string) => { const t = info.get(taskId)?.todo, d = t && deadlineOf(t); return d ? abs(dueMoment(d)) : Infinity; };
   const holdBack = (title: string, todoId: string, sessionId: string, from: { start: number; end: number }, why: string, trigger: MoveEntry['trigger']) =>
     needsYou.push({ title, sessionId, todoId, from: { start: iso(from.start), end: iso(from.end) }, to: null, trigger, status: 'needs-you', reason: `Soma wanted to move it but didn’t: ${why}. Move it yourself if it needs to change.` });
+  // A task's own sittings are written after the loop, in an order that never puts two on one time (slotWrites.ts).
+  const slotWrites: SlotWrite[] = [], startOf = new Map<string, string>();
   for (const p of result.place) {
     const start = moment(p.start), end = moment(p.end);
     if (p.id) {
@@ -766,18 +772,18 @@ export async function runScheduler(userId: string): Promise<RescheduleResult> {
     const task = info.get(p.taskId)!.todo;
     const why = reasonOf(p.left ? leftWords(p.left) : 'Its time changed', landedWords(p.landed ?? { code: 'open' }, dueWords(task, p.end), wd(start)));
     if (p.id) {
-      const { error } = await supabase.from('todo_sessions').update(row).eq('id', p.id).eq('user_id', userId);
-      fail(error);
-      const was = info.get(p.taskId)?.sittings.find(s => s.id === p.id);
-      moved.push({ todoId: p.taskId, title: task.text, from: was?.start ?? null, to: start, sessionId: p.id, ...(was ? { fromEnd: was.end } : {}), toEnd: end, trigger: 'scheduler', reason: why });
+      const id = p.id, was = info.get(p.taskId)?.sittings.find(s => s.id === id);
+      startOf.set(id, (was?.start ?? start).toISOString());
+      slotWrites.push({ id, write: () => supabase.from('todo_sessions').update(row).eq('id', id).eq('user_id', userId),
+        done: () => moved.push({ todoId: p.taskId, title: task.text, from: was?.start ?? null, to: start, sessionId: id, ...(was ? { fromEnd: was.end } : {}), toEnd: end, trigger: 'scheduler', reason: why }) });
     } else {
       const newId = crypto.randomUUID();
-      const { error } = await supabase.from('todo_sessions').insert({ id: newId, user_id: userId, todo_id: p.taskId, ...row });
-      fail(error);
-      logged.push({ title: task.text, todoId: p.taskId, sessionId: newId, from: null, to: { start: start.toISOString(), end: end.toISOString() }, trigger: 'scheduler', status: 'moved', reason: why });
-      created++;
+      slotWrites.push({ write: () => supabase.from('todo_sessions').insert({ id: newId, user_id: userId, todo_id: p.taskId, ...row }),
+        done: () => { logged.push({ title: task.text, todoId: p.taskId, sessionId: newId, from: null, to: { start: start.toISOString(), end: end.toISOString() }, trigger: 'scheduler', status: 'moved', reason: why }); created++; } });
     }
   }
+  // Set aside: a second past where it is, a time nothing else ever has.
+  await writeSlots(slotWrites, id => supabase.from('todo_sessions').update({ start_time: new Date(+new Date(startOf.get(id)!) + 1000).toISOString() }).eq('id', id).eq('user_id', userId), fail, SAME_SLOT);
   // A block moved off an event keeps its series in order (2026-11-21,
   // reworked 2026-11-22): the series' blocks trade slots, so the 11-02 review
   // goes where the 11-04 one was and that one takes its new slot. No new

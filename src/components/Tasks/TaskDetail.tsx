@@ -58,6 +58,11 @@ function LengthInput({ value, onChange, label }: { value: number; onChange: (min
     placeholder="45 min" value={text} onChange={e => setText(e.target.value)} onFocus={e => e.target.select()} onBlur={commit}
     onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); commit(); } }} />;
 }
+/** What went wrong, in words a student can use: never the database's own (2026-12-10). */
+const plain = (e: unknown, fallback: string) => {
+  const m = e instanceof Error ? e.message : '';
+  return !m || /violates|constraint|duplicate key|PGRST|relation |column |syntax error|JWT/i.test(m) ? fallback : m;
+};
 const hm = (m: number) => m < 60 ? `${m} min` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ''}`;
 const pad = (n: number) => String(n).padStart(2, '0');
 const dateOf = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -131,7 +136,7 @@ export default function TaskDetail({ userId, target, subjects, sessions, guess, 
       await storage.fetchAllTodos();
       window.dispatchEvent(new Event('soma_todos_changed'));
       close(true);
-    } catch (e) { setError(e instanceof Error ? e.message : 'Could not delete the task.'); }
+    } catch (e) { setError(plain(e, 'Could not delete the task.')); }
     finally { setBusy(false); }
   }
   const deleteButton = todo ? <button type="button" className={styles.danger} onClick={() => void deleteTask()} disabled={busy}>Delete task</button> : null;
@@ -207,7 +212,7 @@ export default function TaskDetail({ userId, target, subjects, sessions, guess, 
       else await rescheduleTasks(userId, 'task-details');
       window.dispatchEvent(new Event('soma_todos_changed'));
       close(true);
-    } catch (e) { setError(e instanceof Error ? e.message : 'Could not save. Please retry.'); }
+    } catch (e) { setError(plain(e, 'Could not save. Please retry.')); }
     finally { setBusy(false); }
   }
 
