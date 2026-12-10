@@ -66,13 +66,14 @@ export function earlierWork(snap: Pick<Snapshot, 'todos' | 'sessions' | 'history
 
 /**
  * What is planned 8 to 60 days ahead, for Soma (owner, 2026-11-30: it should
- * see everything 60 days back and forth). The next seven days are in `plan`;
+ * see everything 60 days back and forth). The next seven days (more when the
+ * student named a later date or exam) are in `plan`;
  * this is the rest: blocks and dated tasks, soonest first, with the task's id
  * so Soma can check one off, uncheck it, or take it away.
  */
 export const AHEAD_FROM = 7, AHEAD_TO = 60, AHEAD_MAX = 120;
-export function aheadWork(snap: Pick<Snapshot, 'todos' | 'sessions' | 'subjects'>, origin: Date, idOf: (todoId: string) => string): Record<string, string[]> {
-  const first = localDate(dateAt(origin, AHEAD_FROM)), last = localDate(dateAt(origin, AHEAD_TO));
+export function aheadWork(snap: Pick<Snapshot, 'todos' | 'sessions' | 'subjects'>, origin: Date, idOf: (todoId: string) => string, from = AHEAD_FROM): Record<string, string[]> {
+  const first = localDate(dateAt(origin, from)), last = localDate(dateAt(origin, AHEAD_TO));
   const inRange = (d: string) => !!d && d >= first && d <= last;
   const nameOf = (id?: string) => snap.subjects.find(s => s.id === id)?.name ?? 'Personal';
   const todoById = new Map(snap.todos.map(t => [t.id, t]));
