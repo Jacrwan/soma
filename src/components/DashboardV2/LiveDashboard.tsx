@@ -55,7 +55,8 @@ import { eventKey, skippedKeys, SKIPS_CHANGED } from '../../lib/skippedEvents';
 /** Adds this page load's messages to today's dashboard chat, keeping what earlier page loads (or the AI tab) saved there. */
 async function mirrorToChatSession(memory:DashboardChatMemory) {
  if(!memory.display.length)return;
- const mine=memory.display.map((m,i)=>({id:`${memory.loadId}-${i}`,role:m.role,content:m.content,...(m.at ? {at:m.at} : {}),...(m.actions?.length ? {actions:m.actions} : {})}));
+ const mine=memory.display.map((m,i)=>({id:`${memory.loadId}-${i}`,role:m.role,content:m.content,...(m.at ? {at:m.at} : {}),...(m.actions?.length ? {actions:m.actions} : {}),...(m.modelContent ? {modelContent:m.modelContent} : {})}));
+ // modelContent: what the model returned for that reply, with the app's result note. Saved so a reply that went wrong can be read later (2026-12-11: "I'll line them up" with nothing scheduled, and no way to see why).
  const saved=await storage.fetchChatSession(memory.id);
  const messages=[...(saved?.messages??[]).filter(m=>!m.id.startsWith(`${memory.loadId}-`)),...mine];
  const firstUser=messages.find(m=>m.role==='user')?.content??'Dashboard chat';
@@ -527,7 +528,7 @@ export default function LiveDashboard({userId}:{userId:string}) {
   conversation.current=result.history;
   memory.history=result.history;
   const [asked,answered]=result.history.slice(-2);
-  memory.display.push({role:'user',content:text,at:asked?.at},{role:'assistant',content:result.display,at:answered?.at,...(result.actions?.length ? {actions:result.actions} : {})});
+  memory.display.push({role:'user',content:text,at:asked?.at},{role:'assistant',content:result.display,at:answered?.at,...(result.actions?.length ? {actions:result.actions} : {}),...(result.history[result.history.length-1]?.role==='assistant' ? {modelContent:result.history[result.history.length-1].content.slice(0,20000)} : {})});
   await mirrorToChatSession(memory).catch(()=>setError('Your reply is available here, but chat history could not be saved. Keep this page open.'));
   // Proposals live in this week; bring it back on screen if another is showing.
   if(result.proposedCount && rangeRef.current!==0)setRangeStart(0);

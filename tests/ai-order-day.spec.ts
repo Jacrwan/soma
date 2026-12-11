@@ -85,3 +85,31 @@ test('"I\'ll start X right now, then Y" with nothing sent is sent back, and the 
   expect(asked[1]).toContain("I'll start Review Week 5-9 right now");
   expect(asked[1]).toContain('but no change for');
 });
+
+// Same report, third try (2026-12-11 22:08): "I'll line them up from now: 5
+// hours on Review Week 5-9, then …" and still nothing on the plan. Whether the
+// model sent nothing or sent something that came to nothing, a promise with no
+// card is sent back once; if it still comes to nothing, the promise is cut and
+// the reply says nothing was scheduled.
+const PROMISED = "I'll line them up from now: 5 hours on Review Week 5-9, then HW 10 Review, then Practice Final 1 (2019). That runs well past 7 PM tonight, so trim whatever you like.";
+test('a promise whose blocks all came to nothing is retried, then cut with a plain "nothing was scheduled"', async ({ page }) => {
+  const asked: string[] = [];
+  await setup(page, (ctx, body) => {
+    asked.push(JSON.stringify(body.messages));
+    // A rename to the name it already has: sent, but no card comes of it.
+    return { reply: PROMISED, changes: [{ action: 'update', id: idOf(ctx, 'Midterm 1 Review'), title: 'Midterm 1 Review' }] };
+  }, board, '14:00');
+  await ask(page, 'today, i have to do about 5 hours of review week 5-9 first, then ill do physics 5a hw10 review, then practicefinal 1(2019)');
+  await expect(page.getByRole('log')).toContainText('nothing was scheduled');
+  await expect(page.getByRole('log')).not.toContainText("I'll line them up");
+  expect(asked).toHaveLength(2);
+  expect(asked[1]).toContain('came to nothing');
+});
+
+test('a promise with nothing sent, twice, says nothing was scheduled', async ({ page }) => {
+  await setup(page, () => ({ reply: PROMISED }), board, '14:00');
+  await ask(page, 'today, i have to do about 5 hours of review week 5-9 first, then ill do physics 5a hw10 review, then practicefinal 1(2019)');
+  await expect(page.getByRole('log')).toContainText('nothing was scheduled');
+  await expect(page.getByRole('log')).toContainText('trim whatever you like');
+  await expect(page.getByRole('log')).not.toContainText("I'll line them up");
+});

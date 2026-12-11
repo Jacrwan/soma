@@ -1979,8 +1979,18 @@ export async function askSoma(opts: {
     // Nothing sent, but the reply promises a change ("I'm rolling back", "I'll
     // move …"): on 2026-12-04 Soma said it was rolling back and sent nothing.
     if (route.kind !== 'plan' && !r.newBlocks.length && !r.allChanges.length) return [];
-    if (!r.newBlocks.length && !r.allChanges.length && !r.result.sequence && !(r.result.actions as unknown[] | undefined)?.length && !(r.result.taskSteps as unknown[] | undefined)?.length)
-      return r.result.reply.split(/(?<=[.!?])\s+|\n+/).filter(sn => PROMISE.test(sn) || PLANS.test(sn)).map(sentence => ({ sentence, title: 'the change it describes' }));
+    const promises = () => r.result.reply.split(/(?<=[.!?])\s+|\n+/).filter(sn => PROMISE.test(sn) || PLANS.test(sn));
+    const others = (r.result.actions as unknown[] | undefined)?.length || (r.result.taskSteps as unknown[] | undefined)?.length || (r.result.habitChecks as unknown[] | undefined)?.length;
+    if (!r.newBlocks.length && !r.allChanges.length && !r.result.sequence && !others)
+      return promises().map(sentence => ({ sentence, title: 'the change it describes' }));
+    // Blocks, changes or an order were sent, but none came out as a card and
+    // nothing was asked or refused: the reply still promises them. On
+    // 2026-12-11 "I'll line them up from now: 5 hours on Review Week 5-9,
+    // then …" was shown three times and nothing reached the plan.
+    if (!r.proposed.length && !r.questions.length && !r.rejected.length && !r.splitOffers.length && !others) {
+      const why = r.folded.length ? ` (what was sent came to nothing: ${r.folded.join('; ')})` : ' (what was sent came to nothing)';
+      return promises().map(sentence => ({ sentence, title: `the change it describes${why}` }));
+    }
     const carded = new Set<string | number>(r.proposed.flatMap(p => p.replaces !== undefined ? [p.replaces] : []));
     const cardKeys = new Set(r.proposed.map(p => claimKey(p.title).join(' ')));
     const entries = [...fresh.blocks.filter(b => b.day >= 0 && !isEvent(b)), ...tasks].filter(b => !cardKeys.has(claimKey(b.title).join(' ')));
@@ -2022,7 +2032,11 @@ export async function askSoma(opts: {
   }
   if (!read) throw new Error('Soma returned an unreadable answer. Nothing was saved; please try again.');
   // A claim the retry didn't fix is cut: the cards are what will happen.
-  read.result.reply = withoutClaims(read.result.reply, claimsOf(read));
+  const unbacked = claimsOf(read);
+  read.result.reply = withoutClaims(read.result.reply, unbacked);
+  // Promises cut and nothing to accept: say so, rather than leave a reply
+  // that reads as if the plan changed.
+  if (unbacked.length && !read.proposed.length && !read.questions.length) read.result.reply = `${read.result.reply}\n\nI couldn't turn that into blocks this time, so nothing was scheduled. Send it again, or give me a start time.`.trim();
   // Skips this reply named are remembered for the rest of the day's chats.
   updateSkipped(userId, fresh.blocks.filter(b => read!.skip.includes(String(b.id)) && !remembered.has(keyOf(b))).map(keyOf), fresh.blocks.filter(b => read!.attending.has(String(b.id))).map(keyOf));
   const { result, newBlocks, allChanges, proposed, folded, rejected, questions, splitOffers, unlinked, editedProposals, proposalEdits, droppedProposals } = read;
