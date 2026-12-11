@@ -90,7 +90,7 @@ export async function readPlan(userId:string,origin:Date,startDay=0,days=7):Prom
    const end=session?.endTime ? new Date(session.endTime) : null;
    const minutes=start && end ? Math.max(0,Math.round((end.getTime()-start.getTime())/60000)) : 0;
    const external=subject?.name===commitmentSubject;
-   const sitting=!!session && isManaged(todo,autoImported,today);
+   const sitting=!!session && (isManaged(todo,autoImported,today) || !!session.stepId);
    blocks.push({id:session?.id??todo.id,todoId:todo.id,sessionId:session?.id,subjectId:todo.subjectId,title:todo.text,subject:external ? 'Personal commitment' : subject?.name??'Personal',time:start && end ? `${timeLabel(start)}–${localDate(end)!==date && end.getTime()-start.getTime()>=86400000 ? '23:59' : timeLabel(end)}` : '',minutes,color:external ? 'neutral' : color(todo.subjectId),state:todo.status==='done' || (sitting && session?.doneAt) ? 'Completed' : todo.status==='in_progress' && !sitting ? 'Partially completed' : 'Planned',day,external,manual:external,...(sitting ? {sitting:true} : {}),...(sitting && session?.stepId && todo.steps?.some(x=>x.id===session.stepId) ? {step:todo.steps.find(x=>x.id===session.stepId)!.title} : {})});
   };
   for(const session of scheduled){const todo=todos.find(t=>t.id===session.todoId);if(todo)add(todo,session);}

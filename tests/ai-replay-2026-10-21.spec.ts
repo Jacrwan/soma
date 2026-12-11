@@ -144,14 +144,14 @@ test('the student\'s day goes in as they said it: nothing refused, nothing asked
   await expect(log).not.toContainText("Couldn't place");
 
   // One card on its own, the quizzes, where the 10.5 review sits now.
-  await page.getByRole('article').filter({ hasText: 'Proposal · Moves from 11:30 AM–12:30 PM' }).getByRole('button', { name: 'Accept', exact: true }).click();
+  await page.getByRole('article').filter({ hasText: 'Moves from 11:30 AM–12:30 PM' }).getByRole('button', { name: 'Accept', exact: true }).click();
   await expect.poll(() => where(db, 'quiz')).toEqual([[at(0, '13:00'), at(0, '14:00')]]);
   await expect(page.getByText('Saving your plan…')).toHaveCount(0, { timeout: 15000 });
   await expect(page.getByText(/waiting to move|overlaps a scheduled session/)).toHaveCount(0);
 
   // The rest (the homework, Lab 7, and Thursday's review) with Accept all.
   await page.getByRole('button', { name: /^Accept all/ }).click();
-  await expect(page.getByRole('article').filter({ hasText: /Proposal ·/ })).toHaveCount(0, { timeout: 15000 });
+  await expect(page.locator('[data-kind=suggestion]')).toHaveCount(0, { timeout: 15000 });
   await expect.poll(() => where(db, 'r10.16')[0][0], { timeout: 15000 }).not.toBe(at(0, '16:00'));
   await expect(page.getByText(/waiting to move|overlaps a scheduled session|weren't saved|not saved/i)).toHaveCount(0);
   expect(where(db, 'essay')).toEqual([[at(0, '17:15'), at(0, '19:15')]]);

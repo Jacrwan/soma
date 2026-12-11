@@ -735,7 +735,8 @@ export default function LiveDashboard({userId}:{userId:string}) {
    const todo=fresh.todos.find(t=>t.id===before0.todo.id);
    if(!todo)throw new Error('That task is gone. Refresh your plan.');
    if(done){
-    if(isManaged(todo,storage.getSomaSettings().schedule?.autoImported ?? true,localDate(origin)))await setSittingDone(userId,fresh,todo,before0.session.id,true);
+    // A step's block checks off that step; the task is done once every step is (2026-12-10).
+    if(before0.session.stepId || isManaged(todo,storage.getSomaSettings().schedule?.autoImported ?? true,localDate(origin)))await setSittingDone(userId,fresh,todo,before0.session.id,true);
     else await setTaskStatus(userId,fresh,todo,'done');
    }else if(minutes){
     // How much more, said: the block that carries on takes that length, where it fits.

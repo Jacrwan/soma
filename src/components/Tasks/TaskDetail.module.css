@@ -143,9 +143,44 @@
 
 .steps li {
   display: grid;
-  grid-template-columns: auto 1fr auto auto;
+  grid-template-columns: auto auto 1fr auto auto;
   align-items: center;
   gap: 6px;
+}
+
+.steps li[data-dragging] {
+  opacity: .5;
+}
+
+/* Drag handle: reorder a step (2026-12-10). */
+.grip {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: grab;
+  touch-action: none;
+}
+
+.grip:hover,
+.grip:focus-visible {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+
+.panel .grip {
+  width: 20px;
+  min-width: 20px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 
 .steps input[type=checkbox] {
@@ -237,8 +272,8 @@
   .pair {
     grid-template-columns: 1fr;
   }
-  .steps li {
-    grid-template-columns: auto 1fr auto;
+  .steps .length {
+    width: 72px;
   }
   .steps li select {
     grid-column: 2;
@@ -316,7 +351,7 @@
 
 /* When the step is on the plan, under its row. */
 .when {
-  grid-column: 2 / -1;
+  grid-column: 3 / -1;
   margin-top: -2px;
   font-size: var(--text-xs);
   color: var(--text-secondary);

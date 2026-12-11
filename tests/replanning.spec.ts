@@ -315,7 +315,9 @@ test('E: writes are conditional on the rows as read; stale or other-account runs
   // Inserts: the primary key keeps one row.
   expect(src).toMatch(/upsert\(\{ id: newId, user_id: userId, todo_id: p\.taskId, \.\.\.row \}, \{ onConflict: 'id', ignoreDuplicates: true \}\)/);
   // Moves and deletes: only if still where they were, and not checked off.
-  expect(src).toMatch(/upd = upd\.eq\('start_time', was\.start\.toISOString\(\)\)/);
+  // Since the merge with slot-safe writes (slotWrites.ts, 2026-12-10): conditional on the start as read, or as set aside.
+  expect(src).toMatch(/upd = upd\.eq\('start_time', startOf\.get\(id\)!\)/);
+  expect(src).toMatch(/startOf\.set\(id, \(was\?\.start \?\? start\)\.toISOString\(\)\)/);
   expect(src).toMatch(/del = del\.eq\('start_time', s0\.start\.toISOString\(\)\)/);
   // Account switched mid-run: nothing saved.
   expect(src).toMatch(/if \(await storage\.getUserId\(\)\.catch\(\(\) => null\) !== userId\) return \{ \.\.\.empty, skipped: 'account' \}/);

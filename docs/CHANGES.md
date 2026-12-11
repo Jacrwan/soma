@@ -9,6 +9,41 @@ still needed.
 
 ---
 
+## 2026-12-10 — Saving reordered steps no longer fails with a database error (branch claude/project-thread-xovz5e-fix)
+
+- Reported (owner, two tasks, right after PR 37): Save in Task details showed `duplicate key value violates unique constraint "todo_sessions_todo_date_start_unique"`. Reordering steps makes the scheduler move a task's sittings onto times its other sittings still hold; the moves were written one by one, so a sitting landing on another's time before that one moved broke the unique start, and the run stopped halfway (todo saved, sittings half moved, steps out of order on the plan).
+- Fix: `slotWrites.ts writeSlots`. The scheduler's own sitting writes (`taskSchedule.ts` apply) go through it: a write onto a taken time waits and is tried again once others have moved; sittings that only swap are set aside by one second, then put in place. A time held by something that isn't moving ends with a plain message, never the database's text.
+- Task details never shows a raw database error (`plain` in `TaskDetail.tsx`).
+- Not a bug: blocks at 1–4 AM on Sat/Sun come from the owner's Hours by day (weekends start at 1:00 AM).
+- Guard: tests/task-subtasks.spec.ts, the last two tests. The end-to-end reorder test didn't reproduce the collision with mock data (the scheduler moved sittings elsewhere); the writeSlots test is the direct guard.
+
+## 2026-12-10 — "Do X right now" starts it now; suggestions read as rows (branch claude/project-thread-iw1k67)
+
+- Reported: "i want to do physics reading 14 right now". Soma said it would move the reading to now and shift HW 10 Review, but the card put the reading at 7:50 PM ("First open time"), ten minutes before where it was. The model sent a move with `"after":"now"` and no end; the app read that as a lower bound and took the first gap, which was tonight.
+- Fix (`assistant.ts`, `nowSpot`): when the student's own words start the work now ("right now", "now", "asap"; not "not now", "for now", "later", or a "from now until" range, which `statedRange` already reads) and the reply places exactly one block or move with `after: now` and no end, it goes at the current minute for its length, as a stated time: pinned, past study hours if need be. Applies to moves and new blocks.
+- Fix: a stated time on an `after`/`minutes` move (statedRange, "right after X", now) never cleared the way, because the placed spot was kept as `room` and `clearFor` was skipped; the card overlapped what was there. Now what's in the way moves (only blocks that can: not started, not on the timer, not pinned), the same as a move with a start and end.
+- UI (`DashboardV2.tsx`, `suggestionRow`, `.suggestRow`): on the plan, a timed suggestion (new block or move) is a row like the rest, tinted with a bar in the course colour, "Move here?" or "Suggested" over its time, one line (its reason, as before), and Accept / Keep both / Dismiss always shown. Suggestions never join an overlap box (one boxed itself with the block it moved). The block a suggestion would move stays put, faded, until it's accepted. Edit plan and off-the-clock / done / steps cards are unchanged.
+- Tests changed on purpose: ai-missed-tasks "inside that day's own study hours" and ai-replay-2026-10-21 no longer look for "Proposal ·".
+- Guard: tests/ai-move-now.spec.ts (first two fail without the fix).
+
+## 2026-12-10 — A started block stays where it was; only the rest is planned (branch claude/project-thread-93z7rp)
+
+- Reported: "when i have started on something and didnt mark it complete, it should never move; the block i started should stay where it was logged in the day view, and it should only create the remaining time in a new time."
+- Cause: the task scheduler (`taskSchedule.ts` sittingsOf) called a block started only if a Focus session overlapped the block's own hours. The day view, the carry-over and the "Did you finish" question count Focus time more loosely (`loggedPerBlock`: a session run before or after the block counts for the nearest block that day). So a block focused on early or late showed its logged time on the day view while the scheduler read it as missed and moved it whole. It showed when the task had another sitting ahead (multi-sitting tasks): then the carry-over leaves the rest to the scheduler, and the scheduler saw the block itself.
+- Fix: `startedBlocks` (`carryOver.ts`) counts started the same way as the day view, the running timer included; the scheduler uses it, so started blocks hold their time and only what's left is planned. The calendar-clash check uses the day view's count too.
+- Unchanged: a rest under the shortest sitting length is still not given a block of its own (2026-11-30).
+- Guard: tests/carry-over.spec.ts, "a block focused on early, late or right now counts as started…" and "a scheduled block focused on before its time stays where it was…" (the second fails without the fix).
+
+## 2026-12-10 — Task steps work as subtasks (branch claude/project-thread-xovz5e)
+
+- Asked (owner, with screenshots): drag to reorder steps; sittings Soma split a task into show in the list dropdown but not in the editor; Focus's "Did you finish …?" should be about the step, not the whole task, and the task is done once every step is; "How much more?" should take a typed number, not only 15/30/60.
+- Reorder: each step row in Task details has a drag handle (`TaskDetail.tsx`, HTML drag and drop; ↑/↓ on the handle moves it one place). The scheduler already keeps steps in the saved order.
+- Soma's own split: a task with no steps and two or more sittings shows them as "Part 1", "Part 2"… with their times (a carry-on counts with the block it carries on from). Left alone, saving keeps it a plain task. Rename, reorder, check, add or remove one and they become steps; each part's sittings get its `step_id`, so their times stay. Changing "How long, in all" or Sittings drops the parts (they no longer match).
+- Focus question (`BeforeThis.tsx`, `carryOver.ts partOf`): a step's block reads "Did you finish <step> of <task>?"; a sitting of several reads "<task> (part 2 of 3)". "It's done" on a step's block checks off that sitting (`setSittingDone`), even for a task Soma doesn't manage, instead of finishing the whole task. A block with a step counts as a sitting on the day view too (`liveData.ts`).
+- Done when every step is: `setSittingDone` marks the task done once no step is open, with or without a due date; checking every step in Task details and saving does the same (and clears its unstarted future sittings); unchecking one on a done task makes it in progress.
+- "How much more?": a text box takes any length ("90", "1h 30m", up to 8h) besides the 15/30/60 buttons.
+- Guard: tests/task-subtasks.spec.ts (6 tests).
+
 ## 2026-12-10 — Ask Soma plans up to a date or exam the student names, not only seven days (branch claude/project-thread-yn97wa)
 
 - Reported: "Starting tomorrow to the date of the cs final" (ten days out). Soma planned CS 61A review to Dec 17, and seven cards came back "outside the next seven days".
@@ -16,6 +51,13 @@ still needed.
 - When it widens, the plan is read a second time to that day; the usual reply reads it once as before. `ahead` starts after the widened days. Accept and re-placement read the plan through the card's day (`applyProposal`, `placeAgain`), not a fixed seven.
 - Prompt: `days`/`plan` describe the widened window; beyond it, Soma says the rest comes closer to the exam or once they ask to plan up to it.
 - Guard: tests/plan-reach.spec.ts (both tests; the second fails without the change). soma-context.spec.ts "plan my month…" and "without asking for longer…" still pass.
+
+## 2026-12-11 — Merge master (PRs 37–40) into the Stage 4–5 branch (branch claude/project-thread-9djtfl)
+
+- **Task details (`src/components/Tasks/TaskDetail.tsx`):** master's steps-as-subtasks (parts, drag order, every step done finishes the task) combined with this branch's Sessions list and time picker. Chosen times use the task's own steps (`ownSteps`); a save that finishes the task clears future sittings instead of placing chosen times.
+- **Scheduler (`src/lib/taskSchedule.ts`):** sittings still come from the shared `prepSittings` (forecast parity), with master's `startedBlocks` rule for "started" (the forecast's planPrep keeps its time-overlap rule until both are aligned). Master's slot-safe writes (`writeSlots`) now carry this branch's conditional updates (`done_at` null, start as read or as set aside) and deterministic insert ids. A sitting check-off finishes the task when every step is done or the checked-off sittings cover it.
+- **Tests changed for the merge, not weakened:** `replanning.spec.ts:313` source assertion follows the new conditional form; `task-subtasks.spec.ts:104` scopes the part's time to its row (the Sessions list shows the same time).
+- **Full suite after merge:** 1,407 passed, 15 failed with 4 workers; on rerun only ai-plan-changes:358 and plan-preview:123 fail, both also failing before this merge.
 
 ## 2026-12-07 — Stage 5B phase D: contextual Canvas forecast (E3) and Insights workload charts (E4) (branch claude/project-thread-9djtfl)
 

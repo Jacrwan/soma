@@ -1,3 +1,4 @@
+import { takenTime, writeSlots, type SlotWrite } from './slotWrites';
 import { deadlineOf, detailsFromRow } from './taskDetails';
 import { supabase } from './supabase';
 import { storage } from './storage';
@@ -20,7 +21,7 @@ import { calendarReason, HANDED_IN_REASON, landedWords, leftWords, reasonOf, SER
 import { listMoves, logMoves, type MoveEntry } from './moveLog';
 import { checkMoveAt } from './placementRules';
 import type { RemainingEffort } from './taskScheduler';
-import { carriedTo, carryPlan, carryReason, chainOf, loggedPerBlock } from './carryOver';
+import { carriedTo, carryPlan, carryReason, chainOf, loggedPerBlock, startedBlocks } from './carryOver';
 import { freeTime } from './aiPlanning';
 import { goesNext, type Held } from './goesNext';
 import { slideIn, type SlideBlock } from './slide';
@@ -139,12 +140,17 @@ function liveFocus(userId: string): { subjectId: string; task: string; start: nu
   return Number.isFinite(start) ? { subjectId: m.subjectId, task: m.task, start } : null;
 }
 
-function sittingsOf(todo: Todo, sessions: TodoSession[], history: History[], pins: Set<string>, live: ReturnType<typeof liveFocus> = null): TaskSitting[] {
+function sittingsOf(todo: Todo, sessions: TodoSession[], history: History[], pins: Set<string>, live: ReturnType<typeof liveFocus> = null, todos: Todo[] = [todo], now = Date.now()): TaskSitting[] {
   const hm = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  // Focus time counts for it (carryOver.ts startedBlocks, 2026-12-10): it stays where it is.
+  const started = startedBlocks(todo, sessions, history, todos, live, now);
   // Shared with the forecast (planPrep.ts). Kept to a day the student named (dayKey) holds too.
-  return prepSittings(todo, sessions, history, { at: ms => ms, now: Date.now(), live, held: s => heldOn(pins, todo.id, s.date, hm(new Date(s.startTime!))) })
-    .map(s => ({ id: s.id, date: s.row.date, start: new Date(s.startMs), end: new Date(s.endMs), done: s.done, pinned: s.pinned, started: s.started, ...(s.stepId ? { stepId: s.stepId } : {}) }));
+  return prepSittings(todo, sessions, history, { at: ms => ms, now, live, held: s => heldOn(pins, todo.id, s.date, hm(new Date(s.startTime!))) })
+    .map(s => ({ id: s.id, date: s.row.date, start: new Date(s.startMs), end: new Date(s.endMs), done: s.done, pinned: s.pinned, started: started.has(s.id), ...(s.stepId ? { stepId: s.stepId } : {}) }));
 }
+
+/** Two sittings of one task can't start at the same moment (todo_sessions_todo_date_start_unique). */
+const SAME_SLOT = 'Two study blocks for this task landed on the same time, so some didn’t move. Refresh and try again.';
 
 /** Scheduler ids for blocks moved off a calendar event: `block:<session id>`. */
 const BLOCK = 'block:';
@@ -208,9 +214,8 @@ function calendarClashes(userId: string, snapshot: Snapshot, managed: Set<string
     if (!session?.startTime || !session.endTime) return [];
     const pinned = !!session.pinned || pins.has(pinKey(b.todoId, session.date, b.time.slice(0, 5)));
     if (!on.some(movedOnto)) return [];
-    const focused = snapshot.history.some(h => h.subject_id === b.subjectId && h.task_text === b.title && h.start_time && h.end_time
-      && +new Date(utcIso(h.start_time)) < +new Date(session.endTime!) && +new Date(utcIso(h.end_time)) > +new Date(session.startTime!));
-    if (focused) return [];
+    // Started (Focus time counts for it, as on the day view): it stays.
+    if ((b.focusedSeconds ?? 0) > 0) return [];
     return [{ sessionId: b.sessionId, todoId: b.todoId, title: b.title, events: on.filter(movedOnto).map(e => e.title), start: a, end: z, pinned }];
   });
   return { clashes, remember };
@@ -227,7 +232,7 @@ export function tasksFrom(snapshot: Pick<Snapshot, 'todos' | 'sessions' | 'subje
   const auto = settings.schedule?.autoImported ?? true;
   const today = localDate(now), pins = pinnedKeys(userId), live = liveFocus(userId);
   return snapshot.todos.filter(t => t.status !== 'done' && t.dueDate).map(todo => {
-    const sittings = sittingsOf(todo, snapshot.sessions, snapshot.history, pins, live);
+    const sittings = sittingsOf(todo, snapshot.sessions, snapshot.history, pins, live, snapshot.todos, +now);
     const logged = loggedOn(todo, snapshot.history);
     const managed = isManaged(todo, auto, today), rank = rankOf(todo);
     const doneMin = sittings.filter(s => s.done).reduce((n, s) => n + Math.round((+s.end - +s.start) / 60000), 0);
@@ -687,7 +692,7 @@ export async function runScheduler(userId: string): Promise<RescheduleResult> {
   const { clashes, remember } = calendarClashes(userId, snapshot, ids, origin, abs(now), pins);
   if (!managed.length && !clashes.length) { remember(); return nothing(); }
   const live = liveFocus(userId);
-  const info = new Map(managed.map(t => [t.id, { todo: t, sittings: sittingsOf(t, snapshot.sessions, snapshot.history, pins, live) }]));
+  const info = new Map(managed.map(t => [t.id, { todo: t, sittings: sittingsOf(t, snapshot.sessions, snapshot.history, pins, live, snapshot.todos, +now) }]));
   const dayStart = (date: string) => abs(new Date(`${date}T00:00:00`));
   // The scheduler's task, built the way the forecast builds it (planPrep.ts).
   const tasks: SchedTask[] = managed.map(t => {
@@ -752,7 +757,7 @@ export async function runScheduler(userId: string): Promise<RescheduleResult> {
   if (result.ahead && clash(result.ahead.taskId)) delete result.ahead;
   const moment = (minute: number) => new Date(origin.getFullYear(), origin.getMonth(), origin.getDate(), 0, minute);
 
-  const fail = (e: { message: string } | null) => { if (e) throw new Error(/step_id/.test(e.message) ? 'Run task_details_migration.sql in Supabase to schedule steps.' : /done_at|pinned/.test(e.message) ? 'Run task_scheduler_migration.sql in Supabase to schedule tasks.' : e.message); };
+  const fail = (e: { message: string; code?: string } | null) => { if (e) throw new Error(takenTime(e) ? SAME_SLOT : /step_id/.test(e.message) ? 'Run task_details_migration.sql in Supabase to schedule steps.' : /done_at|pinned/.test(e.message) ? 'Run task_scheduler_migration.sql in Supabase to schedule tasks.' : e.message); };
   // What changed (moveLog.ts): sittings taken off and added are changes too.
   const logged: Omit<MoveEntry, 'id' | 'at'>[] = [];
   const wd = (d: Date) => d.toLocaleDateString('en-US', { weekday: 'short' });
@@ -790,6 +795,8 @@ export async function runScheduler(userId: string): Promise<RescheduleResult> {
   const taskDue = (taskId: string) => { const t = info.get(taskId)?.todo, d = t && deadlineOf(t); return d ? abs(dueMoment(d)) : Infinity; };
   const holdBack = (title: string, todoId: string, sessionId: string, from: { start: number; end: number }, why: string, trigger: MoveEntry['trigger']) =>
     needsYou.push({ title, sessionId, todoId, from: { start: iso(from.start), end: iso(from.end) }, to: null, trigger, status: 'needs-you', reason: `Soma wanted to move it but didn’t: ${why}. Move it yourself if it needs to change.` });
+  // A task's own sittings are written after the loop, in an order that never puts two on one time (slotWrites.ts).
+  const slotWrites: SlotWrite[] = [], startOf = new Map<string, string>();
   for (const p of result.place) {
     const start = moment(p.start), end = moment(p.end);
     if (p.id) {
@@ -816,23 +823,40 @@ export async function runScheduler(userId: string): Promise<RescheduleResult> {
     const task = info.get(p.taskId)!.todo;
     const why = reasonOf(p.left ? leftWords(p.left) : 'Its time changed', landedWords(p.landed ?? { code: 'open' }, dueWords(task, p.end), wd(start)));
     if (p.id) {
-      const was = info.get(p.taskId)?.sittings.find(s => s.id === p.id);
-      let upd = supabase.from('todo_sessions').update(row).eq('id', p.id).eq('user_id', userId).is('done_at', null);
-      if (was) upd = upd.eq('start_time', was.start.toISOString());
-      const { data: hit, error } = await upd.select('id');
-      fail(error);
-      if (refused(hit)) { stale++; continue; }
-      moved.push({ todoId: p.taskId, title: task.text, from: was?.start ?? null, to: start, sessionId: p.id, ...(was ? { fromEnd: was.end } : {}), toEnd: end, trigger: 'scheduler', reason: why });
+      const id = p.id, was = info.get(p.taskId)?.sittings.find(s => s.id === id);
+      startOf.set(id, (was?.start ?? start).toISOString());
+      // Conditional (Stage 4C): only if nobody checked it off or moved it since it was read.
+      let hit: unknown = null;
+      slotWrites.push({ id, write: async () => {
+        let upd = supabase.from('todo_sessions').update(row).eq('id', id).eq('user_id', userId).is('done_at', null);
+        if (was) upd = upd.eq('start_time', startOf.get(id)!);
+        const r = await upd.select('id'); hit = r.data; return { error: r.error };
+      }, done: () => {
+        if (refused(hit)) { stale++; return; }
+        moved.push({ todoId: p.taskId, title: task.text, from: was?.start ?? null, to: start, sessionId: id, ...(was ? { fromEnd: was.end } : {}), toEnd: end, trigger: 'scheduler', reason: why });
+      } });
     } else {
+      // Deterministic id (sittingIds.ts): another device saving this very sitting makes one row, not two.
       const newId = await sittingIdFor(userId, p.taskId, basisOf(snapshot.sessions, p.taskId), row.start_time, row.end_time);
-      const { data: added, error } = await supabase.from('todo_sessions').upsert({ id: newId, user_id: userId, todo_id: p.taskId, ...row }, { onConflict: 'id', ignoreDuplicates: true }).select('id');
-      fail(error);
-      // Another device already saved this very sitting: one row, not two.
-      if (refused(added)) { stale++; continue; }
-      logged.push({ title: task.text, todoId: p.taskId, sessionId: newId, from: null, to: { start: start.toISOString(), end: end.toISOString() }, trigger: 'scheduler', status: 'moved', reason: why });
-      created++;
+      let added: unknown = null;
+      slotWrites.push({ write: async () => {
+        const r = await supabase.from('todo_sessions').upsert({ id: newId, user_id: userId, todo_id: p.taskId, ...row }, { onConflict: 'id', ignoreDuplicates: true }).select('id');
+        added = r.data; return { error: r.error };
+      }, done: () => {
+        if (refused(added)) { stale++; return; }
+        logged.push({ title: task.text, todoId: p.taskId, sessionId: newId, from: null, to: { start: start.toISOString(), end: end.toISOString() }, trigger: 'scheduler', status: 'moved', reason: why });
+        created++;
+      } });
     }
   }
+  // Set aside: a second past where it is, a time nothing else ever has.
+  await writeSlots(slotWrites, async id => {
+    const aside = new Date(+new Date(startOf.get(id)!) + 1000).toISOString();
+    const r = await supabase.from('todo_sessions').update({ start_time: aside }).eq('id', id).eq('user_id', userId).is('done_at', null);
+    // The conditional write that follows expects the time it was set aside to.
+    if (!r.error) startOf.set(id, aside);
+    return r;
+  }, fail, SAME_SLOT);
   // A block moved off an event keeps its series in order (2026-11-21,
   // reworked 2026-11-22): the series' blocks trade slots, so the 11-02 review
   // goes where the 11-04 one was and that one takes its new slot. No new
@@ -917,9 +941,11 @@ export async function setSittingDone(userId: string, snapshot: Snapshot, todo: T
   }
   const sessions = snapshot.sessions.filter(s => !ahead.has(s.id)).map(s => s.id === sessionId || chain.has(s.id) ? { ...s, doneAt: done ? new Date().toISOString() : undefined } : s);
   const [task] = tasksFrom({ ...snapshot, sessions, todos: [{ ...todo, status: 'nothing' }] }, userId);
-  // Done when the checked-off sittings cover it, never because Focus time ran
+  // Steps are the task's parts: every one checked off finishes it, due date or not (2026-12-10).
+  const allSteps = !!todo.steps?.length && !openSteps(todo, sessions.filter(s => s.todoId === todo.id).map(s => ({ stepId: s.stepId, done: !!s.doneAt }))).length;
+  // Otherwise done when the checked-off sittings cover it, never because Focus time ran
   // past the estimate (Stage 4C: exhausted is not finished).
-  const status: Todo['status'] = task && task.covered ? 'done' : sessions.some(s => s.todoId === todo.id && s.doneAt) || task?.logged ? 'in_progress' : 'nothing';
+  const status: Todo['status'] = allSteps || (task && task.covered) ? 'done' : sessions.some(s => s.todoId === todo.id && s.doneAt) || task?.logged ? 'in_progress' : 'nothing';
   if (status !== todo.status) await storage.saveTodo({ ...todo, status });
   if (status === 'done') await clearFutureSittings(userId, sessions.filter(s => s.todoId === todo.id));
 }

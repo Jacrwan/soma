@@ -5,6 +5,7 @@ import { useAiBudget, budgetUsedUp } from '../../lib/aiBudget';
 import { Check, Play, Pause, ArrowUpRight, CalendarDays, Mic, Square, ChevronLeft, ChevronRight, Bookmark, Trash2, LayoutGrid, GripVertical, Ellipsis, Pin } from 'lucide-react';
 import { useSpeechInput } from '../../lib/useSpeechInput';
 import { progressSegments, overlapGroups, clockLabel } from './progress';
+import { rangeOf } from '../../lib/clockRange';
 import PlanEditor, { type PlanState, type PlanBlock, type EditorDraft } from './PlanEditor';
 import { lanesOf, overlapMinutes } from '../../lib/overlapLanes';
 import LooseEnds, { type LooseEnd } from './LooseEnds';
@@ -190,7 +191,13 @@ export default function DashboardV2({runtime}:{runtime?:DashboardRuntime}) {
   useEffect(() => { document.title = runtime ? 'Dashboard | Soma' : 'Dashboard preview | Soma'; const id = window.setInterval(() => setNow(new Date()), 1000); return () => clearInterval(id); }, []);
   const date = new Date(origin); date.setDate(date.getDate() + day);
   const visible = blocks.filter(b => b.day === day).sort((a,b) => a.time.localeCompare(b.time));
-  const groups = overlapGroups(visible);
+  // Suggestions sit on their own line at their time: never in an overlap box
+  // with the block they move, or with what they'd push aside (2026-12-10: a
+  // move 10 minutes earlier drew a "50 min overlap" box around itself and its
+  // own block). Each is one group, in time order with the rest.
+  /** Blocks a suggestion would move: shown faded where they are until it's accepted. */
+  const movingAway = new Set(blocks.filter(b => b.state === 'Proposal' && b.replaces !== undefined && (b.changeKind === 'move' || b.changeKind === 'update') && b.time).map(b => b.replaces));
+  const groups = [...overlapGroups(visible.filter(b => b.state !== 'Proposal')), ...visible.filter(b => b.state === 'Proposal' && b.time).map(b => { const [start, end] = rangeOf(b.time); return { items: [b], start, end }; })].sort((a, b) => a.start - b.start);
   const unscheduled = visible.filter(b=>!b.time);
   const study = visible.filter(b => !b.external && b.state !== 'Proposal');
   const plannedMinutes = study.reduce((sum,b)=>sum+b.minutes,0);
@@ -293,7 +300,7 @@ export default function DashboardV2({runtime}:{runtime?:DashboardRuntime}) {
       <span className={styles.rowSub}><span className={state==='Planned' || finished || b.external ? styles.srOnly : undefined}>{state}</span>{x.under && <> <span aria-hidden="true" className={state==='Planned' || finished || b.external ? styles.srOnly : undefined}>· </span>{x.under}</>}{x.due && <span className={x.under || !(state==='Planned' || finished || b.external) ? undefined : styles.dueFirst}>{x.due}</span>}</span>
       {x.moved && <span className={styles.movedNote}>{x.moved}</span>}
     </>;
-    return <article key={b.id} data-kind={b.external ? 'event' : 'study'} data-next={isNext || undefined} data-done={finished || undefined} className={`${styles.row} ${cell ? styles.cell : ''} ${styles[b.color] ?? ''}`}>
+    return <article key={b.id} data-kind={b.external ? 'event' : 'study'} data-next={isNext || undefined} data-done={finished || undefined} data-moving={movingAway.has(b.id) || undefined} className={`${styles.row} ${cell ? styles.cell : ''} ${styles[b.color] ?? ''}`}>
       <div className={styles.rowTime} title={formatClockRange(b.time,timeFormat) || undefined}>{isNext && <em>{active===b.id ? 'Now' : b.time && rangeStartMin(b)<=nowMin ? 'Now' : 'Next'}</em>}<span aria-hidden="true">{cell ? formatClockRange(b.time,timeFormat) : from ? formatClock(from,timeFormat) : 'Any time'}</span><span className={styles.srOnly}>{formatClockRange(b.time,timeFormat) || 'Any time'}</span></div>
       <i className={styles.rowDot} aria-hidden="true"/>
       {canEdit(b) ? <button type="button" className={styles.rowBody} aria-label={`Edit: ${x.title}`} onClick={()=>openEditor(b)}>{body}</button> : <div className={styles.rowBody}>{body}</div>}
@@ -301,6 +308,30 @@ export default function DashboardV2({runtime}:{runtime?:DashboardRuntime}) {
       <span className={styles.rowLen}>{finished ? <Check size={16} aria-label="Completed"/> : b.minutes ? `${b.minutes} min` : ''}</span>
       {/* Its place is kept when there is none, so every length lines up. */}
       <span className={styles.rowPinSpot}>{pinButton(b, x.title)}</span>
+    </article>;
+  }
+  /**
+   * A suggestion on the plan, read like the rows around it (2026-12-10: it
+   * was a bordered card with "Proposal ·" and the block it moved boxed with
+   * it). Where it would go, what it is, one line of why, and its two buttons.
+   */
+  function suggestionRow(b: Block, title: string, heading: string) {
+    const label = b.replaces !== undefined ? 'Move here?' : 'Suggested';
+    const why = [b.step ? title : undefined, b.note].filter(Boolean).join(' · ');
+    return <article key={b.id} data-kind="suggestion" className={`${styles.row} ${styles.suggestRow} ${styles[b.color] ?? ''}`} aria-label={`Suggestion: ${title}, ${formatClockRange(b.time,timeFormat)}`}>
+      <div className={styles.rowTime}><em>{label}</em><span aria-hidden="true">{formatClock(b.time.split('–')[0],timeFormat)}</span></div>
+      <i className={styles.rowDot} aria-hidden="true"/>
+      <div className={styles.rowBody}>
+        <h3>{heading}</h3>
+        <span className={styles.rowSub}>{formatClockRange(b.time,timeFormat)}{why && ` · ${why}`}</span>
+      </div>
+      <div className={styles.suggestActs}>
+        <button className={styles.suggestAccept} onClick={()=>update(b.id,'Planned',{deleteLoggedTime:dropLogged.has(b.id)})}>Accept</button>
+        {b.bumps?.length && runtime?.onKeepBoth ? <button aria-label={`Keep both: ${title}`} title="Add this without moving what's there" onClick={()=>void runtime.onKeepBoth!(b.id).catch(e=>setMessage(e instanceof Error ? e.message : 'Could not add it.'))}>Keep both</button> : null}
+        <button className={styles.suggestDismiss} onClick={()=>runtime ? runtime.onDismiss(b.id) : setBlocks(bs=>bs.filter(x=>x.id!==b.id))}>Dismiss</button>
+      </div>
+      <span className={styles.rowLen}>{b.minutes ? `${b.minutes} min` : ''}</span>
+      <span className={styles.rowPinSpot}/>
     </article>;
   }
   const rangeStartMin = (b: Block) => { const [h,m]=b.time.split('–')[0].split(':').map(Number); return h*60+m; };
@@ -357,6 +388,7 @@ export default function DashboardV2({runtime}:{runtime?:DashboardRuntime}) {
     const due = dueItem ? <><span className={styles.sep}> · </span><strong className={styles.dueWords}>{dueWords(dueItem.dueAt, blockDate, now, c => formatClock(c, timeFormat))}</strong></> : null;
     const heading = b.step ?? title, under = b.step ? title : b.note;
     if (reading && b.state !== 'Proposal') return rowCard(b, { title, heading, under, due, moved, stop }, cell);
+    if (reading && b.time && (!b.changeKind || b.changeKind === 'move' || b.changeKind === 'update')) return suggestionRow(b, title, heading);
     return <article key={b.id} {...dropZone(b.time)} data-dragging={dragging?.id===b.id || undefined} data-kind={b.external ? 'event' : 'study'} className={`${styles.block} ${styles[b.color]} ${b.state==='Proposal' ? styles.proposal : ''}${b.changeKind==='remove' && b.loggedMinutes ? ` ${styles.blockWithChoice}` : ''}`}>{dragGrip(b, title)}<div className={styles.blockTime}>{b.changeKind==='remove' ? (b.deleteTask ? 'Delete' : 'Off the clock') : b.changeKind==='complete' ? 'Done' : b.changeKind==='reopen' ? 'Not done' : b.changeKind==='unread' ? 'Not read' : b.changeKind==='steps' ? 'Steps' : b.changeKind==='habit' ? 'Habit' : b.changeKind==='progress' ? 'Read' : formatClockRange(b.time,timeFormat) || 'Any time'}<span>{b.changeKind==='remove' ? (b.deleteTask ? 'task' : 'stays on your list') : b.changeKind==='complete' ? 'mark complete' : b.changeKind==='reopen' ? 'uncheck' : b.changeKind==='unread' ? 'unmark' : b.changeKind==='steps' ? (b.steps?.length ? 'of a task' : 'cleared') : b.changeKind==='habit' ? (b.habitDone ? 'check off' : 'uncheck') : b.changeKind==='progress' ? 'mark progress' : b.minutes ? `${b.minutes} min` : 'Unscheduled'}</span></div>{canEdit(b) ? <button type="button" className={styles.blockBody} aria-label={`Edit: ${title}`} onClick={()=>openEditor(b)}><span className={styles.subject}>{b.subject}</span><h3>{heading}</h3><span className={styles.state}>{b.external ? 'Personal commitment' : active===b.id ? (started ? 'In progress' : 'Paused') : b.state}{under && ` · ${under}`}{due}{b.state==='Completed' && <Check size={13}/>}</span>{moved && <span className={styles.movedNote}>{moved}</span>}</button> : <div className={styles.blockBody}><span className={styles.subject}>{b.subject}</span><h3>{heading}</h3><span className={styles.state}>{b.external ? (b.manual ? 'Personal commitment' : 'Read-only commitment') : active===b.id ? (started ? 'In progress' : 'Paused') : b.state}{under && ` · ${under}`}{b.state==='Completed' && <Check size={13}/>}</span></div>}{b.changeKind==='remove' && !!b.loggedMinutes && <label className={styles.dropLogged}><input type="checkbox" checked={dropLogged.has(b.id)} aria-label={`Also delete the ${b.loggedMinutes} minutes recorded on ${title}`} onChange={e=>setDropLogged(prev=>{const next=new Set(prev);if(e.target.checked)next.add(b.id);else next.delete(b.id);return next;})}/> Also delete {b.loggedMinutes} min of recorded study time</label>}{(!b.external || (editing && canEdit(b) && !!runtime?.onDelete)) && <div className={`${styles.actions}${stop ? ` ${styles.actionsWide}` : ''}`}>{b.state==='Proposal' ? <><button onClick={()=>update(b.id,'Planned',{deleteLoggedTime:dropLogged.has(b.id)})}>Accept</button>{b.bumps?.length && runtime?.onKeepBoth ? <button aria-label={`Keep both: ${title}`} title="Add this without moving what's there" onClick={()=>void runtime.onKeepBoth!(b.id).catch(e=>setMessage(e instanceof Error ? e.message : 'Could not add it.'))}>Keep both</button> : null}<button onClick={()=>runtime ? runtime.onDismiss(b.id) : setBlocks(bs=>bs.filter(x=>x.id!==b.id))}>Dismiss</button></> : editing && canEdit(b) && runtime?.onDelete ? <button className={styles.deleteBlock} aria-label={`${b.time ? 'Remove' : 'Delete'}: ${title}`} onClick={()=>void removeBlock(b)}><Trash2 size={13}/> {b.time ? 'Remove' : 'Delete'}</button> : b.state==='Completed' ? <Check size={18}/> : <>{tracking && day>=0 && <button disabled={runtime ? runtime.timerActive : active!==null} aria-label={`Start focus: ${title}`} onClick={()=>start(b.id)}><Play size={13}/> Focus</button>}{stop}<button disabled={active===b.id} aria-label={`Complete: ${title}`} onClick={()=>update(b.id,'Completed')}><Check size={14}/></button></>}</div>}</article>;
   }
 
