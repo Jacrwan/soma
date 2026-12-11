@@ -1,7 +1,7 @@
 import type { AgentAction } from './agentActions';
 type Turn={role:'user'|'assistant';content:string;at?:string};
 /** `display` is what the AI page shows; a reply's drafts and events ride with it. */
-export type DashboardChatMemory={userId:string;id:string;loadId:string;date:string;createdAt:string;history:Turn[];display:(Turn & {actions?:AgentAction[]})[];ui:{role:string;text:string}[]};
+export type DashboardChatMemory={userId:string;id:string;loadId:string;date:string;createdAt:string;history:Turn[];display:(Turn & {actions?:AgentAction[];modelContent?:string})[];ui:{role:string;text:string}[]};
 const localDate=(d:Date)=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 /**
  * The dashboard keeps one chat per day in the AI tab, not one per page load:

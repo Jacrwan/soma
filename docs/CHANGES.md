@@ -9,6 +9,14 @@ still needed.
 
 ---
 
+## 2026-12-11 — A reply that promises blocks but schedules nothing is retried, then says so; replies keep what the model sent (branch claude/soma-promise-nothing)
+
+- Reported (owner, after PR 41 went live): the same ordered request ("5 hours of review week 5-9 first, then … hw10 review, then practicefinal 1(2019)") got "I'll line them up from now: …" three times and nothing on the plan. The three tasks are steps of his two finals (auto-scheduled exam tasks).
+- What we could see: chat_sessions saved only the text shown, not the model's JSON, so the cause can't be read. Replays with his real setup (step sittings, logged time) all produced cards, so the model most likely sent nothing (the first run was probably on the old bundle), or sent something that came to nothing.
+- Fix (`assistant.ts claimsOf`): when blocks, changes or an order were sent but no card, question, refusal or split came of it, the reply's promises ("I'll line them up", "I'll move…") are unbacked too: the reply goes back once with what was dropped (`folded`). If promises are cut and nothing is left to accept, the reply ends "I couldn't turn that into blocks this time, so nothing was scheduled. Send it again, or give me a start time." Replies with emails, steps or habit cards are left alone.
+- Debugging (`LiveDashboard.tsx`, `dashboardChatMemory.ts`): each dashboard reply saved to chat_sessions now carries `modelContent` (the model's JSON plus the app-result note, up to 20,000 chars), as the AI page already did. Next time a reply goes wrong, read it with a SQL query on chat_sessions.messages.
+- Guard: tests/ai-order-day.spec.ts, the last two tests (both fail without the fix).
+
 ## 2026-12-11 — "More of X right now" keeps the logged block and adds a new one (branch claude/project-thread-xqve24)
 
 - Reported (owner): "im gonna do some more practice final 1 (2019) right now". Soma moved the block he had logged 116 min on to now. Causes: (1) the prompt tells the model that work the student is "doing now" is the entry already in plan, to "move" by id; (2) `doChange` / `doNew` in `assistant.ts` had no started check, unlike the task scheduler (PR 38) and `movable`. (3) Saving the Focus timer never ends a block; a block stays "on now" until its planned end, so a block still running after a save looked like upcoming plan to Soma.
