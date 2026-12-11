@@ -97,7 +97,7 @@ EXAM PREP: when the student asks to prepare for an exam, plan review across the 
 
 ESTIMATING: size new work from history. Prefer the real minutes of similar past tasks (same subject, same kind of work); otherwise the subject's avg session; then adjust by the subject's bias (positive means they usually run over their estimates). Say the basis in a few words, e.g. "~50 min, your last two problem sets took 45–55". With no history, make a normal estimate and say it's a guess.
 
-ORDER: when the student gives an order ("math for 2 hours, then oral presentations", "Y right after X", "X before Y", "X first, then Y"), send "sequence":{"anchor":"now" | "HH:mm" | "YYYY-MM-DD" | "<plan id>","items":[...]}: items in their order, each a plan or tasks id or the index of a block in "blocks" (0 for the first), each with its minutes. Every piece of work the order names goes in items, the work that comes after included, even when it is already planned at a time (then it moves after the rest): "the lectures before the physics reading" puts the reviews first and the reading after them, never the reading at its old time. The app lays them back to back from the anchor (an id means when that entry ends; a date means from the start of their study hours that day) around classes they attend. An order on a named day with no time ("7 hours of X tomorrow, then Y, then Z") is anchor = that day's date, never "now". A message with work, lengths or an order in it is always a request: plan it, never reply that there is nothing to do. Send the sequence even when it runs past their study hours or late into the night (they can trim it): never ask first, and never say you'll start or schedule something without sending it. Without one, the app places work with the soonest deadline the student named first, then as you list it: list reading before the homework it's for.
+ORDER: when the student gives an order ("math for 2 hours, then oral presentations", "Y right after X", "X before Y", "X first, then Y"), send "sequence":{"anchor":"now" | "HH:mm" | "YYYY-MM-DD" | "<plan id>","items":[...]}: items in their order, each a plan or tasks id or the index of a block in "blocks" (0 for the first), either bare or as {"id":"<id or index>","minutes":N} when the student gave its length. Every piece of work the order names goes in items, the work that comes after included, even when it is already planned at a time (then it moves after the rest): "the lectures before the physics reading" puts the reviews first and the reading after them, never the reading at its old time. The app lays them back to back from the anchor (an id means when that entry ends; a date means from the start of their study hours that day) around classes they attend. An order on a named day with no time ("7 hours of X tomorrow, then Y, then Z") is anchor = that day's date, never "now". A message with work, lengths or an order in it is always a request: plan it, never reply that there is nothing to do. Send the sequence even when it runs past their study hours or late into the night (they can trim it): never ask first, and never say you'll start or schedule something without sending it. Without one, the app places work with the soonest deadline the student named first, then as you list it: list reading before the homework it's for.
 
 DEADLINES: a "by" at the top level covers every block and change in the reply ("reschedule everything by Tuesday afternoon"). Never move work past the student's deadline, and never decide by yourself that something can wait until after it.
 SERIES: series lists work that comes as an ordered list (lecture reviews by lecture date, reading sections in reading-guide order, numbered sets). Plan a series in that order, oldest first, unless the student says otherwise; the app keeps it in order by trading slots between its blocks, so never push work later just to keep order.
@@ -1377,16 +1377,23 @@ export async function askSoma(opts: {
     const sequence = result.sequence as { anchor?: unknown; items?: unknown } | undefined;
     if (sequence && typeof sequence === 'object' && Array.isArray(sequence.items) && sequence.items.length) {
       const items: { o: Record<string, unknown>; length: number; todoId?: string; title: string }[] = [];
-      for (const ref of sequence.items.slice(0, MAX_BLOCKS)) {
+      for (const item of sequence.items.slice(0, MAX_BLOCKS)) {
+        // An item may come as {"id":"bec57iw","minutes":300} (the prompt says
+        // "each with its minutes"). On 2026-12-11 every item came that way and
+        // all were skipped without a word: "I'll start the 5 hours of Review
+        // Week 5-9 now, then …" and nothing on the plan, four times.
+        const wrapped = item && typeof item === 'object' ? item as Record<string, unknown> : undefined;
+        const ref: unknown = wrapped ? wrapped.id ?? wrapped.index ?? wrapped.block : item;
+        const said = wrapped ? lengthOf(wrapped.minutes) : undefined;
         if (typeof ref === 'number') {
           const v = Number.isInteger(ref) ? newBlocks[ref] : undefined;
           if (!v || typeof v !== 'object') { bad(`"sequence" named block ${ref}, which isn't in "blocks".`); continue; }
           const o = v as Record<string, unknown>;
           const given = typeof o.start === 'string' && typeof o.end === 'string' && clockRe.test(o.start) && clockRe.test(o.end) ? spanMinutes(o.start, o.end) : undefined;
-          items.push({ o, length: lengthOf(o.minutes) ?? given ?? 60, title: typeof o.title === 'string' ? o.title : 'A block' });
+          items.push({ o, length: said ?? lengthOf(o.minutes) ?? given ?? 60, title: typeof o.title === 'string' ? o.title : 'A block' });
           continue;
         }
-        if (typeof ref !== 'string') continue;
+        if (typeof ref !== 'string') { bad(`"sequence" has an item that is not a plan id, a block index or {"id","minutes"}.`); continue; }
         const real = ids.real(ref);
         // A card still awaiting Accept ("can I do them right now" after Soma
         // proposed them) is retimed in place: the chain gives its change a new
@@ -1399,7 +1406,7 @@ export async function askSoma(opts: {
           if (!c) { c = { action: 'move', id: real }; changes.push(c); }
           const given = typeof c.start === 'string' && typeof c.end === 'string' && clockRe.test(c.start) && clockRe.test(c.end) ? spanMinutes(c.start, c.end) : undefined;
           const current = proposalEdits.get(card.id) ?? card;
-          items.push({ o: c, length: lengthOf(c.minutes) ?? given ?? (current.minutes || 60), title: current.title });
+          items.push({ o: c, length: said ?? lengthOf(c.minutes) ?? given ?? (current.minutes || 60), title: current.title });
           continue;
         }
         const target = [...fresh.blocks, ...tasks].find(b => String(b.id) === real && (!b.external || b.manual));
@@ -1409,7 +1416,7 @@ export async function askSoma(opts: {
         if (!c) { c = { action: 'move', id: real }; changes.push(c); }
         lift(target);
         const given = typeof c.start === 'string' && typeof c.end === 'string' && clockRe.test(c.start) && clockRe.test(c.end) ? spanMinutes(c.start, c.end) : undefined;
-        items.push({ o: c, length: lengthOf(c.minutes) ?? given ?? (target.minutes || 60), todoId: target.todoId, title: target.title });
+        items.push({ o: c, length: said ?? lengthOf(c.minutes) ?? given ?? (target.minutes || 60), todoId: target.todoId, title: target.title });
       }
       const a = typeof sequence.anchor === 'string' ? sequence.anchor.trim() : '';
       const firstDay = typeof items[0]?.o.date === 'string' ? calendar.find(x => x.date === items[0].o.date)?.offset ?? 0 : 0;

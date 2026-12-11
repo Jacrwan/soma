@@ -113,3 +113,25 @@ test('a promise with nothing sent, twice, says nothing was scheduled', async ({ 
   await expect(page.getByRole('log')).toContainText('trim whatever you like');
   await expect(page.getByRole('log')).not.toContainText("I'll line them up");
 });
+
+// The saved reply, at last (2026-12-11 22:39): "sequence":{"anchor":"now",
+// "items":[{"id":"bec57iw","minutes":300},{"id":"b94ixgu","minutes":300},…]}.
+// Items as {"id","minutes"} were skipped without a word, so nothing was placed.
+test('order items given as {id, minutes} are placed in order at those lengths', async ({ page }) => {
+  const db = await setup(page, (ctx) => ({
+    reply: 'Five hours of Week 5-9 review from now, then the midterm review, then HW 10.',
+    blocks: [{ title: 'Review Week 5-9', subject: 'CS 61A' }],
+    sequence: { anchor: 'now', items: [{ id: 0, minutes: 300 }, { id: idOf(ctx, 'Midterm 1 Review'), minutes: 120 }, { id: idOf(ctx, 'HW 10 Review'), minutes: 90 }] },
+  }), board, '07:00');
+  await ask(page, 'today, i have to do about 5 hours of review week 5-9 first, then midterm 1 review for 2 hours, then hw 10 review');
+  await page.getByRole('button', { name: 'Accept all' }).click();
+  const span = (r: Row) => (Date.parse(String(r.end_time)) - Date.parse(String(r.start_time))) / 60000;
+  await expect.poll(() => db.todo_sessions.find(s => s.todo_id !== 't-mid' && s.todo_id !== 't-hw' && s.start_time)?.start_time).toBeTruthy();
+  const review = db.todo_sessions.find(s => s.todo_id !== 't-mid' && s.todo_id !== 't-hw')!;
+  await expect.poll(() => db.todo_sessions.find(s => s.todo_id === 't-mid')?.start_time).toBe(review.end_time);
+  const mid = db.todo_sessions.find(s => s.todo_id === 't-mid')!, hw = db.todo_sessions.find(s => s.todo_id === 't-hw')!;
+  expect(span(review)).toBe(300);
+  expect(span(mid)).toBe(120);
+  expect(span(hw)).toBe(90);
+  expect(Date.parse(String(hw.start_time))).toBeGreaterThanOrEqual(Date.parse(String(mid.end_time)));
+});

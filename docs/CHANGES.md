@@ -9,6 +9,12 @@ still needed.
 
 ---
 
+## 2026-12-11 — Order items given as {"id","minutes"} are placed, not skipped (branch claude/sequence-item-objects)
+
+- Found with the reply now saved (PR 43): for "today, 5 hours of review week 5-9 first, then … hw10 review, then practicefinal 1(2019)" the model sent `"sequence":{"anchor":"now","items":[{"id":"bec57iw","minutes":300},{"id":"b94ixgu","minutes":300},{"id":"b3v2aeu","minutes":150}]}`. The app took only bare ids or block indexes and skipped anything else without a word, so every item was dropped and nothing was placed (the cause of all four reports that day).
+- Fix (`assistant.ts`, Step 3): an item may be `{"id"|"index"|"block", "minutes"}`; its minutes set that item's length. Any other item shape is now a malformed reply (sent back once), never skipped silently. Prompt ORDER documents both forms.
+- Guard: tests/ai-order-day.spec.ts, "order items given as {id, minutes}…" (fails without the fix).
+
 ## 2026-12-11 — A reply that promises blocks but schedules nothing is retried, then says so; replies keep what the model sent (branch claude/soma-promise-nothing)
 
 - Reported (owner, after PR 41 went live): the same ordered request ("5 hours of review week 5-9 first, then … hw10 review, then practicefinal 1(2019)") got "I'll line them up from now: …" three times and nothing on the plan. The three tasks are steps of his two finals (auto-scheduled exam tasks).
