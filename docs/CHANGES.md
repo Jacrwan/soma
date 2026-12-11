@@ -17,6 +17,16 @@ still needed.
 - Prompt: such a move is described as another block, never "moved".
 - Guard: tests/ai-keep-logged-block.spec.ts (4).
 
+## 2026-12-11 — Ask Soma plans an order on a named day instead of saying there's no request (branch claude/project-thread-5droqk)
+
+- Reported (owner, near midnight): "Schedule about 7 hours of Review Week 5-9 tomorrow, then midterm 1 Review after that, then HW 10 Review after that." Soma answered "there's no new request in your message, so I haven't changed anything" and then asked "Did you finish …? You logged 121 min on it."
+- Cause (inferred; raw output isn't logged): a `sequence` anchor could only be "now", a time or a plan id. An order on a day with no time had none that fit, so it started tonight or was refused, and the reply was sent back for a retry. The retry note was a user turn without the student's words, so the model read it as an empty message; that reply changed nothing, had no problems, and so beat the first reply that tried to plan the request.
+- Fix (`assistant.ts`): a sequence anchor can be a date, "today" or "tomorrow"; with no anchor (or "now" when the student didn't say now) and a first item dated after today, the chain starts where that day's study hours begin. The day is a boundary; the chain flows past what can't move.
+- Fix: the retry note quotes the student's message and says it isn't a new one; a retry that drops every block, change and order the first reply had never replaces it.
+- Prompt: ORDER documents the date anchor and says a message with work, lengths or an order is always a request. UNCHECKED WORK: the check-in comes after doing what was asked, never in place of it.
+- Second report the same day: "today, i have to do about 5 hours of review week 5-9 first, then ill do physics 5a hw10 review, then practicefinal 1(2019)". Soma said "I'll start Review Week 5-9 right now for 5 hours, then …" and offered to extend study hours, but sent no blocks or order, so nothing was scheduled. The nothing-sent check only knew verbs like move/remove/push. Fix: `PLANS` (start, schedule, put, add, plan, slot, line up, block out, set up, book) in "I'll/I'm/let me/going to" sentences sends such a reply back for a retry; if the retry still sends nothing, the promise is cut. Prompt (ORDER): send the order even when it runs past study hours; never ask first.
+- Guard: tests/ai-order-day.spec.ts (first four fail without the anchor/retry fix; the fifth without `PLANS`).
+
 ## 2026-12-10 — Saving reordered steps no longer fails with a database error (branch claude/project-thread-xovz5e-fix)
 
 - Reported (owner, two tasks, right after PR 37): Save in Task details showed `duplicate key value violates unique constraint "todo_sessions_todo_date_start_unique"`. Reordering steps makes the scheduler move a task's sittings onto times its other sittings still hold; the moves were written one by one, so a sitting landing on another's time before that one moved broke the unique start, and the run stopped halfway (todo saved, sittings half moved, steps out of order on the plan).

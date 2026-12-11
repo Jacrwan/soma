@@ -52,6 +52,11 @@ import { layChain, fitsAfter, outranks, overlaps, unbackedClaims, withoutClaims,
 /** A sentence that says Soma is changing the plan now, or would: it needs the change sent with it. */
 const PROMISE = /\b(I[’']?m|I am|I[’']?ll|I will|I[’']?d|let me|going to)\s+(now\s+)?(roll(ing)?\s+(it\s+|this\s+|that\s+)?back|revert(ing)?|undo(ing)?|remov(e|ing)|tak(e|ing)\s+\S+(\s+\S+){0,6}\s+off|mov(e|ing)|put(ting)?\s+\S+(\s+\S+){0,6}\s+back|bring(ing)?\s+\S+(\s+\S+){0,6}\s+back|push(ing)?|shift(ing)?|reschedul(e|ing))\b/i;
 
+/** A sentence that says Soma is planning new work now ("I'll start Review Week
+ *  5-9 right now for 5 hours, then …", 2026-12-11): sent with no block, order
+ *  or change, nothing reached the plan. Not "I'd …", which can be a question. */
+const PLANS = /\b(I[’']?m|I am|I[’']?ll|I will|let me|going to)\s+(now\s+)?(also\s+)?(start(ing)?|schedul(e|ing)|put(ting)?|add(ing)?|plan(ning)?|slot(ting)?|lay(ing)?\s+out|line\s+up|lin(e|ing)\s+\S+(\s+\S+){0,4}\s+up|block(ing)?\s+(out|off)|set(ting)?\s+up|book(ing)?|queue)\b/i;
+
 /** `at` is when the turn was sent; a conversation can carry over to the next day. */
 export type Turn = { role: 'user' | 'assistant'; content: string; at?: string };
 
@@ -92,7 +97,7 @@ EXAM PREP: when the student asks to prepare for an exam, plan review across the 
 
 ESTIMATING: size new work from history. Prefer the real minutes of similar past tasks (same subject, same kind of work); otherwise the subject's avg session; then adjust by the subject's bias (positive means they usually run over their estimates). Say the basis in a few words, e.g. "~50 min, your last two problem sets took 45–55". With no history, make a normal estimate and say it's a guess.
 
-ORDER: when the student gives an order ("math for 2 hours, then oral presentations", "Y right after X", "X before Y", "X first, then Y"), send "sequence":{"anchor":"now" | "HH:mm" | "<plan id>","items":[...]}: items in their order, each a plan or tasks id or the index of a block in "blocks" (0 for the first), each with its minutes. Every piece of work the order names goes in items, the work that comes after included, even when it is already planned at a time (then it moves after the rest): "the lectures before the physics reading" puts the reviews first and the reading after them, never the reading at its old time. The app lays them back to back from the anchor (an id means when that entry ends) around classes they attend. Without one, the app places work with the soonest deadline the student named first, then as you list it: list reading before the homework it's for.
+ORDER: when the student gives an order ("math for 2 hours, then oral presentations", "Y right after X", "X before Y", "X first, then Y"), send "sequence":{"anchor":"now" | "HH:mm" | "YYYY-MM-DD" | "<plan id>","items":[...]}: items in their order, each a plan or tasks id or the index of a block in "blocks" (0 for the first), each with its minutes. Every piece of work the order names goes in items, the work that comes after included, even when it is already planned at a time (then it moves after the rest): "the lectures before the physics reading" puts the reviews first and the reading after them, never the reading at its old time. The app lays them back to back from the anchor (an id means when that entry ends; a date means from the start of their study hours that day) around classes they attend. An order on a named day with no time ("7 hours of X tomorrow, then Y, then Z") is anchor = that day's date, never "now". A message with work, lengths or an order in it is always a request: plan it, never reply that there is nothing to do. Send the sequence even when it runs past their study hours or late into the night (they can trim it): never ask first, and never say you'll start or schedule something without sending it. Without one, the app places work with the soonest deadline the student named first, then as you list it: list reading before the homework it's for.
 
 DEADLINES: a "by" at the top level covers every block and change in the reply ("reschedule everything by Tuesday afternoon"). Never move work past the student's deadline, and never decide by yourself that something can wait until after it.
 SERIES: series lists work that comes as an ordered list (lecture reviews by lecture date, reading sections in reading-guide order, numbered sets). Plan a series in that order, oldest first, unless the student says otherwise; the app keeps it in order by trading slots between its blocks, so never push work later just to keep order.
@@ -112,7 +117,7 @@ ROUTINES: routines is what this student actually does, learned from weeks of the
 
 COURSE PROGRESS: courses is the only record of what the student has read or worked through in each course. done says how far they have got in order, open lists the next items not yet done, behind counts open items already past due. An item is done only if courses says so — never infer it from a due date, the syllabus, a past block or lastWeek, and never call last week's assigned reading "completed". When planning a course's work, start at the first open item, put overdue items first, name the exact sections in the title (e.g. "Physics reading: 4.4–4.6 Momentum"), and set covers to the first and last item ids of a consecutive run in one course. An item marked "ended unchecked" or listed in unconfirmed was in a block whose time passed without being checked off: ask how far they got before planning it again. When the student says how far they got in a block ("I got through 4.3"), use a "progress" change with id = that block and through = the last item read; only that block's items up to it are marked. For reading done outside a block ("I already read 4.1–4.6"), omit id and give from and through. Never mark items the student didn't name. "unread" takes sections back off ("I didn't actually read 4.5"): from and through are ids from that course's doneList. A rename of a block that changes which sections it covers is an "update" with covers.
 
-UNCHECKED WORK: unchecked lists past blocks the student logged time on (did, in minutes) but never checked off. Ask once whether they finished them, in a reply where the student is planning or asking about their work (never in reply to small talk), after answering what they asked, in one short line naming each (e.g. "Did you finish Physics HW 4? You logged 40 min on it."). Don't ask again about a block once they've answered or you've asked. If they say yes, send "complete" on that id in that reply; if a block that covers sections was only partly read, propose "progress" with id and through. Blocks with no logged time aren't listed: they weren't started, so their work is still to do.
+UNCHECKED WORK: unchecked lists past blocks the student logged time on (did, in minutes) but never checked off. Ask once whether they finished them, in a reply where the student is planning or asking about their work (never in reply to small talk), after doing what they asked (never in place of it, and never in a reply that turns down or ignores a request), in one short line naming each (e.g. "Did you finish Physics HW 4? You logged 40 min on it."). Don't ask again about a block once they've answered or you've asked. If they say yes, send "complete" on that id in that reply; if a block that covers sections was only partly read, propose "progress" with id and through. Blocks with no logged time aren't listed: they weren't started, so their work is still to do.
 
 HABITS: habits lists what the student is trying to keep up (the gym, eating well) and how many times this week. They aren't study and have no time: never make blocks or tasks for them, and never put study in their place. Bring one up only when it helps: when they ask how their week is going, or when a plan would leave no room for one they're behind on (e.g. "that fills tonight; gym is at 2 of 6 this week"). When the student says they did one ("went to the gym") or asks to check or uncheck one, add "habitChecks":[{"habit":"exact habit name","done":true,"date":"YYYY-MM-DD"}]; done:false unchecks; date only when it isn't today, and only days this week up to today. Each is shown to accept.
 
@@ -1409,7 +1414,27 @@ export async function askSoma(opts: {
       const a = typeof sequence.anchor === 'string' ? sequence.anchor.trim() : '';
       const firstDay = typeof items[0]?.o.date === 'string' ? calendar.find(x => x.date === items[0].o.date)?.offset ?? 0 : 0;
       let cursor: number | undefined;
-      if (!a || /^now$/i.test(a)) { cursor = nowMinute; items.forEach(i => fromNow.add(i.o)); }
+      // An order on a day, with no time ("7 hours of Review Week 5-9
+      // tomorrow, then Midterm 1 Review, then HW 10 Review", 2026-12-11):
+      // the anchor was "now" or a word the app refused, so the chain started
+      // tonight or the reply was sent back, and the retry said there was no
+      // request. A day (a date, "today", "tomorrow", or the first item's own
+      // date when there's no anchor) starts the chain where that day's study
+      // hours begin; today, from now. The day is a boundary, not a pin.
+      const lateNight = nowDate.getHours() < 5;
+      const anchorDay = /^\d{4}-\d{2}-\d{2}$/.test(a) ? calendar.find(x => x.date === a)?.offset
+        : /^tomorrow$/i.test(a) ? (lateNight ? 0 : 1)
+        : /^today$/i.test(a) ? 0
+        : (!a || /^now$/i.test(a)) && firstDay > 0 && !/\bnow\b/i.test(text) ? firstDay
+        : undefined;
+      if (anchorDay !== undefined) {
+        if (anchorDay === 0) { cursor = nowMinute; items.forEach(i => fromNow.add(i.o)); }
+        else if (calendar[anchorDay]) {
+          const w = hours.studyWindow.off ? null : studyWindowOn(hours, dateAt(origin, anchorDay));
+          cursor = anchorDay * 1440 + (w ? w[0] : windowOf(hours.studyWindow)[0]);
+        }
+      }
+      else if (!a || /^now$/i.test(a)) { cursor = nowMinute; items.forEach(i => fromNow.add(i.o)); }
       else if (clockRe.test(a)) cursor = firstDay * 1440 + clockMinutes(pmIfPassed(firstDay, a));
       else { const entry = entryFor(a, undefined); if (entry?.time) cursor = entry.day * 1440 + rangeOf(entry.time)[1]; }
       if (cursor === undefined) bad(`"sequence" has an anchor ("${a}") that is not "now", a time or a plan id.`);
@@ -1955,7 +1980,7 @@ export async function askSoma(opts: {
     // move …"): on 2026-12-04 Soma said it was rolling back and sent nothing.
     if (route.kind !== 'plan' && !r.newBlocks.length && !r.allChanges.length) return [];
     if (!r.newBlocks.length && !r.allChanges.length && !r.result.sequence && !(r.result.actions as unknown[] | undefined)?.length && !(r.result.taskSteps as unknown[] | undefined)?.length)
-      return r.result.reply.split(/(?<=[.!?])\s+|\n+/).filter(sn => PROMISE.test(sn)).map(sentence => ({ sentence, title: 'the change it describes' }));
+      return r.result.reply.split(/(?<=[.!?])\s+|\n+/).filter(sn => PROMISE.test(sn) || PLANS.test(sn)).map(sentence => ({ sentence, title: 'the change it describes' }));
     const carded = new Set<string | number>(r.proposed.flatMap(p => p.replaces !== undefined ? [p.replaces] : []));
     const cardKeys = new Set(r.proposed.map(p => claimKey(p.title).join(' ')));
     const entries = [...fresh.blocks.filter(b => b.day >= 0 && !isEvent(b)), ...tasks].filter(b => !cardKeys.has(claimKey(b.title).join(' ')));
@@ -1983,10 +2008,17 @@ export async function askSoma(opts: {
   try { read = settled(raw); } catch { read = undefined; }
   if (!read || read.malformed.length) {
     const problem = read ? read.malformed.join('; ') : 'it was not the JSON reply described in your instructions';
-    const again = await send([...messages, { role: 'assistant', content: raw }, { role: 'user', content: `[App — not written by the student: your reply couldn't be used as sent: ${problem}. Send the whole reply again, corrected. The student hasn't seen it.]` }]).catch(() => '');
+    // The retry restates the student's message. On 2026-12-11 the model read
+    // this note as the student's turn and answered "there's no new request in
+    // your message", and that reply, changing nothing, had no problems, so it
+    // won over the first one that tried to plan what was asked.
+    const asked = text.length > 1500 ? `${text.slice(0, 1500)}…` : text;
+    const again = await send([...messages, { role: 'assistant', content: raw }, { role: 'user', content: `[App — not written by the student: your reply couldn't be used as sent: ${problem}. Send the whole reply again, corrected, still answering the student's last message, which was: "${asked}". This note is not a new message from them. The student hasn't seen your first reply.]` }]).catch(() => '');
     let second: ReturnType<typeof interpret> | undefined;
     try { second = again ? settled(again) : undefined; } catch { second = undefined; }
-    if (second && (!read || second.malformed.length < read.malformed.length)) { read = second; raw = again; }
+    // A retry that drops everything the first reply did is not a fix.
+    const acts = (r: ReturnType<typeof interpret>) => r.proposed.length + r.newBlocks.length + r.allChanges.length > 0 || !!r.result.sequence;
+    if (second && (!read || (second.malformed.length < read.malformed.length && (acts(second) || !acts(read))))) { read = second; raw = again; }
   }
   if (!read) throw new Error('Soma returned an unreadable answer. Nothing was saved; please try again.');
   // A claim the retry didn't fix is cut: the cards are what will happen.
