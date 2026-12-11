@@ -52,6 +52,11 @@ import { layChain, fitsAfter, outranks, overlaps, unbackedClaims, withoutClaims,
 /** A sentence that says Soma is changing the plan now, or would: it needs the change sent with it. */
 const PROMISE = /\b(I[’']?m|I am|I[’']?ll|I will|I[’']?d|let me|going to)\s+(now\s+)?(roll(ing)?\s+(it\s+|this\s+|that\s+)?back|revert(ing)?|undo(ing)?|remov(e|ing)|tak(e|ing)\s+\S+(\s+\S+){0,6}\s+off|mov(e|ing)|put(ting)?\s+\S+(\s+\S+){0,6}\s+back|bring(ing)?\s+\S+(\s+\S+){0,6}\s+back|push(ing)?|shift(ing)?|reschedul(e|ing))\b/i;
 
+/** A sentence that says Soma is planning new work now ("I'll start Review Week
+ *  5-9 right now for 5 hours, then …", 2026-12-11): sent with no block, order
+ *  or change, nothing reached the plan. Not "I'd …", which can be a question. */
+const PLANS = /\b(I[’']?m|I am|I[’']?ll|I will|let me|going to)\s+(now\s+)?(also\s+)?(start(ing)?|schedul(e|ing)|put(ting)?|add(ing)?|plan(ning)?|slot(ting)?|lay(ing)?\s+out|line\s+up|lin(e|ing)\s+\S+(\s+\S+){0,4}\s+up|block(ing)?\s+(out|off)|set(ting)?\s+up|book(ing)?|queue)\b/i;
+
 /** `at` is when the turn was sent; a conversation can carry over to the next day. */
 export type Turn = { role: 'user' | 'assistant'; content: string; at?: string };
 
@@ -92,7 +97,7 @@ EXAM PREP: when the student asks to prepare for an exam, plan review across the 
 
 ESTIMATING: size new work from history. Prefer the real minutes of similar past tasks (same subject, same kind of work); otherwise the subject's avg session; then adjust by the subject's bias (positive means they usually run over their estimates). Say the basis in a few words, e.g. "~50 min, your last two problem sets took 45–55". With no history, make a normal estimate and say it's a guess.
 
-ORDER: when the student gives an order ("math for 2 hours, then oral presentations", "Y right after X", "X before Y", "X first, then Y"), send "sequence":{"anchor":"now" | "HH:mm" | "YYYY-MM-DD" | "<plan id>","items":[...]}: items in their order, each a plan or tasks id or the index of a block in "blocks" (0 for the first), each with its minutes. Every piece of work the order names goes in items, the work that comes after included, even when it is already planned at a time (then it moves after the rest): "the lectures before the physics reading" puts the reviews first and the reading after them, never the reading at its old time. The app lays them back to back from the anchor (an id means when that entry ends; a date means from the start of their study hours that day) around classes they attend. An order on a named day with no time ("7 hours of X tomorrow, then Y, then Z") is anchor = that day's date, never "now". A message with work, lengths or an order in it is always a request: plan it, never reply that there is nothing to do. Without one, the app places work with the soonest deadline the student named first, then as you list it: list reading before the homework it's for.
+ORDER: when the student gives an order ("math for 2 hours, then oral presentations", "Y right after X", "X before Y", "X first, then Y"), send "sequence":{"anchor":"now" | "HH:mm" | "YYYY-MM-DD" | "<plan id>","items":[...]}: items in their order, each a plan or tasks id or the index of a block in "blocks" (0 for the first), each with its minutes. Every piece of work the order names goes in items, the work that comes after included, even when it is already planned at a time (then it moves after the rest): "the lectures before the physics reading" puts the reviews first and the reading after them, never the reading at its old time. The app lays them back to back from the anchor (an id means when that entry ends; a date means from the start of their study hours that day) around classes they attend. An order on a named day with no time ("7 hours of X tomorrow, then Y, then Z") is anchor = that day's date, never "now". A message with work, lengths or an order in it is always a request: plan it, never reply that there is nothing to do. Send the sequence even when it runs past their study hours or late into the night (they can trim it): never ask first, and never say you'll start or schedule something without sending it. Without one, the app places work with the soonest deadline the student named first, then as you list it: list reading before the homework it's for.
 
 DEADLINES: a "by" at the top level covers every block and change in the reply ("reschedule everything by Tuesday afternoon"). Never move work past the student's deadline, and never decide by yourself that something can wait until after it.
 SERIES: series lists work that comes as an ordered list (lecture reviews by lecture date, reading sections in reading-guide order, numbered sets). Plan a series in that order, oldest first, unless the student says otherwise; the app keeps it in order by trading slots between its blocks, so never push work later just to keep order.
@@ -1975,7 +1980,7 @@ export async function askSoma(opts: {
     // move …"): on 2026-12-04 Soma said it was rolling back and sent nothing.
     if (route.kind !== 'plan' && !r.newBlocks.length && !r.allChanges.length) return [];
     if (!r.newBlocks.length && !r.allChanges.length && !r.result.sequence && !(r.result.actions as unknown[] | undefined)?.length && !(r.result.taskSteps as unknown[] | undefined)?.length)
-      return r.result.reply.split(/(?<=[.!?])\s+|\n+/).filter(sn => PROMISE.test(sn)).map(sentence => ({ sentence, title: 'the change it describes' }));
+      return r.result.reply.split(/(?<=[.!?])\s+|\n+/).filter(sn => PROMISE.test(sn) || PLANS.test(sn)).map(sentence => ({ sentence, title: 'the change it describes' }));
     const carded = new Set<string | number>(r.proposed.flatMap(p => p.replaces !== undefined ? [p.replaces] : []));
     const cardKeys = new Set(r.proposed.map(p => claimKey(p.title).join(' ')));
     const entries = [...fresh.blocks.filter(b => b.day >= 0 && !isEvent(b)), ...tasks].filter(b => !cardKeys.has(claimKey(b.title).join(' ')));

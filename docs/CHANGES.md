@@ -24,7 +24,8 @@ still needed.
 - Fix (`assistant.ts`): a sequence anchor can be a date, "today" or "tomorrow"; with no anchor (or "now" when the student didn't say now) and a first item dated after today, the chain starts where that day's study hours begin. The day is a boundary; the chain flows past what can't move.
 - Fix: the retry note quotes the student's message and says it isn't a new one; a retry that drops every block, change and order the first reply had never replaces it.
 - Prompt: ORDER documents the date anchor and says a message with work, lengths or an order is always a request. UNCHECKED WORK: the check-in comes after doing what was asked, never in place of it.
-- Guard: tests/ai-order-day.spec.ts (all four fail without the fix).
+- Second report the same day: "today, i have to do about 5 hours of review week 5-9 first, then ill do physics 5a hw10 review, then practicefinal 1(2019)". Soma said "I'll start Review Week 5-9 right now for 5 hours, then …" and offered to extend study hours, but sent no blocks or order, so nothing was scheduled. The nothing-sent check only knew verbs like move/remove/push. Fix: `PLANS` (start, schedule, put, add, plan, slot, line up, block out, set up, book) in "I'll/I'm/let me/going to" sentences sends such a reply back for a retry; if the retry still sends nothing, the promise is cut. Prompt (ORDER): send the order even when it runs past study hours; never ask first.
+- Guard: tests/ai-order-day.spec.ts (first four fail without the anchor/retry fix; the fifth without `PLANS`).
 
 ## 2026-12-10 — Saving reordered steps no longer fails with a database error (branch claude/project-thread-xovz5e-fix)
 

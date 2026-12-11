@@ -56,3 +56,32 @@ test('a retry restates the request, and one that drops everything never replaces
   await expect(page.getByRole('button', { name: 'Accept all' })).toBeVisible();
   expect(asked[1]).toContain(`still answering the student's last message, which was: \\"${MESSAGE}\\"`);
 });
+
+// Reported 2026-12-11, afternoon: "today, i have to do about 5 hours of review
+// week 5-9 first, then ill do physics 5a hw10 review, then practicefinal
+// 1(2019)". Soma said "I'll start Review Week 5-9 right now for 5 hours, then
+// …" and sent no blocks or order, so nothing was scheduled. A reply that says
+// it will start or schedule work and sends nothing goes back for a retry.
+test('"I\'ll start X right now, then Y" with nothing sent is sent back, and the retry\'s order is shown', async ({ page }) => {
+  const asked: string[] = [];
+  let turn = 0;
+  await setup(page, (_ctx, body) => {
+    asked.push(JSON.stringify(body.messages));
+    if (turn++ === 0) return { reply: "I'll start Review Week 5-9 right now for 5 hours, then Physics HW 10 Review, then Practice Final 1 (2019), back to back. That runs well past 7 PM tonight, so tell me if you want me to extend your study hours, or I can trim the last two." };
+    return {
+      reply: 'Five hours of Week 5-9 review from now, then HW 10, then the practice final.',
+      blocks: [
+        { title: 'Review Week 5-9', subject: 'Physics 5A', minutes: 300 },
+        { title: 'Physics HW 10 Review', subject: 'Physics 5A', minutes: 90 },
+        { title: 'Practice Final 1 (2019)', subject: 'Physics 5A', minutes: 120 },
+      ],
+      sequence: { anchor: 'now', items: [0, 1, 2] },
+    };
+  }, undefined, '08:30');
+  await ask(page, 'today, i have to do about 5 hours of review week 5-9 first, then ill do physics 5a hw10 review, then practicefinal 1(2019)');
+  await expect(page.getByRole('log')).toContainText('Five hours of Week 5-9 review from now');
+  await expect(page.getByRole('button', { name: 'Accept all' })).toBeVisible();
+  expect(asked).toHaveLength(2);
+  expect(asked[1]).toContain("I'll start Review Week 5-9 right now");
+  expect(asked[1]).toContain('but no change for');
+});
