@@ -1,4 +1,4 @@
-import type { History, Snapshot } from '../components/DashboardV2/liveData';
+import type { Snapshot } from '../components/DashboardV2/liveData';
 import type { PlanBlock } from '../components/DashboardV2/PlanEditor';
 import type { SomaSettings } from './storage';
 import { freeTime } from './aiPlanning';
@@ -12,7 +12,7 @@ import { clockMinutes, clockOf, rangeOf } from './clockRange';
  */
 
 /** What is being planned: a synced Canvas assignment or a task with a due date. */
-export type PlanTarget = { key: string; title: string; subject: string; subjectId?: string; color: string; due: string };
+export type PlanTarget = { key: string; title: string; subject: string; subjectId?: string; color: string; due: string; group?: string };
 export type PlanChoice = { minutes: number; sittings: number; finishBy: string };
 
 /** "Examen L2 · 2 of 3". One sitting keeps the assignment's own name. */
@@ -29,30 +29,17 @@ export const dueAsDate = (due: string) => due.length <= 10 ? new Date(`${due}T12
 export const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const round = (n: number, to: number) => Math.max(to, Math.round(n / to) * to);
 
-// The kind of work a title names, to compare it with past work of that kind.
-const KINDS: [string, RegExp][] = [
-  ['exam', /\b(exam|examen|midterm|final|test)\b/i], ['quiz', /\bquiz/i], ['lab', /\blab\b/i],
-  ['project', /\bproject\b/i], ['essay', /\b(essay|paper|draft)\b/i],
-  ['homework', /\b(homework|hw|problem set|pset|worksheet)\b/i], ['reading', /\b(reading|chapter|ch\.)/i],
-];
-export const kindOf = (title: string) => KINDS.find(([, re]) => re.test(title))?.[0];
+// The kind of work a title names: the shared estimator's classification.
+export { kindOf } from './estimator';
 
-/**
- * How long it will take, from the student's own history: past work of the
- * same kind in the course, else their average per task there, else an hour.
+/** The Canvas assignment group a task belongs to ("Essays", "Problem Sets"), by its title. */
+export type GroupOf = (title: string) => string | undefined;
+
+/*
+ * How long it takes is src/lib/estimator.ts (Stage 1, 2026-12-05), through
+ * src/lib/estimates.ts: a range from the student's finished work, never the
+ * course's average over every task.
  */
-export function estimate(target: PlanTarget, history: History[]): { minutes: number; basis: string } {
-  const perTask = new Map<string, number>();
-  for (const h of history) if (h.subject_id === target.subjectId && h.task_text && h.task_text !== target.title)
-    perTask.set(h.task_text.replace(SITTING, ''), (perTask.get(h.task_text.replace(SITTING, '')) ?? 0) + (h.duration_seconds || 0) / 60);
-  const tasks = [...perTask.entries()].filter(([, m]) => m >= 10);
-  const kind = kindOf(target.title);
-  const alike = kind ? tasks.filter(([t]) => kindOf(t) === kind) : [];
-  const avg = (xs: [string, number][]) => xs.reduce((n, [, m]) => n + m, 0) / xs.length;
-  if (alike.length) return { minutes: Math.min(600, round(avg(alike), 15)), basis: `your last ${alike.length === 1 ? kind : `${alike.length} ${kind === 'quiz' ? 'quizze' : kind}s`} in ${target.subject} took about that` };
-  if (tasks.length >= 2) return { minutes: Math.min(600, round(avg(tasks), 15)), basis: `your average per task in ${target.subject}` };
-  return { minutes: kind === 'exam' ? 180 : 60, basis: 'a guess: no history for this course yet' };
-}
 
 /** One sitting up to an hour; longer work in sittings of about 50 minutes. */
 export const defaultSittings = (minutes: number) => minutes <= 60 ? 1 : Math.min(6, Math.ceil(minutes / 50));

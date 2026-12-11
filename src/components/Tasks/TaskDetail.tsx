@@ -3,8 +3,10 @@ import { ChevronRight, GripVertical, Plus, X } from 'lucide-react';
 import { storage } from '../../lib/storage';
 import { supabase } from '../../lib/supabase';
 import { carriedFrom, chainOf } from '../../lib/carryOver';
-import { clearFutureSittings } from '../../lib/taskSchedule';
 import { raiseTask, rescheduleTasks } from '../../lib/reschedule';
+import { clearFutureSittings, placeByHand } from '../../lib/taskSchedule';
+import { studyWindowOn } from '../../lib/aiPlanning';
+import SessionPicker, { type PickerOpts, type PickerSession } from './SessionPicker';
 import { autoPriority, dueMoment, priorityWhy, type Priority } from '../../lib/taskScheduler';
 import { parseLength, type TaskStep } from '../../lib/taskDetails';
 import { kindOf } from '../../lib/planIt';
@@ -119,6 +121,10 @@ export default function TaskDetail({ userId, target, subjects, sessions, guess, 
   const [more, setMore] = useState(() => !!(todo?.workFrom || todo?.workUntil || todo?.sittingCount || todo?.steps?.length));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // Times chosen in the session picker, saved with the task (pinned). Null: Soma picks.
+  const [planned, setPlanned] = useState<{ id?: string | null; start: Date; minutes: number; title: string }[] | null>(null);
+  const [picker, setPicker] = useState<Omit<PickerOpts, 'onSave' | 'onCancel'> | null>(null);
+  const [split, setSplit] = useState(false);
 
   useEffect(() => { if (variant === 'dialog' && !dialog.current?.open) dialog.current?.showModal?.(); }, [variant]);
   const close = (saved: boolean) => { dialog.current?.close?.(); onClose(saved); };
@@ -156,6 +162,40 @@ export default function TaskDetail({ userId, target, subjects, sessions, guess, 
     return `${sitting.doneAt ? 'Done · ' : ''}${day}, ${clock(a)}–${clock(z)}`;
   };
 
+  // This task's sittings still ahead, as they are on the plan now. The Tasks
+  // list called a task Multi-session from these while Task details showed
+  // none (2026-12-05), so they're listed here.
+  const now = new Date();
+  const ahead = sessions.filter(x => x.todoId === todo?.id && x.startTime && x.endTime && +new Date(x.endTime) > +now && !x.doneAt)
+    .sort((a, b) => +new Date(a.startTime!) - +new Date(b.startTime!));
+  const stepTitle = (stepId?: string) => steps.find(s => s.id === stepId)?.title ?? '';
+  const shown = planned ?? ahead.map(x => ({ id: x.id, start: new Date(x.startTime!), minutes: Math.round((+new Date(x.endTime!) - +new Date(x.startTime!)) / 60000), title: stepTitle(x.stepId), pinned: x.pinned }));
+  const range = (a: Date, m: number) => { const z = new Date(+a + m * 60000); return `${dateOf(a) === today ? 'Today' : longDate(a)}, ${clock(a)}–${clock(z)}`; };
+
+  async function openPicker() {
+    setError('');
+    let settings;
+    try { settings = await storage.getSettings(); } catch { settings = null; }
+    const days = Array.from({ length: 21 }, (_, i) => {
+      const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + i);
+      return { date: dateOf(d), window: settings ? studyWindowOn(settings, d) : [480, 1380] as [number, number] };
+    });
+    const names = new Map(storage.getTodos().map(t => [t.id, t.text]));
+    const blocks: PickerOpts['blocks'] = sessions
+      .filter(x => x.todoId !== todo?.id && x.startTime && x.endTime && +new Date(x.endTime) > +now)
+      .map(x => ({ start: x.startTime!, end: x.endTime!, label: x.todoText ?? names.get(x.todoId) ?? 'Study block', kind: 'block' as const }));
+    for (const e of storage.getCachedGoogleEvents()) {
+      if (e.start?.dateTime && e.end?.dateTime && +new Date(e.end.dateTime) > +now) blocks.push({ start: e.start.dateTime, end: e.end.dateTime, label: e.summary ?? 'Busy', kind: 'event' });
+    }
+    const total = ownSteps.length ? stepTotal : minutes;
+    setPicker({ days, blocks, sessions: shown.map(s => ({ id: s.id, start: s.start.toISOString(), minutes: s.minutes, title: s.title })), total });
+  }
+  function choose(list: PickerSession[], how: { split: boolean }) {
+    setPlanned(list.map(s => ({ id: s.id, start: new Date(s.start), minutes: s.minutes, title: s.title ?? '' })));
+    setSplit(how.split);
+    setPicker(null);
+  }
+
   function problem(): string {
     if (!title.trim()) return 'Give it a name.';
     if (!dueDay) return 'Pick when it’s due.';
@@ -177,7 +217,22 @@ export default function TaskDetail({ userId, target, subjects, sessions, guess, 
         id: crypto.randomUUID(), text: title.trim(), status: 'nothing', date: today,
         ...(assignmentId ? { assignmentId, kind: asTodoKind(kindOf(title)) ?? 'homework' } : { kind: asTodoKind(kindOf(title)) }),
       };
-      const cleanSteps = ownSteps.map(s => ({ id: s.id, title: s.title.trim(), minutes: s.minutes, ...(s.done ? { done: true } : {}) }));
+      let cleanSteps = ownSteps.map(s => ({ id: s.id, title: s.title.trim(), minutes: s.minutes, ...(s.done ? { done: true } : {}) }));
+      // Chosen times: named sessions become the task's steps (done steps stay), else that many sittings.
+      const chosen = planned?.map(p => ({ ...p, stepId: undefined as string | undefined }));
+      if (chosen) {
+        const named = split && chosen.some(p => p.title.trim());
+        if (named) {
+          const was = (id?: string | null) => sessions.find(x => x.id === id)?.stepId;
+          cleanSteps = [...cleanSteps.filter(s => s.done), ...chosen.map((p, i) => {
+            p.stepId = was(p.id) && !cleanSteps.find(s => s.id === was(p.id))?.done ? was(p.id)! : crypto.randomUUID().slice(0, 8);
+            return { id: p.stepId, title: p.title.trim() || `Session ${i + 1}`, minutes: p.minutes };
+          })];
+        } else cleanSteps = [];
+      }
+      const doneBefore = sessions.filter(x => x.todoId === todo?.id && x.startTime && x.endTime && (x.doneAt || +new Date(x.endTime) <= +new Date()))
+        .reduce((n, x) => n + Math.round((+new Date(x.endTime!) - +new Date(x.startTime!)) / 60000), 0);
+      const plannedMinutes = chosen ? doneBefore + chosen.reduce((n, p) => n + p.minutes, 0) : 0;
       // Every step checked off: the task is done. One unchecked again: it isn't.
       const status: Todo['status'] = cleanSteps.length && cleanSteps.every(s => s.done) ? 'done' : cleanSteps.length && base.status === 'done' ? 'in_progress' : base.status;
       const next: Todo = {
@@ -188,8 +243,8 @@ export default function TaskDetail({ userId, target, subjects, sessions, guess, 
         // Imported work keeps its posted date; a different one is yours.
         dueDate: imported && posted ? posted : due,
         myDue: imported && moved ? due : null,
-        estimatedMinutes: cleanSteps.length ? stepTotal : minutes,
-        sittingCount: cleanSteps.length ? null : count || null,
+        estimatedMinutes: chosen ? plannedMinutes : cleanSteps.length ? stepTotal : minutes,
+        sittingCount: chosen ? (cleanSteps.length ? null : chosen.length) : cleanSteps.length ? null : count || null,
         workFrom: from || null,
         workUntil: until || null,
         steps: cleanSteps.length ? cleanSteps : null,
@@ -208,6 +263,7 @@ export default function TaskDetail({ userId, target, subjects, sessions, guess, 
       }
       await storage.saveTodo(next);
       if (status === 'done' && base.status !== 'done') await clearFutureSittings(userId, sessions.filter(x => x.todoId === next.id));
+      else if (chosen) await placeByHand(userId, next.id, chosen.map(p => ({ id: p.id, start: p.start, end: new Date(+p.start + p.minutes * 60000), stepId: p.stepId })), sessions);
       if (priority === 'high' && todo?.priority !== 'high') await raiseTask(userId, next.id);
       else await rescheduleTasks(userId, 'task-details');
       window.dispatchEvent(new Event('soma_todos_changed'));
@@ -250,6 +306,26 @@ export default function TaskDetail({ userId, target, subjects, sessions, guess, 
             <LengthInput label="How long, in all" value={minutes} onChange={m => { if (auto && m !== minutes) setSteps([]); setMinutes(m); }} />
           </label>}
 
+        <fieldset className={styles.field}>
+          <legend>Sessions</legend>
+          {shown.length > 0
+            ? <ol className={styles.sessions} aria-label="Sessions on your plan">
+              {shown.map((s, i) => <li key={s.id ?? i}>
+                <span>{range(s.start, s.minutes)}</span>
+                {s.title && <span className={styles.sessionTitle}>{s.title}</span>}
+                {(!!planned || ('pinned' in s && !!s.pinned)) && <small>Set by you</small>}
+              </li>)}
+            </ol>
+            : !picker && <p className={styles.hint}>Not on your plan yet. Soma picks times when you save, or choose them yourself.</p>}
+          {planned && !picker && <p className={styles.hint}>Saved when you save the task. Soma won’t move these.</p>}
+          {picker
+            ? <SessionPicker {...picker} onSave={choose} onCancel={() => setPicker(null)} />
+            : <div className={styles.row}>
+              <button type="button" className={styles.addStep} onClick={() => void openPicker()}>{shown.length ? 'Change times' : 'Choose times'}</button>
+              {planned && <button type="button" className={styles.link} onClick={() => setPlanned(null)}>Undo</button>}
+            </div>}
+        </fieldset>
+
         <button type="button" className={styles.more} aria-expanded={more} onClick={() => setMore(!more)}><ChevronRight size={15} aria-hidden="true" /> Advanced</button>
         {more && <div className={styles.advanced}>
         <label className={styles.field}><span>Priority</span>
@@ -270,6 +346,7 @@ export default function TaskDetail({ userId, target, subjects, sessions, guess, 
           <p className={styles.hint}>{from || until ? 'Study blocks stay between these days.' : 'Leave blank and Soma picks the days, finishing a day early if it can.'}</p>
         </fieldset>
 
+        {planned ? <p className={`${styles.field} ${styles.hint}`}>Steps and sittings come from the times you chose.</p> : <>
         <fieldset className={styles.field}>
           <legend>Steps</legend>
           {steps.length > 0 && <ol className={styles.steps}>
@@ -292,10 +369,11 @@ export default function TaskDetail({ userId, target, subjects, sessions, guess, 
         </fieldset>
 
         {!ownSteps.length && <label className={styles.field}><span>Sittings</span>
-          <input type="number" aria-label="Sittings" min={1} max={20} step={1} inputMode="numeric" placeholder="Automatic" value={count}
+          <input type="number" aria-label="Sittings" min={1} max={20} step={1} inputMode="numeric" placeholder={ahead.length > 1 ? `Automatic (${ahead.length} planned)` : 'Automatic'} value={count}
             onChange={e => { const n = Math.round(Number(e.target.value)); if (auto) setSteps([]); setCount(e.target.value && n >= 1 ? Math.min(20, n) : ''); }} />
           <small className={styles.hint}>{count ? `${count} ${count === 1 ? 'sitting' : 'sittings'} of ${hm(Math.max(5, Math.round(minutes / count / 5) * 5))}.` : 'Leave blank and Soma splits it for you.'}</small>
         </label>}
+        </>}
         </div>}
   </>;
 

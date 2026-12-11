@@ -40,7 +40,8 @@ async function setup(page: Page) {
         await route.fulfill({ json: null });
         return;
       }
-      state.requests++;
+      // Insights' own history reads (its columns); the workload forecast on the page reads the plan separately (Stage 3).
+      if ((url.searchParams.get('select') ?? '').includes('subject_name')) state.requests++;
       await state.gate;
       if (state.fail) {
         await route.fulfill({ status: 500, json: { message: 'Database temporarily unavailable' } });

@@ -1,8 +1,9 @@
 import { DETAILS_MESSAGE, DETAILS_MISSING, detailsFromRow, detailsToRow } from './taskDetails';
 import { supabase } from './supabase';
 import { Subject, TimeBlock, TimerSession, CanvasAssignment, CanvasCourse, Todo, TodoSession, GoogleCalendarEvent, ChatMessage, ChatSession, asTodoKind } from '../types';
-import { mergeDeepSync, clearLocalSnapshots, subjectForCourse } from './canvasDeepSync';
+import { mergeDeepSync, clearLocalSnapshots, subjectForCourse, canvasOriginOf } from './canvasDeepSync';
 import { clearCachedGradeBooks } from './gradeBooks';
+import { linkForSession, missingNewColumns, originalEstimateColumns, sessionLinkColumns, validOriginalEstimate, originalEstimateFromRow, type OriginalEstimate } from './estimationRecords';
 
 const SOMA_TODOS_KEY = 'soma_todos';
 const SOMA_BLOCKS_KEY = 'soma_blocks';
@@ -185,6 +186,10 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 let _subjects: Subject[] = [];
 let canvasSubjectSync: Promise<Subject[]> = Promise.resolve([]);
 let _todos: Todo[] = [];
+/** Canvas-linked tasks the student deleted (Stage 4E D4): kept so nothing recreates them, never shown. */
+let _dismissed: Todo[] = [];
+/** stage4e_dismissal_migration.sql not run: deleting is deleting, as before. */
+const missingDismissed = (e: { code?: string; message?: string }) => e.code === 'PGRST204' || e.code === '42703' || /dismissed_at/.test(e.message ?? '');
 
 function todoFromRow(r: Record<string, unknown>): Todo {
   return {
@@ -202,8 +207,25 @@ function todoFromRow(r: Record<string, unknown>): Todo {
     rank: (r.rank as number | null) ?? undefined,
     autoSchedule: (r.auto_schedule as boolean | null) ?? undefined,
     ...detailsFromRow(r),
+    ...(typeof r.canvas_host === 'string' ? { canvasHost: r.canvas_host } : {}),
+    ...(typeof r.canvas_course_id === 'number' ? { canvasCourseId: r.canvas_course_id } : {}),
+    ...((e => e ? { originalEstimate: e } : {})(originalEstimateFromRow(r))),
+    ...((x => x ? { remaining: x } : {})(remainingFromRow(r))),
+    ...(typeof r.remaining_deferred === 'string' && r.remaining_deferred ? { remainingDeferred: r.remaining_deferred.slice(0, 120) } : {}),
+    ...(typeof r.dismissed_at === 'string' && r.dismissed_at ? { dismissedAt: r.dismissed_at } : {}),
   };
 }
+
+/** What the student said is left (remaining_effort_migration.sql); anything malformed is ignored, never guessed. */
+export function remainingFromRow(r: Record<string, unknown>): Todo['remaining'] | undefined {
+  const m = r.remaining_minutes, b = r.remaining_basis_minutes, at = r.remaining_set_at;
+  if (typeof m !== 'number' || typeof b !== 'number' || typeof at !== 'string') return undefined;
+  if (!Number.isFinite(m) || m < 0 || m > 6000 || !Number.isFinite(b) || b < 0 || Number.isNaN(Date.parse(at))) return undefined;
+  return { minutes: Math.round(m), basis: Math.round(b), at };
+}
+const REMAINING_MIGRATION = 'Run remaining_effort_migration.sql in Supabase to save how much is left.';
+const missingRemaining = (e: { code?: string; message?: string }) => e.code === 'PGRST204' || e.code === '42703' || /remaining_/.test(e.message ?? '');
+const deferKey = (userId: string) => `soma_remaining_deferred:${userId}`;
 
 // ── Utility ───────────────────────────────────────────────────────────────
 
@@ -229,6 +251,17 @@ export function inferSubjectId(
 
 /** Whether timer_sessions has the pauses column (timer_sessions_pauses_migration.sql). */
 let pausesColumn = true;
+// estimation_foundations_migration.sql's columns; false once the database says they aren't there yet.
+let newColumns = true;
+
+/** The task (and Canvas assignment) a focus session was for: this browser's tasks first, else the database. Never a guess. */
+async function sessionLinkFor(session: TimerSession) {
+  const local = linkForSession(storage.getTodos(), session.subjectId, session.task, session.todoId);
+  if (local.todoId || !session.task) return local;
+  const { data, error } = await supabase.from('todos').select('*').eq('subject_id', session.subjectId).eq('text', session.task).limit(2);
+  if (error || !data) return {};
+  return linkForSession((data as Record<string, unknown>[]).map(todoFromRow), session.subjectId, session.task);
+}
 const missingPauses = (e: { message?: string; code?: string }) => e.code === '42703' || e.code === 'PGRST204' || /pauses/.test(e.message ?? '');
 
 export const storage = {
@@ -639,6 +672,10 @@ export const storage = {
   getTodos(): Todo[] {
     return _todos;
   },
+  /** Canvas-linked tasks the student deleted (Stage 4E D4), as last read. Only for "is this assignment already handled". */
+  getDismissedTodos(): Todo[] {
+    return _dismissed;
+  },
 
   setTodos(next: Todo[]): void {
     const prev = _todos;
@@ -680,8 +717,9 @@ export const storage = {
       if (!data || data.length < pageSize) break;
     }
     await storage.assertUser(id);
-    _todos = todos;
-    return todos;
+    _todos = todos.filter(t => !t.dismissedAt);
+    _dismissed = todos.filter(t => !!t.dismissedAt);
+    return _todos;
   },
 
   async loadTodos(): Promise<void> {
@@ -735,7 +773,9 @@ export const storage = {
 
   async saveTodo(todo: Todo): Promise<void> {
     const id = await uid();
-    const { error } = await supabase.from('todos').upsert({
+    // A Canvas assignment's site and course: as set (the extension knows its page), else from the synced snapshots when only one site has it.
+    const origin = todo.canvasHost ? { host: todo.canvasHost, courseId: todo.canvasCourseId } : todo.assignmentId ? canvasOriginOf(todo.assignmentId) : undefined;
+    const row = {
       id: todo.id,
       user_id: id,
       text: todo.text,
@@ -753,17 +793,62 @@ export const storage = {
       ...(todo.rank !== undefined ? { rank: todo.rank } : {}),
       ...(todo.autoSchedule !== undefined ? { auto_schedule: todo.autoSchedule } : {}),
       ...detailsToRow(todo),
-    });
+      // Only when known, so saving works before estimation_foundations_migration.sql.
+      ...(origin && newColumns ? { canvas_host: origin.host, ...(origin.courseId ? { canvas_course_id: origin.courseId } : {}) } : {}),
+    };
+    let { error } = await supabase.from('todos').upsert(row);
+    if (error && missingNewColumns(error) && 'canvas_host' in row) {
+      newColumns = false;
+      const { canvas_host: _h, canvas_course_id: _c, ...rest } = row as Record<string, unknown>;
+      void _h; void _c;
+      ({ error } = await supabase.from('todos').upsert(rest));
+    }
     if (error && /priority/.test(error.message)) throw new Error('Run task_priority_migration.sql in Supabase to change a priority.');
     if (error && DETAILS_MISSING.test(error.message)) throw new Error(DETAILS_MESSAGE);
     if (error) throw new Error(/rank|auto_schedule/.test(error.message) ? 'Run task_scheduler_migration.sql in Supabase to save task priority and scheduling.' : error.message);
   },
 
-  async deleteTodo(todoId: string): Promise<void> {
+  /**
+   * Delete a task. One linked to a Canvas assignment is dismissed instead
+   * (Stage 4E D4): the row stays with dismissed_at set, so adoption and sync
+   * on any device see the assignment is handled and don't add it back. Its
+   * status, estimates and Focus time are kept; its sittings not yet done
+   * come off the plan. `hard` deletes the row whatever it is (Soma's own
+   * Canvas done record being unmarked). Before stage4e_dismissal_migration.sql,
+   * every task is deleted, as before.
+   */
+  async deleteTodo(todoId: string, opts: { hard?: boolean } = {}): Promise<void> {
     const id = await uid();
+    // Only a task known to be linked is tried (the row decides again, in the same statement).
+    if (!opts.hard && [..._todos, ..._dismissed].find(x => x.id === todoId)?.assignmentId != null) {
+      const at = new Date().toISOString();
+      // Decided by the row itself, in one statement: only a linked task is kept.
+      const { data: kept, error: keepError } = await supabase.from('todos').update({ dismissed_at: at })
+        .eq('id', todoId).eq('user_id', id).not('assignment_id', 'is', null).select('id');
+      if (keepError && !missingDismissed(keepError)) throw new Error('Could not delete the task. Please retry.');
+      if (!keepError && kept?.length) {
+        const { error: planError } = await supabase.from('todo_sessions').delete().eq('todo_id', todoId).eq('user_id', id).is('done_at', null);
+        if (planError) console.error('[storage] dismissed task sittings:', planError.message);
+        const t = _todos.find(x => x.id === todoId);
+        _todos = _todos.filter(x => x.id !== todoId);
+        if (t) _dismissed = [..._dismissed.filter(x => x.id !== todoId), { ...t, dismissedAt: at }];
+        return;
+      }
+    }
     const {data,error}=await supabase.from('todos').delete().eq('id', todoId).eq('user_id', id).select('id');
     if(error)throw new Error(error.message);
     if(!data?.length)throw new Error('Task not found. Nothing was deleted.');
+  },
+
+  /** Bring back a dismissed task (Stage 4E D4): the student added the assignment again. */
+  async restoreTodo(todoId: string): Promise<void> {
+    const id = await uid();
+    const { data, error } = await supabase.from('todos').update({ dismissed_at: null }).eq('id', todoId).eq('user_id', id).select('*');
+    if (error) throw new Error('Could not bring the task back. Please retry.');
+    const row = data?.[0] as Record<string, unknown> | undefined;
+    if (!row) return;
+    _dismissed = _dismissed.filter(x => x.id !== todoId);
+    _todos = [..._todos.filter(x => x.id !== todoId), todoFromRow(row)];
   },
 
   async saveTodoSession(session: { id?: string; todoId: string; date: string; startTime?: string; endTime?: string }): Promise<string> {
@@ -1035,6 +1120,62 @@ export const storage = {
     return rows;
   },
 
+  /**
+   * The estimate first made for a task, written once: a task that already has
+   * one keeps it (estimationRecords.ts). estimated_minutes stays the live
+   * planning length. Returns whether it was written. Before
+   * estimation_foundations_migration.sql there is nowhere to keep it: false.
+   */
+  async recordOriginalEstimate(todoId: string, estimate: OriginalEstimate): Promise<boolean> {
+    if (!validOriginalEstimate(estimate) || !newColumns) return false;
+    const id = await uid();
+    const { data, error } = await supabase.from('todos').update(originalEstimateColumns(estimate))
+      .eq('id', todoId).eq('user_id', id).is('original_estimate_planning_minutes', null).select('id');
+    if (error && missingNewColumns(error)) { newColumns = false; return false; }
+    if (error) throw new Error(error.message);
+    return !!data?.length;
+  },
+
+  /**
+   * The student said how much is left on a task (Stage 4C). Kept apart from
+   * the original estimate and from estimated_minutes; `basis` is the task's
+   * progress at that moment so only later work counts against it. A later
+   * answer wins: an older one (another device, a retry) is refused, and a
+   * task already done keeps done. Returns whether it was written.
+   */
+  async setRemaining(todoId: string, minutes: number, basis: number, at = new Date()): Promise<boolean> {
+    if (!Number.isFinite(minutes) || minutes < 0 || minutes > 6000 || !Number.isFinite(basis) || basis < 0) throw new Error('That amount can’t be saved.');
+    const id = await uid();
+    const iso = at.toISOString();
+    const { data, error } = await supabase.from('todos')
+      .update({ remaining_minutes: Math.round(minutes), remaining_basis_minutes: Math.round(basis), remaining_set_at: iso, remaining_deferred: null })
+      .eq('id', todoId).eq('user_id', id).neq('status', 'done')
+      .or(`remaining_set_at.is.null,remaining_set_at.lt.${iso}`).select('id');
+    if (error && missingRemaining(error)) throw new Error(REMAINING_MIGRATION);
+    if (error) throw new Error('Could not save how much is left. Please retry.');
+    if (data?.length) _todos = _todos.map(t => t.id === todoId ? { ...t, remaining: { minutes: Math.round(minutes), basis: Math.round(basis), at: iso }, remainingDeferred: undefined } : t);
+    return !!data?.length;
+  },
+
+  /**
+   * "Later" to the how-much-is-left question: remembered by its revision so
+   * no device asks it again until something changes. Changes nothing else.
+   * Before the migration: this device only.
+   */
+  async deferRemaining(todoId: string, revision: string): Promise<void> {
+    const key = revision.slice(0, 120);
+    const id = await uid();
+    const local = () => { try { const all = JSON.parse(localStorage.getItem(deferKey(id)) ?? '{}') as Record<string, string>; all[todoId] = key; localStorage.setItem(deferKey(id), JSON.stringify(Object.fromEntries(Object.entries(all).slice(-200)))); } catch { /* asked again next time */ } };
+    local();
+    const { error } = await supabase.from('todos').update({ remaining_deferred: key }).eq('id', todoId).eq('user_id', id);
+    if (error && !missingRemaining(error)) throw new Error('Could not save that. Please retry.');
+    _todos = _todos.map(t => t.id === todoId ? { ...t, remainingDeferred: key } : t);
+  },
+  /** Revisions deferred on this device (before the migration, or until the server copy loads). */
+  deferredHere(userId: string): Record<string, string> {
+    try { const v = JSON.parse(localStorage.getItem(deferKey(userId)) ?? '{}'); return v && typeof v === 'object' ? v as Record<string, string> : {}; } catch { return {}; }
+  },
+
   async saveTimerSession(session: TimerSession, subjectName: string): Promise<void> {
     const id = await uid();
     const row = {
@@ -1047,11 +1188,19 @@ export const storage = {
       end_time: new Date(session.endTime).toISOString(),
       duration_seconds: session.durationSeconds,
       date: (() => { const d = new Date(session.startTime); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; })(),
+      // Which task and Canvas assignment (estimationRecords.ts). Older rows have none.
+      ...(newColumns ? sessionLinkColumns(await sessionLinkFor(session)) : {}),
     };
     // Pauses are extra: a session is never lost because the column isn't there yet.
     const withPauses = pausesColumn && session.pauses?.length ? { ...row, pauses: session.pauses } : row;
     let { error } = await supabase.from('timer_sessions').upsert(withPauses);
     if (error && withPauses !== row && missingPauses(error)) { pausesColumn = false; ({ error } = await supabase.from('timer_sessions').upsert(row)); }
+    if (error && missingNewColumns(error)) {
+      newColumns = false;
+      const { todo_id: _t, canvas_host: _h, canvas_course_id: _c, canvas_assignment_id: _a, ...bare } = row as Record<string, unknown>;
+      void _t; void _h; void _c; void _a;
+      ({ error } = await supabase.from('timer_sessions').upsert(pausesColumn && session.pauses?.length ? { ...bare, pauses: session.pauses } : bare));
+    }
     if (error) throw new Error(error.message);
     window.dispatchEvent(new Event('soma_insights_changed'));
   },
@@ -1125,7 +1274,7 @@ export const storage = {
       // Older features' copies, which carried no account (2026-12-03).
       for (const k of ['soma_brief_text', 'soma_brief_date', KEYS.timerSessions, SOMA_BLOCKS_KEY, KEYS.assignmentStatus, KEYS.clearedAssignments, 'soma_subjects', 'soma_todos', 'soma_chat_sessions', 'soma_chat_history', 'soma_google_token', 'soma_canvas_ical_url', 'soma_active_session_id', 'soma_ob_canvas']) localStorage.removeItem(k);
       for (const k of Object.keys(localStorage)) if (k.startsWith('soma_elapsed_')) localStorage.removeItem(k);
-      _subjects = []; _todos = [];
+      _subjects = []; _todos = []; _dismissed = [];
       _canvasIcalUrl = ''; _courseSites = undefined; _googleToken = ''; _googleRefreshToken = '';
       // This browser's settings copy belongs to the last account too: its
       // habits, dashboard layout, study hours and profile. Until 2026-11-17 it

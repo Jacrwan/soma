@@ -53,6 +53,8 @@ export interface TimerSession {
   /** When the timer was paused, as [from, to] seconds after startTime. The
    *  calendar draws these faint: inside the session, but not counted. */
   pauses?: [number, number][];
+  /** The Soma task it was for, when the timer knew it (else matched on save by subject + title). */
+  todoId?: string;
 }
 
 export interface TodoSession {
@@ -84,6 +86,8 @@ export interface CanvasAssignment {
   score?: number | null;
   pointsPossible?: number | null;
   /** From deep sync (src/lib/canvasDeepSync.ts); the calendar feed has none of these. */
+  /** The Canvas site it's from (Stage 4E H2): ids repeat across sites. */
+  host?: string;
   groupName?: string;
   /** Percent of the course grade this assignment's group is worth, when the course weights groups. */
   groupWeight?: number;
@@ -178,6 +182,21 @@ export interface Todo {
   workUntil?: string | null;
   sittingCount?: number | null;
   steps?: import('../lib/taskDetails').TaskStep[] | null;
+  /** Canvas site of assignmentId ("school.instructure.com"): ids repeat across sites. */
+  canvasHost?: string;
+  canvasCourseId?: number;
+  /** The estimate first made for it, kept apart from estimatedMinutes (lib/estimationRecords.ts). Read-only here. */
+  originalEstimate?: import('../lib/estimationRecords').OriginalEstimate;
+  /** What the student said is left (Stage 4C, remaining_effort_migration.sql). Read-only here: storage.setRemaining writes it. */
+  remaining?: { minutes: number; basis: number; at: string };
+  /** The "how much is left" question the student answered Later to (a revision key). */
+  remainingDeferred?: string;
+  /**
+   * Stage 4E D4: deleted by the student while linked to a Canvas assignment.
+   * The row stays (a tombstone) so adoption and sync never recreate it; it is
+   * not completion. storage.getTodos() leaves these out.
+   */
+  dismissedAt?: string;
 }
 
 export interface GoogleCalendarEvent {

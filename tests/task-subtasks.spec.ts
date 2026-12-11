@@ -112,7 +112,8 @@ test('Soma’s own split shows as parts; changing one makes them steps that keep
   await expect(dialog.getByRole('textbox', { name: 'Step 1', exact: true })).toHaveValue('Part 1');
   await expect(dialog.getByRole('textbox', { name: 'Step 2', exact: true })).toHaveValue('Part 2');
   await expect(dialog.getByText('Soma split this into 2 sittings.', { exact: false })).toBeVisible();
-  await expect(dialog.getByText(/11:10\s*AM/)).toBeVisible();
+  // The part's own time, beside it (the Sessions list shows it too).
+  await expect(dialog.getByRole('listitem').filter({ has: page.getByRole('textbox', { name: 'Step 1', exact: true }) }).getByText(/11:10\s*AM/)).toBeVisible();
   await dialog.getByRole('textbox', { name: 'Step 2', exact: true }).fill('Problems 4–6');
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog).toHaveCount(0);

@@ -102,6 +102,11 @@ happens if the value is missing, enormous or malformed.
 
 ## Design
 
+Read `docs/PRODUCT_DESIGN_PRINCIPLES.md` first: Soma reduces cognitive load
+(silent intelligence, minimal default presentation, progressive disclosure,
+no new surfaces during functional stages). It wins where a rule below is
+silent.
+
 Match the dashboard — it is the reference surface.
 
 - DM Sans; restrained neutral palette; colour carries meaning (subjects) rather

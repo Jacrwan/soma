@@ -380,3 +380,30 @@
 /* Dropdowns: a drawn arrow, inset like the field's text (2026-12-04). */
 .dialog select,
 .panel select { appearance: none; background-image: var(--chevron-down); background-repeat: no-repeat; background-position: right 10px center; padding-right: 30px; }
+
+/* Sessions on the plan, and the picker to choose them (2026-12-05). */
+.sessions {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 8px;
+  display: grid;
+  gap: 4px;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.sessions li {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.sessionTitle {
+  color: var(--text-secondary);
+}
+
+.sessions small {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}

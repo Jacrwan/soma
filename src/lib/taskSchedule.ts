@@ -4,19 +4,23 @@ import { supabase } from './supabase';
 import { storage } from './storage';
 import { readPlan, dateAt, localDate, utcIso, type History, type Snapshot } from '../components/DashboardV2/liveData';
 import { getProposals } from './proposalStore';
-import { estimate, kindOf } from './planIt';
+import { estimateFor, originalFor, planningAndLine } from './estimates';
+import type { AssignmentEstimate } from './estimator';
 import { rangeOf } from './clockRange';
 import { placeInSeries, reorderSeries } from './series';
 import { heldOn, pinBlock, pinKey, pinnedKeys } from './pinnedBlocks';
 import { eventKey, skippedKeys } from './skippedEvents';
-import { subjectForCourse } from './canvasDeepSync';
+import { basisOfRows, sittingIdFor } from './sittingIds';
+import { adoptedTask, adoptionIdFor, handedInToClose, toAdopt } from './canvasLifecycle';
+import { canvasSnapshots } from './canvasDeepSync';
 import { readMirror } from './activeTimerMirror';
 import { asTodoKind, type Todo, type TodoSession } from '../types';
-import { dueMoment, effectiveRank, isManaged, plannedOn, resolvePrefs, schedule, type SchedTask } from './taskScheduler';
+import { dueMoment, effectiveRank, isManaged, plannedOn, remainingEffort, resolvePrefs, schedule, type SchedTask } from './taskScheduler';
 import { formatClock } from './timeFormat';
 import { calendarReason, HANDED_IN_REASON, landedWords, leftWords, reasonOf, SERIES_REASON } from './moveReasons';
 import { listMoves, logMoves, type MoveEntry } from './moveLog';
 import { checkMoveAt } from './placementRules';
+import type { RemainingEffort } from './taskScheduler';
 import { carriedTo, carryPlan, carryReason, chainOf, loggedPerBlock, startedBlocks } from './carryOver';
 import { freeTime } from './aiPlanning';
 import { goesNext, type Held } from './goesNext';
@@ -26,6 +30,8 @@ import { comesBefore, UNDATED } from './workOrder';
 import { activeWindow, windowOf } from './clockRange';
 import { loadKept } from './dayVersions';
 import { GRACE_MIN } from './dayReclaim';
+import { syncAvailability } from './availability';
+import { loggedFor, openSteps, prepSittings, schedTaskFor } from './planPrep';
 
 /**
  * Runs the task scheduler (lib/taskScheduler.ts) on the student's real plan
@@ -41,7 +47,6 @@ const DAY_MS = 86_400_000;
 /** How far ahead sittings are placed. */
 const MAX_DAYS = 60;
 /** Canvas assignments due within this many days get a task without asking (when the setting is on). */
-const ADOPT_DAYS = 21;
 
 export type TaskSitting = { id: string; date: string; start: Date; end: Date; done: boolean; pinned: boolean; started: boolean; stepId?: string };
 export type TaskInfo = {
@@ -51,7 +56,12 @@ export type TaskInfo = {
   /** Where the total came from, when it's a guess. */
   basis?: string;
   logged: number;
+  /** What's left: remainingEffort's minutes (0 when unresolved: see `effort`). */
   left: number;
+  /** The shared remaining-effort answer (taskScheduler.remainingEffort, Stage 4C). */
+  effort: RemainingEffort;
+  /** Checked-off sittings cover the whole task (or no steps are open): checking off the last one finishes it. Focus time alone never does. */
+  covered: boolean;
   sittings: TaskSitting[];
   managed: boolean;
   rank: number;
@@ -67,6 +77,8 @@ export type RescheduleResult = {
   needsYou?: string[];
   finishBy: Record<string, Date>;
   skipped?: string;
+  /** Writes refused because the rows changed since they were read (another device or tab): the next run plans from the new rows. */
+  stale?: number;
   /**
    * Time opened up today (a block moved off it, say) and a later sitting could
    * use it. Soma doesn't move it there itself; the dashboard asks.
@@ -76,26 +88,44 @@ export type RescheduleResult = {
 /** `sessionId` missing: a new sitting for a task that doesn't fit. */
 export type AheadOffer = { todoId: string; title: string; sessionId?: string; from?: Date; start: Date; end: Date; opened: number };
 
-const minutesOf = (seconds: number) => Math.round(seconds / 60);
-/** Focus logged on a task: its title in its course, the way Insights files it. */
-export const loggedOn = (todo: Todo, history: History[]) =>
-  minutesOf(history.filter(h => h.subject_id === todo.subjectId && h.task_text === todo.text).reduce((n, h) => n + Math.max(0, h.duration_seconds || 0), 0));
+/** Focus logged on a task: its own sessions by id, older ones by title in its course (planPrep.ts). */
+export const loggedOn = (todo: Todo, history: History[]) => loggedFor(todo, history);
 
 /**
  * With no length set, time already planned on it counts: blocks the student
  * accepted earlier (often 2h where the guess says 1h) are never trimmed to a guess.
  */
-export function totalFor(todo: Todo, snapshot: Pick<Snapshot, 'subjects' | 'history'>, planned = 0): { minutes: number; basis?: string } {
+export function totalFor(todo: Todo, snapshot: Pick<Snapshot, 'subjects' | 'history'> & { todos?: Todo[] }, planned = 0): { minutes: number; basis?: string } {
   if (todo.estimatedMinutes) return { minutes: todo.estimatedMinutes };
   const g = guessFor(todo, snapshot);
   return planned > g.minutes ? { minutes: planned, basis: 'the time already planned for it' } : g;
 }
-function guessFor(todo: Todo, snapshot: Pick<Snapshot, 'subjects' | 'history'>): { minutes: number; basis?: string } {
-  const subject = snapshot.subjects.find(s => s.id === todo.subjectId);
-  if (!subject) return { minutes: 60, basis: 'a guess' };
-  const e = estimate({ key: todo.id, title: todo.text, subject: subject.name, subjectId: subject.id, color: '', due: todo.dueDate ?? '' }, snapshot.history);
-  return { minutes: e.minutes, basis: e.basis };
+function guessFor(todo: Todo, snapshot: Pick<Snapshot, 'subjects' | 'history'> & { todos?: Todo[] }): { minutes: number; basis?: string } {
+  const e = estimateOf(todo, snapshot);
+  if (!e) return { minutes: 60, basis: 'a guess' };
+  // The shared estimator's planning length; the basis is its range and explanation.
+  return planningAndLine(e);
 }
+/** The shared estimator's answer for a task in a Soma course; none without one (the 60-minute guess). */
+function estimateOf(todo: Todo, snapshot: Pick<Snapshot, 'subjects' | 'history'> & { todos?: Todo[] }): AssignmentEstimate | null {
+  const subject = snapshot.subjects.find(s => s.id === todo.subjectId);
+  if (!subject) return null;
+  return estimateFor({ taskId: todo.id, title: todo.text, subjectId: subject.id, subjectName: subject.name, assignmentId: todo.assignmentId, canvasHost: todo.canvasHost }, { history: snapshot.history, todos: snapshot.todos ?? EMPTY }, canvasSnapshots());
+}
+
+/**
+ * Stage 4B: a task Soma plans gets its first prediction when it is first
+ * committed to the plan (this run), if none was kept and no work has
+ * happened: nothing logged, no sitting done or started, no length the
+ * student set (that length is theirs, not a prediction), no steps (their
+ * minutes are the student's). Written once (storage keeps it only while the
+ * column is empty); never from viewing, never after work began.
+ */
+export function needsFirstPrediction(todo: Todo, sittings: { done?: boolean; started?: boolean }[], logged: number): boolean {
+  return todo.status !== 'done' && !todo.originalEstimate && !todo.estimatedMinutes && !todo.steps?.length
+    && logged <= 0 && !sittings.some(s => s.done || s.started);
+}
+const EMPTY: Todo[] = [];
 
 /**
  * The Focus timer running now, if it's this student's: its course, task and
@@ -111,18 +141,12 @@ function liveFocus(userId: string): { subjectId: string; task: string; start: nu
 }
 
 function sittingsOf(todo: Todo, sessions: TodoSession[], history: History[], pins: Set<string>, live: ReturnType<typeof liveFocus> = null, todos: Todo[] = [todo], now = Date.now()): TaskSitting[] {
+  const hm = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  // Focus time counts for it (carryOver.ts startedBlocks, 2026-12-10): it stays where it is.
   const started = startedBlocks(todo, sessions, history, todos, live, now);
-  return sessions.filter(s => s.todoId === todo.id && s.startTime && s.endTime).map(s => {
-    const start = new Date(s.startTime!), end = new Date(s.endTime!);
-    const hhmm = `${String(start.getHours()).padStart(2, '0')}:${String(start.getMinutes()).padStart(2, '0')}`;
-    return {
-      id: s.id, date: s.date, start, end, done: !!s.doneAt, ...(s.stepId ? { stepId: s.stepId } : {}),
-      // Kept to a day the student named (dayKey) holds too: the scheduler moves work across days.
-      pinned: !!s.pinned || heldOn(pins, todo.id, s.date, hhmm),
-      // Focus time counts for it (carryOver.ts startedBlocks): it stays where it is.
-      started: started.has(s.id),
-    };
-  }).sort((a, b) => +a.start - +b.start);
+  // Shared with the forecast (planPrep.ts). Kept to a day the student named (dayKey) holds too.
+  return prepSittings(todo, sessions, history, { at: ms => ms, now, live, held: s => heldOn(pins, todo.id, s.date, hm(new Date(s.startTime!))) })
+    .map(s => ({ id: s.id, date: s.row.date, start: new Date(s.startMs), end: new Date(s.endMs), done: s.done, pinned: s.pinned, started: started.has(s.id), ...(s.stepId ? { stepId: s.stepId } : {}) }));
 }
 
 /** Two sittings of one task can't start at the same moment (todo_sessions_todo_date_start_unique). */
@@ -200,8 +224,7 @@ function calendarClashes(userId: string, snapshot: Snapshot, managed: Set<string
 /** Priority uses the student's own deadline when there is one. */
 const rankOf = (t: Todo) => effectiveRank({ ...t, dueDate: deadlineOf(t) ?? undefined });
 /** Steps not checked off, and not done through their sitting. */
-export const openSteps = (t: Todo, sittings: { stepId?: string; done: boolean }[]) =>
-  (t.steps ?? []).filter(x => !x.done && !sittings.some(s => s.stepId === x.id && s.done));
+export { openSteps };
 
 /** Every open task with a due date, with its sittings and what's left, in priority order. */
 export function tasksFrom(snapshot: Pick<Snapshot, 'todos' | 'sessions' | 'subjects' | 'history'>, userId: string, now = new Date()): TaskInfo[] {
@@ -212,13 +235,18 @@ export function tasksFrom(snapshot: Pick<Snapshot, 'todos' | 'sessions' | 'subje
     const sittings = sittingsOf(todo, snapshot.sessions, snapshot.history, pins, live, snapshot.todos, +now);
     const logged = loggedOn(todo, snapshot.history);
     const managed = isManaged(todo, auto, today), rank = rankOf(todo);
+    const doneMin = sittings.filter(s => s.done).reduce((n, s) => n + Math.round((+s.end - +s.start) / 60000), 0);
     if (todo.steps?.length) {
       const open = openSteps(todo, sittings);
-      return { todo, total: todo.steps.reduce((n, x) => n + x.minutes, 0), logged, left: open.reduce((n, x) => n + x.minutes, 0), sittings, managed, rank };
+      const effort = remainingEffort({ total: 0, logged, doneMinutes: doneMin, steps: open });
+      return { todo, total: todo.steps.reduce((n, x) => n + x.minutes, 0), logged, left: effort.minutes, effort, covered: !open.length, sittings, managed, rank };
     }
     const { minutes: total, basis } = totalFor(todo, snapshot, plannedOn(sittings, logged));
-    const doneMin = sittings.filter(s => s.done).reduce((n, s) => n + Math.round((+s.end - +s.start) / 60000), 0);
-    return { todo, total, basis, logged, left: Math.max(0, total - Math.max(logged, doneMin)), sittings, managed, rank };
+    // One rule for what's left (Stage 4C): the scheduler's and the forecast's.
+    const effort = remainingEffort({ total, logged, doneMinutes: doneMin, explicit: todo.remaining });
+    // Checked-off sittings cover the whole of it (with an amount the student gave: all of that too).
+    const covered = !sittings.some(s => !s.done) && doneMin > 0 && doneMin >= (todo.remaining ? effort.total : total);
+    return { todo, total, basis, logged, left: effort.minutes, effort, covered, sittings, managed, rank };
   }).sort((a, b) => a.rank - b.rank);
 }
 
@@ -229,21 +257,15 @@ export function tasksFrom(snapshot: Pick<Snapshot, 'todos' | 'sessions' | 'subje
  * (Deadlines already shows a linked task once, as the assignment).
  */
 async function adoptCanvas(userId: string, todos: Todo[]): Promise<number> {
-  const subjects = storage.getSubjects(), marked = storage.getAssignmentStatus();
-  const linked = new Set(todos.map(t => t.assignmentId).filter(Boolean));
-  const now = Date.now();
-  let added = 0;
-  for (const a of storage.getCachedAssignments()) {
-    if (!a.dueAt || a.submittedAt || (marked[a.id] ?? a.status) === 'done' || linked.has(a.id)) continue;
-    const due = new Date(a.dueAt).getTime();
-    if (due < now || due > now + ADOPT_DAYS * DAY_MS) continue;
-    const subject = subjectForCourse(subjects, a.courseId, a.courseName);
-    if (!subject || subject.archived) continue;
-    await storage.saveTodo({ id: crypto.randomUUID(), text: a.name, status: 'nothing', subjectId: subject.id, assignmentId: a.id, dueDate: a.dueAt, kind: asTodoKind(kindOf(a.name)) ?? 'homework', date: localDate(new Date()) });
-    added++;
+  // The shared decision (canvasLifecycle.ts, Stage 4E): the extension adopts by the same rules after a sync.
+  const picks = toAdopt(storage.getCachedAssignments(), todos, storage.getSubjects(), true, Date.now(), storage.getAssignmentStatus());
+  for (const { a, subject } of picks) {
+    // Deterministic id: this device and the extension adopting at once make one task, not two.
+    const task = adoptedTask(a, subject.id, await adoptionIdFor(userId, a), localDate(new Date()));
+    await storage.saveTodo(task);
+    todos.push(task);
   }
-  void userId;
-  return added;
+  return picks.length;
 }
 
 /**
@@ -265,10 +287,13 @@ export { plannedOn } from './taskScheduler';
  */
 async function closeHandedIn(userId: string, todos: Todo[]): Promise<{ closed: number; cleared: Omit<MoveEntry, 'id' | 'at'>[] }> {
   const cleared: Omit<MoveEntry, 'id' | 'at'>[] = [];
-  const handedIn = new Set(storage.getCachedAssignments().filter(a => a.submittedAt).map(a => a.id));
+  const cached = storage.getCachedAssignments();
   let closed = 0;
   for (const t of todos) {
-    if (t.status === 'done' || t.assignmentId == null || !handedIn.has(t.assignmentId)) continue;
+    // The same assignment on the same site (Stage 4E H2): another school's
+    // assignment with this id isn't it. A task with no site closes only when
+    // every assignment it could be is handed in.
+    if (!handedInToClose([t], cached).length) continue;
     const { error } = await supabase.from('todos').update({ status: 'done' }).eq('id', t.id).eq('user_id', userId);
     if (error) throw new Error(error.message);
     t.status = 'done';
@@ -300,7 +325,9 @@ async function readTodos(userId: string): Promise<Todo[]> {
       subjectId: (r.subject_id as string | null) ?? undefined, dueDate: (r.due_date as string | null) ?? undefined,
       estimatedMinutes: (r.estimated_minutes as number | null) ?? undefined, kind: asTodoKind(r.kind),
       assignmentId: (r.assignment_id as number | null) ?? undefined, rank: (r.rank as number | null) ?? undefined,
+      ...(typeof r.canvas_host === 'string' && r.canvas_host ? { canvasHost: r.canvas_host } : {}),
       autoSchedule: (r.auto_schedule as boolean | null) ?? undefined, ...detailsFromRow(r),
+      ...(typeof r.dismissed_at === 'string' && r.dismissed_at ? { dismissedAt: r.dismissed_at } : {}),
     });
     if (!data || data.length < 1000) return out;
   }
@@ -606,8 +633,24 @@ async function carryOver(userId: string, snapshot: Snapshot, origin: Date, now: 
  * that read the plan after it came (2026-11-30: this used to hand a trigger
  * the run already under way).
  */
+/**
+ * A new sitting's id, the same on every device that plans the same task from
+ * the same rows (Stage 4C). Two clients (two tabs on two computers, or the
+ * app and the extension) running the scheduler on the same data at once
+ * insert the same id, and the second insert is ignored by the primary key:
+ * the database, not a client comparison, keeps one. `basis` is the task's
+ * sittings as read; any change gives new ids, and the run after it sees the
+ * rows already saved.
+ */
+export { sittingIdFor } from './sittingIds';
+/** The rows a task's plan was made from: ids, times and check-offs, in order (sittingIds.basisOfRows). */
+export const basisOf = (sessions: TodoSession[], taskId: string) => basisOfRows(sessions, taskId);
+
 export async function runScheduler(userId: string): Promise<RescheduleResult> {
   const empty: RescheduleResult = { moved: [], created: 0, removed: 0, atRisk: {}, finishBy: {} };
+  // The account's study hours first (availability.ts): the same ones the
+  // extension and the forecast plan with. Can't reach it: this device's copy.
+  await syncAvailability(userId).catch(() => null);
   const settings = storage.getSomaSettings();
   const prefs = resolvePrefs(settings);
   const auto = settings.schedule?.autoImported ?? true;
@@ -617,7 +660,8 @@ export async function runScheduler(userId: string): Promise<RescheduleResult> {
   const { closed, cleared } = await closeHandedIn(userId, todos);
   if (cleared.length) void logMoves(userId, cleared);
   if (auto && await adoptCanvas(userId, todos)) todos = await readTodos(userId);
-  const managed = todos.filter(t => isManaged(t, auto, today));
+  // Dismissed tasks (Stage 4E D4) stay in `todos` only so adoption sees the assignment is handled.
+  const managed = todos.filter(t => !t.dismissedAt && isManaged(t, auto, today));
   let carried = { added: 0, removed: 0 };
   const nothing = () => {
     last = empty;
@@ -650,27 +694,21 @@ export async function runScheduler(userId: string): Promise<RescheduleResult> {
   const live = liveFocus(userId);
   const info = new Map(managed.map(t => [t.id, { todo: t, sittings: sittingsOf(t, snapshot.sessions, snapshot.history, pins, live, snapshot.todos, +now) }]));
   const dayStart = (date: string) => abs(new Date(`${date}T00:00:00`));
+  // The scheduler's task, built the way the forecast builds it (planPrep.ts).
   const tasks: SchedTask[] = managed.map(t => {
-    const all = info.get(t.id)!.sittings, mine = snapshot.sessions.filter(s => s.todoId === t.id);
-    // A block something carries on from is over: the one after it stands for the work.
-    const sittings = all.filter(x => { const s = mine.find(y => y.id === x.id); return !s || !carriedTo(s, mine); });
-    const isCarry = (id: string) => { const s = mine.find(y => y.id === id); return !!s && chainOf(s, mine)[0] !== s; };
-    const ahead = sittings.filter(x => !x.done && isCarry(x.id));
-    const steps = t.steps?.length ? openSteps(t, all).map(x => { const c = ahead.find(y => y.stepId === x.id); return { id: x.id, minutes: c ? Math.round((+c.end - +c.start) / 60000) : x.minutes }; }) : undefined;
+    const all = info.get(t.id)!.sittings;
     const logged = loggedOn(t, snapshot.history), total = totalFor(t, snapshot, plannedOn(all, logged)).minutes;
-    return {
-      id: t.id, label: t.text,
-      rank: rankOf(t),
-      total: steps ? steps.reduce((n, x) => n + x.minutes, 0) : Math.max(total, ahead.length ? logged + ahead.reduce((n, x) => n + Math.round((+x.end - +x.start) / 60000), 0) : 0),
-      logged,
-      due: abs(dueMoment(deadlineOf(t)!)),
-      sittings: sittings.map(s => ({ id: s.id, start: abs(s.start), end: abs(s.end), done: s.done, pinned: s.pinned, started: s.started, ...(isCarry(s.id) ? { soon: true } : {}), ...(s.stepId ? { stepId: s.stepId } : {}) })),
-      ...(steps ? { steps } : {}),
-      ...(t.sittingCount && !steps ? { count: t.sittingCount } : {}),
-      ...(t.priority === 'high' ? { high: true } : {}),
+    if (needsFirstPrediction(t, all, logged)) {
+      const e = estimateOf(t, snapshot);
+      if (e) { t.originalEstimate = originalFor(e); void storage.recordOriginalEstimate(t.id, t.originalEstimate).catch(() => {}); }
+    }
+    const { carryFloor: _f, ...task } = schedTaskFor(t, {
+      sittings: all.map(s => ({ id: s.id, start: abs(s.start), end: abs(s.end), done: s.done, pinned: s.pinned, started: s.started, ...(s.stepId ? { stepId: s.stepId } : {}) })),
+      sessions: snapshot.sessions, logged, total, due: abs(dueMoment(deadlineOf(t)!)), rank: rankOf(t),
       ...(t.workFrom ? { from: dayStart(t.workFrom) } : {}),
       ...(t.workUntil ? { until: dayStart(t.workUntil) + 1440 } : {}),
-    };
+    });
+    return task;
   });
   // Everything else on the plan holds its time, and so do Soma's suggestions
   // still waiting: new blocks, moves (the time the student asked for), and
@@ -730,9 +768,22 @@ export async function runScheduler(userId: string): Promise<RescheduleResult> {
     const day = far ? at.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : wd(at);
     return d.length > 10 ? `${day} ${formatClock(`${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`)}` : day;
   };
+  // Signed out or switched account while planning: nothing of this run is saved.
+  if (await storage.getUserId().catch(() => null) !== userId) return { ...empty, skipped: 'account' };
+  // Every write below is conditional on the row still being as it was read
+  // (Stage 4C): a client planning from older rows can't undo a newer plan.
+  // A refused write is left for the next run, which reads the new rows.
+  let stale = 0;
+  /** The database answered with the rows it changed, and there were none. */
+  const refused = (rows: unknown) => Array.isArray(rows) && rows.length === 0;
+  const wasAt = (taskId: string, id: string) => info.get(taskId)?.sittings.find(x => x.id === id);
   for (const r of result.remove) {
-    const { error } = await supabase.from('todo_sessions').delete().eq('id', r.id).eq('user_id', userId);
+    const s0 = wasAt(r.taskId, r.id);
+    let del = supabase.from('todo_sessions').delete().eq('id', r.id).eq('user_id', userId).is('done_at', null);
+    if (s0) del = del.eq('start_time', s0.start.toISOString());
+    const { data: gone, error } = await del.select('id');
     fail(error);
+    if (refused(gone)) { stale++; continue; }
     const t = info.get(r.taskId), s = t?.sittings.find(x => x.id === r.id);
     if (t && s && r.left) logged.push({ title: t.todo.text, todoId: r.taskId, sessionId: r.id, from: { start: s.start.toISOString(), end: s.end.toISOString() }, to: null, trigger: 'scheduler', status: 'moved',
       reason: reasonOf(leftWords(r.left), r.left.code === 'done' || r.left.code === 'joined' ? undefined : result.atRisk.some(x => x.taskId === r.taskId) ? 'No open time left before it’s due' : 'Its other sittings cover it') });
@@ -774,16 +825,38 @@ export async function runScheduler(userId: string): Promise<RescheduleResult> {
     if (p.id) {
       const id = p.id, was = info.get(p.taskId)?.sittings.find(s => s.id === id);
       startOf.set(id, (was?.start ?? start).toISOString());
-      slotWrites.push({ id, write: () => supabase.from('todo_sessions').update(row).eq('id', id).eq('user_id', userId),
-        done: () => moved.push({ todoId: p.taskId, title: task.text, from: was?.start ?? null, to: start, sessionId: id, ...(was ? { fromEnd: was.end } : {}), toEnd: end, trigger: 'scheduler', reason: why }) });
+      // Conditional (Stage 4C): only if nobody checked it off or moved it since it was read.
+      let hit: unknown = null;
+      slotWrites.push({ id, write: async () => {
+        let upd = supabase.from('todo_sessions').update(row).eq('id', id).eq('user_id', userId).is('done_at', null);
+        if (was) upd = upd.eq('start_time', startOf.get(id)!);
+        const r = await upd.select('id'); hit = r.data; return { error: r.error };
+      }, done: () => {
+        if (refused(hit)) { stale++; return; }
+        moved.push({ todoId: p.taskId, title: task.text, from: was?.start ?? null, to: start, sessionId: id, ...(was ? { fromEnd: was.end } : {}), toEnd: end, trigger: 'scheduler', reason: why });
+      } });
     } else {
-      const newId = crypto.randomUUID();
-      slotWrites.push({ write: () => supabase.from('todo_sessions').insert({ id: newId, user_id: userId, todo_id: p.taskId, ...row }),
-        done: () => { logged.push({ title: task.text, todoId: p.taskId, sessionId: newId, from: null, to: { start: start.toISOString(), end: end.toISOString() }, trigger: 'scheduler', status: 'moved', reason: why }); created++; } });
+      // Deterministic id (sittingIds.ts): another device saving this very sitting makes one row, not two.
+      const newId = await sittingIdFor(userId, p.taskId, basisOf(snapshot.sessions, p.taskId), row.start_time, row.end_time);
+      let added: unknown = null;
+      slotWrites.push({ write: async () => {
+        const r = await supabase.from('todo_sessions').upsert({ id: newId, user_id: userId, todo_id: p.taskId, ...row }, { onConflict: 'id', ignoreDuplicates: true }).select('id');
+        added = r.data; return { error: r.error };
+      }, done: () => {
+        if (refused(added)) { stale++; return; }
+        logged.push({ title: task.text, todoId: p.taskId, sessionId: newId, from: null, to: { start: start.toISOString(), end: end.toISOString() }, trigger: 'scheduler', status: 'moved', reason: why });
+        created++;
+      } });
     }
   }
   // Set aside: a second past where it is, a time nothing else ever has.
-  await writeSlots(slotWrites, id => supabase.from('todo_sessions').update({ start_time: new Date(+new Date(startOf.get(id)!) + 1000).toISOString() }).eq('id', id).eq('user_id', userId), fail, SAME_SLOT);
+  await writeSlots(slotWrites, async id => {
+    const aside = new Date(+new Date(startOf.get(id)!) + 1000).toISOString();
+    const r = await supabase.from('todo_sessions').update({ start_time: aside }).eq('id', id).eq('user_id', userId).is('done_at', null);
+    // The conditional write that follows expects the time it was set aside to.
+    if (!r.error) startOf.set(id, aside);
+    return r;
+  }, fail, SAME_SLOT);
   // A block moved off an event keeps its series in order (2026-11-21,
   // reworked 2026-11-22): the series' blocks trade slots, so the 11-02 review
   // goes where the 11-04 one was and that one takes its new slot. No new
@@ -817,6 +890,7 @@ export async function runScheduler(userId: string): Promise<RescheduleResult> {
   const opened = before === null ? 0 : result.todayOpen - before;
   const offer = result.ahead && opened >= prefs.shortest && !aheadDeclined(userId, today) ? result.ahead : undefined;
   const out: RescheduleResult = {
+    ...(stale ? { stale } : {}),
     moved, created: created + carried.added, removed: result.remove.length + closed + carried.removed,
     ...(offer ? { ahead: {
       todoId: offer.taskId, title: info.get(offer.taskId)!.todo.text, opened,
@@ -869,7 +943,9 @@ export async function setSittingDone(userId: string, snapshot: Snapshot, todo: T
   const [task] = tasksFrom({ ...snapshot, sessions, todos: [{ ...todo, status: 'nothing' }] }, userId);
   // Steps are the task's parts: every one checked off finishes it, due date or not (2026-12-10).
   const allSteps = !!todo.steps?.length && !openSteps(todo, sessions.filter(s => s.todoId === todo.id).map(s => ({ stepId: s.stepId, done: !!s.doneAt }))).length;
-  const status: Todo['status'] = allSteps || (task && task.left <= 0) ? 'done' : sessions.some(s => s.todoId === todo.id && s.doneAt) || task?.logged ? 'in_progress' : 'nothing';
+  // Otherwise done when the checked-off sittings cover it, never because Focus time ran
+  // past the estimate (Stage 4C: exhausted is not finished).
+  const status: Todo['status'] = allSteps || (task && task.covered) ? 'done' : sessions.some(s => s.todoId === todo.id && s.doneAt) || task?.logged ? 'in_progress' : 'nothing';
   if (status !== todo.status) await storage.saveTodo({ ...todo, status });
   if (status === 'done') await clearFutureSittings(userId, sessions.filter(s => s.todoId === todo.id));
 }
@@ -900,4 +976,29 @@ export async function acceptAhead(userId: string, offer: AheadOffer) {
 export async function setSittingPinned(userId: string, sessionId: string, pinned: boolean) {
   const { error } = await supabase.from('todo_sessions').update({ pinned }).eq('id', sessionId).eq('user_id', userId);
   if (error) throw new Error(/pinned/.test(error.message) ? 'Run task_scheduler_migration.sql in Supabase to pin sittings.' : error.message);
+}
+
+/**
+ * Times the student chose for a task's sittings in the session picker (Task
+ * details, 2026-12-05): each is pinned, upcoming sittings not in the list come
+ * off, done ones stay. Never on top of another task's block. Same rows the
+ * extension writes (extension/schedule.js saveSessions).
+ */
+export async function placeByHand(userId: string, todoId: string, chosen: { id?: string | null; start: Date; end: Date; stepId?: string }[], all: TodoSession[], now = new Date()) {
+  const list = [...chosen].sort((a, b) => +a.start - +b.start);
+  if (list.some(s => +s.end <= +now)) throw new Error('One of the sessions is in the past.');
+  if (list.some((s, i) => i && +s.start < +list[i - 1].end)) throw new Error('Two sessions overlap.');
+  const others = all.filter(x => x.todoId !== todoId && x.startTime && x.endTime);
+  if (list.some(s => others.some(o => +new Date(o.startTime!) < +s.end && +new Date(o.endTime!) > +s.start))) throw new Error('Something else is planned then. Pick an open time.');
+  const fail = (e: { message: string } | null) => { if (e) throw new Error(/step_id/.test(e.message) ? 'Run task_details_migration.sql in Supabase to schedule steps.' : /pinned/.test(e.message) ? 'Run task_scheduler_migration.sql in Supabase to pin sittings.' : e.message); };
+  const mine = all.filter(x => x.todoId === todoId && x.endTime && +new Date(x.endTime) > +now && !x.doneAt);
+  const keep = new Set(list.map(s => s.id).filter(Boolean));
+  for (const s of mine) if (!keep.has(s.id)) fail((await supabase.from('todo_sessions').delete().eq('id', s.id).eq('user_id', userId)).error);
+  for (const s of list) {
+    const row = { date: localDate(s.start), start_time: s.start.toISOString(), end_time: s.end.toISOString(), pinned: true,
+      // step_id only when steps are involved, so this works before task_details_migration.sql.
+      ...(s.stepId || mine.some(m => m.id === s.id && m.stepId) ? { step_id: s.stepId ?? null } : {}) };
+    if (s.id && mine.some(m => m.id === s.id)) fail((await supabase.from('todo_sessions').update(row).eq('id', s.id).eq('user_id', userId)).error);
+    else fail((await supabase.from('todo_sessions').insert({ id: crypto.randomUUID(), user_id: userId, todo_id: todoId, ...row })).error);
+  }
 }

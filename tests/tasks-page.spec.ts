@@ -342,7 +342,9 @@ test('details: each step says when it is on the plan', async ({ page }) => {
   await page.goto('/tasks');
   await page.getByRole('button', { name: 'Details: HW 9.5' }).click();
   const dialog = page.getByRole('dialog', { name: 'Task details' });
-  await expect(dialog.getByText(/Wed, Nov 18, 3:00\sPM–3:45\sPM/)).toBeVisible();
+  // Under its step (the Sessions list above says it too).
+  const step = dialog.getByRole('listitem').filter({ has: page.getByRole('textbox', { name: 'Step 1', exact: true }) });
+  await expect(step.getByText(/Wed, Nov 18, 3:00\sPM–3:45\sPM/)).toBeVisible();
   await expect(dialog.getByText('Done', { exact: true })).toBeVisible();
 });
 
@@ -397,13 +399,14 @@ test('dashboard: a finished assignment stays on its day, checked, and the check 
 });
 
 test('dashboard: Focus through a sitting, then ticking it, finishes a task with a guessed length', async ({ page }) => {
-  // No length set: Soma guesses an hour. The hour was focused, then ticked.
+  // No length set: Soma plans 1h 45m (typical homework, 1–2h, planning length
+  // since Stage 1; was 1h 30m). It was focused, then ticked.
   // Logged time and the ticked sitting were added together (2026-11-15), so
-  // the task read as two hours, stayed open and got another sitting.
+  // the task read as double, stayed open and got another sitting.
   const state = await setup(page, {
     todos: [task('hw', 'Homework 7', dateOf(3), { estimated_minutes: null, kind: 'homework' })],
-    todo_sessions: [{ id: 's1', user_id: account.id, todo_id: 'hw', date: dateOf(0), start_time: at(0, '07:30'), end_time: at(0, '08:30'), pinned: true }],
-    timer_sessions: [{ id: 'f1', user_id: account.id, subject_id: 'hist', task_text: 'Homework 7', date: dateOf(0), start_time: at(0, '07:30'), end_time: at(0, '08:30'), duration_seconds: 3600 }],
+    todo_sessions: [{ id: 's1', user_id: account.id, todo_id: 'hw', date: dateOf(0), start_time: at(0, '07:00'), end_time: at(0, '08:45'), pinned: true }],
+    timer_sessions: [{ id: 'f1', user_id: account.id, subject_id: 'hist', task_text: 'Homework 7', date: dateOf(0), start_time: at(0, '07:00'), end_time: at(0, '08:45'), duration_seconds: 6300 }],
   });
   await page.goto('/dashboard');
   const block = page.locator('article').filter({ hasText: 'Homework 7' }).first();
@@ -711,4 +714,64 @@ test('typed lengths: the forms students write', async ({ page }) => {
     return ['45m', '45 min', '1h', '1h30', '1h 30m', '1:30', '1.5h', '1.5', '2', '90', '2 hours', '90 minutes', '1,5h', '', 'abc', '0', 'h'].map(t => parseDuration(t));
   });
   expect(read).toEqual([45, 45, 60, 90, 90, 90, 90, 90, 120, 90, 120, 90, 90, null, null, null, null]);
+});
+
+// ── Sessions in Task details (2026-12-05) ──
+
+test('details: a Multi-session task lists the sittings on its plan, even with no sitting count set', async ({ page }) => {
+  await setup(page, {
+    todos: [task('lab', 'Lab report', dateOf(5), { estimated_minutes: 120 })],
+    todo_sessions: [
+      { id: 'l1', user_id: account.id, todo_id: 'lab', date: dateOf(1), start_time: at(1, '15:00'), end_time: at(1, '16:00') },
+      { id: 'l2', user_id: account.id, todo_id: 'lab', date: dateOf(2), start_time: at(2, '15:00'), end_time: at(2, '16:00') },
+    ],
+  });
+  await page.goto('/tasks');
+  await page.getByRole('button', { name: 'Details: Lab report' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Task details' });
+  const list = dialog.getByRole('list', { name: 'Sessions on your plan' });
+  await expect(list.getByRole('listitem')).toHaveCount(2);
+  await expect(list.getByText(/Tue, Nov 17, 3:00\sPM–4:00\sPM/)).toBeVisible();
+  await expect(list.getByText(/Wed, Nov 18, 3:00\sPM–4:00\sPM/)).toBeVisible();
+});
+
+test('details: Choose times places the sessions by hand, one at a time, and saves them pinned', async ({ page }) => {
+  const state = await setup(page, {
+    todos: [task('lab', 'Lab report', dateOf(5), { estimated_minutes: 90, auto_schedule: false }), task('hw', 'Math HW', dateOf(5))],
+    todo_sessions: [{ id: 'm1', user_id: account.id, todo_id: 'hw', date: dateOf(0), start_time: at(0, '16:00'), end_time: at(0, '17:00'), pinned: true }],
+  });
+  await page.goto('/tasks');
+  await page.getByRole('button', { name: 'Details: Lab report' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Task details' });
+  await dialog.getByRole('button', { name: /Choose times|Change times/ }).click();
+  const picker = dialog.getByTestId('session-picker');
+  // The rest of the plan shows on the calendar.
+  await expect(picker.locator('.ev', { hasText: 'Math HW' })).toBeVisible();
+  await picker.getByRole('checkbox', { name: 'Split into sessions' }).check();
+  await picker.getByRole('combobox', { name: 'How many sessions' }).selectOption('2');
+  await picker.getByLabel('Start').fill('18:00');
+  await picker.getByLabel('Start').press('Tab');
+  await picker.getByPlaceholder('e.g. Outline').fill('Data');
+  await picker.getByRole('button', { name: 'Next session' }).click();
+  await expect(picker.locator('.ev.prev', { hasText: 'Data' })).toBeVisible();
+  await picker.getByPlaceholder('e.g. Draft').fill('Write-up');
+  // On top of another task's block: can't be saved there.
+  await picker.getByLabel('Start').fill('16:00');
+  await picker.getByLabel('Start').press('Tab');
+  await expect(picker.getByText(/On top of Math HW/)).toBeVisible();
+  await expect(picker.getByRole('button', { name: 'Save sessions' })).toBeDisabled();
+  await picker.getByLabel('Start').fill('19:30');
+  await picker.getByLabel('Start').press('Tab');
+  await picker.getByRole('button', { name: 'Save sessions' }).click();
+  await expect(dialog.getByRole('list', { name: 'Sessions on your plan' }).getByRole('listitem')).toHaveCount(2);
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  const mine = () => state.tables.todo_sessions.filter(s => s.todo_id === 'lab').sort((a, b) => String(a.start_time).localeCompare(String(b.start_time)));
+  await expect.poll(() => mine().length).toBe(2);
+  expect(mine().every(s => s.pinned === true)).toBe(true);
+  expect(mine().map(s => new Date(String(s.start_time)).getHours())).toEqual([18, 19]);
+  const lab = state.tables.todos.find(t => t.id === 'lab')!;
+  expect((lab.steps as { title: string }[]).map(s => s.title)).toEqual(['Data', 'Write-up']);
+  expect(mine().map(s => s.step_id)).toEqual((lab.steps as { id: string }[]).map(s => s.id));
+  expect(lab.estimated_minutes).toBe(90);
 });

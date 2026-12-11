@@ -9,6 +9,7 @@ import { storage } from '../../lib/storage';
 import { TASKS_CHANGED, urgencyOf, type RescheduleResult } from '../../lib/taskSchedule';
 import { effectiveRank } from '../../lib/taskScheduler';
 import { subjectForCourse } from '../../lib/canvasDeepSync';
+import { dismissedInSoma, doneInSoma, recordCanvasDone } from '../../lib/canvasCompletion';
 import { formatClock, formatClockRange } from '../../lib/timeFormat';
 import { dateAt, localDate, readPlan, setTaskStatus, toneOf, type Snapshot } from './liveData';
 import type { LooseEnd } from './LooseEnds';
@@ -38,12 +39,13 @@ const durOf = (m: number) => m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${m %
 
 /** Canvas work not handed in, under the student's own course. */
 function assignments(): CatchUpAssignment[] {
-  const subjects = storage.getSubjects(), marked = storage.getAssignmentStatus();
+  const subjects = storage.getSubjects(), marked = storage.getAssignmentStatus(), todos = storage.getTodos(), dismissed = storage.getDismissedTodos();
   return storage.getCachedAssignments().flatMap(a => {
-    if (!a.dueAt || a.submittedAt || (marked[a.id] ?? a.status) === 'done') return [];
+    // Done in Soma here or on another device (Stage 4E D3), or handed in; or its task was deleted (D4).
+    if (!a.dueAt || doneInSoma(a, todos, marked) || dismissedInSoma(a, dismissed)) return [];
     const subject = subjectForCourse(subjects, a.courseId, a.courseName);
     if (!subject || subject.archived) return [];
-    return [{ id: a.id, title: a.name, subjectId: subject.id, subject: subject.name, color: toneOf(subject.color), dueAt: a.dueAt, groupName: a.groupName, groupWeight: a.groupWeight, lateDueAt: a.lateDueAt, auto: autoOfAssignment(a.id, subject.id) }];
+    return [{ id: a.id, ...(a.host ? { host: a.host } : {}), title: a.name, subjectId: subject.id, subject: subject.name, color: toneOf(subject.color), dueAt: a.dueAt, groupName: a.groupName, groupWeight: a.groupWeight, lateDueAt: a.lateDueAt, auto: autoOfAssignment(a.id, subject.id) }];
   });
 }
 
@@ -113,7 +115,7 @@ export default function CatchUp({ onTasks, userId, origin, onApply, children }: 
       suggest: p.time
         ? { words: `${skips >= MAX_SKIPS ? 'Keep it:' : p.base ? 'Move to' : 'Schedule for'} ${when}`, label: `${p.base ? 'Move' : 'Schedule'} ${p.title}: ${dayOf(p.day!)} ${formatClockRange(p.time)}`, title: `${catchUpDayName(p.day!, origin)} ${formatClockRange(p.time)}, ${durOf(p.minutes)}`, disabled: saving, onClick: () => { if (todoId && skips >= MAX_SKIPS) keepWork(userId, todoId); void place(p, aside0); } }
         : { words: 'Open tasks', onClick: onTasks },
-      done: { label: `It’s done: ${p.title}`, disabled: saving, onClick: () => void finish(p, work?.id) },
+      done: { label: `It’s done: ${p.title}`, disabled: saving, onClick: () => void finish(p, work) },
       ...(skips >= MAX_SKIPS ? { leaveWords: 'Drop it', onLeave: () => void drop(p) } : {}),
     };
   });
@@ -151,14 +153,19 @@ export default function CatchUp({ onTasks, userId, origin, onApply, children }: 
     finally { setSaving(false); }
   }
   /** Checked off: the block that was missed, else the task or the Canvas work itself. */
-  async function finish(p: CatchUpItem, assignmentId?: number) {
+  async function finish(p: CatchUpItem, work?: CatchUpAssignment) {
+    const assignmentId = work?.id;
     setSaving(true); setError('');
     try {
       if (p.base && p.replaces !== undefined) {
         const unsaved = await onApply([{ id: `catchup:${crypto.randomUUID()}`, title: p.title, subject: p.subject, color: p.color as PlanBlock['color'], state: 'Proposal', time: p.base.time, minutes: 0, day: p.base.day, replaces: p.replaces, changeKind: 'complete', base: p.base }]);
         if (unsaved.length) throw new Error(`Couldn’t check off “${p.title}”. Please retry.`);
       } else if (assignmentId !== undefined) {
+        // Saved on the account (Stage 4E D3), so other devices, the scheduler and the extension agree; this browser's mark is the quick copy.
+        const a = storage.getCachedAssignments().find(x => x.id === assignmentId && (!work?.host || x.host === work.host));
+        if (a) await recordCanvasDone(storage, userId, a, work?.subjectId, true, snapshot!.todos, today);
         storage.setAssignmentStatus({ ...storage.getAssignmentStatus(), [assignmentId]: 'done' });
+        await storage.fetchAllTodos();
         window.dispatchEvent(new Event(CANVAS_CHANGED));
       } else {
         const todo = snapshot!.todos.find(t => `t:${t.id}` === p.key);

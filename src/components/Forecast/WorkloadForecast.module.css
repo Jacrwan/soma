@@ -1,0 +1,72 @@
+.card{border:1px solid var(--border);border-radius:var(--r-lg);background:var(--bg);padding:16px 20px;display:flex;flex-direction:column;gap:10px;min-width:0;height:100%;overflow:auto}
+.full{height:auto;overflow:visible;padding:20px}
+.head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.head h2{font-size:var(--text-lg);font-weight:600;line-height:1.3;letter-spacing:-.01em;margin:0}
+.range{font-size:var(--text-sm);color:var(--text-secondary);font-variant-numeric:tabular-nums}
+.status{font-size:var(--text-base);margin:0;color:var(--text-primary)}
+.status[data-status=over-capacity],.status[data-status=deadline-risk]{color:var(--danger,oklch(52% .16 30))}
+.figures{display:flex;flex-wrap:wrap;gap:6px 22px;margin:0}
+.figures div{display:flex;flex-direction:column;gap:2px}
+.figures dt{font-size:var(--text-xs);color:var(--text-secondary)}
+.figures dd{margin:0;font-size:var(--text-md);font-weight:500;font-variant-numeric:tabular-nums}
+.warnText{color:var(--danger,oklch(52% .16 30))}
+.bar{display:flex;height:8px;border-radius:var(--r-xs);background:var(--bg-tertiary);overflow:hidden}
+.planned{background:var(--accent)}
+.short{background:var(--danger,oklch(60% .15 30))}
+.note,.muted{font-size:var(--text-sm);color:var(--text-secondary);margin:0;line-height:1.5}
+.notice{font-size:var(--text-sm);margin:0;padding:8px 10px;border-radius:var(--r-sm);background:var(--bg-tertiary)}
+.notice[data-tone=warn]{background:color-mix(in oklch,var(--danger,oklch(60% .15 30)),var(--bg) 88%)}
+.risks{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.risks li{display:grid;gap:2px;padding-bottom:8px;border-bottom:1px solid var(--border)}
+.risks li:last-child{border-bottom:0;padding-bottom:0}
+.riskTitle{font-size:var(--text-sm);font-weight:500;overflow-wrap:anywhere}
+.riskTitle a{color:inherit}
+.riskMeta{font-size:var(--text-xs);color:var(--text-secondary)}
+.level{font-size:var(--text-xs);font-weight:500}
+.level[data-level=at-risk],.level[data-level=overdue]{color:var(--danger,oklch(52% .16 30))}
+.level[data-level=fits-if-quicker]{color:var(--warning,oklch(55% .12 70))}
+.more{font-size:var(--text-sm);color:var(--text-secondary);margin-top:auto}
+.toggle,.recHead button,.apply,.link{font:inherit;font-size:var(--text-sm);border:1px solid var(--border);background:var(--bg);color:var(--text-primary);border-radius:var(--r-sm);padding:6px 10px;cursor:pointer;align-self:flex-start;min-height:32px}
+.link{border:0;padding:0;min-height:0;text-decoration:underline;background:none}
+.apply{background:var(--accent);color:var(--bg);border-color:var(--accent);justify-self:start;padding:6px 16px}
+.apply:disabled{opacity:.6;cursor:progress}
+.toggle:focus-visible,.recHead button:focus-visible,.apply:focus-visible,.link:focus-visible,.more:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.details{display:grid;gap:10px}
+.details h3{font-size:var(--text-base);font-weight:600;margin:8px 0 0}
+.recs{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.rec{border:1px solid var(--border);border-radius:var(--r-md);padding:10px 12px}
+.recHead{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:var(--text-sm)}
+.preview{margin-top:8px;display:grid;gap:8px;font-size:var(--text-sm)}
+.preview p{margin:0}
+.notes{margin:0;padding-left:18px;font-size:var(--text-sm);color:var(--text-secondary);display:grid;gap:4px}
+.fine{font-size:var(--text-xs);color:var(--text-secondary);margin:4px 0 0;line-height:1.5}
+/* Stage 5B E4 (Insights): charts in place of the by-day and by-course tables. Bars use the Insights
+   chart colour where the page defines it (--chart-bar-peak), the accent elsewhere. */
+.charts{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:20px 40px;align-items:start;margin-top:6px}
+.chartTitle{font-size:var(--text-sm);font-weight:600;margin:0 0 4px;color:var(--text-primary)}
+.dayChart,.courses{margin:0;min-width:0;display:grid;gap:8px}
+.days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;height:170px}
+.dayCol{display:flex;flex-direction:column;align-items:center;min-width:0;height:100%}
+.dayValue{font-size:var(--text-xs);color:var(--text-secondary);font-variant-numeric:tabular-nums;min-height:15px;line-height:15px;margin-bottom:4px;white-space:nowrap}
+.dayTrack{position:relative;flex:1;width:100%;max-width:40px;min-height:0;border-bottom:1px solid var(--border)}
+.dayOpen,.dayPlanned{position:absolute;left:0;right:0;bottom:0;border-radius:4px 4px 0 0}
+.dayOpen{background:var(--bg-tertiary)}
+.dayPlanned{background:var(--chart-bar-peak,var(--accent));left:6px;right:6px;min-height:0}
+.dayLabel{margin-top:6px;font-size:var(--text-xs);font-weight:500;color:var(--text-secondary);line-height:15px}
+.dayDue{font-size:var(--text-xs);color:var(--text-secondary);min-height:14px;line-height:14px;white-space:nowrap}
+.legend{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:var(--text-xs);color:var(--text-secondary);margin:0}
+.keyOpen,.keyPlanned{display:inline-block;width:10px;height:10px;border-radius:2px;margin-left:6px}
+.keyOpen{background:var(--bg-tertiary);margin-left:0}
+.keyPlanned{background:var(--chart-bar-peak,var(--accent))}
+.courses ul{list-style:none;margin:8px 0 4px;padding:0;display:grid;gap:14px}
+.courseRow{display:grid;grid-template-columns:minmax(64px,9rem) minmax(0,1fr) auto;gap:10px;align-items:center;font-size:var(--text-sm)}
+.courseName{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.courseTrack{position:relative;height:10px;border-radius:5px;background:var(--bg-tertiary)}
+.courseBand{position:absolute;top:0;bottom:0;border-radius:5px;background:var(--chart-bar,color-mix(in oklch,var(--accent) 35%,var(--bg)));min-width:4px}
+.courseMark{position:absolute;top:-3px;width:3px;height:16px;border-radius:2px;margin-left:-1.5px;background:var(--chart-bar-peak,var(--accent))}
+.courseShort{background:var(--danger,oklch(52% .16 30))}
+.courseRange{color:var(--text-secondary);font-variant-numeric:tabular-nums;white-space:nowrap;font-size:var(--text-sm)}
+.backlog{font-size:var(--text-sm);color:var(--text-secondary);margin:0;padding-top:10px;border-top:1px solid var(--border)}
+.backlog a{color:var(--accent);font-weight:500;text-decoration:none}
+.backlog a:hover{text-decoration:underline}
+@media (max-width:720px){.charts{grid-template-columns:minmax(0,1fr)}}
