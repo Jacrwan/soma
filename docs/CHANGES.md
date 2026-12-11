@@ -9,6 +9,14 @@ still needed.
 
 ---
 
+## 2026-12-11 — "More of X right now" keeps the logged block and adds a new one (branch claude/project-thread-xqve24)
+
+- Reported (owner): "im gonna do some more practice final 1 (2019) right now". Soma moved the block he had logged 116 min on to now. Causes: (1) the prompt tells the model that work the student is "doing now" is the entry already in plan, to "move" by id; (2) `doChange` / `doNew` in `assistant.ts` had no started check, unlike the task scheduler (PR 38) and `movable`. (3) Saving the Focus timer never ends a block; a block stays "on now" until its planned end, so a block still running after a save looked like upcoming plan to Soma.
+- Fix: a block with Focus time counted for it (`carryOver.ts startedBlocks`, as the scheduler counts it) is never moved by Ask Soma. A move (or a new block of the same name) for it becomes another block of the same task (`sittingOf`): a new sitting, not a new task. If the logged block is on now, it ends where the new one starts (`cuts`), so "more of it now" doesn't overlap it. Renames and section changes on started blocks are unchanged.
+- `clearFor` merges an unstarted piece of the same task inside the new block even when the day's subject-wide credit gives it time (the 15-min rest at 9:15 sat under the new block).
+- Prompt: such a move is described as another block, never "moved".
+- Guard: tests/ai-keep-logged-block.spec.ts (4).
+
 ## 2026-12-10 — Saving reordered steps no longer fails with a database error (branch claude/project-thread-xovz5e-fix)
 
 - Reported (owner, two tasks, right after PR 37): Save in Task details showed `duplicate key value violates unique constraint "todo_sessions_todo_date_start_unique"`. Reordering steps makes the scheduler move a task's sittings onto times its other sittings still hold; the moves were written one by one, so a sitting landing on another's time before that one moved broke the unique start, and the run stopped halfway (todo saved, sittings half moved, steps out of order on the plan).
