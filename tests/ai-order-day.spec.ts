@@ -170,3 +170,22 @@ test('a card accepted past study hours is pinned, so the scheduler leaves it', a
   await expect.poll(() => pins.some(u => u.includes('s-hw'))).toBe(true);
   await expect.poll(() => pins.some(u => u.includes('s-mid'))).toBe(true);
 });
+
+// 2026-12-12, 1 AM: "after homework 10 I'm not going to do practice final one
+// I'm going to do homework eight and nine review". The model answered in plain
+// text ("I'd drop Practice Final 1 … and put Review HW 8 and Review HW 9 right
+// after HW 10 Review … I'll clear it with it"), with no JSON, so nothing could
+// change; the prose was shown as the answer. A planning reply in plain text is
+// sent back once for the JSON.
+test('a planning reply in plain text is sent back for the JSON', async ({ page }) => {
+  const asked: string[] = [];
+  await setup(page, (ctx, body) => {
+    asked.push(JSON.stringify(body.messages));
+    if (asked.length === 1) return "I'd put HW 10 Review right after Midterm 1 Review. The other block goes with it, so I'll clear it.";
+    return { reply: 'HW 10 Review right after the midterm review.', sequence: { anchor: idOf(ctx, 'Midterm 1 Review'), items: [idOf(ctx, 'HW 10 Review')] } };
+  }, board, '09:00');
+  await ask(page, "after midterm 1 review i'm going to do hw 10 review instead");
+  await expect(page.getByRole('button', { name: 'Accept all' })).toBeVisible();
+  expect(asked).toHaveLength(2);
+  expect(asked[1]).toContain('it was plain text');
+});

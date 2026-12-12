@@ -15,7 +15,8 @@ still needed.
 - Fix (`assistant.ts holdLate`): a card placed past the student's usual study hours (the "Past your usual study hours" note) is pinned, so accepting it keeps that time. Cards inside study hours are unchanged (an order still doesn't pin them).
 - Fix: a `sequence` anchor at a clock time already gone today ("01:00" at 11:23 PM) is its next occurrence, tonight. It had been read as 1 AM that morning; the reply's second card came back "That start time has passed".
 - Unchanged, and the likely cause of "I pinned them and they moved because I didn't start on time": a pinned sitting that ends unstarted is re-placed like any miss (2026-11-16 rule, `taskScheduler.ts`).
-- Guard: tests/ai-order-day.spec.ts "a card accepted past study hours is pinned…" (fails without the fix). The passed-anchor test passes either way in mocks (the late-night fixer moves it), so it guards behaviour, not the change.
+- Same night, 1 AM: "after homework 10 I'm not going to do practice final one, I'm going to do homework eight and nine review". The saved reply was plain text with no JSON ("I'd drop Practice Final 1 … and put Review HW 8 and Review HW 9 right after HW 10 Review"), which `readEnvelope` shows as the answer, so nothing changed. Fix: on a planning route, a plain-text reply is malformed and goes back once for the JSON (`prose` flag). `PLANS` also catches clear/drop/swap/replace.
+- Guard: tests/ai-order-day.spec.ts "a card accepted past study hours is pinned…" (fails without the fix); "a planning reply in plain text…" (fails without the fix). The passed-anchor test passes either way in mocks (the late-night fixer moves it), so it guards behaviour, not the change.
 
 ## 2026-12-11 — Order items given as {"id","minutes"} are placed, not skipped (branch claude/sequence-item-objects)
 
