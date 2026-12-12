@@ -700,6 +700,11 @@ export async function askSoma(opts: {
       return due && dateOf(offset) > due ? `After its due date (${withWeekday(due)}), still open` : undefined;
     };
     const lateNote = (b: PlanBlock) => { try { validateProposal(b, { ...fresh, blocks: [], sessions: [] }, origin, settings, true, true, true, STATED_MAX_MINUTES); return undefined; } catch { return 'Past your usual study hours'; } };
+    // A card the student accepts past their study hours holds that time: the
+    // scheduler ran right after Accept and moved it straight back ("That time
+    // is outside your study hours", 2026-12-11, twice: HW 10 Review and
+    // Practice Final 1, which the student had asked for late at night).
+    const holdLate = (b: PlanBlock) => { const n = lateNote(b); if (n && b.time) b.pinned = true; return n; };
 
     const rejected: string[] = [];
     // The model's mistakes, not the plan's: retried once (see below).
@@ -1442,7 +1447,14 @@ export async function askSoma(opts: {
         }
       }
       else if (!a || /^now$/i.test(a)) { cursor = nowMinute; items.forEach(i => fromNow.add(i.o)); }
-      else if (clockRe.test(a)) cursor = firstDay * 1440 + clockMinutes(pmIfPassed(firstDay, a));
+      else if (clockRe.test(a)) {
+        // A time already gone today is its next occurrence: "start hw 10
+        // around 1 am" at 11:23 PM is 1 AM tonight (2026-12-11: the chain
+        // started at 1 AM that morning and the card came back "That start
+        // time has passed").
+        const m = firstDay * 1440 + clockMinutes(pmIfPassed(firstDay, a));
+        cursor = firstDay === 0 && m < nowMinute - 15 && calendar[1] ? m + 1440 : m;
+      }
       else { const entry = entryFor(a, undefined); if (entry?.time) cursor = entry.day * 1440 + rangeOf(entry.time)[1]; }
       if (cursor === undefined) bad(`"sequence" has an anchor ("${a}") that is not "now", a time or a plan id.`);
       else for (const item of items) {
@@ -1676,13 +1688,13 @@ export async function askSoma(opts: {
         mayOverlap.set(card.id, c.overlapOk);
         if (auto && !explicitTime) autoPlaced.add(card.id);
         if (!room && (explicitTime || !auto)) room = clearFor(card, [], title, target.todoId);
-        try { const overlaps = validateProposal(card, { ...working, blocks: [...working.blocks, ...placed()] }, origin, hours, true, false, !explicitTime, explicitTime ? STATED_MAX_MINUTES : SOMA_MAX_MINUTES); card.note = [card.note, overlaps.length ? `overlaps ${overlaps.join(', ')}` : '', lateNote(card), pastDue(target.todoId, card.day, coverIds)].filter(Boolean).join(' · '); withRoom(card, room); proposed.push(card); }
+        try { const overlaps = validateProposal(card, { ...working, blocks: [...working.blocks, ...placed()] }, origin, hours, true, false, !explicitTime, explicitTime ? STATED_MAX_MINUTES : SOMA_MAX_MINUTES); card.note = [card.note, overlaps.length ? `overlaps ${overlaps.join(', ')}` : '', holdLate(card), pastDue(target.todoId, card.day, coverIds)].filter(Boolean).join(' · '); withRoom(card, room); proposed.push(card); }
         catch (err) { room?.restore?.(); rejected.push(`${target.title}: ${err instanceof Error ? err.message : 'could not be scheduled.'}`); }
         return;
       }
       // Times Soma was given (it sends a start and end only when the student said one) clear the way too.
       if (!room && (explicitTime || (retime && !auto))) room = clearFor(moved, [target.id], title, target.todoId);
-      try { const overlaps = validateProposal(moved, { ...working, blocks: [...working.blocks, ...placed()] }, origin, hours, true, false, !explicitTime, explicitTime ? STATED_MAX_MINUTES : SOMA_MAX_MINUTES); moved.note = [label, overlaps.length ? `overlaps ${overlaps.join(', ')}` : '', lateNote(moved), pastDue(target.todoId, moved.day, coverIds)].filter(Boolean).join(' · '); withRoom(moved, room); proposed.push(moved); }
+      try { const overlaps = validateProposal(moved, { ...working, blocks: [...working.blocks, ...placed()] }, origin, hours, true, false, !explicitTime, explicitTime ? STATED_MAX_MINUTES : SOMA_MAX_MINUTES); moved.note = [label, overlaps.length ? `overlaps ${overlaps.join(', ')}` : '', holdLate(moved), pastDue(target.todoId, moved.day, coverIds)].filter(Boolean).join(' · '); withRoom(moved, room); proposed.push(moved); }
       catch (err) { room?.restore?.(); rejected.push(`${renamed ? 'Change' : 'Move'} ${target.title}: ${err instanceof Error ? err.message : 'could not be moved.'}`); putBack(target); }
     };
     // A block Soma cannot place used to throw away the whole answer. Keep the
@@ -1838,7 +1850,7 @@ export async function askSoma(opts: {
       const gate = dayGate(blockDay, undefined, coverIds);
       if (!gate.ok) { room?.restore?.(); rejected.push(`${title}: ${gate.why}`); return; }
       if (!room && (explicitTime || gaveTimes)) room = clearFor(block, [], title);
-      try { const overlaps = validateProposal(block, { ...working, blocks: [...working.blocks, ...placed()] }, origin, hours, true, false, !explicitTime, explicitTime ? STATED_MAX_MINUTES : SOMA_MAX_MINUTES); if (overlaps.length) block.note = withNote(block.note, `Overlaps ${overlaps.join(', ')}`); block.note = withNote(block.note, lateNote(block)); withRoom(block, room); proposed.push(block); }
+      try { const overlaps = validateProposal(block, { ...working, blocks: [...working.blocks, ...placed()] }, origin, hours, true, false, !explicitTime, explicitTime ? STATED_MAX_MINUTES : SOMA_MAX_MINUTES); if (overlaps.length) block.note = withNote(block.note, `Overlaps ${overlaps.join(', ')}`); block.note = withNote(block.note, holdLate(block)); withRoom(block, room); proposed.push(block); }
       catch (err) { room?.restore?.(); rejected.push(`${block.title}: ${err instanceof Error ? err.message : 'could not be scheduled.'}`); }
     };
     const fixed = (o: Record<string, unknown>) => (typeof o.start === 'string' && typeof o.end === 'string') || o.done === true
