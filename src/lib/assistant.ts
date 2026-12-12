@@ -55,7 +55,7 @@ const PROMISE = /\b(I[’']?m|I am|I[’']?ll|I will|I[’']?d|let me|going to)\
 /** A sentence that says Soma is planning new work now ("I'll start Review Week
  *  5-9 right now for 5 hours, then …", 2026-12-11): sent with no block, order
  *  or change, nothing reached the plan. Not "I'd …", which can be a question. */
-const PLANS = /\b(I[’']?m|I am|I[’']?ll|I will|let me|going to)\s+(now\s+)?(also\s+)?(start(ing)?|schedul(e|ing)|put(ting)?|add(ing)?|plan(ning)?|slot(ting)?|lay(ing)?\s+out|line\s+up|lin(e|ing)\s+\S+(\s+\S+){0,4}\s+up|block(ing)?\s+(out|off)|set(ting)?\s+up|book(ing)?|queue)\b/i;
+const PLANS = /\b(I[’']?m|I am|I[’']?ll|I will|let me|going to)\s+(now\s+)?(also\s+)?(start(ing)?|schedul(e|ing)|put(ting)?|add(ing)?|plan(ning)?|slot(ting)?|lay(ing)?\s+out|line\s+up|lin(e|ing)\s+\S+(\s+\S+){0,4}\s+up|block(ing)?\s+(out|off)|set(ting)?\s+up|book(ing)?|queue|clear(ing)?|drop(ping)?|swap(ping)?|replac(e|ing))\b/i;
 
 /** `at` is when the turn was sent; a conversation can carry over to the next day. */
 export type Turn = { role: 'user' | 'assistant'; content: string; at?: string };
@@ -700,6 +700,11 @@ export async function askSoma(opts: {
       return due && dateOf(offset) > due ? `After its due date (${withWeekday(due)}), still open` : undefined;
     };
     const lateNote = (b: PlanBlock) => { try { validateProposal(b, { ...fresh, blocks: [], sessions: [] }, origin, settings, true, true, true, STATED_MAX_MINUTES); return undefined; } catch { return 'Past your usual study hours'; } };
+    // A card the student accepts past their study hours holds that time: the
+    // scheduler ran right after Accept and moved it straight back ("That time
+    // is outside your study hours", 2026-12-11, twice: HW 10 Review and
+    // Practice Final 1, which the student had asked for late at night).
+    const holdLate = (b: PlanBlock) => { const n = lateNote(b); if (n && b.time) b.pinned = true; return n; };
 
     const rejected: string[] = [];
     // The model's mistakes, not the plan's: retried once (see below).
@@ -1442,7 +1447,14 @@ export async function askSoma(opts: {
         }
       }
       else if (!a || /^now$/i.test(a)) { cursor = nowMinute; items.forEach(i => fromNow.add(i.o)); }
-      else if (clockRe.test(a)) cursor = firstDay * 1440 + clockMinutes(pmIfPassed(firstDay, a));
+      else if (clockRe.test(a)) {
+        // A time already gone today is its next occurrence: "start hw 10
+        // around 1 am" at 11:23 PM is 1 AM tonight (2026-12-11: the chain
+        // started at 1 AM that morning and the card came back "That start
+        // time has passed").
+        const m = firstDay * 1440 + clockMinutes(pmIfPassed(firstDay, a));
+        cursor = firstDay === 0 && m < nowMinute - 15 && calendar[1] ? m + 1440 : m;
+      }
       else { const entry = entryFor(a, undefined); if (entry?.time) cursor = entry.day * 1440 + rangeOf(entry.time)[1]; }
       if (cursor === undefined) bad(`"sequence" has an anchor ("${a}") that is not "now", a time or a plan id.`);
       else for (const item of items) {
@@ -1676,13 +1688,13 @@ export async function askSoma(opts: {
         mayOverlap.set(card.id, c.overlapOk);
         if (auto && !explicitTime) autoPlaced.add(card.id);
         if (!room && (explicitTime || !auto)) room = clearFor(card, [], title, target.todoId);
-        try { const overlaps = validateProposal(card, { ...working, blocks: [...working.blocks, ...placed()] }, origin, hours, true, false, !explicitTime, explicitTime ? STATED_MAX_MINUTES : SOMA_MAX_MINUTES); card.note = [card.note, overlaps.length ? `overlaps ${overlaps.join(', ')}` : '', lateNote(card), pastDue(target.todoId, card.day, coverIds)].filter(Boolean).join(' · '); withRoom(card, room); proposed.push(card); }
+        try { const overlaps = validateProposal(card, { ...working, blocks: [...working.blocks, ...placed()] }, origin, hours, true, false, !explicitTime, explicitTime ? STATED_MAX_MINUTES : SOMA_MAX_MINUTES); card.note = [card.note, overlaps.length ? `overlaps ${overlaps.join(', ')}` : '', holdLate(card), pastDue(target.todoId, card.day, coverIds)].filter(Boolean).join(' · '); withRoom(card, room); proposed.push(card); }
         catch (err) { room?.restore?.(); rejected.push(`${target.title}: ${err instanceof Error ? err.message : 'could not be scheduled.'}`); }
         return;
       }
       // Times Soma was given (it sends a start and end only when the student said one) clear the way too.
       if (!room && (explicitTime || (retime && !auto))) room = clearFor(moved, [target.id], title, target.todoId);
-      try { const overlaps = validateProposal(moved, { ...working, blocks: [...working.blocks, ...placed()] }, origin, hours, true, false, !explicitTime, explicitTime ? STATED_MAX_MINUTES : SOMA_MAX_MINUTES); moved.note = [label, overlaps.length ? `overlaps ${overlaps.join(', ')}` : '', lateNote(moved), pastDue(target.todoId, moved.day, coverIds)].filter(Boolean).join(' · '); withRoom(moved, room); proposed.push(moved); }
+      try { const overlaps = validateProposal(moved, { ...working, blocks: [...working.blocks, ...placed()] }, origin, hours, true, false, !explicitTime, explicitTime ? STATED_MAX_MINUTES : SOMA_MAX_MINUTES); moved.note = [label, overlaps.length ? `overlaps ${overlaps.join(', ')}` : '', holdLate(moved), pastDue(target.todoId, moved.day, coverIds)].filter(Boolean).join(' · '); withRoom(moved, room); proposed.push(moved); }
       catch (err) { room?.restore?.(); rejected.push(`${renamed ? 'Change' : 'Move'} ${target.title}: ${err instanceof Error ? err.message : 'could not be moved.'}`); putBack(target); }
     };
     // A block Soma cannot place used to throw away the whole answer. Keep the
@@ -1838,7 +1850,7 @@ export async function askSoma(opts: {
       const gate = dayGate(blockDay, undefined, coverIds);
       if (!gate.ok) { room?.restore?.(); rejected.push(`${title}: ${gate.why}`); return; }
       if (!room && (explicitTime || gaveTimes)) room = clearFor(block, [], title);
-      try { const overlaps = validateProposal(block, { ...working, blocks: [...working.blocks, ...placed()] }, origin, hours, true, false, !explicitTime, explicitTime ? STATED_MAX_MINUTES : SOMA_MAX_MINUTES); if (overlaps.length) block.note = withNote(block.note, `Overlaps ${overlaps.join(', ')}`); block.note = withNote(block.note, lateNote(block)); withRoom(block, room); proposed.push(block); }
+      try { const overlaps = validateProposal(block, { ...working, blocks: [...working.blocks, ...placed()] }, origin, hours, true, false, !explicitTime, explicitTime ? STATED_MAX_MINUTES : SOMA_MAX_MINUTES); if (overlaps.length) block.note = withNote(block.note, `Overlaps ${overlaps.join(', ')}`); block.note = withNote(block.note, holdLate(block)); withRoom(block, room); proposed.push(block); }
       catch (err) { room?.restore?.(); rejected.push(`${block.title}: ${err instanceof Error ? err.message : 'could not be scheduled.'}`); }
     };
     const fixed = (o: Record<string, unknown>) => (typeof o.start === 'string' && typeof o.end === 'string') || o.done === true
@@ -2018,6 +2030,10 @@ export async function askSoma(opts: {
       r.questions.push(`I couldn't fit ${x.card.title}: that time runs into ${x.with.label}. Want it somewhere else?`);
     }
     if (out.size) r.proposed.splice(0, r.proposed.length, ...r.proposed.filter(p => !out.has(p.id)));
+    // Plain text with no JSON: nothing it describes can reach the plan. On
+    // 2026-12-12 "I'd drop Practice Final 1 … and put Review HW 8 and Review
+    // HW 9 right after HW 10 Review" came back as prose and was shown as is.
+    if (route.kind === 'plan' && (r.result as { prose?: boolean }).prose) r.malformed.push('it was plain text, not the JSON reply described in your instructions; send the JSON, with the blocks, changes, sequence or taskSteps for anything the reply says you will do');
     for (const c of claimsOf(r)) r.malformed.push(`the reply says "${c.sentence.trim()}", but no change for "${c.title}" was sent; send the change, or don't say it`);
     return r;
   };
@@ -2149,7 +2165,7 @@ export async function askSoma(opts: {
   return { display: [reply, ...notes].join('\n\n'), history: nextHistory, showDay, proposedCount: proposed.length, proposedIds: proposed.map(b => b.id), actions: parseActions(result.actions) };
 }
 
-function readEnvelope(raw: string): { reply: string; blocks?: unknown; changes?: unknown; studyUntil?: unknown; skip?: unknown; attend?: unknown; actions?: unknown; sequence?: unknown; by?: unknown; habitChecks?: unknown; taskSteps?: unknown } {
+function readEnvelope(raw: string): { reply: string; prose?: boolean; blocks?: unknown; changes?: unknown; studyUntil?: unknown; skip?: unknown; attend?: unknown; actions?: unknown; sequence?: unknown; by?: unknown; habitChecks?: unknown; taskSteps?: unknown } {
   let parsed: unknown;
   // The model sometimes wraps its JSON in a sentence or a code fence; read the
   // object itself rather than discarding the whole answer.
@@ -2161,7 +2177,7 @@ function readEnvelope(raw: string): { reply: string; blocks?: unknown; changes?:
   // the answer in the envelope. Read it as the reply — but only when it looks
   // like prose; a broken envelope shown as raw JSON would be worse.
   const prose = body.trim();
-  if (prose && !prose.startsWith('{') && !prose.includes('"reply"')) return { reply: prose, blocks: [], changes: [] };
+  if (prose && !prose.startsWith('{') && !prose.includes('"reply"')) return { reply: prose, blocks: [], changes: [], prose: true };
   throw new Error('Soma returned an unreadable answer. Nothing was saved; please try again.');
 }
 

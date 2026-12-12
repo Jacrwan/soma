@@ -135,3 +135,57 @@ test('order items given as {id, minutes} are placed in order at those lengths', 
   expect(span(hw)).toBe(90);
   expect(Date.parse(String(hw.start_time))).toBeGreaterThanOrEqual(Date.parse(String(mid.end_time)));
 });
+
+// 2026-12-11, 11:23 PM: "im planning to start hw 10 around 1 am today and then
+// the physics practice final 1 right after that". The order's anchor "01:00"
+// was read as 1 AM that morning, already gone ("That start time has passed").
+// A passed time is tonight's.
+test('an order anchored at a time already gone today starts tonight', async ({ page }) => {
+  const db = await setup(page, (ctx) => ({
+    reply: 'HW 10 Review at 1 AM, then the midterm review right after.',
+    studyUntil: '05:00',
+    sequence: { anchor: '01:00', items: [idOf(ctx, 'HW 10 Review'), idOf(ctx, 'Midterm 1 Review')] },
+  }), board, '23:20');
+  // No clock time typed, so nothing here is pinned by what the student wrote.
+  await ask(page, 'hw 10 around one tonight, then midterm 1 review right after that');
+  await expect(page.getByRole('log')).not.toContainText('start time has passed');
+  await page.getByRole('button', { name: 'Accept all' }).click();
+  await expect.poll(() => startOf(db, 't-hw')).toBe(on('01:00'));
+  await expect.poll(() => startOf(db, 't-mid')).toBe(on('02:30'));
+});
+
+// The same night: cards Soma placed past study hours (accepted at 3 PM for
+// 8 PM–11:21 PM, and at 11:23 PM for 3 AM) were moved straight back out by
+// the scheduler after Accept: "That time is outside your study hours". A
+// card accepted past study hours holds its time (pinned).
+test('a card accepted past study hours is pinned, so the scheduler leaves it', async ({ page }) => {
+  await setup(page, (ctx) => ({
+    reply: 'HW 10 Review from now, then the midterm review.',
+    sequence: { anchor: 'now', items: [idOf(ctx, 'HW 10 Review'), idOf(ctx, 'Midterm 1 Review')] },
+  }), board, '23:20');
+  const pins: string[] = [];
+  page.on('request', r => { if (r.method() === 'PATCH' && r.url().includes('todo_sessions') && /"pinned":true/.test(r.postData() ?? '')) pins.push(r.url()); });
+  await ask(page, 'hw 10 review now, then midterm 1 review after it');
+  await page.getByRole('button', { name: 'Accept all' }).click();
+  await expect.poll(() => pins.some(u => u.includes('s-hw'))).toBe(true);
+  await expect.poll(() => pins.some(u => u.includes('s-mid'))).toBe(true);
+});
+
+// 2026-12-12, 1 AM: "after homework 10 I'm not going to do practice final one
+// I'm going to do homework eight and nine review". The model answered in plain
+// text ("I'd drop Practice Final 1 … and put Review HW 8 and Review HW 9 right
+// after HW 10 Review … I'll clear it with it"), with no JSON, so nothing could
+// change; the prose was shown as the answer. A planning reply in plain text is
+// sent back once for the JSON.
+test('a planning reply in plain text is sent back for the JSON', async ({ page }) => {
+  const asked: string[] = [];
+  await setup(page, (ctx, body) => {
+    asked.push(JSON.stringify(body.messages));
+    if (asked.length === 1) return "I'd put HW 10 Review right after Midterm 1 Review. The other block goes with it, so I'll clear it.";
+    return { reply: 'HW 10 Review right after the midterm review.', sequence: { anchor: idOf(ctx, 'Midterm 1 Review'), items: [idOf(ctx, 'HW 10 Review')] } };
+  }, board, '09:00');
+  await ask(page, "after midterm 1 review i'm going to do hw 10 review instead");
+  await expect(page.getByRole('button', { name: 'Accept all' })).toBeVisible();
+  expect(asked).toHaveLength(2);
+  expect(asked[1]).toContain('it was plain text');
+});

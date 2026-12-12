@@ -9,6 +9,15 @@ still needed.
 
 ---
 
+## 2026-12-12 — Cards accepted past study hours hold their time; an order at a time already gone today starts tonight (branch claude/late-night-holds)
+
+- Reported (owner, 11:44 PM): HW 10 Review and Practice Final 1, accepted from Soma for late tonight, kept moving to Sunday. block_moves showed the scheduler moving them about 2 seconds after each Accept ("That time is outside your study hours"): at 3:02 PM for 8:01–11:21 PM, and at 11:23 PM for 3 AM. Cards Soma placed past study hours weren't pinned, so the next scheduler run undid them.
+- Fix (`assistant.ts holdLate`): a card placed past the student's usual study hours (the "Past your usual study hours" note) is pinned, so accepting it keeps that time. Cards inside study hours are unchanged (an order still doesn't pin them).
+- Fix: a `sequence` anchor at a clock time already gone today ("01:00" at 11:23 PM) is its next occurrence, tonight. It had been read as 1 AM that morning; the reply's second card came back "That start time has passed".
+- Unchanged, and the likely cause of "I pinned them and they moved because I didn't start on time": a pinned sitting that ends unstarted is re-placed like any miss (2026-11-16 rule, `taskScheduler.ts`).
+- Same night, 1 AM: "after homework 10 I'm not going to do practice final one, I'm going to do homework eight and nine review". The saved reply was plain text with no JSON ("I'd drop Practice Final 1 … and put Review HW 8 and Review HW 9 right after HW 10 Review"), which `readEnvelope` shows as the answer, so nothing changed. Fix: on a planning route, a plain-text reply is malformed and goes back once for the JSON (`prose` flag). `PLANS` also catches clear/drop/swap/replace.
+- Guard: tests/ai-order-day.spec.ts "a card accepted past study hours is pinned…" (fails without the fix); "a planning reply in plain text…" (fails without the fix). The passed-anchor test passes either way in mocks (the late-night fixer moves it), so it guards behaviour, not the change.
+
 ## 2026-12-11 — Order items given as {"id","minutes"} are placed, not skipped (branch claude/sequence-item-objects)
 
 - Found with the reply now saved (PR 43): for "today, 5 hours of review week 5-9 first, then … hw10 review, then practicefinal 1(2019)" the model sent `"sequence":{"anchor":"now","items":[{"id":"bec57iw","minutes":300},{"id":"b94ixgu","minutes":300},{"id":"b3v2aeu","minutes":150}]}`. The app took only bare ids or block indexes and skipped anything else without a word, so every item was dropped and nothing was placed (the cause of all four reports that day).
