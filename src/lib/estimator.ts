@@ -56,6 +56,19 @@ export type { AdaptiveConfig, AdaptiveCorrection, CalibrationObservation, Calibr
  *    minutes wide and at least 15 minutes long, at most 10 hours.
  * 8. Planning length (what the scheduler uses): lower + 0.75 × width, up to
  *    the next 5 minutes (the scheduler's step), inside the range.
+ *    (range-v5: the middle, 0.5 × width.)
+ *
+ * range-v5 (2026-12-19), from a replay of real finished tasks (161, two
+ * students) against the deployed planIt estimate: v4 planned at 0.75 of a
+ * range whose actuals sat lower, skipped a course's own mixed history, and
+ * fell back to fixed typical ranges well above these students' pace.
+ * - Planning at the range's middle (planningPosition 0.5).
+ * - A 'course' level after course-type, before type across courses: 3+
+ *   finished tasks in the course of the same kind or of no kind (never a
+ *   different kind: labs say nothing about readings).
+ * - Typical/general ranges scaled by the student's pace (paceOf): the
+ *   weighted median of actual ÷ typical middle over their 8 most recent,
+ *   shrunk toward 1 by n/(n+3), bounded 0.5–2, from 3 finished tasks.
  *
  * range-v3 (Stage 4A, 2026-12-06) adds, for everyone, classification from
  * the task's own category, Spanish/Korean words, review/"final project"
@@ -99,7 +112,7 @@ export type { AdaptiveConfig, AdaptiveCorrection, CalibrationObservation, Calibr
  * (methodOf: ";pre=L/H/P") so later residuals are measured before it.
  */
 
-export const METHOD_VERSION = 'range-v4';
+export const METHOD_VERSION = 'range-v5';
 
 /** Every tunable number, in one place. */
 export const ESTIMATOR_CONFIG = {
@@ -112,7 +125,15 @@ export const ESTIMATOR_CONFIG = {
   upperPercentile: 0.75,
   displayStep: 15,
   planningStep: 5,
-  planningPosition: 0.75,
+  planningPosition: 0.5,
+  /** range-v5: the typical/general range is scaled to the student's own pace once this many tasks are finished. */
+  paceMinSample: 3,
+  /** Shrinkage toward 1 for the pace factor: n / (n + paceShrink). */
+  paceShrink: 3,
+  paceMin: 0.5,
+  paceMax: 2,
+  /** range-v5: the course's finished work of this kind or no kind, before the kind across courses. */
+  courseLevel: true,
   shortest: 15,
   longest: 600,
 } as const;
@@ -211,7 +232,7 @@ export type EstimateTarget = {
   submissionTypes?: string[];
 };
 
-export type EstimateSource = 'course-group' | 'course-type' | 'type' | 'typical' | 'generic';
+export type EstimateSource = 'course-group' | 'course-type' | 'course' | 'type' | 'typical' | 'generic';
 export type EstimateConfidence = 'high' | 'medium' | 'low';
 
 export type AssignmentEstimate = {
@@ -424,6 +445,7 @@ function explain(source: EstimateSource, n: number, target: EstimateTarget, kind
   switch (source) {
     case 'course-group': return `Based on your last ${n} in ${group}`;
     case 'course-type': return `Based on your last ${n} ${PLURAL[kind!] ?? 'assignments'}${target.subjectName ? ` in ${target.subjectName}` : ''}`;
+    case 'course': return `Based on your last ${n} assignments${target.subjectName ? ` in ${target.subjectName}` : ' in this course'}`;
     case 'type': return `Based on your last ${n} ${PLURAL[kind!] ?? 'assignments'} across your courses`;
     case 'typical': return `Typical for ${article(kind!)}; Soma learns your pace`;
     default: return 'General estimate; Soma learns your pace';
@@ -455,8 +477,10 @@ export function estimateAssignment(target: EstimateTarget, history: Observation[
   if (group && target.subjectId) levels.push(['course-group', inCourse.filter(o => o.groupKey === target.groupKey)]);
   if (kind) {
     if (target.subjectId) levels.push(['course-type', inCourse.filter(o => o.kind === kind)]);
-    levels.push(['type', pool.filter(o => o.kind === kind)]);
   }
+  // The course's work that isn't a different kind: same kind, or no kind ("Week 3", "Problem 4").
+  if (config.courseLevel && target.subjectId) levels.push(['course', inCourse.filter(o => !o.kind || !kind || o.kind === kind)]);
+  if (kind) levels.push(['type', pool.filter(o => o.kind === kind)]);
   for (const [source, obs] of levels) {
     const sample = usableSample(obs, config);
     if (!sample) continue;
@@ -477,9 +501,10 @@ export function estimateAssignment(target: EstimateTarget, history: Observation[
   }
   const [lo, hi] = kind ? TYPICAL_RANGES[kind] : GENERIC_RANGE;
   const source: EstimateSource = kind ? 'typical' : 'generic';
+  const pace = paceOf(pool, config);
   return {
-    ...shapeRange(lo, hi, config), source, sampleSize: 0, confidence: 'low',
-    explanation: explain(source, 0, target, kind, group),
+    ...shapeRange(lo * pace, hi * pace, config), source, sampleSize: 0, confidence: 'low',
+    explanation: explain(source, 0, target, kind, group) + (pace !== 1 ? ', scaled to your pace' : ''),
     ...(kind ? { kind } : {}), methodologyVersion: METHOD_VERSION,
   };
 }
@@ -547,8 +572,27 @@ function scopeOf(source: EstimateSource, n: number, target: EstimateTarget, kind
   switch (source) {
     case 'course-group': return `your last ${n} in ${group}`;
     case 'course-type': return `your last ${n} ${PLURAL[kind!] ?? 'assignments'}${target.subjectName ? ` in ${target.subjectName}` : ''}`;
+    case 'course': return `your last ${n} assignments${target.subjectName ? ` in ${target.subjectName}` : ''}`;
     default: return `your last ${n} ${PLURAL[kind!] ?? 'assignments'}`;
   }
+}
+
+/**
+ * range-v5: how the student's finished work compares with the typical range
+ * for its kind (the general range without one): the recency-weighted median
+ * of actual ÷ the range's middle, over their 8 most recent, shrunk toward 1
+ * by n / (n + paceShrink), bounded. 1 below paceMinSample tasks.
+ */
+export function paceOf(pool: Observation[], config: EstimatorConfig = ESTIMATOR_CONFIG): number {
+  const recent = [...pool].sort(byRecency).slice(0, config.maxSample);
+  if (recent.length < config.paceMinSample) return 1;
+  const logs = recent.map(o => {
+    const [lo, hi] = o.kind && TYPICAL_RANGES[o.kind] ? TYPICAL_RANGES[o.kind] : GENERIC_RANGE;
+    return Math.log(o.minutes / ((lo + hi) / 2));
+  });
+  const m = weightedPercentile(logs, recencyWeights(logs.length, config.recencyDecay), 0.5);
+  const shrunk = Math.exp(m * recent.length / (recent.length + config.paceShrink));
+  return Math.min(config.paceMax, Math.max(config.paceMin, Math.round(shrunk * 100) / 100));
 }
 
 /** Several targets against one history (Stage 2's Canvas lists). Same answers as one at a time. */

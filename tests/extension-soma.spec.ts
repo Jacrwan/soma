@@ -236,7 +236,7 @@ test('estimates: history is read once per account, read again after Focus stops,
   const reads = () => db.calls.filter(c => c.startsWith('GET /rest/v1/timer_sessions')).length;
   const info = () => api(page, { type: 'soma_info', assignmentId: 900, courseId: 61, courseName: 'COMPSCI 61A', title: 'Homework 3' });
   // A free account (no subscription row) gets estimates: a range, never a single number.
-  expect(await info()).toMatchObject({ ok: true, estimate: { range: '1–2h', explanation: 'Typical for homework; Soma learns your pace', minutes: 105 } });
+  expect(await info()).toMatchObject({ ok: true, estimate: { range: '1–2h', explanation: 'Typical for homework; Soma learns your pace', minutes: 90 } });
   await info();
   expect(reads()).toBe(1);
   await api(page, { type: 'soma_timer', action: 'start', subjectId: 'cs', subject: 'CS 61A', task: 'Homework 3' });

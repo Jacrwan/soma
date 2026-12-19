@@ -45,8 +45,8 @@ export type AdaptiveConfig = typeof ADAPTIVE_CONFIG;
  * range). range-v1 and anything else (titles-only grouping, hand-made or AI
  * guesses) are left out of calibration.
  */
-export const COMPATIBLE_METHODS = ['range-v2', 'range-v3', 'range-v4'] as const;
-const HISTORY_SOURCES = new Set(['course-group', 'course-type', 'type']);
+export const COMPATIBLE_METHODS = ['range-v2', 'range-v3', 'range-v4', 'range-v5'] as const;
+const HISTORY_SOURCES = new Set(['course-group', 'course-type', 'course', 'type']);
 
 export type ParsedMethod = {
   version: string;

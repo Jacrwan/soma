@@ -254,7 +254,7 @@ test('G: the bundled estimator, forecast and scheduler carry Stage 4B', () => {
   const ctx: Record<string, unknown> = {};
   vm.runInNewContext(read('extension/estimator.js'), ctx);
   const ext = ctx.somaEstimator as typeof import('../src/lib/estimator');
-  expect(ext.METHOD_VERSION).toBe('range-v4');
+  expect(ext.METHOD_VERSION).toBe('range-v5');
   const obs = obsOf(Array.from({ length: 8 }, () => ({ actual: 105, low: 60, high: 90 })));
   const h = history(Array.from({ length: 8 }, () => ({ actual: 105, low: 60, high: 90 })));
   expect(JSON.parse(JSON.stringify(ext.estimateAssignment(target, ext.normalizeHistory(h.sessions, h.tasks), undefined, PRO))))

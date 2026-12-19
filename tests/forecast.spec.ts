@@ -352,7 +352,8 @@ test('recommendations: a pinned sitting is never moved by them; the student’s 
 });
 
 test('recommendations: a Canvas assignment not yet in Soma is shown but can’t be applied until it’s added', () => {
-  const f = forecastFrom(source({ settings: NO_SUNDAY, canvas: [site([asg(901, 'Group project', pst('2026-12-09', '23:59'))])], subjects: [{ id: 'cs', name: 'CS', canvasCourseId: 61 }] }));
+  // Due Wednesday noon: range-v5 plans a project at 4h, more than the evenings before it hold.
+  const f = forecastFrom(source({ settings: NO_SUNDAY, canvas: [site([asg(901, 'Group project', pst('2026-12-09', '12:00'))])], subjects: [{ id: 'cs', name: 'CS', canvasCourseId: 61 }] }));
   const id = `canvas:${HOST}|61|901`;
   expect(taskOf(f, id).unallocatedMinutes).toBeGreaterThan(0);
   const mine = f.recommendations.filter(r => r.taskId === id);

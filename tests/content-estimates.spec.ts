@@ -299,7 +299,7 @@ test('H: without content, Free answers match the Stage 3.1 numbers for the same 
   // Same history and expectations as tests/estimator.spec.ts (range-v2).
   const history = sets([[90], [95], [100], [105], [110]]);
   expect(estimateAssignment(target(), history)).toMatchObject({ lowerMinutes: 90, upperMinutes: 120, source: 'course-group', sampleSize: 5 });
-  expect(estimateAssignment({ title: 'Homework 4', subjectId: 'x' }, [])).toMatchObject({ lowerMinutes: 60, upperMinutes: 120, planningMinutes: 105, source: 'typical' });
+  expect(estimateAssignment({ title: 'Homework 4', subjectId: 'x' }, [])).toMatchObject({ lowerMinutes: 60, upperMinutes: 120, planningMinutes: 90, source: 'typical' });
   expect(estimateAssignment({ title: 'Week 3 check-in', subjectId: 'x' }, [])).toMatchObject({ lowerMinutes: 45, upperMinutes: 75, source: 'generic' });
 });
 

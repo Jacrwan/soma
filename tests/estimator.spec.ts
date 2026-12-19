@@ -43,7 +43,7 @@ const task = (id: string, text: string, more: Partial<TaskRow> = {}): TaskRow =>
 test('A: five problem sets of 90–120 minutes give 1h 30m–2h, based on those five', () => {
   const e = estimateAssignment(target, obs([90, 100, 105, 110, 120]));
   expect(e).toMatchObject({ lowerMinutes: 90, upperMinutes: 120, source: 'course-group', sampleSize: 5, methodologyVersion: METHOD_VERSION });
-  expect(e.planningMinutes).toBe(115);
+  expect(e.planningMinutes).toBe(105);
   expect(estimateLine(e)).toBe('1h 30m–2h · Based on your last 5 in Problem Sets');
 });
 
@@ -154,7 +154,7 @@ test('fewer than three, or nothing, falls back without errors', () => {
 test('identical lengths still give a range; bounds round outward to 15 minutes; planning sits inside', () => {
   const same = estimateAssignment(target, obs([60, 60, 60]));
   expect([same.lowerMinutes, same.upperMinutes]).toEqual([60, 75]);
-  expect(shapeRange(91, 104)).toEqual({ lowerMinutes: 90, upperMinutes: 105, planningMinutes: 105 });
+  expect(shapeRange(91, 104)).toEqual({ lowerMinutes: 90, upperMinutes: 105, planningMinutes: 100 });
   expect(shapeRange(3, 4)).toMatchObject({ lowerMinutes: 15, upperMinutes: 30 });
   expect(shapeRange(700, 900)).toMatchObject({ lowerMinutes: 585, upperMinutes: 600 });
   for (let lo = 1; lo < 400; lo += 17) for (const w of [0, 3, 14, 15, 44, 120]) {
@@ -166,8 +166,8 @@ test('identical lengths still give a range; bounds round outward to 15 minutes; 
     expect(r.planningMinutes % 5).toBe(0);
     if (lo >= 15 && lo + w <= 585) { expect(r.lowerMinutes).toBeLessThanOrEqual(lo); expect(r.upperMinutes).toBeGreaterThanOrEqual(lo + w); }
   }
-  // Planning: lower + 0.75 × width, up to the scheduler's 5 minutes.
-  expect(shapeRange(60, 120).planningMinutes).toBe(105);
+  // Planning (range-v5): the range's middle, up to the scheduler's 5 minutes.
+  expect(shapeRange(60, 120).planningMinutes).toBe(90);
 });
 
 test('deterministic: the same history in any order gives the same estimate', () => {

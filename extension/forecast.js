@@ -1082,8 +1082,8 @@ var somaForecast = (() => {
     minRatio: 0.25,
     maxRatio: 4
   };
-  var COMPATIBLE_METHODS = ["range-v2", "range-v3", "range-v4"];
-  var HISTORY_SOURCES = /* @__PURE__ */ new Set(["course-group", "course-type", "type"]);
+  var COMPATIBLE_METHODS = ["range-v2", "range-v3", "range-v4", "range-v5"];
+  var HISTORY_SOURCES = /* @__PURE__ */ new Set(["course-group", "course-type", "course", "type"]);
   function parseMethod(method) {
     const m = /^(range-v\d+):([a-z-]+)((?:\+[a-z]+)*)(?:;pre=(\d{1,4})\/(\d{1,4})\/(\d{1,4}))?$/.exec(String(method ?? ""));
     if (!m) return void 0;
@@ -1162,7 +1162,7 @@ var somaForecast = (() => {
   }
 
   // src/lib/estimator.ts
-  var METHOD_VERSION = "range-v4";
+  var METHOD_VERSION = "range-v5";
   var ESTIMATOR_CONFIG = {
     minSessionMinutes: 5,
     maxSample: 8,
@@ -1173,7 +1173,15 @@ var somaForecast = (() => {
     upperPercentile: 0.75,
     displayStep: 15,
     planningStep: 5,
-    planningPosition: 0.75,
+    planningPosition: 0.5,
+    /** range-v5: the typical/general range is scaled to the student's own pace once this many tasks are finished. */
+    paceMinSample: 3,
+    /** Shrinkage toward 1 for the pace factor: n / (n + paceShrink). */
+    paceShrink: 3,
+    paceMin: 0.5,
+    paceMax: 2,
+    /** range-v5: the course's finished work of this kind or no kind, before the kind across courses. */
+    courseLevel: true,
     shortest: 15,
     longest: 600
   };
@@ -1356,6 +1364,8 @@ var somaForecast = (() => {
         return `Based on your last ${n} in ${group}`;
       case "course-type":
         return `Based on your last ${n} ${PLURAL[kind] ?? "assignments"}${target.subjectName ? ` in ${target.subjectName}` : ""}`;
+      case "course":
+        return `Based on your last ${n} assignments${target.subjectName ? ` in ${target.subjectName}` : " in this course"}`;
       case "type":
         return `Based on your last ${n} ${PLURAL[kind] ?? "assignments"} across your courses`;
       case "typical":
@@ -1373,8 +1383,9 @@ var somaForecast = (() => {
     if (group && target.subjectId) levels.push(["course-group", inCourse.filter((o) => o.groupKey === target.groupKey)]);
     if (kind) {
       if (target.subjectId) levels.push(["course-type", inCourse.filter((o) => o.kind === kind)]);
-      levels.push(["type", pool.filter((o) => o.kind === kind)]);
     }
+    if (config.courseLevel && target.subjectId) levels.push(["course", inCourse.filter((o) => !o.kind || !kind || o.kind === kind)]);
+    if (kind) levels.push(["type", pool.filter((o) => o.kind === kind)]);
     for (const [source2, obs] of levels) {
       const sample = usableSample(obs, config);
       if (!sample) continue;
@@ -1399,12 +1410,13 @@ var somaForecast = (() => {
     }
     const [lo, hi] = kind ? TYPICAL_RANGES[kind] : GENERIC_RANGE;
     const source = kind ? "typical" : "generic";
+    const pace = paceOf(pool, config);
     return {
-      ...shapeRange(lo, hi, config),
+      ...shapeRange(lo * pace, hi * pace, config),
       source,
       sampleSize: 0,
       confidence: "low",
-      explanation: explain(source, 0, target, kind, group),
+      explanation: explain(source, 0, target, kind, group) + (pace !== 1 ? ", scaled to your pace" : ""),
       ...kind ? { kind } : {},
       methodologyVersion: METHOD_VERSION
     };
@@ -1452,9 +1464,22 @@ var somaForecast = (() => {
         return `your last ${n} in ${group}`;
       case "course-type":
         return `your last ${n} ${PLURAL[kind] ?? "assignments"}${target.subjectName ? ` in ${target.subjectName}` : ""}`;
+      case "course":
+        return `your last ${n} assignments${target.subjectName ? ` in ${target.subjectName}` : ""}`;
       default:
         return `your last ${n} ${PLURAL[kind] ?? "assignments"}`;
     }
+  }
+  function paceOf(pool, config = ESTIMATOR_CONFIG) {
+    const recent = [...pool].sort(byRecency).slice(0, config.maxSample);
+    if (recent.length < config.paceMinSample) return 1;
+    const logs = recent.map((o) => {
+      const [lo, hi] = o.kind && TYPICAL_RANGES[o.kind] ? TYPICAL_RANGES[o.kind] : GENERIC_RANGE;
+      return Math.log(o.minutes / ((lo + hi) / 2));
+    });
+    const m = weightedPercentile(logs, recencyWeights(logs.length, config.recencyDecay), 0.5);
+    const shrunk = Math.exp(m * recent.length / (recent.length + config.paceShrink));
+    return Math.min(config.paceMax, Math.max(config.paceMin, Math.round(shrunk * 100) / 100));
   }
   var groupKeyOf = (host, courseId, groupId) => `${host.toLowerCase()}|${courseId}|${groupId}`;
   var assignmentKey = (m) => `${m.host.toLowerCase()}|${m.courseId}|${m.assignmentId}`;
