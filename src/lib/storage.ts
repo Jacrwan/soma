@@ -3,6 +3,7 @@ import { supabase } from './supabase';
 import { Subject, TimeBlock, TimerSession, CanvasAssignment, CanvasCourse, Todo, TodoSession, GoogleCalendarEvent, ChatMessage, ChatSession, asTodoKind } from '../types';
 import { mergeDeepSync, clearLocalSnapshots, subjectForCourse, canvasOriginOf } from './canvasDeepSync';
 import { clearCachedGradeBooks } from './gradeBooks';
+import { KNOWN_KINDS } from './estimateContent';
 import { linkForSession, missingNewColumns, originalEstimateColumns, sessionLinkColumns, validOriginalEstimate, originalEstimateFromRow, type OriginalEstimate } from './estimationRecords';
 
 const SOMA_TODOS_KEY = 'soma_todos';
@@ -202,6 +203,7 @@ function todoFromRow(r: Record<string, unknown>): Todo {
     estimatedMinutes: (r.estimated_minutes as number | null) ?? undefined,
     dueDate: (r.due_date as string | null) ?? undefined,
     kind: asTodoKind(r.kind),
+    ...(typeof r.chosen_kind === 'string' && (KNOWN_KINDS as readonly string[]).includes(r.chosen_kind) ? { chosenKind: r.chosen_kind } : {}),
     notes: (r.notes as string | null) ?? undefined,
     order: (r.order as number | null) ?? undefined,
     rank: (r.rank as number | null) ?? undefined,
@@ -793,6 +795,8 @@ export const storage = {
       ...(todo.rank !== undefined ? { rank: todo.rank } : {}),
       ...(todo.autoSchedule !== undefined ? { auto_schedule: todo.autoSchedule } : {}),
       ...detailsToRow(todo),
+      // Only when picked, so saving works before kind_choice_migration.sql.
+      ...(todo.chosenKind !== undefined ? { chosen_kind: todo.chosenKind } : {}),
       // Only when known, so saving works before estimation_foundations_migration.sql.
       ...(origin && newColumns ? { canvas_host: origin.host, ...(origin.courseId ? { canvas_course_id: origin.courseId } : {}) } : {}),
     };
@@ -803,6 +807,7 @@ export const storage = {
       void _h; void _c;
       ({ error } = await supabase.from('todos').upsert(rest));
     }
+    if (error && /chosen_kind/.test(error.message)) throw new Error('Run kind_choice_migration.sql in Supabase to save the kind of work.');
     if (error && /priority/.test(error.message)) throw new Error('Run task_priority_migration.sql in Supabase to change a priority.');
     if (error && DETAILS_MISSING.test(error.message)) throw new Error(DETAILS_MESSAGE);
     if (error) throw new Error(/rank|auto_schedule/.test(error.message) ? 'Run task_scheduler_migration.sql in Supabase to save task priority and scheduling.' : error.message);

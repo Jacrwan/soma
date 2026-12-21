@@ -80,6 +80,8 @@ export type RawTodo = {
   /** The student's own deadline (Task details); wins over the course's. */
   myDue?: string | null;
   kind?: string | null;
+  /** The kind the student picked (todos.chosen_kind). */
+  chosenKind?: string | null;
   assignmentId?: number | null;
   canvasHost?: string | null;
   canvasCourseId?: number | null;
@@ -471,7 +473,7 @@ export function normalize(src: ForecastSource): ForecastInput {
   });
 
   // Estimates: the shared estimator on this student's history, one normalization.
-  const taskRows: TaskRow[] = src.todos.map(t => ({ id: t.id, text: t.text, status: t.status, subjectId: t.subjectId ?? null, assignmentId: t.assignmentId ?? null, canvasHost: t.canvasHost ?? null, canvasCourseId: t.canvasCourseId ?? null,
+  const taskRows: TaskRow[] = src.todos.map(t => ({ id: t.id, text: t.text, status: t.status, subjectId: t.subjectId ?? null, ...(t.chosenKind ? { kind: t.chosenKind } : {}), assignmentId: t.assignmentId ?? null, canvasHost: t.canvasHost ?? null, canvasCourseId: t.canvasCourseId ?? null,
     ...(t.original ? { original: t.original } : {}), ...(t.estimatedMinutes ? { estimatedMinutes: t.estimatedMinutes } : {}) }));
   const obs = normalizeHistory(src.history, taskRows, dir.infoOfTask);
   const estOpts = { contentAware: !!src.contentAware, adaptive: !!src.adaptive };
@@ -535,7 +537,7 @@ export function normalize(src: ForecastSource): ForecastInput {
     const group = info?.group;
     const est = subject
       ? estimateAssignment({
-        taskId: t.id, title: t.text, subjectId: subject.id, subjectName: subject.name, ...(group ? { group: group.name, groupKey: group.key } : {}),
+        taskId: t.id, title: t.text, subjectId: subject.id, subjectName: subject.name, ...(t.chosenKind ? { kind: t.chosenKind } : {}), ...(group ? { group: group.name, groupKey: group.key } : {}),
         ...(info?.features ? { features: info.features } : {}), ...(info?.submissionTypes ? { submissionTypes: info.submissionTypes } : {}),
       }, obs, undefined, estOpts)
       : null;

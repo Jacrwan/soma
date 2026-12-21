@@ -205,7 +205,8 @@ test('different kinds in one course aren’t pooled', () => {
   const all = [...labs.map((o, i) => ({ ...o, taskId: `l${i}` })), ...readings.map((o, i) => ({ ...o, taskId: `r${i}` }))];
   const e = estimateAssignment({ title: 'Essay 2', subjectId: 'phys' }, all);
   expect(e.source).toBe('typical');
-  expect(estimateAssignment({ title: 'Lab 4', subjectId: 'phys' }, all)).toMatchObject({ source: 'course-type', sampleSize: 3, lowerMinutes: 120 });
+  // 120–140 minutes, widened for how they vary (range-v5).
+  expect(estimateAssignment({ title: 'Lab 4', subjectId: 'phys' }, all)).toMatchObject({ source: 'course-type', sampleSize: 3, lowerMinutes: 105 });
 });
 
 test('at most the 8 most recent; the target’s own task never counts', () => {
@@ -287,4 +288,38 @@ test('the scheduler gets the planning length; a length the student set is kept',
   // Set by the student: kept, whatever the estimate says.
   expect(r.set.minutes).toBe(200);
   expect(ESTIMATOR_CONFIG.planningStep).toBe(5);
+});
+
+// ── range-v5: a kind the student picked, and ranges as wide as the work varies ──
+
+test('a kind the student picked counts: vague names are compared with past work of that kind, not with everything', () => {
+  const s = (id: string, task: string, min: number, day: number, todo: string): History =>
+    ({ id, subject_id: 'bio', task_text: task, duration_seconds: min * 60, date: `2026-10-${String(day).padStart(2, '0')}`, todo_id: todo });
+  const history: History[] = [
+    s('a', 'bio stuff 1', 40, 1, 'r1'), s('b', 'bio stuff 2', 45, 3, 'r2'), s('c', 'bio stuff 3', 35, 5, 'r3'),
+    s('d', 'bio stuff 4', 130, 7, 'l1'), s('e', 'bio stuff 5', 120, 9, 'l2'), s('f', 'bio stuff 6', 125, 11, 'l3'),
+  ];
+  const todo = (id: string, n: number, chosenKind?: string) => ({ id, text: `bio stuff ${n}`, status: 'done', subjectId: 'bio', date: '', ...(chosenKind ? { chosenKind } : {}) }) as Todo;
+  const picked = [todo('r1', 1, 'reading'), todo('r2', 2, 'reading'), todo('r3', 3, 'reading'), todo('l1', 4, 'lab'), todo('l2', 5, 'lab'), todo('l3', 6, 'lab'),
+    { id: 'next', text: 'bio stuff 7', status: 'nothing', subjectId: 'bio', date: '', chosenKind: 'reading' } as Todo];
+  const reading = estimateFor({ taskId: 'next', title: 'bio stuff 7', subjectId: 'bio' }, { history, todos: picked });
+  expect(reading).toMatchObject({ source: 'course-type', kind: 'reading', sampleSize: 3 });
+  expect(reading.upperMinutes).toBeLessThanOrEqual(60);
+  // Nothing picked: readings and labs are one pool, and the range has to cover both.
+  const unpicked = picked.map(t => ({ ...t, chosenKind: undefined }));
+  const vague = estimateFor({ taskId: 'next', title: 'bio stuff 7', subjectId: 'bio' }, { history, todos: unpicked });
+  expect(vague.source).toBe('course');
+  expect(vague.upperMinutes - vague.lowerMinutes).toBeGreaterThan(reading.upperMinutes - reading.lowerMinutes);
+});
+
+test('ranges widen to how much the work varies (never narrower), and the planning length stays the middle of the plain range', () => {
+  const steady = estimateAssignment(target, obs([90, 92, 95, 97, 100]));
+  const plain = estimateAssignment(target, obs([90, 92, 95, 97, 100]), { ...ESTIMATOR_CONFIG, looWiden: false });
+  expect(steady).toMatchObject({ lowerMinutes: plain.lowerMinutes, upperMinutes: plain.upperMinutes, planningMinutes: plain.planningMinutes });
+  const erratic = obs([40, 150, 60, 200, 90]);
+  const wide = estimateAssignment(target, erratic), narrow = estimateAssignment(target, erratic, { ...ESTIMATOR_CONFIG, looWiden: false });
+  expect(wide.lowerMinutes).toBeLessThanOrEqual(narrow.lowerMinutes);
+  expect(wide.upperMinutes).toBeGreaterThanOrEqual(narrow.upperMinutes);
+  expect(wide.upperMinutes - wide.lowerMinutes).toBeGreaterThan(narrow.upperMinutes - narrow.lowerMinutes);
+  expect(wide.planningMinutes).toBe(narrow.planningMinutes);
 });

@@ -163,6 +163,8 @@ export interface Todo {
   dueDate?: string;
   /** Unset for tasks written by hand, and for rows older than the column. */
   kind?: TodoKind;
+  /** The kind the student picked (Task details), when the name doesn't say. Not `kind`, which imports default to homework. */
+  chosenKind?: string | null;
   assignmentId?: number;
   date: string; // YYYY-MM-DD
   estimatedMinutes?: number;

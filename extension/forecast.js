@@ -1182,6 +1182,8 @@ var somaForecast = (() => {
     paceMax: 2,
     /** range-v5: the course's finished work of this kind or no kind, before the kind across courses. */
     courseLevel: true,
+    /** range-v5: widen the range to how far each past task fell from the others (leave-one-out), never narrow it. */
+    looWiden: true,
     shortest: 15,
     longest: 600
   };
@@ -1391,10 +1393,12 @@ var somaForecast = (() => {
       if (!sample) continue;
       const values = sample.map((o) => o.minutes);
       const weights = recencyWeights(sample.length, config.recencyDecay);
-      const p25 = weightedPercentile(values, weights, config.lowerPercentile);
+      const p25raw = weightedPercentile(values, weights, config.lowerPercentile);
       const p50 = weightedPercentile(values, weights, 0.5);
-      const p75 = weightedPercentile(values, weights, config.upperPercentile);
-      const shaped = shapeRange(p25, p75, config);
+      const p75raw = weightedPercentile(values, weights, config.upperPercentile);
+      const [p25, p75] = config.looWiden ? widened(values, weights, p25raw, p50, p75raw) : [p25raw, p75raw];
+      const wide = shapeRange(p25, p75, config);
+      const shaped = { ...wide, planningMinutes: Math.min(wide.upperMinutes, Math.max(wide.lowerMinutes, shapeRange(p25raw, p75raw, config).planningMinutes)) };
       const base = {
         ...shaped,
         medianMinutes: p50,
@@ -1469,6 +1473,12 @@ var somaForecast = (() => {
       default:
         return `your last ${n} ${PLURAL[kind] ?? "assignments"}`;
     }
+  }
+  function widened(values, weights, p25, p50, p75) {
+    if (values.length < 3 || p50 <= 0) return [p25, p75];
+    const dist = values.map((v, i) => Math.abs(Math.log(v / median(values.filter((_, j) => j !== i)))));
+    const q = weightedPercentile(dist, weights, 0.5);
+    return [Math.min(p25, p50 * Math.exp(-q)), Math.max(p75, p50 * Math.exp(q))];
   }
   function paceOf(pool, config = ESTIMATOR_CONFIG) {
     const recent = [...pool].sort(byRecency).slice(0, config.maxSample);
@@ -1685,6 +1695,7 @@ var somaForecast = (() => {
       text: t.text,
       status: t.status,
       subjectId: t.subjectId ?? null,
+      ...t.chosenKind ? { kind: t.chosenKind } : {},
       assignmentId: t.assignmentId ?? null,
       canvasHost: t.canvasHost ?? null,
       canvasCourseId: t.canvasCourseId ?? null,
@@ -1757,6 +1768,7 @@ var somaForecast = (() => {
         title: t.text,
         subjectId: subject.id,
         subjectName: subject.name,
+        ...t.chosenKind ? { kind: t.chosenKind } : {},
         ...group ? { group: group.name, groupKey: group.key } : {},
         ...info?.features ? { features: info.features } : {},
         ...info?.submissionTypes ? { submissionTypes: info.submissionTypes } : {}

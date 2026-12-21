@@ -27,6 +27,8 @@ const memo = new WeakMap<History[], WeakMap<Todo[], Normalized>>();
 
 const taskRow = (t: Todo): TaskRow => ({
   id: t.id, text: t.text, status: t.status, subjectId: t.subjectId ?? null,
+  // The kind the student picked; never todos.kind (imports default it to homework).
+  ...(t.chosenKind ? { kind: t.chosenKind } : {}),
   assignmentId: t.assignmentId ?? null, canvasHost: t.canvasHost ?? null, canvasCourseId: t.canvasCourseId ?? null,
   // Stage 4B calibration: its first saved prediction, and whether the student set a length.
   ...(t.originalEstimate ? { original: t.originalEstimate } : {}), ...(t.estimatedMinutes ? { estimatedMinutes: t.estimatedMinutes } : {}),
@@ -66,6 +68,8 @@ export type AppTarget = {
   /** Its Canvas assignment, if any: its group comes from that, never from the title. */
   assignmentId?: number | null;
   canvasHost?: string | null;
+  /** A kind the student picked; else the task's own (by taskId), if they picked one. */
+  kind?: string | null;
 };
 
 /**
@@ -85,6 +89,7 @@ export function estimateFor(target: AppTarget, rows: Rows, snapshots: CanvasSnap
   const g = info?.group;
   return estimateAssignment({
     taskId: target.taskId ?? null, title: target.title, subjectId: target.subjectId ?? null, subjectName: target.subjectName ?? '',
+    ...((k => k ? { kind: k } : {})(target.kind ?? (target.taskId ? hit.tasks.get(target.taskId)?.kind : null))),
     ...(g ? { group: g.name, groupKey: g.key } : {}),
     ...(info?.features ? { features: info.features } : {}),
     ...(info?.submissionTypes ? { submissionTypes: info.submissionTypes } : {}),

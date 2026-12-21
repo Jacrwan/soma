@@ -775,3 +775,35 @@ test('details: Choose times places the sessions by hand, one at a time, and save
   expect(mine().map(s => s.step_id)).toEqual((lab.steps as { id: string }[]).map(s => s.id));
   expect(lab.estimated_minutes).toBe(90);
 });
+
+test('details: a name that doesn’t say the kind of work asks for it, and saves it apart from the imported kind', async ({ page }) => {
+  const state = await setup(page);
+  await page.goto('/tasks');
+  await page.getByRole('button', { name: 'Add task' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add a task' });
+  const name = dialog.getByRole('textbox', { name: 'Name' });
+  const kind = dialog.getByRole('combobox', { name: 'What kind of work is it?' });
+  // A name that says it: nothing to ask.
+  await name.fill('Reading: chapter 4');
+  await expect(kind).toHaveCount(0);
+  await name.fill('hist stuff');
+  await expect(kind).toBeVisible();
+  await kind.selectOption({ label: 'Reading' });
+  await dialog.getByRole('combobox', { name: 'Course' }).selectOption({ label: 'HIST 10' });
+  await dialog.getByLabel('Due day').fill(dateOf(4));
+  await dialog.getByRole('button', { name: 'Schedule it' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(state.tables.todos.find(t => t.text === 'hist stuff')).toMatchObject({ chosen_kind: 'reading' });
+});
+
+test('details: a task saved without picking a kind sends no chosen_kind (works before kind_choice_migration.sql)', async ({ page }) => {
+  const state = await setup(page);
+  await page.goto('/tasks');
+  await page.getByRole('button', { name: 'Add task' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add a task' });
+  await dialog.getByRole('textbox', { name: 'Name' }).fill('hist stuff');
+  await dialog.getByLabel('Due day').fill(dateOf(4));
+  await dialog.getByRole('button', { name: 'Schedule it' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect('chosen_kind' in state.tables.todos.find(t => t.text === 'hist stuff')!).toBe(false);
+});

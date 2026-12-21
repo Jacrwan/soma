@@ -10,6 +10,7 @@ import SessionPicker, { type PickerOpts, type PickerSession } from './SessionPic
 import { autoPriority, dueMoment, priorityWhy, type Priority } from '../../lib/taskScheduler';
 import { parseLength, type TaskStep } from '../../lib/taskDetails';
 import { kindOf } from '../../lib/planIt';
+import { kindOf as kindOfWork } from '../../lib/estimator';
 import { asTodoKind, type Todo, type TodoSession } from '../../types';
 import styles from './TaskDetail.module.css';
 import panelStyles from '../DashboardV2/DashboardV2.module.css';
@@ -71,6 +72,9 @@ const dateOf = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d
 const timeOf = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const longDate = (d: Date) => d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 
+/** The estimator's kinds (estimateContent.KNOWN_KINDS), as the student reads them. */
+const WORK_KINDS: [string, string][] = [['homework', 'Homework or problem set'], ['reading', 'Reading'], ['lab', 'Lab'], ['quiz', 'Quiz'], ['exam', 'Studying for an exam'], ['essay', 'Essay or paper'], ['project', 'Project'], ['discussion', 'Discussion post']];
+
 export default function TaskDetail({ userId, target, subjects, sessions, guess, onClose, variant = 'dialog' }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -84,6 +88,9 @@ export default function TaskDetail({ userId, target, subjects, sessions, guess, 
 
   const [title, setTitle] = useState(todo?.text ?? seed?.title ?? '');
   const [subjectId, setSubjectId] = useState(todo?.subjectId ?? seed?.subjectId ?? '');
+  // What kind of work, when the name doesn't say ("bio stuff"): the estimator learns by kind.
+  const [workKind, setWorkKind] = useState(todo?.chosenKind ?? '');
+  const askKind = !imported && (!!todo?.chosenKind || !kindOfWork(title));
   const [dueDay, setDueDay] = useState(deadline ? dateOf(deadline) : '');
   const [dueTime, setDueTime] = useState(deadline ? timeOf(deadline) : '23:59');
   const [minutes, setMinutes] = useState(() => todo?.estimatedMinutes ?? guess(todo?.text ?? seed?.title ?? '', todo?.subjectId ?? seed?.subjectId));
@@ -249,6 +256,8 @@ export default function TaskDetail({ userId, target, subjects, sessions, guess, 
         workUntil: until || null,
         steps: cleanSteps.length ? cleanSteps : null,
         autoSchedule: true,
+        // Sent only when picked or cleared, so saving works before kind_choice_migration.sql.
+        ...(askKind && workKind !== (todo?.chosenKind ?? '') ? { chosenKind: workKind || null } : {}),
         // Sent only when there's one to set or clear.
         ...(priority || todo?.priority ? { priority } : {}),
         ...(priority !== (todo?.priority ?? null) && todo?.rank != null ? { rank: null } : {}),
@@ -288,6 +297,13 @@ export default function TaskDetail({ userId, target, subjects, sessions, guess, 
                 {subjects.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select>
             </label>
+            {askKind && <label className={styles.field}><span>What kind of work is it?</span>
+              <select value={workKind} onChange={e => setWorkKind(e.target.value)}>
+                <option value="">Not sure</option>
+                {WORK_KINDS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+              </select>
+              <small className={styles.hint}>The name doesn’t say, so Soma can’t compare it with your past work yet.</small>
+            </label>}
           </>}
 
         <fieldset className={styles.field}>

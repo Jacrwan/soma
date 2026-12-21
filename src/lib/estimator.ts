@@ -69,6 +69,12 @@ export type { AdaptiveConfig, AdaptiveCorrection, CalibrationObservation, Calibr
  * - Typical/general ranges scaled by the student's pace (paceOf): the
  *   weighted median of actual ÷ typical middle over their 8 most recent,
  *   shrunk toward 1 by n/(n+3), bounded 0.5–2, from 3 finished tasks.
+ * - The range is at least median × e^±q, q the weighted median of each past
+ *   task's log distance from the median of the others (widened): a few
+ *   tasks understate how much work varies. Only ever wider; the planning
+ *   length stays the middle of the plain 25th–75th.
+ * - A kind the student picked for a task whose name doesn't say
+ *   (todos.chosen_kind, Task details) is used like any stated kind.
  *
  * range-v3 (Stage 4A, 2026-12-06) adds, for everyone, classification from
  * the task's own category, Spanish/Korean words, review/"final project"
@@ -134,6 +140,8 @@ export const ESTIMATOR_CONFIG = {
   paceMax: 2,
   /** range-v5: the course's finished work of this kind or no kind, before the kind across courses. */
   courseLevel: true,
+  /** range-v5: widen the range to how far each past task fell from the others (leave-one-out), never narrow it. */
+  looWiden: true,
   shortest: 15,
   longest: 600,
 } as const;
@@ -486,10 +494,13 @@ export function estimateAssignment(target: EstimateTarget, history: Observation[
     if (!sample) continue;
     const values = sample.map(o => o.minutes);
     const weights = recencyWeights(sample.length, config.recencyDecay);
-    const p25 = weightedPercentile(values, weights, config.lowerPercentile);
+    const p25raw = weightedPercentile(values, weights, config.lowerPercentile);
     const p50 = weightedPercentile(values, weights, 0.5);
-    const p75 = weightedPercentile(values, weights, config.upperPercentile);
-    const shaped = shapeRange(p25, p75, config);
+    const p75raw = weightedPercentile(values, weights, config.upperPercentile);
+    const [p25, p75] = config.looWiden ? widened(values, weights, p25raw, p50, p75raw) : [p25raw, p75raw];
+    // The range shows the spread; the planning length stays the middle of the plain 25th–75th.
+    const wide = shapeRange(p25, p75, config);
+    const shaped = { ...wide, planningMinutes: Math.min(wide.upperMinutes, Math.max(wide.lowerMinutes, shapeRange(p25raw, p75raw, config).planningMinutes)) };
     const base: AssignmentEstimate = {
       ...shaped, medianMinutes: p50, source, sampleSize: sample.length,
       confidence: confidenceOf(source, sample.length, p50 > 0 ? (p75 - p25) / p50 : Infinity),
@@ -575,6 +586,19 @@ function scopeOf(source: EstimateSource, n: number, target: EstimateTarget, kind
     case 'course': return `your last ${n} assignments${target.subjectName ? ` in ${target.subjectName}` : ''}`;
     default: return `your last ${n} ${PLURAL[kind!] ?? 'assignments'}`;
   }
+}
+
+/**
+ * range-v5: a handful of tasks understates how much they vary. Each task's
+ * distance from the median of the others (in log terms); the weighted median
+ * of those distances, q, is how far half of new tasks should land from the
+ * median. The range becomes at least median × e^±q. Only ever wider.
+ */
+function widened(values: number[], weights: number[], p25: number, p50: number, p75: number): [number, number] {
+  if (values.length < 3 || p50 <= 0) return [p25, p75];
+  const dist = values.map((v, i) => Math.abs(Math.log(v / median(values.filter((_, j) => j !== i)))));
+  const q = weightedPercentile(dist, weights, 0.5);
+  return [Math.min(p25, p50 * Math.exp(-q)), Math.max(p75, p50 * Math.exp(q))];
 }
 
 /**
