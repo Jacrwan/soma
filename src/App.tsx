@@ -1,3 +1,4 @@
+import { syncAvailability } from './lib/availability';
 import { PanelLeft, LayoutDashboard, CalendarClock, ListTodo, GraduationCap, FileText, Calendar, Sparkles, Lock, ChartColumn, Settings as SettingsIcon, LogOut } from 'lucide-react';
 import { useState, useEffect, useRef, Component, type ReactNode, type ErrorInfo } from 'react';
 import { Routes, Route, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
@@ -20,7 +21,7 @@ import { localDate } from './components/DashboardV2/liveData';
 import { useSubscription, refreshSubscription, hasAIAccess } from './lib/subscription';
 import { TimerProvider } from './contexts/TimerContext';
 import { clearMirror } from './lib/activeTimerMirror';
-import { startCanvasBridge } from './lib/canvasExtension';
+import { EXTENSION_CONNECTED, captureExtensionConnect, startCanvasBridge } from './lib/canvasExtension';
 import { checkCourseSites } from './lib/courseSites';
 import TimerOverlay from './components/Timer/TimerOverlay';
 import LandingPage from './components/Landing/LandingPage';
@@ -38,6 +39,11 @@ import UpdateCard from './components/shared/UpdateCard';
 import { captureRef, claimPendingRef } from './lib/referrals';
 import { captureSignupSource, saveSignupSource } from './lib/signupSource';
 import styles from './App.module.css';
+import { setEstimateModeSource } from './lib/estimates';
+import { estimateModeNow } from './lib/estimateAccess';
+
+// Pro's content-aware (4A) and adaptive (4B) estimates: entitlements decide, read when each estimate is made.
+setEstimateModeSource(estimateModeNow);
 
 function getSemesterKey(): string | null {
   const now = new Date();
@@ -397,6 +403,8 @@ export default function App() {
     captureRef();
     // Where this visit came from, kept for a sign-up (signupSource.ts).
     captureSignupSource();
+    // Opened from the Canvas panel's Connect: connect the extension after sign-in (canvasExtension.ts).
+    captureExtensionConnect();
   }, []);
 
   // The free trial is offered once, during sign-up (OnboardingFlow), not on
@@ -439,7 +447,7 @@ export default function App() {
       if (u) lastUid.current = u.id;
       setUser(u);
       // A new account counts for the friend whose invite link brought it here.
-      if (u && (event === 'INITIAL_SESSION' || event === 'SIGNED_IN')) setTimeout(() => { void claimPendingRef(session); void saveSignupSource(session); }, 0);
+      if (u && (event === 'INITIAL_SESSION' || event === 'SIGNED_IN')) setTimeout(() => { void claimPendingRef(session); void saveSignupSource(session); void syncAvailability(u.id).catch(() => null); }, 0);
 
       if (event === 'INITIAL_SESSION') {
         if (u) {
@@ -476,8 +484,12 @@ export default function App() {
   // The Soma for Canvas extension hands its sync to whichever Soma tab is open.
   useEffect(() => {
     if (!userId) return;
-    return startCanvasBridge(userId);
-  }, [userId]);
+    // Connected from the Canvas panel's Connect: Settings shows who the extension signed in as.
+    const connected = () => navigate('/settings');
+    window.addEventListener(EXTENSION_CONNECTED, connected);
+    const stop = startCanvasBridge(userId);
+    return () => { window.removeEventListener(EXTENSION_CONNECTED, connected); stop(); };
+  }, [userId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Course websites imported by address are reread every couple of hours
   // while Soma is open, the way the Canvas feed stays current (courseSites.ts).

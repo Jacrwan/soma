@@ -8,6 +8,7 @@
     { "source": "/api/google-calendar-connections", "destination": "/api/google?route=connections" },
     { "source": "/api/google-calendar-events", "destination": "/api/google?route=events" },
     { "source": "/api/google-calendar-oauth-callback", "destination": "/api/google?route=callback" },
+    { "source": "/api/extension-session", "destination": "/api/memory?route=extension-session" },
     { "source": "/api/(.*)", "destination": "/api/$1" },
     { "source": "/privacy", "destination": "/privacy.html" },
     { "source": "/terms", "destination": "/terms.html" },

@@ -3,7 +3,8 @@
 // (bruinlearn.ucla.edu and the like). That last one asks Chrome for access to
 // that one site only, at the moment the student clicks.
 
-const SOMA_URL = 'https://somastudy.app/deadlines';
+const SOMA_URL = 'https://somastudy.app/dashboard';
+const CONNECT_URL = 'https://somastudy.app/?ref=extension&extension=connect';
 const $ = id => document.getElementById(id);
 
 const ago = iso => {
@@ -20,7 +21,7 @@ async function renderDue() {
   const soon = self.somaDue.dueSoon(snapshots, Date.now(), 48);
   if (!soon.length) {
     const none = document.createElement('li');
-    none.className = 'muted';
+    none.className = 'empty';
     none.textContent = 'Nothing due in the next two days that isn’t handed in.';
     $('due').replaceChildren(none);
     return;
@@ -30,12 +31,12 @@ async function renderDue() {
     li.tabIndex = 0;
     li.setAttribute('role', 'link');
     const name = document.createElement('div');
-    name.className = 'site';
+    name.className = 'name';
     name.textContent = w.name;
     const detail = document.createElement('div');
-    detail.className = 'small muted';
+    detail.className = 'meta';
     const at = document.createElement('span');
-    at.className = 'due-when';
+    at.className = 'when';
     at.textContent = self.somaDue.when(w.dueAt);
     detail.append(at, ` · ${[w.course, w.note].filter(Boolean).join(' · ')}`);
     li.append(name, detail);
@@ -60,10 +61,10 @@ async function renderChanged() {
   $('changed').replaceChildren(...all.map(c => {
     const li = document.createElement('li');
     const name = document.createElement('div');
-    name.className = 'site';
+    name.className = 'name';
     name.textContent = `${CHANGE_WORDS[c.type] || 'Changed'}: ${c.name}`;
     const detail = document.createElement('div');
-    detail.className = 'small muted';
+    detail.className = 'meta';
     const what = c.type === 'due_moved' ? `now ${self.somaDue.when(c.to)}`
       : c.type === 'new' && c.to ? `due ${self.somaDue.when(c.to)}`
       : c.type === 'graded' && c.score != null && c.maxScore ? `${c.score} / ${c.maxScore}` : '';
@@ -72,7 +73,6 @@ async function renderChanged() {
     if (/^https:\/\//.test(c.url || '')) {
       li.tabIndex = 0;
       li.setAttribute('role', 'link');
-      li.style.cursor = 'pointer';
       li.onclick = () => chrome.tabs.create({ url: c.url });
       li.onkeydown = e => { if (e.key === 'Enter') chrome.tabs.create({ url: c.url }); };
     }
@@ -90,10 +90,10 @@ async function renderSites() {
     const s = status[h];
     const li = document.createElement('li');
     const name = document.createElement('div');
-    name.className = 'site';
+    name.className = 'name';
     name.textContent = h;
     const detail = document.createElement('div');
-    detail.className = s.error ? 'small error' : 'small muted';
+    detail.className = s.error ? 'meta error' : 'meta';
     detail.textContent = s.error
       ? s.error
       : `${s.courses} courses · ${s.assignments} assignments · ${ago(s.syncedAt)}${s.deliveredAt ? ' · in Soma' : ' · open Soma to bring it in'}`;
@@ -172,7 +172,7 @@ async function init() {
   const { settings = {} } = await chrome.storage.local.get('settings');
   $('grades').checked = settings.grades !== false;
   $('background').checked = settings.background !== false;
-  for (const id of ['changes', 'reminders', 'badge']) {
+  for (const id of ['changes', 'reminders', 'badge', 'card', 'chips', 'forecast', 'weekly']) {
     $(id).checked = settings[id] !== false;
     $(id).onchange = async e => {
       const { settings: current = {} } = await chrome.storage.local.get('settings');
@@ -189,7 +189,7 @@ async function init() {
     btn.textContent = 'Syncing…';
     await chrome.runtime.sendMessage({ type: 'sync_all', force: true }).catch(() => []);
     btn.disabled = false;
-    btn.textContent = 'Sync everything now';
+    btn.textContent = 'Sync now';
     await renderSites();
   };
   $('grades').onchange = async e => {
@@ -202,11 +202,66 @@ async function init() {
     // Every card shows what was synced, so all of them reset, not just the list of sites.
     await Promise.all([renderDue(), renderChanged(), renderSites()]);
     $('sites').replaceChildren(Object.assign(document.createElement('li'), {
-      className: 'muted',
-      textContent: 'Removed from this browser. To remove it from your Soma account too, use Settings → Canvas in Soma.',
+      className: 'empty',
+      textContent: 'Removed from this browser. To remove it from your Soma account too, use Settings → Integrations in Soma.',
     }));
   };
-  await Promise.all([renderDue(), renderChanged(), renderSites(), renderHere()]);
+  await Promise.all([renderDue(), renderChanged(), renderSites(), renderHere(), renderAccount()]);
+}
+
+// ── Soma account and Focus (soma-api.js in the background) ──────────────────
+
+async function renderAccount() {
+  const r = await chrome.runtime.sendMessage({ type: 'soma_account' }).catch(() => null);
+  const el = $('account');
+  if (r && r.ok && r.account) {
+    const dot = document.createElement('span');
+    dot.className = 'dot';
+    el.replaceChildren(dot, document.createTextNode('Signed in'));
+    el.title = r.account.email ? `Signed in to Soma as ${r.account.email}` : 'Signed in to Soma';
+    await renderFocus();
+  } else {
+    const a = document.createElement('a');
+    a.href = CONNECT_URL; a.textContent = 'Connect Soma';
+    a.onclick = e => { e.preventDefault(); chrome.tabs.create({ url: CONNECT_URL }); };
+    el.replaceChildren(a);
+    el.title = 'Connect to see estimates, add work and focus on Canvas assignment pages';
+    $('focus').hidden = true;
+  }
+}
+
+let timer = null, timerAt = 0, ticking = 0;
+const clock = s => { const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return `${h ? `${h}:` : ''}${String(m).padStart(h ? 2 : 1, '0')}:${String(x).padStart(2, '0')}`; };
+function tickFocus() {
+  if (!timer) return;
+  $('focusClock').textContent = clock(Math.max(0, timer.paused ? timer.elapsed : timer.elapsed + Math.floor((Date.now() - timerAt) / 1000)));
+}
+
+/** The Focus session running in Soma, wherever it was started. */
+async function renderFocus(next) {
+  if (next === undefined) {
+    const r = await chrome.runtime.sendMessage({ type: 'soma_timer', action: 'get' }).catch(() => null);
+    next = r && r.ok ? r.timer : null;
+  }
+  timer = next; timerAt = Date.now();
+  $('focus').hidden = !timer;
+  if (!timer) { clearInterval(ticking); return; }
+  $('focusWhat').textContent = `${timer.paused ? 'Paused · ' : ''}${timer.task || timer.subject || 'Focus session'}`;
+  const act = (label, action, primary) => {
+    const b = document.createElement('button');
+    b.textContent = label;
+    if (primary) b.className = 'primary';
+    b.onclick = async () => {
+      b.disabled = true;
+      const r = await chrome.runtime.sendMessage({ type: 'soma_timer', action }).catch(() => null);
+      await renderFocus(r && r.ok ? r.timer : undefined);
+    };
+    return b;
+  };
+  $('focusActions').replaceChildren(timer.paused ? act('Resume', 'resume', true) : act('Pause', 'pause'), act('Stop', 'stop'));
+  tickFocus();
+  clearInterval(ticking);
+  ticking = setInterval(tickFocus, 1000);
 }
 
 void init();

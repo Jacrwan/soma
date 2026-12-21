@@ -25,7 +25,7 @@ const build = path.join(outDir, 'soma-for-canvas');
 // Only these addresses may receive a student's data from a published build.
 const PRODUCTION_BRIDGE = ['https://somastudy.app/*', 'https://www.somastudy.app/*'];
 // Source files that are not part of the extension.
-const NOT_SHIPPED = new Set(['README.md', 'STORE_LISTING.md', 'build-release.mjs', 'store']);
+const NOT_SHIPPED = new Set(['README.md', 'STORE_LISTING.md', 'build-release.mjs', 'build-scheduler.mjs', 'build-estimator.mjs', 'store']);
 
 const ALL = process.argv.includes('--all');
 const fail = msg => { console.error(`✗ ${msg}`); process.exit(1); };
@@ -36,7 +36,7 @@ const manifest = JSON.parse(readFileSync(path.join(here, 'manifest.json'), 'utf8
 const OTHER_SITES = ['www.gradescope.com', 'www.webassign.net'];
 const OTHER_READERS = ['gradescope.js', 'webassign.js'];
 if (!ALL) {
-  manifest.description = "Keeps Soma up to date with your Canvas work: what's due, what's handed in, and what changed.";
+  manifest.description = "Soma on your Canvas assignments: time estimates, add to your plan, and a Focus timer. Keeps Soma up to date with what's due.";
   manifest.host_permissions = manifest.host_permissions.filter(h => !OTHER_SITES.some(d => h.includes(d)));
   manifest.content_scripts = manifest.content_scripts.filter(c => !c.js.some(f => OTHER_READERS.includes(f)));
 }
@@ -75,8 +75,6 @@ function rewrite(file, from, to) {
 if (!ALL) {
   rewrite('offscreen.html', '<script src="gradescope.js"></script>\n<script src="webassign.js"></script>\n', '');
   rewrite('offscreen.html', "(for reading Gradescope's pages)", '(for reading Canvas pages)');
-  rewrite('popup.html', 'Open Canvas, Gradescope or WebAssign once', 'Open Canvas once');
-  rewrite('popup.html', 'Canvas, Gradescope and WebAssign are read in this browser', 'Canvas is read in this browser');
   rewrite('background.js', 'Read the Canvas and Gradescope pages the student', 'Read the Canvas pages the student');
   rewrite('background.js', 'them visiting Canvas or Gradescope.', 'them visiting Canvas.');
   rewrite('background.js', " && o !== 'https://www.gradescope.com/*' && o !== 'https://www.webassign.net/*'", '');

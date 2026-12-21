@@ -2,7 +2,7 @@ import { withAuto } from '../../lib/priorityContext';
 import { detailsFromRow, deadlineOf } from '../../lib/taskDetails';
 import { supabase } from '../../lib/supabase';
 import { storage } from '../../lib/storage';
-import { fetchAggregatedEvents } from '../../lib/googleCalendarConnections';
+import { fetchCalendar } from '../../lib/googleCalendarConnections';
 import type { Subject, Todo, TodoSession, GoogleCalendarEvent } from '../../types';
 import { asTodoKind } from '../../types';
 import type { PlanBlock } from './PlanEditor';
@@ -10,12 +10,14 @@ import { loadCourseItems, coveredBy, markDone, renameLoggedTime, moveLoggedTime,
 import { rangeOf, spanMinutes } from '../../lib/clockRange';
 import { sameWork, subjectForCourse } from '../../lib/canvasDeepSync';
 import { isManaged, dueMoment } from '../../lib/taskScheduler';
+import { dismissedInSoma, doneInSoma } from '../../lib/canvasCompletion';
+import { linksTo } from '../../lib/assignmentIdentity';
 import { carriedFrom, carriedTo, loggedPerBlock } from '../../lib/carryOver';
 
 /** `sitting`: one sitting of a task Soma schedules (lib/taskScheduler.ts); checked off on its own. */
 export type LiveBlock = PlanBlock & { todoId?: string; sessionId?: string; subjectId?: string; legacyId?: string; sitting?: boolean };
-export type History = { id:string; subject_id:string; task_text:string; duration_seconds:number; date:string; start_time?:string; end_time?:string };
-export type Snapshot = { blocks:LiveBlock[]; subjects:Subject[]; todos:Todo[]; sessions:TodoSession[]; history:History[]; calendarError:string; items:CourseItem[] };
+export type History = { id:string; subject_id:string; task_text:string; duration_seconds:number; date:string; start_time?:string; end_time?:string; todo_id?:string|null; canvas_host?:string|null; canvas_course_id?:number|null; canvas_assignment_id?:number|null };
+export type Snapshot = { blocks:LiveBlock[]; subjects:Subject[]; todos:Todo[]; sessions:TodoSession[]; history:History[]; calendarError:string; /** Connected calendar accounts with calendars selected (0: none; null/undefined: unknown). */ calendarConnected?:number|null; items:CourseItem[]; /** Canvas-linked tasks the student deleted (Stage 4E D4): only to know the assignment is handled. */ dismissed?:Todo[] };
 export const localDate = (date:Date) => `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
 export function dateAt(origin:Date,day:number) { const d=new Date(origin);d.setHours(0,0,0,0);d.setDate(d.getDate()+day);return d; }
 const timeLabel = (d:Date) => `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
@@ -30,7 +32,7 @@ async function rows(table:string,userId:string) {
  const all:Record<string,unknown>[]=[];
  for(let offset=0;;offset+=1000){const {data,error}=await supabase.from(table).select('*').eq('user_id',userId).order('id').range(offset,offset+999);if(error)throw new Error(`Could not load ${table.replace(/_/g,' ')}. Please retry.`);all.push(...(data??[]));if(!data || data.length<1000)return all;}
 }
-function todoRow(r:Record<string,unknown>):Todo {return {id:String(r.id),text:String(r.text??''),status:r.status as Todo['status'],subjectId:r.subject_id as string|undefined,date:String(r.date??''),estimatedMinutes:r.estimated_minutes as number|undefined,dueDate:r.due_date as string|undefined,kind:asTodoKind(r.kind),assignmentId:(r.assignment_id as number|null)??undefined,notes:r.notes as string|undefined,order:r.order as number|undefined,rank:(r.rank as number|null)??undefined,autoSchedule:(r.auto_schedule as boolean|null)??undefined,...detailsFromRow(r)};}
+function todoRow(r:Record<string,unknown>):Todo {return {id:String(r.id),text:String(r.text??''),status:r.status as Todo['status'],subjectId:r.subject_id as string|undefined,date:String(r.date??''),estimatedMinutes:r.estimated_minutes as number|undefined,dueDate:r.due_date as string|undefined,kind:asTodoKind(r.kind),assignmentId:(r.assignment_id as number|null)??undefined,notes:r.notes as string|undefined,order:r.order as number|undefined,rank:(r.rank as number|null)??undefined,autoSchedule:(r.auto_schedule as boolean|null)??undefined,...(r.canvas_host ? {canvasHost:String(r.canvas_host)} : {}),...(typeof r.canvas_course_id==='number' ? {canvasCourseId:r.canvas_course_id} : {}),...detailsFromRow(r)};}
 /** The plan for `days` days starting `startDay` days from origin (negative = the past). */
 const TONES:Record<string,string>={'#ef5350':'red','#42a5f5':'blue','#66bb6a':'green','#ab47bc':'purple','#ffa726':'orange','#26c6da':'cyan','#ec407a':'pink','#8d6e63':'brown'};
 /** A subject's colour as the dashboard's tone name. */
@@ -39,22 +41,23 @@ export const toneOf = (hex?:string) => TONES[hex??'']??'blue';
 /** Synced Canvas work not yet handed in, by day from `origin`, for the week strip and the subject bar. */
 export type DueItem = { id:number; day:number; subject:string; subjectId?:string; color:string; title:string; dueAt:string };
 /** Canvas work the student checked off themselves: it stays on its day, checked, and can be unchecked. */
-export function doneDueItems(origin:Date):DueItem[] {
+export function doneDueItems(origin:Date,todos:Todo[]=storage.getTodos()):DueItem[] {
  const subjects=storage.getSubjects(),marked=storage.getAssignmentStatus(),start=dateAt(origin,0).getTime();
  return storage.getCachedAssignments().flatMap(a=>{
-  if(!a.dueAt || a.submittedAt || marked[a.id]!=='done') return [];
+  // Checked off in Soma: here, or (Stage 4E D3) on the account, from any device.
+  if(!a.dueAt || a.submittedAt || !doneInSoma({...a,status:'not_started'},todos,marked)) return [];
   const due=new Date(a.dueAt); due.setHours(0,0,0,0);
   const subject=subjectForCourse(subjects,a.courseId,a.courseName);
   if(subject?.archived) return [];
   return [{id:a.id,day:Math.round((due.getTime()-start)/86_400_000),subject:subject?.name ?? a.courseName,subjectId:subject?.id,color:toneOf(subject?.color),title:a.name,dueAt:a.dueAt}];
  });
 }
-export function dueItems(origin:Date):DueItem[] {
+export function dueItems(origin:Date,todos:Todo[]=storage.getTodos(),dismissed:Todo[]=storage.getDismissedTodos()):DueItem[] {
  const subjects=storage.getSubjects();
  const marked=storage.getAssignmentStatus();
  const start=dateAt(origin,0).getTime();
  return storage.getCachedAssignments().flatMap(a=>{
-  if(!a.dueAt || a.submittedAt || (marked[a.id] ?? a.status)==='done') return [];
+  if(!a.dueAt || doneInSoma(a,todos,marked) || dismissedInSoma(a,dismissed)) return [];
   const due=new Date(a.dueAt); due.setHours(0,0,0,0);
   const day=Math.round((due.getTime()-start)/86_400_000);
   const subject=subjectForCourse(subjects,a.courseId,a.courseName);
@@ -64,13 +67,16 @@ export function dueItems(origin:Date):DueItem[] {
 }
 
 export async function readPlan(userId:string,origin:Date,startDay=0,days=7):Promise<Snapshot> {
- const calendar=fetchAggregatedEvents(dateAt(origin,startDay).toISOString(),dateAt(origin,startDay+days).toISOString(),true).then(events=>({events,error:''})).catch(()=>({events:[] as GoogleCalendarEvent[],error:'Calendar could not be fully loaded. Reconnect or retry before accepting AI schedules.'}));
+ const calendar=fetchCalendar(dateAt(origin,startDay).toISOString(),dateAt(origin,startDay+days).toISOString(),true).then(r=>({events:r.events,connected:r.connected,error:''})).catch(()=>({events:[] as GoogleCalendarEvent[],connected:null as number|null,error:'Calendar could not be fully loaded. Reconnect or retry before accepting AI schedules.'}));
  const [subjectRows,todoRows,sessionRows,historyRows,google,items]=await Promise.all([rows('subjects',userId),rows('todos',userId),rows('todo_sessions',userId),rows('timer_sessions',userId),calendar,loadCourseItems(userId)]);
  const subjects=subjectRows.map(r=>({id:String(r.id),name:String(r.name),color:r.color as Subject['color'],archived:!!r.archived,totalTimeToday:0}));
- const rawTodos=todoRows.map(todoRow);
+ // A Canvas-linked task the student deleted (Stage 4E D4) is kept only so nothing adds it back: never drawn or planned.
+ const rawTodos=todoRows.filter(r=>!r.dismissed_at).map(todoRow);
+ const dismissed=todoRows.filter(r=>!!r.dismissed_at).map(r=>({...todoRow(r),dismissedAt:String(r.dismissed_at)}));
  const sessions:TodoSession[]=sessionRows.map(r=>({id:String(r.id),todoId:String(r.todo_id),date:String(r.date),startTime:r.start_time ? utc(String(r.start_time)) : undefined,endTime:r.end_time ? utc(String(r.end_time)) : undefined,...(r.done_at ? {doneAt:utc(String(r.done_at))} : {}),...(r.pinned ? {pinned:true} : {}),...(typeof r.step_id==='string' && r.step_id ? {stepId:r.step_id} : {})}));
  const history=historyRows as unknown as History[];
  const todos=withAuto(rawTodos,sessions,history);
+ const canvasWork=storage.getCachedAssignments();
  const blocks:LiveBlock[]=[];
  const color=(subjectId?:string)=>toneOf(subjects.find(s=>s.id===subjectId)?.color);
  // A scheduled task's sittings are checked off one at a time, not with the task.
@@ -88,11 +94,12 @@ export async function readPlan(userId:string,origin:Date,startDay=0,days=7):Prom
    blocks.push({id:session?.id??todo.id,todoId:todo.id,sessionId:session?.id,subjectId:todo.subjectId,title:todo.text,subject:external ? 'Personal commitment' : subject?.name??'Personal',time:start && end ? `${timeLabel(start)}–${localDate(end)!==date && end.getTime()-start.getTime()>=86400000 ? '23:59' : timeLabel(end)}` : '',minutes,color:external ? 'neutral' : color(todo.subjectId),state:todo.status==='done' || (sitting && session?.doneAt) ? 'Completed' : todo.status==='in_progress' && !sitting ? 'Partially completed' : 'Planned',day,external,manual:external,...(sitting ? {sitting:true} : {}),...(sitting && session?.stepId && todo.steps?.some(x=>x.id===session.stepId) ? {step:todo.steps.find(x=>x.id===session.stepId)!.title} : {})});
   };
   for(const session of scheduled){const todo=todos.find(t=>t.id===session.todoId);if(todo)add(todo,session);}
+  // Canvas work checked off with no sittings is shown by its due card (doneDueItems), not a second card (Stage 4E D3).
   // A task with no time is on Tasks, not on a day: it shows here only on the day
  // it is due (owner, 2026-12-05). Its stored date is just the day it was made
  // or taken off the clock, so "keep the rest only in tasks" used to put them
  // under Any time today anyway.
- for(const todo of todos.filter(t=>t.date===date && !sessions.some(s=>s.todoId===t.id) && dueOn(t,date)))add(todo);
+ for(const todo of todos.filter(t=>t.date===date && !sessions.some(s=>s.todoId===t.id) && dueOn(t,date) && !(t.status==='done' && t.assignmentId!=null && canvasWork.some(a=>linksTo(t,a)))))add(todo);
   for(const event of google.events){
    const start=new Date(event.start.dateTime??`${event.start.date}T00:00:00`);const end=new Date(event.end.dateTime??`${event.end.date}T00:00:00`);
    const dayStart=dateAt(origin,day),dayEnd=dateAt(origin,day+1);
@@ -145,7 +152,7 @@ export async function readPlan(userId:string,origin:Date,startDay=0,days=7):Prom
   const endsAt=block.time ? dateAt(origin,block.day).getTime()+rangeOf(block.time)[1]*60000 : dateAt(origin,block.day+1).getTime();
   if(endsAt<=now)block.ended=true;
  }
- return {blocks,subjects,todos,sessions,history,calendarError:google.error,items};
+ return {blocks,subjects,todos,sessions,history,calendarError:google.error,calendarConnected:google.connected,items,dismissed};
 }
 /**
  * Open tasks with no block in the plan (what Soma sees as "tasks"), as blocks

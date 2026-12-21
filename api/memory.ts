@@ -2,6 +2,7 @@ import { changeMemory, activeEntries, emptyMemory, MemoryError, memoryAdmin, mem
 import { isRateLimited } from './_rateLimit';
 import { isConnectedAppToken } from './_delegated';
 import { notesStore, cleanNote, type NotesStore } from './_notes';
+import extensionSession from './_extensionSession';
 
 export const config = { api: { bodyParser: { sizeLimit: '8kb' } } };
 export function createMemoryHandler(deps: { enabled?: () => boolean; authenticate?: (token: string) => Promise<string>; store?: MemoryStore; notes?: NotesStore; limited?: (req: unknown) => boolean } = {}) {
@@ -44,4 +45,10 @@ export function createMemoryHandler(deps: { enabled?: () => boolean; authenticat
     }
   };
 }
-export default createMemoryHandler();
+const memoryHandler = createMemoryHandler();
+// Connecting the Canvas extension rides on this function (12-function cap):
+// /api/extension-session → ?route=extension-session (vercel.json, _extensionSession.ts).
+export default function handler(req: any, res: any) {
+  if (req.query?.route === 'extension-session') return extensionSession(req, res);
+  return memoryHandler(req, res);
+}

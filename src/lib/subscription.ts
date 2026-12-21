@@ -134,6 +134,9 @@ async function loadSubscription(session: Session | null): Promise<void> {
   if (requestRevision === revision) pending = null;
 }
 
+/** The current status, without subscribing (entitlement checks outside React). 'loading' until known. */
+export const subscriptionStatusNow = (): SubscriptionStatus => snapshot.status;
+
 export async function refreshSubscription(): Promise<void> {
   const before = revision;
   const { data: { session }, error } = await supabase.auth.getSession();

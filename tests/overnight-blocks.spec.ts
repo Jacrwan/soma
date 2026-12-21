@@ -65,7 +65,8 @@ async function setup(page: Page, reply: unknown, studyWindow = { start: '08:00',
   await page.route('https://soma-regression.supabase.co/**', route => {
     const req = route.request(), url = new URL(req.url()), table = url.pathname.split('/').pop()!;
     if (url.pathname.includes('/auth/v1/')) return route.fulfill({ json: account });
-    if (table === 'settings') return route.fulfill({ json: { data: { onboardingCompleted: true, theme: 'light', studyWindow: { start: '08:00', end: '02:00' } } } });
+    // The account holds the same study hours (Stage 3.1: the synced row is the source; this device's copy is its cache).
+    if (table === 'settings') return route.fulfill({ json: { data: { onboardingCompleted: true, theme: 'light', studyWindow } } });
     const rows = db[table];
     if (req.method() === 'POST' && rows) {
       const b = req.postDataJSON();

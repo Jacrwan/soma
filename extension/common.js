@@ -75,6 +75,8 @@
   /** The new snapshot, carrying its own changes plus the recent ones before it. */
   function withChanges(prev, next) {
     const now = Date.now();
+    // Another Canvas student on this site (Stage 4C): nothing carries over from the last one.
+    if (prev && next && prev.owner && next.owner && prev.owner !== next.owner) prev = null;
     const recent = [...diff(prev, next), ...((prev && prev.changes) || [])]
       .filter(c => Date.parse(c.at) > now - KEEP_CHANGES_MS)
       .slice(0, MAX_CHANGES);

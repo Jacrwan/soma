@@ -22,7 +22,8 @@ import {
   listConnections, listCalendarsForConnection, updateSelectedCalendars, disconnectConnection, startConnectFlow,
 } from '../../lib/googleCalendarConnections';
 import { SUBJECT_COLORS, nextUnusedColor } from '../../lib/subjectColors';
-import { DEFAULT_SCHEDULE, type SchedulePrefs } from '../../lib/taskScheduler';
+import { DEFAULT_SCHEDULE, availabilityFrom, sameAvailability, type Availability, type SchedulePrefs } from '../../lib/taskScheduler';
+import { AVAILABILITY_CHANGED, readMeta, resolveConflict, saveAvailability } from '../../lib/availability';
 import type { GoogleCalendarConnection, GoogleCalendarInfo, Subject, SubjectColor } from '../../types';
 import PageHeader from '../shared/PageHeader';
 import frame from '../shared/PageHeader.module.css';
@@ -105,10 +106,11 @@ export default function SettingsTab() {
     try {
       // Only what this page edits: the browser's copy lacks server-only
       // settings (the Canvas feed link), and once overwrote them.
-      const { theme, timeFormat, studyWindow, chunks, invadePersonalTime, schedule } = nextSettings ?? settings;
-      await storage.saveSettings({ theme, timeFormat, studyWindow, chunks, invadePersonalTime, ...(schedule ? { schedule } : {}) });
-      // Open tasks get placed again with the new rules.
-      if (section === 'scheduling') window.dispatchEvent(new Event('soma_todos_changed'));
+      const next = nextSettings ?? settings;
+      await storage.saveSettings({ theme: next.theme, timeFormat: next.timeFormat });
+      // Study hours go through availability.ts (stamped, so other devices know they're newer).
+      const a = availabilityFrom(next);
+      if (section === 'scheduling' && a && !(await sendHours(a))) return;
       setSavedSection(section);
       setTimeout(() => setSavedSection(s => s === section ? null : s), 2000);
     } catch { /* silent */ } finally {
@@ -379,9 +381,40 @@ export default function SettingsTab() {
     });
   }, []);
 
+  // Study hours and the Scheduling choices go to the account as they change
+  // (availability.ts): every planner, here and in the extension, reads them
+  // from there. Offline: kept on this device and sent on the next sync.
+  const [hoursSync, setHoursSync] = useState<'idle' | 'saving' | 'saved' | 'pending' | 'conflict'>(() => readMeta()?.conflict ? 'conflict' : readMeta()?.pending ? 'pending' : 'idle');
+  async function sendHours(a: Availability) {
+    const { data } = await supabase.auth.getSession();
+    const id = data.session?.user.id;
+    if (!id) return false;
+    setHoursSync('saving');
+    const r = await saveAvailability(id, a);
+    setHoursSync(r.synced ? 'saved' : readMeta()?.conflict ? 'conflict' : 'pending');
+    if (r.synced) window.dispatchEvent(new Event('soma_todos_changed'));
+    return r.synced;
+  }
+  async function chooseHours(keep: 'device' | 'account') {
+    const { data } = await supabase.auth.getSession();
+    const id = data.session?.user.id;
+    if (!id) return;
+    const r = await resolveConflict(id, keep);
+    setSettings(storage.getSomaSettings());
+    setHoursSync(r.synced ? 'saved' : readMeta()?.conflict ? 'conflict' : 'pending');
+    window.dispatchEvent(new Event('soma_todos_changed'));
+  }
+  useEffect(() => {
+    // The account's hours arrived (another device changed them): show them.
+    const fresh = () => { setSettings(storage.getSomaSettings()); setHoursSync(readMeta()?.conflict ? 'conflict' : readMeta()?.pending ? 'pending' : 'idle'); };
+    window.addEventListener(AVAILABILITY_CHANGED, fresh);
+    return () => window.removeEventListener(AVAILABILITY_CHANGED, fresh);
+  }, []);
   function save(next: SomaSettings) {
+    const before = availabilityFrom(settings), after = availabilityFrom(next);
     setSettings(next);
     storage.setSomaSettings(next);
+    if (after && !sameAvailability(before, after)) void sendHours(after);
   }
   // Study hours are typed into time boxes: saved when the box is left, not on
   // every keystroke (a half-typed time was briefly the real window), and then
@@ -1105,6 +1138,16 @@ export default function SettingsTab() {
                 {savedSection === 'scheduling' ? 'Saved ✓' : 'Save'}
               </button>
             </div>
+            {hoursSync === 'pending' && <p className={styles.subsectionHint} role="status">Saved on this device. Soma will sync it to your account when it can reach it.</p>}
+            {hoursSync === 'conflict' && (
+              <div className={styles.subsectionHint} role="status">
+                <p>Your study hours were changed on another device while this one had different changes. Soma is using the newer hours from your account.</p>
+                <div className={styles.saveRow}>
+                  <button className={styles.saveBtn} onClick={() => void chooseHours('account')}>Keep the account’s hours</button>
+                  <button className={styles.saveBtn} onClick={() => void chooseHours('device')}>Use this device’s hours</button>
+                </div>
+              </div>
+            )}
             {hoursPrompt && <HoursChangePrompt onDone={() => setHoursPrompt(false)} />}
           </section>
           );

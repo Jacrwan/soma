@@ -48,15 +48,70 @@
         if (Array.isArray(body)) out.push(...body);
         url = next;
       }
+      // More pages than the limit: the list is cut off (the forecast says so instead of counting it as all).
+      if (url) out.truncated = true;
       return out;
     }
 
+    /**
+     * Classic quizzes' question count and time limit for a course, by quiz id:
+     * one paged read, only when the course has a quiz. New Quizzes (an LTI
+     * tool) don't give these: their assignments are marked unsupported.
+     * Refused or failed: nothing (the features say "missing", not zero).
+     */
+    async function quizMeta(courseId, list) {
+      const out = new Map();
+      if (!list.some(a => a && a.quiz_id)) return out;
+      try {
+        for (const q of await getAll(`/api/v1/courses/${courseId}/quizzes?per_page=100`, 3)) {
+          if (q && q.id) out.set(Number(q.id), { questionCount: typeof q.question_count === 'number' ? q.question_count : null, timeLimit: typeof q.time_limit === 'number' ? q.time_limit : null });
+        }
+      } catch { /* hidden or refused: no quiz counts */ }
+      return out;
+    }
+
+    /**
+     * Stage 4A: a few counts from an assignment's content (estimateContent.ts,
+     * bundled in estimator.js), worked out here from the full description so
+     * finished work can be compared too. Only the counts are kept; the text
+     * isn't. No file is opened: attachments are counted from links.
+     */
+    function featuresOf(a, quizzes) {
+      const E = self.somaEstimator;
+      if (!E || !E.extractFeatures) return {};
+      try {
+        const quiz = a.is_quiz_lti_assignment ? 'unsupported' : a.quiz_id ? quizzes.get(Number(a.quiz_id)) : undefined;
+        const f = E.extractFeatures({
+          title: a.name || '', description: a.description || '', pointsPossible: typeof a.points_possible === 'number' ? a.points_possible : null,
+          rubric: Array.isArray(a.rubric) ? a.rubric : undefined, ...(quiz ? { quiz } : {}),
+        });
+        return { features: f };
+      } catch { return {}; }
+    }
+
+    /**
+     * Which Canvas student this is (Stage 4C), as a one-way hash of the site
+     * and Canvas's user id: Soma never keeps the id itself. Another student
+     * signed in to the same Canvas site gives a different value, so their
+     * Canvas never joins this student's Soma account. null when Canvas won't say.
+     */
+    async function ownerOf() {
+      try {
+        const me = (await getJson('/api/v1/users/self')).body;
+        if (!me || me.id === undefined || me.id === null) return null;
+        const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${host}|${me.id}`)));
+        return Array.from(digest.slice(0, 16), b => b.toString(16).padStart(2, '0')).join('');
+      } catch { return null; }
+    }
+
     async function readCanvas({ grades }) {
+      const owner = await ownerOf();
       const courses = (await getAll('/api/v1/courses?enrollment_state=active&include[]=term&include[]=total_scores&per_page=50'))
         .filter(c => c && c.id && c.name && !c.access_restricted_by_date);
 
       const recent = Date.now() - 14 * 86400000;
-      const snapshot = { kind: 'canvas', v: VERSION, host, syncedAt: '', courses: [], groups: [], assignments: [], announcements: [] };
+      // `incomplete`: courses whose assignments couldn't all be read (refused, or past the page limit).
+      const snapshot = { kind: 'canvas', v: VERSION, host, syncedAt: '', courses: [], groups: [], assignments: [], announcements: [], incomplete: [] };
       for (const c of courses) {
         const enrollment = (c.enrollments || []).find(e => e.type === 'student' || e.type === 'StudentEnrollment') || (c.enrollments || [])[0] || {};
         snapshot.courses.push({
@@ -76,7 +131,10 @@
           for (const g of await getAll(`/api/v1/courses/${c.id}/assignment_groups?per_page=50`, 3)) {
             snapshot.groups.push({ id: g.id, courseId: c.id, name: g.name || '', weight: typeof g.group_weight === 'number' ? g.group_weight : 0 });
           }
-          for (const a of await getAll(`/api/v1/courses/${c.id}/assignments?include[]=submission&order_by=due_at&per_page=100`)) {
+          const list = await getAll(`/api/v1/courses/${c.id}/assignments?include[]=submission&order_by=due_at&per_page=100`);
+          if (list.truncated) snapshot.incomplete.push({ courseId: c.id, reason: 'too-many' });
+          const quizzes = await quizMeta(c.id, list);
+          for (const a of list) {
             const s = a.submission || {};
             snapshot.assignments.push({
               id: a.id,
@@ -97,10 +155,14 @@
               missing: s.missing === true,
               late: s.late === true,
               excused: s.excused === true,
+              // Late work is accepted until then; past it, overdue work is closed (the forecast's overdue rule).
+              lockAt: a.lock_at || null,
+              ...featuresOf(a, quizzes),
             });
           }
         } catch (err) {
           if (err.status !== 401 && err.status !== 403 && err.status !== 404) throw err;
+          snapshot.incomplete.push({ courseId: c.id, reason: 'refused' });
         }
         await pause(150);
       }
@@ -119,6 +181,7 @@
       }
 
       snapshot.syncedAt = new Date().toISOString();
+      if (owner) snapshot.owner = owner;
       return snapshot;
     }
 

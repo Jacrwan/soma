@@ -13,7 +13,7 @@
  * rises into any empty space above it, so the grid never has holes.
  */
 
-export type WidgetId = 'brief' | 'plan' | 'calendar' | 'focus' | 'ask' | 'dump' | 'due' | 'next' | 'stats' | 'habits';
+export type WidgetId = 'brief' | 'plan' | 'calendar' | 'focus' | 'ask' | 'dump' | 'due' | 'next' | 'stats' | 'habits' | 'forecast';
 export type WidgetSize = 'small' | 'wide' | 'tall' | 'large' | 'xl' | 'full';
 export type WidgetPlacement = { id: WidgetId; size: WidgetSize; x: number; y: number; rows?: number };
 export type DashboardLayout = WidgetPlacement[];
@@ -44,6 +44,7 @@ export const WIDGETS: WidgetInfo[] = [
   { id: 'due', name: 'Due soon', description: 'Canvas work due in the days on screen, with Plan it.', sizes: ['small', 'tall', 'wide'], size: 'small', rows: [1, 5] },
   { id: 'stats', name: 'Last 7 days', description: 'Minutes of focus each day for the last seven days.', sizes: ['small', 'wide'], size: 'small', rows: [1, 2] },
   { id: 'habits', name: 'Habits', description: 'Habits you want to keep, like the gym or eating well: check off today and see your week.', sizes: ['small', 'tall', 'wide'], size: 'small', rows: [1, 4] },
+  { id: 'forecast', name: 'This week’s workload', description: 'How much work is due in the next 7 days, how much study time is open, and what may not fit.', sizes: ['small', 'tall', 'wide', 'large'], size: 'tall', rows: [1, 5] },
 ];
 
 export const widgetInfo = (id: WidgetId) => WIDGETS.find(w => w.id === id)!;

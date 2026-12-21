@@ -3,6 +3,7 @@ import { summarizeInsights } from '../../lib/insights';
 import { useInsights } from '../../lib/useInsights';
 import { SkeletonBlock, SkeletonPage } from '../UI/Skeleton';
 import PageHeader from '../shared/PageHeader';
+import WorkloadForecast from '../Forecast/WorkloadForecast';
 import styles from './InsightsTab.module.css';
 
 const PEAK_HOURS = Array.from({ length: 24 }, (_, i) => i); // midnight–11pm
@@ -358,6 +359,7 @@ export default function InsightsTab({ userId }: { userId: string | null }) {
     return (
       <div className={styles.page} aria-busy={loading}>
         {errorNotice}
+        <WorkloadForecast userId={userId} variant="full" />
         <div className={styles.insightsEmpty}>
           <div className={styles.insightsEmptyIllo}>
             <svg width="36" height="28" viewBox="0 0 18 14" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" aria-hidden="true">
@@ -382,6 +384,8 @@ export default function InsightsTab({ userId }: { userId: string | null }) {
         {bestDay.minutes > 0 && <> · best day <strong>{dayLabel(bestDay.day)}</strong></>}
         {breakdown[0] && <> · most on <strong>{breakdown[0].subjectName}</strong></>}
       </p>
+
+      <WorkloadForecast userId={userId} variant="full" />
 
       {/* ── Study time — full width ── */}
       <section className={styles.section}>

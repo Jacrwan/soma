@@ -3,6 +3,8 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { storage } from '../../lib/storage';
 import { subjectForCourse, undatedWork } from '../../lib/canvasDeepSync';
+import { doneInSoma, recordCanvasDone } from '../../lib/canvasCompletion';
+import { linksTo } from '../../lib/assignmentIdentity';
 import type { PlanTarget } from '../../lib/planIt';
 import { formatDateTime, useTimeFormat } from '../../lib/timeFormat';
 import { CanvasAssignment, Todo, TodoKind, isSubmittable } from '../../types';
@@ -259,14 +261,26 @@ export default function DeadlinesTab() {
       done: 'done',
     };
     const newTodoStatus = todoStatusMap[status];
+    // The assignment itself (Stage 4E H2: its site too, when known).
+    const work = [...assignments, ...undatedWork()].find(a => a.id === id);
     if (newTodoStatus) {
       const todos = storage.getTodos();
       const updatedTodos = todos.map(t =>
-        t.assignmentId === id ? { ...t, status: newTodoStatus } : t,
+        (work ? linksTo(t, work) : t.assignmentId === id) ? { ...t, status: newTodoStatus } : t,
       );
       if (updatedTodos.some((t, i) => t.status !== todos[i].status)) {
         storage.setTodos(updatedTodos);
       }
+    }
+    // Done or not, on the account (Stage 4E D3): with no task for it, Soma keeps a done record; unmarked, that record goes.
+    if (work && (status === 'done' || status === 'not_started')) {
+      void (async () => {
+        const userId = await storage.getUserId();
+        const todos = await storage.fetchAllTodos();
+        await recordCanvasDone(storage, userId, work, courseOf(work)?.id, status === 'done', todos, new Date().toLocaleDateString('en-CA'));
+        await storage.fetchAllTodos();
+        setTodos(storage.getTodos());
+      })().catch(() => { /* this browser's mark still holds; the next change tries again */ });
     }
   }
 
@@ -376,7 +390,7 @@ export default function DeadlinesTab() {
       dueLabel: a.dueAt ? fmtDueTime(a.dueAt) : 'No date',
       // A status the student set wins; otherwise what Canvas, Gradescope or
       // WebAssign say (handed in is done; WebAssign partly answered is in progress).
-      status: (assignmentStatus[a.id] ?? a.status ?? 'not_started') as Status,
+      status: (assignmentStatus[a.id] ?? (doneInSoma({ ...a, status: 'not_started', submittedAt: null }, todos) ? 'done' : a.status) ?? 'not_started') as Status,
       url: a.htmlUrl,
       ...(a.platform ? { platform: a.platform } : {}),
       ...(a.progress ? { progress: a.progress } : {}),
