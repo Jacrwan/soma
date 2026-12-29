@@ -110,7 +110,7 @@ Decided:
 - **What others see:** your character in a shared 3D room (mockup Rooms 2, Mirror). The camera is read on the device; only movements are sent. Real video with the head covered (Rooms 5) is later, if at all.
 - **Avatar off:** a student can show their real camera instead. That needs a paid plan. Characters and voice are free.
 - **Who gets in:** people with a checked school email. Class rooms are for one's own school; friends from either school can invite each other.
-- **Money:** $50 a month is too much. Proposed: Cloudflare Realtime SFU, first 1,000 GB a month free, then $0.05 a GB. The owner made an account (2026-12-29); it asks for a card, and nothing on Cloudflare's side stops at the free amount, so rooms stop opening at 800 GB by our own count. Waits for the owner to add the card or not.
+- **Money:** $50 a month is too much. Proposed: Cloudflare Realtime SFU, first 1,000 GB a month free, then $0.05 a GB. The owner made an account (2026-12-29); it asks for a card, and nothing on Cloudflare's side stops at the free amount, so rooms stop opening at 800 GB by our own count. The keys are in Vercel since 2026-12-29 (`CLOUDFLARE_ROOMS_APP_ID`, `CLOUDFLARE_ROOMS_APP_SECRET`, server only) and Cloudflare accepts them.
 
 Proposed: up to 6 people, mic off at first, nothing recorded, report, block and remove, our own monthly limit, and one switch that takes rooms down without touching the rest.
 
