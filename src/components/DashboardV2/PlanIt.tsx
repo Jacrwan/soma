@@ -59,7 +59,7 @@ export default function PlanIt({ target, estimate, onPlace, onLog, onClose }: {
             {CHOICES.map(m => <button key={m} type="button" aria-pressed={minutes === m} onClick={() => setTotal(m)}>{hours(m)}</button>)}
             <label className={styles.planItMinutes}><input type="number" min={15} max={720} step={5} aria-label="Total minutes" value={minutes} onChange={e => setTotal(Math.max(5, Math.min(720, Number(e.target.value) || 0)))} /> min</label>
           </div>
-          <small>Soma's guess: {hours(estimate.minutes)}, {estimate.basis}.</small>
+          <small>Soma's guess: {estimate.basis}.</small>
         </fieldset>
         <p className={styles.editorNote}>Soma splits it into sittings in your open study time and finishes before it's due. If you miss one, it moves. Change how in Settings → Scheduling.</p>
         {error && <p role="alert" className={styles.editorNote}>{error}</p>}

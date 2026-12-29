@@ -4,7 +4,8 @@ import { supabase } from './supabase';
 import { storage } from './storage';
 import { readPlan, dateAt, localDate, utcIso, type History, type Snapshot } from '../components/DashboardV2/liveData';
 import { getProposals } from './proposalStore';
-import { estimate, kindOf } from './planIt';
+import { kindOf } from './planIt';
+import { estimateFor, planningAndLine } from './estimates';
 import { rangeOf } from './clockRange';
 import { placeInSeries, reorderSeries } from './series';
 import { heldOn, pinBlock, pinKey, pinnedKeys } from './pinnedBlocks';
@@ -85,16 +86,15 @@ export const loggedOn = (todo: Todo, history: History[]) =>
  * With no length set, time already planned on it counts: blocks the student
  * accepted earlier (often 2h where the guess says 1h) are never trimmed to a guess.
  */
-export function totalFor(todo: Todo, snapshot: Pick<Snapshot, 'subjects' | 'history'>, planned = 0): { minutes: number; basis?: string } {
+export function totalFor(todo: Todo, snapshot: Pick<Snapshot, 'subjects' | 'history' | 'todos'>, planned = 0): { minutes: number; basis?: string } {
   if (todo.estimatedMinutes) return { minutes: todo.estimatedMinutes };
   const g = guessFor(todo, snapshot);
   return planned > g.minutes ? { minutes: planned, basis: 'the time already planned for it' } : g;
 }
-function guessFor(todo: Todo, snapshot: Pick<Snapshot, 'subjects' | 'history'>): { minutes: number; basis?: string } {
+function guessFor(todo: Todo, snapshot: Pick<Snapshot, 'subjects' | 'history' | 'todos'>): { minutes: number; basis?: string } {
   const subject = snapshot.subjects.find(s => s.id === todo.subjectId);
   if (!subject) return { minutes: 60, basis: 'a guess' };
-  const e = estimate({ key: todo.id, title: todo.text, subject: subject.name, subjectId: subject.id, color: '', due: todo.dueDate ?? '' }, snapshot.history);
-  return { minutes: e.minutes, basis: e.basis };
+  return planningAndLine(estimateFor({ taskId: todo.id, title: todo.text, subjectId: subject.id, subjectName: subject.name, assignmentId: todo.assignmentId }, snapshot));
 }
 
 /**
@@ -203,8 +203,12 @@ const rankOf = (t: Todo) => effectiveRank({ ...t, dueDate: deadlineOf(t) ?? unde
 export const openSteps = (t: Todo, sittings: { stepId?: string; done: boolean }[]) =>
   (t.steps ?? []).filter(x => !x.done && !sittings.some(s => s.stepId === x.id && s.done));
 
-/** Every open task with a due date, with its sittings and what's left, in priority order. */
-export function tasksFrom(snapshot: Pick<Snapshot, 'todos' | 'sessions' | 'subjects' | 'history'>, userId: string, now = new Date()): TaskInfo[] {
+/**
+ * Every open task with a due date, with its sittings and what's left, in
+ * priority order. `past`: the tasks its lengths are learned from, when
+ * `snapshot` holds only the one being asked about.
+ */
+export function tasksFrom(snapshot: Pick<Snapshot, 'todos' | 'sessions' | 'subjects' | 'history'>, userId: string, now = new Date(), past = snapshot.todos): TaskInfo[] {
   const settings = storage.getSomaSettings();
   const auto = settings.schedule?.autoImported ?? true;
   const today = localDate(now), pins = pinnedKeys(userId), live = liveFocus(userId);
@@ -216,7 +220,7 @@ export function tasksFrom(snapshot: Pick<Snapshot, 'todos' | 'sessions' | 'subje
       const open = openSteps(todo, sittings);
       return { todo, total: todo.steps.reduce((n, x) => n + x.minutes, 0), logged, left: open.reduce((n, x) => n + x.minutes, 0), sittings, managed, rank };
     }
-    const { minutes: total, basis } = totalFor(todo, snapshot, plannedOn(sittings, logged));
+    const { minutes: total, basis } = totalFor(todo, { subjects: snapshot.subjects, history: snapshot.history, todos: past }, plannedOn(sittings, logged));
     const doneMin = sittings.filter(s => s.done).reduce((n, s) => n + Math.round((+s.end - +s.start) / 60000), 0);
     return { todo, total, basis, logged, left: Math.max(0, total - Math.max(logged, doneMin)), sittings, managed, rank };
   }).sort((a, b) => a.rank - b.rank);
@@ -874,7 +878,7 @@ export async function setSittingDone(userId: string, snapshot: Snapshot, todo: T
     if (e) throw new Error(e.message);
   }
   const sessions = snapshot.sessions.filter(s => !ahead.has(s.id)).map(s => s.id === sessionId || chain.has(s.id) ? { ...s, doneAt: done ? new Date().toISOString() : undefined } : s);
-  const [task] = tasksFrom({ ...snapshot, sessions, todos: [{ ...todo, status: 'nothing' }] }, userId);
+  const [task] = tasksFrom({ ...snapshot, sessions, todos: [{ ...todo, status: 'nothing' }] }, userId, new Date(), snapshot.todos);
   // Steps are the task's parts: every one checked off finishes it, due date or not (2026-12-10).
   const allSteps = !!todo.steps?.length && !openSteps(todo, sessions.filter(s => s.todoId === todo.id).map(s => ({ stepId: s.stepId, done: !!s.doneAt }))).length;
   const status: Todo['status'] = allSteps || (task && task.left <= 0) ? 'done' : sessions.some(s => s.todoId === todo.id && s.doneAt) || task?.logged ? 'in_progress' : 'nothing';
