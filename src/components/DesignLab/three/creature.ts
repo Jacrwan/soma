@@ -1,8 +1,9 @@
-import { Box3, BufferAttribute, CanvasTexture, CapsuleGeometry, CatmullRomCurve3, ClampToEdgeWrapping, Color, DoubleSide, Group, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, PlaneGeometry, RepeatWrapping, SphereGeometry, SRGBColorSpace, TorusGeometry, TubeGeometry, Vector3, type BufferGeometry, type Material, type Object3D } from 'three';
+import { Box3, CanvasTexture, CapsuleGeometry, CatmullRomCurve3, ClampToEdgeWrapping, Color, DoubleSide, Group, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, PlaneGeometry, RepeatWrapping, SphereGeometry, SRGBColorSpace, TorusGeometry, Vector3, type BufferGeometry, type Material, type Object3D } from 'three';
 import { COLORS, type Self } from '../character';
 import type { Face } from '../pose';
 import { egg, lch, sculpt, type RGB, type Shape } from './forge';
 import { gill, head as makeHead, nose, tone, visor, type Eye, type Head } from './heads';
+import { cage, head as skinOf } from './cage';
 import { CLOTH, buttons, hat as makeHat, headphones, outfit, stitches, strings, zip, type Piece } from './wear';
 
 export type Creature = { root: Group; /** How tall it stands, ears and hat included, to frame it. */ top: number; /** Where the top of the skull is, without ears or hat. */ crown: number; pose: (f: Face, swing: number, time: number) => void; dispose: () => void };
@@ -30,6 +31,23 @@ const paint = (o: ConstructorParameters<typeof MeshPhysicalMaterial>[0]) => new 
 
 /** Light bleeding through skin: the edge of the shade warms and lifts instead of going gray. */
 const fleshy = (m: MeshPhysicalMaterial, warm: Color) => { m.onBeforeCompile = s => { s.uniforms.warm = { value: warm }; s.fragmentShader = 'uniform vec3 warm;\n' + s.fragmentShader.replace('#include <opaque_fragment>', 'float rim = pow(1. - saturate(dot(normal, normalize(vViewPosition))), 2.6); outgoingLight *= mix(.28, 1., smoothstep(.0, .06, max(vColor.r, max(vColor.g, vColor.b)))); outgoingLight += warm * diffuseColor.rgb * (rim * .55 + .05);\n#include <opaque_fragment>'); }; m.customProgramCacheKey = () => 'fleshy'; return m; };
+
+/** Skin for a caged head. The pattern is drawn per pixel from where each point sits at rest, so its edges stay sharp and it moves with the face. */
+function hide(k: { base: RGB; light: RGB; dark: RGB; deep: RGB }, coat: string, accent: RGB, warm: Color) {
+  const m = bumped(new MeshPhysicalMaterial({ roughness: .62, sheen: .45, sheenRoughness: .55, side: DoubleSide }), 'skin', 9, 4, .25), c = (v: RGB) => ({ value: new Vector3(...v) });
+  m.userData.uniforms = { base: c(k.base), light: c(k.light), dark: c(k.dark.map(n => n * .5) as RGB), white: c(lch(.955, .012, 85)), pink: c(lch(.79, .08, 15)), accent: c(accent), say: { value: 0 }, gums: c(lch(.4, .12, 18)), warm: { value: warm } };
+  m.onBeforeCompile = s => {
+    Object.assign(s.uniforms, m.userData.uniforms);
+    s.vertexShader = 'attribute vec3 rest; attribute vec3 tags; attribute float shade; varying vec3 vRest; varying vec3 vTags; varying float vShade;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = rest; vTags = tags; vShade = shade;');
+    s.fragmentShader = `uniform vec3 base, light, dark, white, pink, accent, gums, warm; uniform float say; varying vec3 vRest; varying vec3 vTags; varying float vShade;
+      float edge(float d, float soft) { float w = clamp(fwidth(d), soft, soft * 3.); return smoothstep(-w, w, d); }
+      float band(float v, float at, float half_) { return edge(half_ - abs(v - at), .008) * step(.004, half_); }
+      ${coat}\n` + s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      vec3 skin = coat(vRest); skin = mix(skin, accent, edge(vTags.z - .45, .06)); skin = mix(skin, skin * .2, smoothstep(.6, 1., vTags.x) * (1. - vTags.y)); skin = mix(skin, gums * mix(1., .35, smoothstep(.8, .45, vRest.z)), smoothstep(.35, .75, vTags.y));
+      diffuseColor.rgb = skin * vec3(pow(vShade, .75), vShade, vShade);`).replace('#include <opaque_fragment>', `float rim = pow(1. - saturate(dot(normal, normalize(vViewPosition))), 2.6); outgoingLight += warm * diffuseColor.rgb * (rim * .5 + .05) * vShade;\n#include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => 'hide' + coat; return m;
+}
 
 const irises = new Map<string, CanvasTexture>();
 function iris(pupil: Eye['pupil'], hue: RGB) {
@@ -63,7 +81,6 @@ export function creature(self: Self, school: RGB, fine: 1 | 2, bust = true): Cre
   const add = (to: Object3D, geo: BufferGeometry, mat: Material) => { mine.push(mat); const m = new Mesh(geo, mat); m.castShadow = m.receiveShadow = true; to.add(m); return m; };
   const h: Head = makeHead(self.kind, k, step); if (self.kind === 'frog' && self.hat === 'beanie') h.hat = { ...h.hat, y: .99, r: .66 };
   const warm = new Color(1, .5, .32);
-  const skin = h.skin === 'paint' ? paint({ roughness: .5, metalness: .05, clearcoat: .25, clearcoatRoughness: .4 }) : fleshy(bumped(paint({ roughness: .72, sheen: .35, sheenRoughness: .6 }), 'skin', 9, 4, .5), warm);
   const trunk = new Group(); trunk.position.y = self.kind === 'axolotl' ? .4 : self.kind === 'robot' ? .3 : .22; root.add(trunk);
   const body = add(trunk, shaped(`${self.outfit}.${self.cloth}.${self.cloth === 'school' ? school : ''}.${fine}`, () => outfit(self.outfit, cloth, step * 1.25, (x, y, z) => egg(x, y + .2, z, 1.08, .92, .92))), fabric[CLOTH[self.outfit]]());
   if (self.outfit === 'hoodie') add(trunk, shaped(`strings${fine}`, () => strings(step)), LOOKS.soft());
@@ -72,47 +89,36 @@ export function creature(self: Self, school: RGB, fine: 1 | 2, bust = true): Cre
   trunk.visible = bust;
   // The head turns about the neck, not its own middle.
   skull.position.y = -.85; root.add(skull); const face = new Group(); face.position.y = .85; skull.add(face);
-  const hg = shaped(key, () => h.shape), headMesh = add(face, hg, skin);
+  const hg = h.plan ? kept(key, () => skinOf(cage(h.plan!), fine === 1 ? 2 : 1, h.plan!.skull)) : shaped(key, () => h.shape), coat = h.plan ? hide(k, h.coat!, h.accent ?? lch(.79, .08, 15), warm) : paint({ roughness: .5, metalness: .05, clearcoat: .25, clearcoatRoughness: .4 }), headMesh = add(face, hg, coat);
+  if (h.tuft) add(face, shaped(`tuft${key}`, () => h.tuft!), fleshy(bumped(paint({ roughness: .62, sheen: .45, sheenRoughness: .55 }), 'skin', 9, 4, .25), warm));
   const names: string[] = hg.userData.names ?? [], put = (n: string, v: number) => { const i = names.indexOf(n); if (i >= 0) headMesh.morphTargetInfluences![i] = v; };
 
-  const lids: { up: Mesh; low: Mesh; ball: Mesh; look: CanvasTexture; at: Group; side: number }[] = [];
+  const eyes: { ball: Mesh; look: CanvasTexture; side: number }[] = [];
   if (h.eye) for (const side of [-1, 1]) {
-    const e = h.eye, at = new Group(); at.position.set(side * e.at[0], e.at[1], e.at[2]); face.add(at);
-    const look = iris(e.pupil, e.pupil === 'bead' ? lch(.2, .03, 300) : EYE_HUES[self.eyes]).clone(); look.wrapT = ClampToEdgeWrapping; look.needsUpdate = true;
-    const ballMat = new MeshPhysicalMaterial({ map: look, roughness: .7, clearcoat: .2, clearcoatRoughness: .35, envMapIntensity: .3 });
-    const globe = new SphereGeometry(e.r, 48, 32); globe.rotateX(Math.PI / 2); const ball = add(at, globe, ballMat); ball.castShadow = false;
-    // The lid is the same skin as the face: same color, same finish, with only a thin crease where it closes.
-    const tint = k.base, lid = (up: boolean) => {
-      const g = new SphereGeometry(e.r * 1.03, 40, 18, 0, Math.PI * 2, 0, Math.PI / 2); if (!up) g.rotateX(Math.PI);
-      const n = g.getAttribute('position').count; g.setAttribute('color', new BufferAttribute(new Float32Array(n * 3).map((_, i) => tint[i % 3]), 3));
-      const cap = add(at, g, fleshy(bumped(paint({ roughness: .72, sheen: .35, sheenRoughness: .6, side: DoubleSide }), 'skin', 4, 2, .5), warm)); cap.castShadow = false;
-      const rim = new TorusGeometry(e.r * 1.03, e.r * (up ? .02 : .016), 10, 56); rim.rotateX(Math.PI / 2); add(cap, rim, new MeshPhysicalMaterial({ color: new Color(...tint).multiplyScalar(up ? .45 : .7), roughness: .85 })).castShadow = false; return cap;
-    };
-    if (e.pupil === 'bead') { const u = lid(true), l = lid(false); lids.push({ up: u, low: l, ball, look, at, side }); } else lids.push({ up: lid(true), low: lid(false), ball, look, at, side });
+    const e = h.eye, bead = e.pupil === 'bead', at = new Group(); at.position.set(side * e.at[0], e.at[1], e.at[2]); face.add(at); const look = iris(e.pupil, bead ? lch(.2, .03, 300) : EYE_HUES[self.eyes]).clone(); look.wrapT = ClampToEdgeWrapping; look.needsUpdate = true;
+    const globe = new SphereGeometry(e.r, 48, 32); globe.rotateX(Math.PI / 2); const ball = add(at, globe, new MeshPhysicalMaterial({ map: look, roughness: .7, clearcoat: 1, clearcoatRoughness: .06, envMapIntensity: .4 })); ball.castShadow = false;
+    // The glint stays put while the eye turns, as light in a wet eye does.
+    const glint = add(at, new SphereGeometry(e.r * (bead ? .17 : .12), 16, 12), new MeshBasicMaterial({ color: '#fff', transparent: true, opacity: .92 })), u = -.32 + (bead ? side * .55 : 0), v = .38; glint.position.set(Math.sin(u) * Math.cos(v), Math.sin(v), Math.cos(u) * Math.cos(v)).multiplyScalar(e.r * 1.005); glint.rotation.set(-v, u, 0, 'YXZ'); glint.scale.z = .2; glint.castShadow = false;
+    eyes.push({ ball, look, side });
   }
   let tongue: Mesh | undefined, screen: { c: CanvasRenderingContext2D; t: CanvasTexture } | undefined;
   if (h.mouth) {
     tongue = add(face, new SphereGeometry(1, 28, 20), new MeshPhysicalMaterial({ color: new Color(...lch(.66, .16, 18)), roughness: .35, clearcoat: .6, clearcoatRoughness: .25 })); 
-    if (self.kind === 'cat' || self.kind === 'bunny') { const n = add(face, shaped(`nose${fine}`, () => nose(step * .6)), paint({ roughness: .35, clearcoat: .6, clearcoatRoughness: .3 })); n.position.set(0, self.kind === 'cat' ? -.16 : -.14, self.kind === 'cat' ? 1.03 : .97); }
+    if (self.kind === 'cat' || self.kind === 'bunny') { const n = add(face, shaped(`nose${fine}`, () => nose(step * .6)), paint({ roughness: .35, clearcoat: .6, clearcoatRoughness: .3 })); n.position.set(0, self.kind === 'cat' ? -.2 : -.14, self.kind === 'cat' ? 1.04 : .97); }
     if (self.kind === 'bunny') { const t = add(face, shaped(`teeth${fine}`, () => ({ step: step * .5, box: [-.15, -.17, -.1, .15, .15, .1], sdf: (x, y, z) => Math.hypot(Math.max(0, Math.abs(Math.abs(x) - .056) - .03), Math.max(0, Math.abs(y) - .07), Math.max(0, Math.abs(z) - .012)) - .024, color: () => lch(.96, .015, 90) })), paint({ roughness: .2, clearcoat: .8 })); t.position.set(0, -.53, .95); }
-    if (self.kind === 'cat') for (const s of [-1, 1]) for (let i = 0; i < 3; i++) { const w = add(face, new TorusGeometry(1.25, .0065, 5, 26, .6), new MeshPhysicalMaterial({ color: '#f4f1ea', roughness: .5 })); w.castShadow = false; w.position.set(s * (.3 + .0), -.36 - 1.25 - i * .055, .98); w.rotation.set(0, s > 0 ? .55 : Math.PI - .55, Math.PI / 2 - .62 + (i - 1) * -.12, 'YXZ'); }
+    if (self.kind === 'cat') for (const s of [-1, 1]) for (let i = 0; i < 3; i++) { const w = add(face, new TorusGeometry(1.25, .0065, 5, 26, .6), new MeshPhysicalMaterial({ color: '#f4f1ea', roughness: .5 })); w.castShadow = false; w.position.set(s * .4, -.36 - 1.25 - i * .055, .98); w.rotation.set(0, s > 0 ? .55 : Math.PI - .55, Math.PI / 2 - .62 + (i - 1) * -.12, 'YXZ'); }
   }
-  // Eyebrows and tears lie on the skin: find it by walking in from the front.
-  const flesh = h.shape.rest?.sdf ?? h.shape.sdf, on = (x: number, y: number) => { let z = 1.7; for (let i = 0; i < 60 && z > -.6; i++) { const d = flesh(x, y, z); if (d < .004) break; z -= Math.max(.006, d * .7); } return new Vector3(x, y, z); };
+  // Tears lie on the skin: find it by walking in from the front.
+  const flesh = h.shape.sdf, on = (x: number, y: number) => { let z = 1.7; for (let i = 0; i < 60 && z > -.6; i++) { const d = flesh(x, y, z); if (d < .004) break; z -= Math.max(.006, d * .7); } return new Vector3(x, y, z); };
   const out = (p: Vector3) => { const d = (x: number, y: number, z: number) => flesh(p.x + x, p.y + y, p.z + z), q = .03; return new Vector3(d(q, 0, 0) - d(-q, 0, 0), d(0, q, 0) - d(0, -q, 0), d(0, 0, q) - d(0, 0, -q)).normalize(); };
-  const browed: { at: Group; bar: Mesh; side: number }[] = [], tears: { side: number; pool: Mesh; trail: Mesh; path: CatmullRomCurve3; drops: Mesh[] }[] = [];
+  const tears: { side: number; path: CatmullRomCurve3; drops: Mesh[] }[] = [];
   if (h.eye) for (const side of [-1, 1]) {
-    const e = h.eye, size = Math.max(e.r, .25), p = on(side * e.at[0], e.at[1] + e.r * 1.3 + size * .22), n = out(p), at = new Group(); at.position.copy(p).addScaledVector(n, .015); at.quaternion.setFromUnitVectors(new Vector3(0, 0, 1), n); face.add(at);
-    // A bar bent up in the middle and wrapped around the head.
-    const g = new CapsuleGeometry(size * .17, size * 1.05, 8, 20); g.rotateZ(Math.PI / 2); const q = g.getAttribute('position'); for (let i = 0; i < q.count; i++) { const x = q.getX(i), t = x / size; q.setXYZ(i, x, q.getY(i) * (1 - .3 * Math.abs(t)) - t * t * size * .22, q.getZ(i) * .6 - x * x * .45); } g.computeVertexNormals();
-    const bar = add(at, g, new MeshPhysicalMaterial({ color: new Color(...k.deep).multiplyScalar(.6), roughness: .75, sheen: .3 })); bar.castShadow = false; if (self.kind !== 'frog') browed.push({ at, bar, side }); else at.visible = false;
+    const e = h.eye;
     const water = () => new MeshPhysicalMaterial({ color: '#9fdcff', roughness: .04, clearcoat: 1, clearcoatRoughness: .02, transparent: true, opacity: .82, envMapIntensity: 1.6, depthWrite: false });
-    const pool = add(face, new SphereGeometry(1, 24, 14), water()); pool.position.set(side * (e.at[0] + e.r * .12), e.at[1] - e.r * .72, e.at[2] + e.r * .66); pool.castShadow = false;
     // Down the cheek, around the corner of the mouth and off the jaw.
-    const x0 = e.at[0] + e.r * .35, x1 = Math.max(x0 + .06, Math.min(.98, (h.mouth ? h.mouth.corner : 0) + .14)), y0 = e.at[1] - e.r * 1.02, path = new CatmullRomCurve3(Array.from({ length: 9 }, (_, i) => { const t = i / 8, q = on(side * (x0 + (x1 - x0) * Math.min(1, t * 1.5)), y0 + (-.72 - y0) * t); return q.addScaledVector(out(q), .012); }));
-    const trail = add(face, new TubeGeometry(path, 40, e.r * .13 + .008, 10), water()); trail.castShadow = false;
+    const x0 = e.at[0] + e.r * .35, x1 = Math.max(x0 + .06, Math.min(.98, (h.mouth ? h.mouth.corner : 0) + .14)), y0 = e.at[1] - e.r * .9, path = new CatmullRomCurve3(Array.from({ length: 9 }, (_, i) => { const t = i / 8, q = on(side * (x0 + (x1 - x0) * Math.min(1, t * 1.5)), y0 + (-.72 - y0) * t); return q.addScaledVector(out(q), .012); }));
     const drop = () => { const g = new SphereGeometry(.085, 24, 18), q = g.getAttribute('position'); for (let i = 0; i < q.count; i++) { const y = q.getY(i) / .085; if (y > 0) { const n = 1 - y * y * .55; q.setXYZ(i, q.getX(i) * n, y * .15, q.getZ(i) * n); } } g.computeVertexNormals(); const m = add(face, g, water()); m.castShadow = false; return m; };
-    tears.push({ side, pool, trail, path, drops: [drop(), drop()] });
+    tears.push({ side, path, drops: [drop(), drop(), drop()] });
   }
   const gills: Group[] = [];
   if (self.kind === 'axolotl') for (const s of [-1, 1]) for (let i = 0; i < 3; i++) { const g = new Group(); g.position.set(s * 1.02, .26 - i * .2, -.2 - i * .06); g.scale.set(s, 1, 1); g.userData.at = [.75, .28, -.2][i]; const m = add(g, shaped(`gill${fine}`, () => gill(step * .55)), fleshy(paint({ roughness: .5, side: DoubleSide }), warm)); m.scale.setScalar([1, .95, .8][i]); m.rotation.y = .35; face.add(g); gills.push(g); }
@@ -151,28 +157,30 @@ export function creature(self: Self, school: RGB, fine: 1 | 2, bust = true): Cre
       root.rotation.y = f.turn * .12; root.rotation.z = -f.roll * .04;
       // Crying shakes the lips a little.
       const mouth = Math.min(1, f.mouth) + f.cry * Math.sin(time * 21) * .035, down = Math.min(1, Math.max(f.sad, -f.smile, f.mad * .9)), ears = f.brow * .25 + f.sad * 1.1 + f.mad * .7;
-      put('shut', 1 - Math.max(0, mouth) * .95); put('grin', Math.max(0, f.smile) * (1 - f.wow) * 1.15); put('sad', Math.max(down, f.wow * .55)); put('oh', Math.min(1.25, f.oh + f.wow * .45)); put('brow', (f.brow - f.mad * .7) * (browed.length ? .4 : 1)); put('wide', f.wow); put('earL', -swing * 1.6 - ears); put('earR', -swing * 1.6 + ears);
-      if (tongue && h.mouth) { const o = Math.max(0, mouth); tongue.visible = o > .06; const tight = 1 - Math.min(1, f.oh + f.wow * .45) * .4; tongue.scale.set(h.mouth.w * .62 * tight, h.mouth.h * .2 * o * tight + .01, .26); tongue.position.set(0, h.mouth.y - h.mouth.h * (.1 + .62 * o - Math.max(down, f.wow * .55) * .18), h.mouth.z - .12 - down * .08); }
-      for (const e of lids) {
-        const o = (e.side < 0 ? f.left : f.right), heavy = f.sad * .3 + f.mad * .38, open = Math.min(1.12, o) * h.eye!.open * (1 - heavy), squint = Math.max(0, f.smile) * .16 + f.mad * .14 + f.cry * .1;
-        // Sad lids slope down to the outside, angry ones down to the nose.
-        e.up.rotation.set(.22 - open * 1.12 + (f.nod > 0 ? f.nod * .12 : 0), 0, e.side * (f.mad * .5 - f.sad * .42) * Math.min(1, o * 1.5), 'ZXY'); e.low.rotation.x = .22 + open * (1 - squint * 2); e.ball.rotation.set(f.gy * .42 + f.nod * .1, f.gx * .5 + f.turn * .12 + e.side * -.02, 0, 'YXZ');
-        if (h.eye!.pupil === 'bead') e.at.scale.setScalar(1 + f.wow * .3);
+      if (h.plan) {
+        const o = Math.max(0, mouth), glad = Math.max(0, f.smile), follow = Math.max(0, f.gy) * .16;
+        // Tearful eyes narrow, but stay open enough to read.
+        for (const [n, w] of [['L', f.left], ['R', f.right]] as const) { const v = w > .3 && w < 1 ? w + (1 - w) * .5 * f.sad : w; const t = Math.min(3, Math.max(0, 1 - v + (follow + f.sad * .06 + f.cry * .1) * Math.min(1, Math.max(0, v))) * 3); for (const i of [1, 2, 3]) put(`blink${n}${i}`, Math.max(0, 1 - Math.abs(t - i))); }
+        const lit = Math.min(1, (f.left + f.right) / 2);
+        put('wide', Math.max(f.wow, Math.min(1, Math.max(0, f.left - 1, f.right - 1) * 4))); put('squint', Math.min(1, glad * .7 + f.mad * .45 + f.cry * .5)); put('lidSad', f.sad * lit); put('lidMad', f.mad * lit);
+        put('jaw', o * (1 - f.oh * .25)); put('upper', o * .35 + f.mad * .2); put('smile', glad * (1 - f.wow * .8)); put('frown', down); put('oh', Math.min(1, f.oh + f.wow * .5));
+        put('browIn', Math.max(f.brow * .6, f.sad, f.wow)); put('browOut', Math.max(f.brow * .7, f.wow)); put('browDown', Math.max(f.mad, -f.brow * .5)); put('earL', Math.max(-.5, ears + swing * 1.4)); put('earR', Math.max(-.5, ears - swing * 1.4));
+      }
+      if (tongue && h.mouth) { const o = Math.max(0, mouth); tongue.visible = o > .06; const tight = 1 - Math.min(1, f.oh + f.wow * .45) * .4; tongue.scale.set(h.mouth.w * .62 * tight, h.mouth.h * .2 * o * tight + .01, .26); tongue.position.set(0, h.mouth.y - h.mouth.h * (.18 + .62 * o + down * .1), h.mouth.z - .12 - down * .08); }
+      for (const e of eyes) {
+        e.ball.rotation.set(f.gy * .42 + f.nod * .1, f.gx * .5 + f.turn * .12 + e.side * h.plan!.eye.out * .5, 0, 'YXZ');
         // Pupils shrink with a fright and grow when sad.
         const p = 1 + f.wow * .38 - f.sad * .14 + f.mad * .12; e.look.repeat.y = p; e.look.offset.y = 1 - p;
       }
-      // Eyebrows are only there when they have something to say, so a resting face keeps its clean look.
-      const say = Math.min(1, Math.max(f.sad, f.mad, f.wow, (f.brow - .45) * 1.6, 0) * 1.4);
-      for (const b of browed) { b.at.visible = say > .03; b.bar.scale.setScalar(Math.max(.001, say)); b.bar.rotation.z = b.side * (f.mad * .5 - f.sad * .48); b.bar.position.set(-b.side * (f.mad * .06 + f.sad * .03), Math.max(f.wow, f.brow * .7) * .13 - f.mad * .1 + f.sad * .02, Math.max(0, f.brow) * .06); }
+      const say = Math.min(1, Math.max(f.sad, f.mad, f.wow, (f.brow - .45) * 1.6, 0) * 1.4); if (coat.userData.uniforms) coat.userData.uniforms.say.value = say;
       for (const w of tears) {
-        const c = f.cry; w.pool.visible = w.trail.visible = c > .03; for (const d of w.drops) d.visible = c > .25; if (c <= .03) continue; const r = h.eye!.r;
-        w.pool.scale.set(r * .4 * c, r * .15 * c, r * .2 * c); (w.trail.material as MeshPhysicalMaterial).opacity = .5 * Math.max(0, c * 1.4 - .4);
-        w.drops.forEach((d, i) => { const t = (time * .42 + i * .5 + (w.side > 0 ? .23 : 0)) % 1, u = t * t * .75 + t * .25; w.path.getPointAt(u, d.position); d.scale.setScalar(c * (.55 + r) * Math.min(1, t * 7, (1 - t) * 9) + .001); });
+        const c = f.cry; for (const d of w.drops) d.visible = c > .2; if (c <= .2) continue; const r = Math.max(.24, h.eye!.r);
+        w.drops.forEach((d, i) => { const t = (time * .38 + i / 3 + (w.side > 0 ? .17 : 0)) % 1, u = t * t * .75 + t * .25; w.path.getPointAt(u, d.position); const n = out(d.position), k = c * (.75 + r) * Math.min(1, t * 6, (1 - t) * 9) + .001; d.rotation.set(-Math.asin(n.y) * .6, Math.atan2(n.x, n.z), 0, 'YXZ'); d.scale.set(k, k * 1.1, k * .6); });
       }
       gills.forEach((g, i) => { g.rotation.z = Math.sign(g.scale.x) * (g.userData.at - f.sad * .5 + f.wow * .15 + Math.sin(time * 1.3 + i) * .05) - swing * .7; g.rotation.y = Math.sin(time * .9 + i * 1.7) * .08 + swing * .5; });
       top.rotation.z = swing * (self.hat === 'sprout' ? .5 : .08); if (hung[0] && self.hat === 'beanie') hung[0].position.x = -swing * .12;
       if (screen) draw(f, time);
     },
-    dispose() { for (const m of mine) { const b = (m as MeshPhysicalMaterial).bumpMap; b?.dispose(); m.dispose(); } for (const e of lids) e.look.dispose(); root.removeFromParent(); },
+    dispose() { for (const m of mine) { const b = (m as MeshPhysicalMaterial).bumpMap; b?.dispose(); m.dispose(); } for (const e of eyes) e.look.dispose(); root.removeFromParent(); },
   };
 }

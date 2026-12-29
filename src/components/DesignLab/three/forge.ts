@@ -7,16 +7,11 @@ import { BufferAttribute, BufferGeometry } from 'three';
  */
 export type Sdf = (x: number, y: number, z: number) => number;
 export type RGB = [number, number, number];
-type Move = (x: number, y: number, z: number) => [number, number, number];
 export type Shape = {
   sdf: Sdf; box: [number, number, number, number, number, number]; step: number;
   color: (x: number, y: number, z: number, n: RGB) => RGB;
-  /** Named deformations, blended live: closing a mouth, lifting a brow. */
-  moves?: Record<string, Move>;
   /** What else casts soft shade on this shape. */
   near?: Sdf;
-  /** The shape at rest, and where a point sits in it, when it's sculpted in another pose (a mouth, open). Shade is read there. */
-  rest?: { sdf: Sdf; at: (x: number, y: number, z: number) => RGB | null };
 };
 
 export const clamp = (n: number, a = 0, b = 1) => n < a ? a : n > b ? b : n;
@@ -54,13 +49,13 @@ export const lch = (l: number, c: number, h: number): RGB => {
 };
 
 /** Surface nets over the cells that can hold the surface, then every point pulled exactly onto it. */
-export function sculpt({ sdf, box, step, color, moves = {}, near, rest }: Shape): BufferGeometry {
+export function sculpt({ sdf, box, step, color, near }: Shape): BufferGeometry {
   const [x0, y0, z0, x1, y1, z1] = box, B = 4;
   const nx = Math.ceil((x1 - x0) / step / B) * B, ny = Math.ceil((y1 - y0) / step / B) * B, nz = Math.ceil((z1 - z0) / step / B) * B;
   const sx = nx + 1, sxy = sx * (ny + 1), val = new Float32Array(sxy * (nz + 1)).fill(NaN), at = (i: number, j: number, k: number) => i + j * sx + k * sxy;
   const cell = new Int32Array(sxy * (nz + 1)).fill(-1), pos: number[] = [], quads: number[] = [];
   const v = (i: number, j: number, k: number) => { const n = at(i, j, k); if (Number.isNaN(val[n])) val[n] = sdf(x0 + i * step, y0 + j * step, z0 + k * step); return val[n]; };
-  const reach = step * B * .87 * (rest ? 2.8 : 1.7);
+  const reach = step * B * .87 * 1.7;
   for (let K = 0; K < nz; K += B) for (let J = 0; J < ny; J += B) for (let I = 0; I < nx; I += B) {
     if (Math.abs(sdf(x0 + (I + B / 2) * step, y0 + (J + B / 2) * step, z0 + (K + B / 2) * step)) > reach) continue;
     for (let k = K; k < K + B; k++) for (let j = J; j < J + B; j++) for (let i = I; i < I + B; i++) {
@@ -94,11 +89,10 @@ export function sculpt({ sdf, box, step, color, moves = {}, near, rest }: Shape)
   for (let t = 0; t < 3; t++) { around(P); for (let i = 0; i < count; i++) if (fold[i] > 0 && sum[i]) for (let k = 0; k < 3; k++) P[i * 3 + k] += (S[i * 3 + k] / sum[i] - P[i * 3 + k]) * .6 * fold[i]; }
   e = step * .45;
   for (let i = 0; i < count; i++) {
-    let x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2]; const g = grad(x, y, z), full = sdf, X0 = x, Y0 = y, Z0 = z; N.set(g, i * 3);
-    const home = rest?.at(x, y, z), sdfAt = home ? rest!.sdf : full; let up = g; if (home) { [x, y, z] = home; const a = sdfAt(x + e, y, z) - sdfAt(x - e, y, z), b = sdfAt(x, y + e, z) - sdfAt(x, y - e, z), c = sdfAt(x, y, z + e) - sdfAt(x, y, z - e), l = Math.hypot(a, b, c) || 1; up = [a / l, b / l, c / l]; }
+    let x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2]; const g = grad(x, y, z), X0 = x, Y0 = y, Z0 = z; N.set(g, i * 3);
     // Soft shade baked in: how much of the way out from here is blocked.
     let dark = 0;
-    for (const [h, w] of [[.05, 3], [.14, 1.5], [.32, .8], [.6, .4]]) { const X = x + up[0] * h, Y = y + up[1] * h, Z = z + up[2] * h; dark += Math.max(0, h - Math.min(sdfAt(X, Y, Z), near ? near(X, Y, Z) : 9)) * w; }
+    for (const [h, w] of [[.05, 3], [.14, 1.5], [.32, .8], [.6, .4]]) { const X = x + g[0] * h, Y = y + g[1] * h, Z = z + g[2] * h; dark += Math.max(0, h - Math.min(sdf(X, Y, Z), near ? near(X, Y, Z) : 9)) * w; }
     const ao = clamp(1 - dark * .85, .12), col = color(X0, Y0, Z0, g);
     // Shade keeps some of the color, as light through skin does.
     C[i * 3] = col[0] * ao ** .8; C[i * 3 + 1] = col[1] * ao; C[i * 3 + 2] = col[2] * ao;
@@ -107,17 +101,6 @@ export function sculpt({ sdf, box, step, color, moves = {}, near, rest }: Shape)
   geo.setAttribute('position', new BufferAttribute(P, 3)); geo.setIndex(new BufferAttribute(idx, 1));
   const UV = new Float32Array(count * 2); for (let i = 0; i < count; i++) { UV[i * 2] = Math.atan2(P[i * 3], P[i * 3 + 2]) / Math.PI; UV[i * 2 + 1] = P[i * 3 + 1]; }
   geo.setAttribute('uv', new BufferAttribute(UV, 2)); geo.setAttribute('color', new BufferAttribute(C, 3));
-  const names = Object.keys(moves);
-  if (names.length) {
-    geo.computeVertexNormals(); const base = (geo.getAttribute('normal').array as Float32Array).slice(), mp: BufferAttribute[] = [], mn: BufferAttribute[] = [];
-    for (const name of names) {
-      const D = new Float32Array(count * 3), T = new Float32Array(count * 3), g = new BufferGeometry(); g.setIndex(geo.getIndex());
-      for (let i = 0; i < count; i++) { const d = moves[name](P[i * 3], P[i * 3 + 1], P[i * 3 + 2]); for (let a = 0; a < 3; a++) { D[i * 3 + a] = d[a]; T[i * 3 + a] = P[i * 3 + a] + d[a]; } }
-      g.setAttribute('position', new BufferAttribute(T, 3)); g.computeVertexNormals(); const M = g.getAttribute('normal').array as Float32Array; for (let i = 0; i < M.length; i++) M[i] -= base[i];
-      mp.push(new BufferAttribute(D, 3)); mn.push(new BufferAttribute(M, 3));
-    }
-    geo.morphAttributes.position = mp; geo.morphAttributes.normal = mn; geo.morphTargetsRelative = true; geo.userData.names = names;
-  }
   geo.setAttribute('normal', new BufferAttribute(N, 3)); geo.computeBoundingSphere();
   return geo;
 }

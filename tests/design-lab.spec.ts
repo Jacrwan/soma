@@ -1,9 +1,11 @@
 import { test, expect } from '@playwright/test';
+import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { ALL } from '../src/components/DesignLab/options';
 import { SEASON } from '../src/components/DesignLab/fixtures';
 import { SCHOOLS } from '../src/components/DesignLab/schools';
 import { REST, me, puppet, read, settle, type Level } from '../src/components/DesignLab/pose';
+import { cage, head as skinOf } from '../src/components/DesignLab/three/cage';
 import { head, tone } from '../src/components/DesignLab/three/heads';
 import { land, ownersAt, simulate, tileOf } from '../src/components/DesignLab/map/engine';
 import { GRID } from '../src/components/DesignLab/map/usTiles';
@@ -183,15 +185,20 @@ test('expressions: surprised, sad and angry read as themselves, and tears come o
   me.seen = { ...REST }; run(3500); expect(p.now.cry).toBeLessThan(.1); me.seen = null;
 });
 
-test('closing the mouth gives back a round chin on every character that has one', () => {
+test('every soft head is one clean mesh whose lids cover the eye and whose mouth really opens', () => {
   for (const kind of ['frog', 'axolotl', 'cat', 'bunny', 'duck'] as const) {
-    const { shape } = head(kind, tone(.7, .1, 140), .03), { rest, moves } = shape; let n = 0;
-    // Walk down to the chin of the open mouth, close it, and land on the head as it was designed.
-    for (let x = -.4; x <= .4; x += .1) for (let z = .3; z <= .7; z += .1) {
-      let y = -1.29; while (y < -.5 && shape.sdf(x, y, z) > 0) y += .002; if (y >= -.5) continue;
-      const [, up] = moves!.shut(x, y, z); expect(up, kind).toBeGreaterThanOrEqual(0); expect(Math.abs(rest!.sdf(x, y + up, z)), `${kind} at ${x}, ${z}`).toBeLessThan(.02); n++;
-    }
-    expect(n, kind).toBeGreaterThan(15);
+    const plan = head(kind, tone(.7, .1, 140), .03).plan!, c = cage(plan), skin = skinOf(c, 2), { at: [ex, ey, ez], r, out } = plan.eye, names: string[] = skin.userData.names;
+    // Four-sided faces all over, a light mesh, and the same left and right.
+    expect(c.faces.filter(f => f.length !== 4).length, `${kind}: only the back of the mouth is not a square`).toBeLessThanOrEqual(1); expect(c.faces.length).toBeLessThan(2000);
+    for (const p of c.pts) expect(Math.min(...c.pts.map(q => Math.hypot(p.at[0] + q.at[0], p.at[1] - q.at[1], p.at[2] - q.at[2]))), `${kind} mirrors`).toBeLessThan(.01);
+    const rest = skin.getAttribute('position').array, posed = (pose: Record<string, number>) => { const at = Float32Array.from(rest); for (const [n, k] of Object.entries(pose)) { const m = skin.morphAttributes.position![names.indexOf(n)].array; for (let i = 0; i < at.length; i++) at[i] += m[i] * k; } return at; };
+    const look = (pose: Record<string, number>) => { const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(posed(pose), 3)); g.setIndex(skin.index); const m = new Mesh(g, new MeshBasicMaterial({ side: DoubleSide })); return (from: Vector3, way: Vector3) => new Raycaster(from, way).intersectObject(m)[0]?.distance ?? 99; };
+    // How much of the eyeball can be seen, looking straight at it.
+    const seen = (pose: Record<string, number>) => { const hit = look(pose), way = new Vector3(-Math.sin(out), 0, -Math.cos(out)), side = new Vector3(Math.cos(out), 0, -Math.sin(out)); let n = 0; for (let x = -.6; x <= .61; x += .15) for (let y = -.6; y <= .61; y += .15) { const from = new Vector3(ex, ey, ez).addScaledVector(side, x * r).addScaledVector(way, -2); from.y += y * r; if (hit(from, way) > 2 - r * Math.sqrt(1 - x * x - y * y)) n++; } return n / 81; };
+    const open = seen({}), half = seen({ blinkR2: 1 }); expect(open, `${kind} open`).toBeGreaterThan(.9); expect(half, `${kind} halfway`).toBeLessThan(open); expect(half).toBeGreaterThan(.05); expect(seen({ blinkR3: 1 }), `${kind} closed`).toBe(0);
+    // Down the middle of the lips: shut there is skin right away, open there is a mouth behind it.
+    const { y, line } = plan.mouth, ahead = new Vector3(0, 0, -1), deep = (pose: Record<string, number>, down: number) => look(pose)(new Vector3(0, y + line(0) - down, 3), ahead);
+    expect(deep({ jaw: 1 }, .1) - deep({}, .1), `${kind} mouth`).toBeGreaterThan(.15);
   }
 });
 

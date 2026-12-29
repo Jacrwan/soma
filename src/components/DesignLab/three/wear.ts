@@ -75,7 +75,7 @@ export function hat(of: Self['hat'], h: Head, step: number): Piece[] {
   const { r } = h.hat, box = (a: number, b: number, c: number): Shape['box'] => [-a, -b, -a, a, c, a];
   if (of === 'beanie') {
     // Knit stretches: wherever the head is bigger than the hat, the hat goes over it.
-    const red = tone2(.6, .17, 27), R = r * 1.28, cs = Math.cos(h.hat.tilt), sn = Math.sin(h.hat.tilt), over: Sdf = (x, y, z) => h.bare(x, y * cs - z * sn + h.hat.y, y * sn + z * cs + h.hat.z) - .075, ears = !!h.shape.moves?.earL;
+    const red = tone2(.6, .17, 27), R = r * 1.28, cs = Math.cos(h.hat.tilt), sn = Math.sin(h.hat.tilt), over: Sdf = (x, y, z) => h.bare(x, y * cs - z * sn + h.hat.y, y * sn + z * cs + h.hat.z) - .075, ears = !!h.plan?.ear;
     const dome: Sdf = (x, y, z) => { let d = egg(x, y - .02, z, R, R * 1.02, R); if (!ears) d = join(d, over(x, y, z), .12); return d; };
     return [{ look: 'knit', shape: { step, box: [-R - .75, -.3, -R - .5, R + .75, R * 1.25 + .2, R + .5], sdf: (x, y, z) => { const t = Math.atan2(x, z), m = dome(x, y, z); let d = Math.max(m, -y - .02); d = carve(d, egg(x, y + .1, z, R - .08, R * .95, R - .08), .02); const cuff = Math.hypot((dome(x, .06, z) - .01) * 1.15, Math.max(0, Math.abs(y - .06) - .12)) - .085; return join(d - Math.sin(t * 22) * .012 * smooth(1, .5, y / R), cuff - Math.sin(t * 40) * .01, .03); }, color: (_x, y) => mix(red[1], red[0], smooth(.24, .3, y)) } },
       { look: 'wool', at: [0, R * 1.14, 0], shape: { step: step * .7, box: box(.35, .35, .35), sdf: (x, y, z) => ball(x, y, z, .24) + (noise(x * 15 + 40, y * 15 + 40, z * 15 + 40) - .5) * .045, color: () => lch(.95, .02, 85) } }];

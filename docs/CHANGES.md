@@ -9,6 +9,15 @@ still needed.
 
 ---
 
+## 2026-12-28 — Design lab: heads built as proper character meshes (branch design-lab)
+
+- Why: owner feedback. The 3D heads didn't look properly built; asked for research into how Memoji-style faces are made, and natural, smooth results.
+- Before: heads were sculpted from blended shapes, with eyelids, eyebrows and mouths added on or cut out. Now each soft head is one light mesh of four-sided faces with rings around the eyes and mouth, smoothed by subdivision (`three/cage.ts`), which is how character artists do it. The robot is hard-edged and keeps its own build.
+- The skin folds over the lid into the eye socket and over the lip into the mouth, so lids and lips are part of the face. Every expression is a pose of that one mesh (up to 20), and blinks have in-between poses so a lid slides over the eyeball instead of cutting through it.
+- `three/heads.ts` now holds one plan per animal (skull, eyes, mouth, ears) and its coat, which is drawn per pixel, so markings stay crisp. Tears are drops that run down the skin.
+- No new dependency, nothing downloaded: the meshes are built in the browser.
+- Guards: `tests/design-lab.spec.ts`. The round-chin test measured the old sculpting and is replaced on purpose by one that checks the new mesh (even faces, left and right match, no eyeball visible when shut, mouth really opens). Setup: none.
+
 ## 2026-12-28 — Design lab: smooth characters with real expressions (branch design-lab)
 
 - Why: owner feedback. The duck's mouth wasn't a mouth, no more fur, and a surprised, sad or crying face should look like one.
