@@ -11,7 +11,7 @@ Freeze: Sun Jan 10, 2027. Public launch: Tue Jan 19, 2027. Mockups live on branc
 | Canvas in sign-up | The calendar link (iCal). It has no announcements, grades or handed-in status. Proposed: the Chrome extension stays as an optional extra for those. |
 | Time estimates | Take the estimator from PR #33 only. |
 | University logos | The landing page keeps its logo wall. The competition itself (leaderboard, map, themes, rooms) uses plain names and colors only. |
-| Study rooms | On hold: long table, real desks, and what is free or paid. |
+| Study rooms | In for the Jan 19 launch (owner, 2026-12-29), decisions under slice 9. |
 | Map | Rules below, approved 2026-12-28. |
 
 ### Map rules
@@ -104,7 +104,22 @@ Username, invite link, and contacts only where the browser supports it. Username
 - [x] Migration approved · [x] Usernames · [x] Three ways to add · [x] Widget in Customize · [x] Block and remove · [x] Tests · [x] Merged (PR #57, migration run 2026-12-29)
 
 ### 9. Study rooms
-On hold. Nothing is built until the owner picks one and says yes to any new service it needs.
+In for launch (owner, 2026-12-29): "If we can't maintain it, then we take it down." For tutoring, a library feel, and working on one class together without having to show your face.
+
+Decided:
+- **What others see:** your character in a shared 3D room (mockup Rooms 2, Mirror). The camera is read on the device; only movements are sent. Real video with the head covered (Rooms 5) is later, if at all.
+- **Avatar off:** a student can show their real camera instead. That needs a paid plan. Characters and voice are free.
+- **Who gets in:** people with a checked school email. Class rooms are for one's own school; friends from either school can invite each other.
+- **Money:** $50 a month is too much. Proposed: Cloudflare Realtime SFU, first 1,000 GB a month free, then $0.05 a GB. Waits for the owner's yes.
+
+Proposed: up to 6 people, mic off at first, nothing recorded, report, block and remove, our own monthly limit, and one switch that takes rooms down without touching the rest.
+
+Parts, each its own branch and stop:
+- [ ] A. Characters: pick and save one, camera follows your face (no database for the camera; needs a migration for the character)
+- [ ] B. Rooms: list, make, join, leave, invite friends, limits (migration)
+- [ ] C. Voice and moving characters between people (needs the service)
+- [ ] D. Real camera for paid plans; report, block, remove; Privacy and Terms; the monthly limit
+- [ ] Tried by the owner with 4 or 5 real people before Jan 19
 
 ### 10. School map
 Built 2026-12-29 on branch `school-map`. Uses the leaderboard's weekly hours and its switch (`SCHOOL_RACE=on`); no migration. One hour is one tile of 8 km: about 280 for the Bay Area, 6,400 for California, 122,000 for the lower 48.
@@ -119,7 +134,7 @@ Asked for by the owner 2026-12-29. Branch `ios-app`, on top of school colors. Do
 ## What fits
 
 - By Jan 10: slices 1 to 5. Then 6 and, if reviews and migrations go quickly, 7 behind its flag.
-- 8 and 10 shouldn't be promised for Jan 10. 9 is on hold.
+- 8 and 10 shouldn't be promised for Jan 10. 9 is in for launch since 2026-12-29.
 
 ## Open for the owner
 
