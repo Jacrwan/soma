@@ -206,6 +206,7 @@ function open(tell: Tell) {
     sync: () => { if (pc?.connectionState === 'connected') void next(() => sync()).catch(failed); },
     mic: (on: boolean) => { if (on) void micOn(); else { micOff(); say(); lookAgain(); } },
     quiet: (q: boolean) => { quiet = q; for (const { audio } of people.values()) if (audio) audio.muted = q; },
+    tell: say,
     play: () => { void sound?.resume(); for (const { audio } of people.values()) if (audio) play(audio); },
     report: (): Report | null => { if (!pc || !id) return null; const bytes = received - told; told = received; return { mic: !!mic, bytes: Math.max(0, bytes) }; },
     stop: () => {
@@ -233,6 +234,8 @@ export function useLine(people: Mate[], may: boolean) {
     setMic: (on: boolean) => line.current?.mic(on),
     setQuiet: (q: boolean) => { setQuiet(q); line.current?.quiet(q); },
     play: () => line.current?.play(),
+    /** Tells the others' pages to look now: something was written. */
+    tell: useCallback(() => line.current?.tell(), []),
     again: () => setTurn(t => t + 1),
     report: useCallback(() => line.current?.report() ?? null, []),
   };

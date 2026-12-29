@@ -28,17 +28,25 @@
 .timer i { flex: none; width: 8px; height: 8px; border-radius: 50%; }
 .timer p { margin: 0; color: var(--danger); }
 
-.room { display: grid; grid-template-columns: minmax(0, 1fr) 280px; border: 1px solid var(--border); border-radius: var(--r-lg); overflow: hidden; }
+.room { display: grid; grid-template-columns: minmax(0, 1fr) 320px; border: 1px solid var(--border); border-radius: var(--r-lg); overflow: hidden; }
 .stage { position: relative; min-height: 600px; overflow: hidden; touch-action: pan-y; }
 .where { position: absolute; left: 16px; top: 16px; }
-.voice { position: absolute; right: 16px; top: 16px; display: grid; justify-items: end; gap: 8px; max-width: 320px; }
+.voice { position: absolute; right: 16px; top: 16px; display: grid; justify-items: end; gap: 8px; max-width: 420px; }
 .voice > div { display: flex; gap: 6px; }
-.voice button[aria-pressed='true']:first-child { background: var(--accent-fill); border-color: transparent; color: var(--on-accent); }
+/* Mic and camera stand out while they're on. */
+.voice button[aria-pressed='true']:not(:last-child) { background: var(--accent-fill); border-color: transparent; color: var(--on-accent); }
 .voice button:disabled { opacity: 1; color: var(--text-tertiary); }
 .voice p { margin: 0; padding: 6px 10px; border-radius: var(--r-md); background: var(--bg); color: var(--text-primary); font-size: var(--text-sm); line-height: 1.4; }
 .voice p:empty { display: none; }
 .voice p button { margin-left: 8px; }
 .side { display: grid; align-content: start; gap: 28px; padding: 20px; font-size: var(--text-md); }
+.side { position: relative; }
+.side > [role='group'] { justify-self: start; }
+.side > [role='group'] b { margin-left: 6px; padding: 0 6px; border-radius: var(--r-full); background: var(--accent-fill); color: var(--on-accent); font-size: var(--text-xs); line-height: 18px; display: inline-block; }
+/* Not display: none. A browser may stop a video nobody can see. */
+.side .behind { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+/* As tall as the room beside it, however much is said. */
+.chat { position: absolute; inset: 62px 0 0; border-top: 1px solid var(--border); }
 .side section { display: grid; gap: 12px; min-width: 0; }
 .side h2 { margin: 0; font-size: var(--text-md); }
 .side p, .side section > [role='group'] { margin: 0; }
@@ -54,6 +62,8 @@
 .desks b svg { margin-left: 4px; vertical-align: -1px; }
 .desks > [data-talking] { outline: 3px solid var(--accent-fill); outline-offset: 2px; }
 .desks small { font-size: var(--text-sm); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+/* What someone just wrote, for a few seconds. */
+.desks [data-says] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; white-space: normal; overflow-wrap: anywhere; text-align: left; font-size: var(--text-base); color: var(--text-primary); }
 .desks > [data-me] { background: var(--accent-fill); color: var(--on-accent); }
 .desks > [data-me] small { color: inherit; }
 /* No 3D here: the names in a plain row. */
@@ -71,6 +81,8 @@
   .lobby { grid-template-columns: minmax(0, 1fr); gap: 36px; }
   .room { grid-template-columns: minmax(0, 1fr); }
   .side { grid-template-columns: 1fr 1fr; }
+  .side > [role='group'], .chat { grid-column: 1 / -1; }
+  .chat { position: static; height: 420px; margin: 0 -20px -20px; }
 }
 @media (max-width: 780px) {
   .row { gap: 12px; }
@@ -88,3 +100,4 @@
   /* Your head fills the bottom of the picture here, and your timer is in the header. */
   .desks:not([data-flat]) > [data-me] { display: none; }
 }
+@media (max-width: 380px) { .voice > div { gap: 4px; } .voice > div button { padding: 0 8px; } }

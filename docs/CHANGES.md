@@ -9,6 +9,23 @@ still needed.
 
 ---
 
+## 2026-12-29 — Messages: write to a friend, and chat in a study room (branch room-chat)
+
+- Asked for by the owner: "a chat system, similar to discord where you can chat within study rooms and dm people".
+- **Direct messages** are at `/messages`, under "Together": your conversations, then friends you haven't written with. A count shows in the sidebar, and Friends has a Message button. **Not behind a switch**: it's part of Friends, so it opens for everyone once messages_migration.sql has run. Until then there's no Messages page and no chat.
+- **Room chat** is a tab beside the room, and stays hidden with the rooms until `ROOMS=on`. While it isn't open, a message shows under that person's name for 8 seconds, and the tab counts it.
+- Who can write to whom. A direct message goes to a friend, never a stranger. When a friendship ends both can read and neither can write. After a block, whoever blocked no longer has the conversation; for the other it looks the same as an ended friendship. In a room neither sees what the other writes.
+- What is kept. Direct messages until someone deletes theirs or either account goes. Room chat goes with its room (`room_tidy`: rooms unused for 15 minutes, the next time anyone makes a room or sends a message). People who join later see what was said before; the empty chat says so.
+- Reports go through the server (`support-send` with `report`), so nobody can report as someone else or make up what was written. The database copies the message to `message_reports` and into the owner's inbox. Discord hears only that there is a report, not what was written.
+- Text stays text. Only `http(s)` addresses become links, shown in full. Characters that hide or turn text around are taken out. 1,000 characters, 30 a minute, 2,000 a day.
+- Each message has a key made by the page, so trying again after a lost connection never sends it twice. One request at a time per conversation, so an answer never undoes a newer one (`useTalk`).
+- How it arrives: an open conversation asks every 3 seconds and gets "same" back when nothing changed; the list every 30 (10 on the page). In a room with voice on, the sender's page tells the others to look now, so it's there in 0.2 seconds. No new service and nothing extra to pay. Supabase's live connections were not used: they are capped by plan and would need the security headers opened up.
+- The room's side panel has tabs now (Chat, You, Invite), and the camera has a button in the room beside the mic. It opens on Chat when others are there, on You when you're alone. The camera's picture stays on the page, out of sight, behind the other tabs: the face is read from it (a test guards that). Two tests click a tab first because of that (tests/rooms.spec.ts, tests/room-voice.spec.ts); what they check is the same.
+- Privacy, Terms (how to treat people) and Data deletion say what messages do. Voice and the rest of the rooms come with part D.
+- Not here: group messages, reactions, pictures and files, editing, "seen", and a notice outside Soma for a new message.
+- Guard: tests/messages.spec.ts. Run outside the repo: 88 checks of who may read, write, delete and report on a throwaway database; 20 people joining, writing, leaving and tidying at once on a real Postgres (no errors), first messages sent at the same moment and one message sent three times at once, 40 rounds each; and two real browsers writing, reporting and blocking.
+- Setup: run messages_migration.sql.
+
 ## 2026-12-29 — Study rooms: voice, characters that move for everyone, and the 800 GB limit (branch room-voice)
 
 - Part C of the study rooms. In a room you hear the others, your mic is off until you press it, and your character does for everyone what your face does while your camera is on (or when you "pull a face"). **Still off on somastudy.app** until `ROOMS=on`.

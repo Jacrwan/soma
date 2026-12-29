@@ -35,6 +35,7 @@ async function setup(page: Page, home: RoomsHome, opts: { closed?: boolean; frie
       if (state.down) return route.fulfill({ status: 500, json: { message: 'secret detail' } });
       if (fn === 'rooms_home') { state.reads++; expect(req.method()).toBe('GET'); return route.fulfill({ json: state.home }); }
       if (fn === 'room_beat') { state.beats.push(req.postDataJSON().p_character); return route.fulfill({ json: { result: 'done', room: state.home.room } }); }
+      if (fn === 'room_chat') return route.fulfill({ json: { result: 'done', mark: 'm', messages: [] } });
       const call = { fn, args: req.postDataJSON() };
       state.calls.push(call);
       return route.fulfill({ json: { result: opts.answer?.(call, state) ?? 'done', home: state.home } });
@@ -122,6 +123,7 @@ test('in a room: who is there, what they study, inviting a friend, and leaving',
   await expect(page.getByText('Open to everyone at Berkeley. 3 of 6 here.')).toBeVisible();
   await expect(page.getByText('MinaStatistics, 28m')).toBeVisible();
   await expect(page.getByText('TheoAway')).toBeVisible();
+  await button(page, 'Invite').click();
   await expect(button(page, 'Invite Mina')).toHaveCount(0);
   await button(page, 'Invite Ana').click();
   await expect(page.getByText('Invited', { exact: true })).toBeVisible();

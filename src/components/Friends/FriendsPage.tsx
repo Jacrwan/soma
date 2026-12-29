@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Check, Copy, MoreHorizontal, Search, Share2, UserPlus, Users } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Check, Copy, MessageSquare, MoreHorizontal, Search, Share2, UserPlus, Users } from 'lucide-react';
 import { act, canPickContacts, dropLink, findPerson, keptLink, loadFriends, pickContacts, saveMe, studyLine, useFriends, type Action, type Contact, type Found, type Friend, type Home } from '../../lib/friends';
+import { useChats } from '../../lib/messages';
 import { inviteLink, loadReferralStatus, type ReferralStatus } from '../../lib/referrals';
 import PageHeader from '../shared/PageHeader';
 import frame from '../shared/PageHeader.module.css';
@@ -22,7 +24,7 @@ export default function FriendsPage({ userId, accountName }: { userId: string; a
       <PageHeader title="Friends" description="See when your friends are studying, and let them see you." />
       {typeof state === 'object'
         ? state.home.me
-          ? <>{link && <FromLink code={link} onDone={done} />}<Main home={state.home} me={state.home.me} at={state.at} /></>
+          ? <>{link && <FromLink code={link} onDone={done} />}<Main userId={userId} home={state.home} me={state.home.me} at={state.at} /></>
           : <Setup home={state.home} fromLink={!!link} accountName={accountName} />
         : state === 'failed' ? <p role="alert" className={styles.note}>Couldn’t load your friends. <button type="button" className={ui.textBtn} onClick={() => void loadFriends()}>Try again</button></p>
         : <p role="status" className={styles.note}>{state === 'loading' ? 'Loading your friends…' : 'Friends isn’t open yet. Come back soon.'}</p>}
@@ -95,8 +97,9 @@ function FromLink({ code, onDone }: { code: string; onDone: () => void }) {
   );
 }
 
-function Main({ home, me, at }: { home: Home; me: NonNullable<Home['me']>; at: number }) {
+function Main({ userId, home, me, at }: { userId: string; home: Home; me: NonNullable<Home['me']>; at: number }) {
   const { doing, error, run } = useDoing();
+  const writes = typeof useChats(userId) === 'object';
   const go = (action: Action, who: string) => run(`${action} ${who}`, () => act(action, who));
   return (
     <div className={styles.cols}>
@@ -111,7 +114,7 @@ function Main({ home, me, at }: { home: Home; me: NonNullable<Home['me']>; at: n
         </div>}
         {error && <p role="alert" className={styles.error}>{error}</p>}
         <h2>Your friends</h2>
-        {home.friends.length > 0 ? <ul>{home.friends.map(f => <Mate key={f.username} friend={f} at={at} busy={!!doing} go={go} />)}</ul>
+        {home.friends.length > 0 ? <ul>{home.friends.map(f => <Mate key={f.username} friend={f} at={at} writes={writes} busy={!!doing} go={go} />)}</ul>
           : <p className={styles.note}>Nobody here yet. Add someone by username, or send them your link.</p>}
         {home.unnamed > 0 && <p className={styles.note}>{home.unnamed === 1 ? '1 friend' : `${home.unnamed} friends`} joined with your link and {home.unnamed === 1 ? 'hasn’t' : 'haven’t'} picked a username yet.</p>}
         <Sharing me={me} />
@@ -128,12 +131,13 @@ function Main({ home, me, at }: { home: Home; me: NonNullable<Home['me']>; at: n
   );
 }
 
-function Mate({ friend, at, busy, go }: { friend: Friend; at: number; busy: boolean; go: (a: Action, who: string) => Promise<boolean> }) {
-  const [open, setOpen] = useState(false);
+function Mate({ friend, at, writes, busy, go }: { friend: Friend; at: number; writes: boolean; busy: boolean; go: (a: Action, who: string) => Promise<boolean> }) {
+  const [open, setOpen] = useState(false), navigate = useNavigate();
   return (
     <li>
       <FriendRow person={friend} line={studyLine(friend, at)} on={!!friend.studying}>
         <School school={friend.school} />
+        {writes && <button type="button" className={ui.icon} title="Message" aria-label={`Message ${friend.name}`} onClick={() => navigate(`/messages?with=${friend.username}`)}><MessageSquare size={16} aria-hidden="true" /></button>}
         <button type="button" className={ui.icon} aria-expanded={open} aria-label={`Remove or block ${friend.name}`} onClick={() => setOpen(!open)}><MoreHorizontal size={16} aria-hidden="true" /></button>
       </FriendRow>
       {open && <div className={styles.more}>

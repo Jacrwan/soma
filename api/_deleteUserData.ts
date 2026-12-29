@@ -41,7 +41,9 @@ export const USER_TABLES = [
   'friend_tries',
   'live_room_people',
   'live_room_invites',
-  // friendships, referrals and support_messages cascade from auth.users (other key names).
+  'live_room_messages',
+  'direct_messages',
+  // friendships, direct_chats, message_reports, referrals and support_messages cascade from auth.users (other key names).
   // Older tables that may no longer exist; a missing table is just logged.
   'schedule_blocks',
   'elapsed_time',

@@ -262,6 +262,7 @@ test('only a face you make goes out: nothing by itself, 16 bytes when you pull o
   await page.mouse.move(400, 300); await page.mouse.move(700, 400);
   await page.waitForTimeout(400);
   expect(await lab(page, l => l.sent.length)).toBe(1);
+  await page.getByRole('button', { name: 'You', exact: true }).click();
   await page.getByRole('button', { name: 'Smile' }).click();
   await expect.poll(() => lab(page, l => l.sent.filter((s: number[]) => s[0] === 2 && s.length === 17).length)).toBeGreaterThan(0);
 });
