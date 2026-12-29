@@ -105,5 +105,5 @@ Needs the owner's yes on the rules, and the totals from slice 7.
 
 ## Open for the owner
 
-1. Waitlist emails: yes to Resend, or name another service.
-2. Run `school_waitlist_migration.sql` (branch `school-waitlist`).
+1. Merge `school-waitlist` (set up and tried with a real code, 2026-12-28).
+2. Resend's free plan sends 100 emails a day; decide on the paid plan before launch week.
