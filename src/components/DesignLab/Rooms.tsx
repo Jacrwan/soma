@@ -102,7 +102,8 @@ function Sent({ on }: { on: boolean }) {
   const [f, setF] = useState<Face>(me.face);
   useEffect(() => { const t = setInterval(() => setF({ ...me.face }), 120); return () => clearInterval(t); }, []);
   const pct = (n: number) => `${Math.round(Math.max(0, Math.min(1, n)) * 100)}%`;
-  return <dl className={s.num}>{([['Head turn', `${Math.round(f.turn * 45)}°`], ['Head nod', `${Math.round(f.nod * 24)}°`], ['Eyes open', pct((f.left + f.right) / 2)], ['Mouth open', pct(f.mouth)], ['Smile', pct(f.smile)], ['Picture', 'never']] as const).map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{on || k === 'Picture' ? v : 'nothing'}</dd></Fragment>)}</dl>;
+  const look = (x: Face) => { const [n, v] = ([['Smile', x.smile], ['Sad', x.sad], ['Surprised', x.wow], ['Angry', x.mad]] as const).reduce((a, b) => b[1] > a[1] ? b : a); return v > .25 ? `${n} ${pct(v)}` : 'Resting'; };
+  return <dl className={s.num}>{([['Head turn', `${Math.round(f.turn * 45)}°`], ['Head nod', `${Math.round(f.nod * 24)}°`], ['Eyes open', pct((f.left + f.right) / 2)], ['Mouth open', pct(f.mouth)], ['Expression', look(f)], ['Picture', 'never']] as const).map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{on || k === 'Picture' ? v : 'nothing'}</dd></Fragment>)}</dl>;
 }
 const AROUND = [FRIENDS[0], FRIENDS[3], FRIENDS[1], FRIENDS[2]];
 export function RoomMirror() {

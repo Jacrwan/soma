@@ -3,7 +3,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { ALL } from '../src/components/DesignLab/options';
 import { SEASON } from '../src/components/DesignLab/fixtures';
 import { SCHOOLS } from '../src/components/DesignLab/schools';
-import { REST, me, puppet, read } from '../src/components/DesignLab/pose';
+import { REST, me, puppet, read, settle, type Level } from '../src/components/DesignLab/pose';
 import { head, tone } from '../src/components/DesignLab/three/heads';
 import { land, ownersAt, simulate, tileOf } from '../src/components/DesignLab/map/engine';
 import { GRID } from '../src/components/DesignLab/map/usTiles';
@@ -163,8 +163,28 @@ test('camera readings become your face the way a mirror shows it', () => {
   expect(p.now.turn).toBeLessThan(-.7); expect(p.now.mouth).toBeGreaterThan(.95);
 });
 
+test('expressions: surprised, sad and angry read as themselves, and tears come only after a sad moment', () => {
+  const on = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], down = [1, 0, 0, 0, 0, 1, 0, 0, 0, -Math.sin(.6), Math.cos(.6), 0, 0, 0, 0, 1], both = (n: string, v: number) => ({ [`${n}Left`]: v, [`${n}Right`]: v });
+  const is = (s: Record<string, number>, level: Level = { nod: 0, turn: 0 }, m = on) => { const f = read(s, m, level); return (['sad', 'wow', 'mad'] as const).filter(k => f[k] > .5).join() || (f.smile > .5 ? 'smile' : 'resting'); };
+  // Numbers like the ones real faces gave the model.
+  const wow = { browInnerUp: .67, ...both('browOuterUp', .59), ...both('eyeWide', .12), jawOpen: .42 }, sad = { browInnerUp: .4, ...both('browOuterUp', .2), corners: -.1 }, mad = { ...both('browDown', .69), ...both('eyeSquint', .8) };
+  expect(is({})).toBe('resting'); expect(is(wow)).toBe('wow'); expect(is(sad)).toBe('sad'); expect(is(mad)).toBe('mad'); expect(is({ ...both('mouthSmile', .8), jawOpen: .5 })).toBe('smile');
+  // Talking, or raising your brows with your mouth shut, is neither.
+  expect(is({ jawOpen: .4 })).toBe('resting'); expect(is({ browInnerUp: .5, ...both('browOuterUp', .5) })).toBe('resting');
+  // Bent over a book, low brows are only the angle.
+  expect(is(mad, { nod: 0, turn: 0 }, down)).toBe('resting'); expect(is(sad, { nod: 0, turn: 0 }, down)).toBe('resting');
+  // Somebody whose face rests low isn't sad or angry all day, and can still be both.
+  const low: Level = { nod: 0, turn: 0 }, usual = { ...both('browDown', .28), corners: -.06 }; for (let n = 1; n <= 24; n++) settle(low, usual, n);
+  expect(is(usual, low)).toBe('resting'); expect(is({ ...usual, ...both('browDown', .9) }, low)).toBe('mad'); expect(is({ ...usual, corners: -.13 }, low)).toBe('sad');
+  // A frown for the first second doesn't make frowning normal.
+  const began: Level = { nod: 0, turn: 0 }; for (let n = 1; n <= 24; n++) settle(began, { ...both('browDown', .9), corners: -.2 }, n); expect(is({ ...both('browDown', .9) }, began)).toBe('mad'); expect(is({ corners: -.13 }, began)).toBe('sad');
+  const p = puppet('me'); me.seen = { ...REST, sad: 1 }; let t = 16; const run = (ms: number) => { for (const end = t + ms; t < end; t += 16) p.step(t, false); };
+  run(800); expect(p.now.sad).toBeGreaterThan(.9); expect(p.now.cry).toBeLessThan(.05); run(3000); expect(p.now.cry).toBeGreaterThan(.8);
+  me.seen = { ...REST }; run(3500); expect(p.now.cry).toBeLessThan(.1); me.seen = null;
+});
+
 test('closing the mouth gives back a round chin on every character that has one', () => {
-  for (const kind of ['frog', 'axolotl', 'cat', 'bunny'] as const) {
+  for (const kind of ['frog', 'axolotl', 'cat', 'bunny', 'duck'] as const) {
     const { shape } = head(kind, tone(.7, .1, 140), .03), { rest, moves } = shape; let n = 0;
     // Walk down to the chin of the open mouth, close it, and land on the head as it was designed.
     for (let x = -.4; x <= .4; x += .1) for (let z = .3; z <= .7; z += .1) {

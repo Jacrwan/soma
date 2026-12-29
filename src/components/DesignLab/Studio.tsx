@@ -10,7 +10,7 @@ import { act, usePointerFace, type Act } from './pose';
 import s from './Lab.module.css';
 import c from './Studio.module.css';
 
-const FACES: [Act, string][] = [['talk', 'Talk'], ['smile', 'Smile'], ['wink', 'Wink'], ['gasp', 'Gasp'], ['yawn', 'Yawn']];
+const FACES: [Act, string][] = [['talk', 'Talk'], ['smile', 'Smile'], ['gasp', 'Surprised'], ['sad', 'Sad'], ['cry', 'Cry'], ['mad', 'Angry'], ['wink', 'Wink'], ['yawn', 'Yawn']];
 /** Pulls a face on your character, for a mockup with no camera to see one. */
 export function Faces() {
   return <div className={c.faces} role="group" aria-label="Pull a face">{FACES.map(([id, name]) => <button key={id} className={s.ghost} onClick={() => act(id)}>{name}</button>)}</div>;

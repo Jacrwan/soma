@@ -1,6 +1,6 @@
 import type { FaceLandmarker, ImageSegmenter, PoseLandmarker } from '@mediapipe/tasks-vision';
 import people from './selfie_segmenter_landscape.tflite?url';
-import { read, type Face } from '../pose';
+import { corners, read, settle, type Face, type Level } from '../pose';
 import { faceModel, files, fromBody, poses } from './tracker';
 
 /**
@@ -34,7 +34,7 @@ function fromFace(l: Parameters<typeof fromBody>[0], w: number, h: number) {
 }
 /** One person's picture. `take` reads a frame and keeps it only once the head is hidden. */
 export function sitter(see: Eyes) {
-  let raw = canvas(W, 360), shot: Shot = { pic: canvas(W, 360), mask: canvas(256, 144), head: null, dim: 1 }, last = -1e9, at: Head | null = null, seen = 0; const level = { nod: 0, turn: 0 }, tiny = canvas(5, 5), small = canvas(256, 144), hint = small.getContext('2d', { willReadFrequently: true })!;
+  let raw = canvas(W, 360), shot: Shot = { pic: canvas(W, 360), mask: canvas(256, 144), head: null, dim: 1 }, last = -1e9, at: Head | null = null, seen = 0; const level: Level = { nod: 0, turn: 0 }, tiny = canvas(5, 5), small = canvas(256, 144), hint = small.getContext('2d', { willReadFrequently: true })!;
   const smear = (c: CanvasRenderingContext2D, x: number, y: number, r: number) => {
     const t = tiny.getContext('2d')!; t.imageSmoothingQuality = 'high'; t.drawImage(raw, x - r, y - r, r * 2, r * 2, 0, 0, 5, 5); c.save(); c.beginPath(); c.ellipse(x, y, r * .92, r, 0, 0, 7); c.clip(); c.imageSmoothingEnabled = true; c.drawImage(tiny, x - r, y - r, r * 2, r * 2); c.restore();
   };
@@ -49,8 +49,8 @@ export function sitter(see: Eyes) {
       const f = see.face.detectForVideo(raw, now), all = f.faceLandmarks.map((l, i) => ({ ...fromFace(l, W, h), i })).sort((a, b) => b.r - a.r); let head: Head | null = null, found: Found = 'face';
       const mine = at && all.length > 1 ? all.reduce((a, b) => Math.hypot(a.x - at!.x, a.y - at!.y) / a.r < Math.hypot(b.x - at!.x, b.y - at!.y) / b.r ? a : b) : all[0];
       if (mine) {
-        const s = Object.fromEntries(f.faceBlendshapes[mine.i].categories.map(k => [k.categoryName, k.score])), v = read(s, f.facialTransformationMatrixes[mine.i].data, { nod: 0, turn: 0 });
-        if (seen++ < 24 && Math.abs(v.raw.nod) < .7) level.nod += (v.raw.nod - level.nod) / Math.min(seen, 24);
+        const s = Object.fromEntries(f.faceBlendshapes[mine.i].categories.map(k => [k.categoryName, k.score])), v = read({ ...s, corners: corners(f.faceLandmarks[mine.i], W, h) }, f.facialTransformationMatrixes[mine.i].data, { nod: 0, turn: 0, rest: level.rest });
+        if (seen++ < 24 && Math.abs(v.raw.nod) < .7) { level.nod += (v.raw.nod - level.nod) / Math.min(seen, 24); settle(level, { ...s, corners: corners(f.faceLandmarks[mine.i], W, h) }, seen); }
         // read() answers for a mirror. This head is worn in the picture itself, so its sideways parts turn back.
         const face = { ...v, turn: -v.turn, roll: -v.roll, gx: -v.gx, left: v.right, right: v.left, nod: v.nod - level.nod * .5 }, bent = c01(v.raw.nod - .15), a = Math.max(-1.2, Math.min(1.2, face.roll * .42));
         // Looking down shows more of the crown: grow, and lean back over it.

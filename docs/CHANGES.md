@@ -9,6 +9,17 @@ still needed.
 
 ---
 
+## 2026-12-28 — Design lab: smooth characters with real expressions (branch design-lab)
+
+- Why: owner feedback. The duck's mouth wasn't a mouth, no more fur, and a surprised, sad or crying face should look like one.
+- No fur anywhere: every creature has the same soft, smooth skin (the fur shader is gone, which also makes characters lighter to draw). The beanie's pom is wool.
+- Duck: the bill grows out of the face and opens inside, with a tongue and the same moves as every other mouth (`three/heads.ts`).
+- Expressions: `sad`, `wow`, `mad`, `cry` in `Face`. No new library: the face model already reports brows, eyes and mouth, and `read` in `pose.ts` puts them together. Its own "frown" barely moves on people who are frowning, so `corners` measures the mouth from the face points instead. Expressions are measured from your own resting face (`settle`, first second) and ignored when bent over a book.
+- Tears: a camera can't see them, so staying clearly sad for about two seconds brings them (`well` in `puppet`).
+- On the character: eyebrows that appear only when needed, slanted lids, pupils that shrink or grow, a mouth that turns down, drooping ears and gills, tears down the cheeks; the robot shows it on its screen. Buttons to try them without a camera.
+- It copies the shape of your face; it doesn't know how you feel. Nothing new leaves the device.
+- Guards: `tests/design-lab.spec.ts` (new: expressions read as themselves; the round-chin test now covers the duck). Setup: none.
+
 ## 2026-12-28 — Design lab: cleaner characters that follow more of your face (branch design-lab)
 
 - Why: owner feedback. The frog's and axolotl's chins caved in and looked like one shared base, hats cut into heads, edges were rough, the puffer looked like plastic, and the avatar didn't follow them.
