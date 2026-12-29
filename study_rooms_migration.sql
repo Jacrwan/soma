@@ -25,15 +25,16 @@
 -- Limits: making, joining and inviting count toward the same 60 an hour as
 -- looking people up on Friends.
 --
--- study_rooms         a room: its name, school, and who can join
--- study_room_people   who is in which room now (one room per person)
--- study_room_invites  who is invited where, and whether they said no
+-- live_rooms         a room: its name, school, and who can join
+-- live_room_people   who is in which room now (one room per person)
+-- live_room_invites  who is invited where, and whether they said no
 --
--- Three new tables and ten functions. Nothing that exists changes. Safe to
+-- Three new tables and ten functions. Nothing that exists changes: study_rooms,
+-- room_members and the rest of an older, unused chat version stay as they are. Safe to
 -- run twice. Needs friends_migration.sql. No video or voice goes through this.
 -- To close rooms for everyone, take ROOMS off in Vercel; these can stay.
 
-CREATE TABLE IF NOT EXISTS study_rooms (
+CREATE TABLE IF NOT EXISTS live_rooms (
   id         UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
   school     TEXT        NOT NULL,
   name       TEXT        NOT NULL CHECK (char_length(name) BETWEEN 1 AND 40),
@@ -42,36 +43,36 @@ CREATE TABLE IF NOT EXISTS study_rooms (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   used_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS study_rooms_school_idx ON study_rooms (school);
-CREATE INDEX IF NOT EXISTS study_rooms_used_idx ON study_rooms (used_at);
-CREATE INDEX IF NOT EXISTS study_rooms_made_by_idx ON study_rooms (made_by);
+CREATE INDEX IF NOT EXISTS live_rooms_school_idx ON live_rooms (school);
+CREATE INDEX IF NOT EXISTS live_rooms_used_idx ON live_rooms (used_at);
+CREATE INDEX IF NOT EXISTS live_rooms_made_by_idx ON live_rooms (made_by);
 
-CREATE TABLE IF NOT EXISTS study_room_people (
+CREATE TABLE IF NOT EXISTS live_room_people (
   user_id   UUID        PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
-  room_id   UUID        NOT NULL REFERENCES study_rooms(id) ON DELETE CASCADE,
+  room_id   UUID        NOT NULL REFERENCES live_rooms(id) ON DELETE CASCADE,
   character TEXT        NOT NULL,
   joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   seen_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS study_room_people_room_idx ON study_room_people (room_id);
+CREATE INDEX IF NOT EXISTS live_room_people_room_idx ON live_room_people (room_id);
 
-CREATE TABLE IF NOT EXISTS study_room_invites (
-  room_id    UUID        NOT NULL REFERENCES study_rooms(id) ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS live_room_invites (
+  room_id    UUID        NOT NULL REFERENCES live_rooms(id) ON DELETE CASCADE,
   user_id    UUID        NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   from_id    UUID        NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   declined   BOOLEAN     NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   PRIMARY KEY (room_id, user_id)
 );
-CREATE INDEX IF NOT EXISTS study_room_invites_user_idx ON study_room_invites (user_id);
-CREATE INDEX IF NOT EXISTS study_room_invites_from_idx ON study_room_invites (from_id);
+CREATE INDEX IF NOT EXISTS live_room_invites_user_idx ON live_room_invites (user_id);
+CREATE INDEX IF NOT EXISTS live_room_invites_from_idx ON live_room_invites (from_id);
 
 -- Nobody reads or writes these from the app; the functions below do.
-ALTER TABLE study_rooms        ENABLE ROW LEVEL SECURITY;
-ALTER TABLE study_room_people  ENABLE ROW LEVEL SECURITY;
-ALTER TABLE study_room_invites ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON study_rooms, study_room_people, study_room_invites FROM anon, authenticated;
-GRANT SELECT, INSERT, UPDATE, DELETE ON study_rooms, study_room_people, study_room_invites TO service_role;
+ALTER TABLE live_rooms        ENABLE ROW LEVEL SECURITY;
+ALTER TABLE live_room_people  ENABLE ROW LEVEL SECURITY;
+ALTER TABLE live_room_invites ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON live_rooms, live_room_people, live_room_invites FROM anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON live_rooms, live_room_people, live_room_invites TO service_role;
 
 -- The school whose email this student proved they have. The newest, if several.
 CREATE OR REPLACE FUNCTION public.room_school(p_user UUID)
@@ -86,12 +87,12 @@ $$;
 -- Who is in a room now: seen in the last 3 minutes. A page in the background
 -- can only report once a minute.
 CREATE OR REPLACE FUNCTION public.room_people(p_room UUID)
-RETURNS SETOF public.study_room_people
+RETURNS SETOF public.live_room_people
 LANGUAGE sql
 STABLE
 SET search_path = ''
 AS $$
-  SELECT * FROM public.study_room_people p WHERE p.room_id = p_room AND p.seen_at > NOW() - INTERVAL '3 minutes';
+  SELECT * FROM public.live_room_people p WHERE p.room_id = p_room AND p.seen_at > NOW() - INTERVAL '3 minutes';
 $$;
 
 -- Whether someone in the room has blocked this student, or the other way round.
@@ -130,9 +131,9 @@ AS $$
         AND NOT EXISTS (SELECT 1 FROM public.friend_blocks b
           WHERE (b.user_id = p_me AND b.blocked_id = p.user_id) OR (b.user_id = p.user_id AND b.blocked_id = p_me))),
     'invited', (SELECT COALESCE(jsonb_agg(f.username ORDER BY f.username), '[]')
-                FROM public.study_room_invites i JOIN public.friend_profiles f ON f.user_id = i.user_id
+                FROM public.live_room_invites i JOIN public.friend_profiles f ON f.user_id = i.user_id
                 WHERE i.room_id = r.id AND i.from_id = p_me))
-  FROM public.study_room_people m JOIN public.study_rooms r ON r.id = m.room_id
+  FROM public.live_room_people m JOIN public.live_rooms r ON r.id = m.room_id
   WHERE m.user_id = p_me AND m.seen_at > NOW() - INTERVAL '3 minutes';
 $$;
 
@@ -156,8 +157,8 @@ BEGIN
     'invites', (
       SELECT COALESCE(jsonb_agg(jsonb_build_object('id', r.id, 'name', r.name, 'school', r.school, 'from', f.name,
                'count', (SELECT count(*) FROM public.room_people(r.id))) ORDER BY i.created_at DESC), '[]')
-      FROM public.study_room_invites i
-      JOIN public.study_rooms r ON r.id = i.room_id
+      FROM public.live_room_invites i
+      JOIN public.live_rooms r ON r.id = i.room_id
       JOIN public.friend_profiles f ON f.user_id = i.from_id
       WHERE i.user_id = v_me AND NOT i.declined
         AND EXISTS (SELECT 1 FROM public.room_people(r.id))
@@ -168,7 +169,7 @@ BEGIN
       SELECT COALESCE(jsonb_agg(x.room ORDER BY x.friends DESC, x.count DESC, x.created_at), '[]') FROM (
         SELECT r.created_at, c.count, jsonb_array_length(c.friends) AS friends,
           jsonb_build_object('id', r.id, 'name', r.name, 'count', c.count, 'friends', c.friends, 'characters', c.characters) AS room
-        FROM public.study_rooms r
+        FROM public.live_rooms r
         CROSS JOIN LATERAL (
           SELECT count(*) AS count,
             COALESCE(jsonb_agg(p.character ORDER BY p.joined_at), '[]') AS characters,
@@ -209,27 +210,27 @@ AS $$
 DECLARE
   v_me   UUID := public.friend_me();
   v_stop TEXT := public.room_stop(v_me, p_character);
-  v_room public.study_rooms;
+  v_room public.live_rooms;
 BEGIN
   IF v_stop IS NOT NULL THEN RETURN jsonb_build_object('result', v_stop); END IF;
-  SELECT * INTO v_room FROM public.study_rooms r WHERE r.id = p_room FOR UPDATE;
+  SELECT * INTO v_room FROM public.live_rooms r WHERE r.id = p_room FOR UPDATE;
   -- The same answer for a room that's gone, one they may not enter, and one with someone they can't be with.
   IF v_room.id IS NULL
      OR NOT COALESCE((v_room.open AND v_room.school = public.room_school(v_me)) OR v_room.made_by = v_me
-       OR EXISTS (SELECT 1 FROM public.study_room_people p WHERE p.room_id = p_room AND p.user_id = v_me)
-       OR EXISTS (SELECT 1 FROM public.study_room_invites i WHERE i.room_id = p_room AND i.user_id = v_me), FALSE)
+       OR EXISTS (SELECT 1 FROM public.live_room_people p WHERE p.room_id = p_room AND p.user_id = v_me)
+       OR EXISTS (SELECT 1 FROM public.live_room_invites i WHERE i.room_id = p_room AND i.user_id = v_me), FALSE)
      OR public.room_blocked(v_me, p_room) THEN
     RETURN jsonb_build_object('result', 'closed', 'home', public.rooms_home());
   END IF;
-  DELETE FROM public.study_room_people p WHERE p.room_id = p_room AND p.seen_at <= NOW() - INTERVAL '3 minutes' AND p.user_id <> v_me;
-  IF (SELECT count(*) FROM public.study_room_people p WHERE p.room_id = p_room AND p.user_id <> v_me) >= 6 THEN
+  DELETE FROM public.live_room_people p WHERE p.room_id = p_room AND p.seen_at <= NOW() - INTERVAL '3 minutes' AND p.user_id <> v_me;
+  IF (SELECT count(*) FROM public.live_room_people p WHERE p.room_id = p_room AND p.user_id <> v_me) >= 6 THEN
     RETURN jsonb_build_object('result', 'full', 'home', public.rooms_home());
   END IF;
-  INSERT INTO public.study_room_people AS p (user_id, room_id, character) VALUES (v_me, p_room, p_character)
+  INSERT INTO public.live_room_people AS p (user_id, room_id, character) VALUES (v_me, p_room, p_character)
   ON CONFLICT (user_id) DO UPDATE
     SET joined_at = CASE WHEN p.room_id = EXCLUDED.room_id THEN p.joined_at ELSE NOW() END,
         room_id = EXCLUDED.room_id, character = EXCLUDED.character, seen_at = NOW();
-  UPDATE public.study_rooms SET used_at = NOW() WHERE id = p_room;
+  UPDATE public.live_rooms SET used_at = NOW() WHERE id = p_room;
   RETURN jsonb_build_object('result', 'done', 'home', public.rooms_home());
 END;
 $$;
@@ -254,10 +255,10 @@ BEGIN
     RETURN jsonb_build_object('result', 'bad_name');
   END IF;
   -- Tidy up rooms everyone has left. Skips any that someone is walking into.
-  DELETE FROM public.study_rooms WHERE id IN (
-    SELECT r.id FROM public.study_rooms r WHERE r.used_at < NOW() - INTERVAL '15 minutes' FOR UPDATE SKIP LOCKED);
-  INSERT INTO public.study_rooms (school, name, open, made_by) VALUES (public.room_school(v_me), v_name, COALESCE(p_open, FALSE), v_me) RETURNING id INTO v_room;
-  INSERT INTO public.study_room_people (user_id, room_id, character) VALUES (v_me, v_room, p_character)
+  DELETE FROM public.live_rooms WHERE id IN (
+    SELECT r.id FROM public.live_rooms r WHERE r.used_at < NOW() - INTERVAL '15 minutes' FOR UPDATE SKIP LOCKED);
+  INSERT INTO public.live_rooms (school, name, open, made_by) VALUES (public.room_school(v_me), v_name, COALESCE(p_open, FALSE), v_me) RETURNING id INTO v_room;
+  INSERT INTO public.live_room_people (user_id, room_id, character) VALUES (v_me, v_room, p_character)
   ON CONFLICT (user_id) DO UPDATE SET room_id = EXCLUDED.room_id, character = EXCLUDED.character, joined_at = NOW(), seen_at = NOW();
   RETURN jsonb_build_object('result', 'done', 'home', public.rooms_home());
 END;
@@ -275,10 +276,10 @@ DECLARE
   v_me   UUID := public.friend_me();
   v_room UUID;
 BEGIN
-  SELECT p.room_id INTO v_room FROM public.study_room_people p WHERE p.user_id = v_me AND p.seen_at > NOW() - INTERVAL '3 minutes';
+  SELECT p.room_id INTO v_room FROM public.live_room_people p WHERE p.user_id = v_me AND p.seen_at > NOW() - INTERVAL '3 minutes';
   -- The room before the person, the order joining takes them in, so the two never wait on each other.
-  UPDATE public.study_rooms SET used_at = NOW() WHERE id = v_room AND used_at < NOW() - INTERVAL '2 minutes';
-  UPDATE public.study_room_people p
+  UPDATE public.live_rooms SET used_at = NOW() WHERE id = v_room AND used_at < NOW() - INTERVAL '2 minutes';
+  UPDATE public.live_room_people p
     SET seen_at = NOW(), character = CASE WHEN p_character ~ '^[a-z]{1,16}(\.[a-z]{1,16}){7}$' THEN p_character ELSE p.character END
     WHERE p.user_id = v_me AND p.room_id = v_room;
   RETURN jsonb_build_object('result', 'done', 'room', public.room_here(v_me));
@@ -299,12 +300,12 @@ DECLARE
   v_room UUID;
 BEGIN
   IF p_action = 'leave' THEN
-    DELETE FROM public.study_room_people p WHERE p.user_id = v_me;
+    DELETE FROM public.live_room_people p WHERE p.user_id = v_me;
   ELSIF p_action = 'decline' THEN
-    UPDATE public.study_room_invites i SET declined = TRUE WHERE i.user_id = v_me AND i.room_id::text = p_who;
+    UPDATE public.live_room_invites i SET declined = TRUE WHERE i.user_id = v_me AND i.room_id::text = p_who;
   ELSIF p_action = 'invite' THEN
     IF NOT public.friend_try(v_me) THEN RETURN jsonb_build_object('result', 'slow'); END IF;
-    SELECT p.room_id INTO v_room FROM public.study_room_people p WHERE p.user_id = v_me AND p.seen_at > NOW() - INTERVAL '3 minutes';
+    SELECT p.room_id INTO v_room FROM public.live_room_people p WHERE p.user_id = v_me AND p.seen_at > NOW() - INTERVAL '3 minutes';
     IF v_room IS NULL THEN RETURN jsonb_build_object('result', 'closed', 'home', public.rooms_home()); END IF;
     v_who := public.friend_who(v_me, COALESCE(p_who, ''), NULL);
     IF NOT EXISTS (SELECT 1 FROM public.friendships f WHERE f.state = 'friends'
@@ -312,7 +313,7 @@ BEGIN
       RETURN jsonb_build_object('result', 'not_friends', 'home', public.rooms_home());
     END IF;
     -- Someone who said no isn't asked again about the same room, and the inviter isn't told.
-    INSERT INTO public.study_room_invites (room_id, user_id, from_id) VALUES (v_room, v_who, v_me) ON CONFLICT DO NOTHING;
+    INSERT INTO public.live_room_invites (room_id, user_id, from_id) VALUES (v_room, v_who, v_me) ON CONFLICT DO NOTHING;
   ELSE
     RETURN jsonb_build_object('result', 'closed', 'home', public.rooms_home());
   END IF;

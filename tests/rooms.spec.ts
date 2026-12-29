@@ -59,7 +59,7 @@ test('people keep their desk while others come and go', () => {
 
 test('the migration keeps the tables out of reach, and deleting an account takes them out of rooms', () => {
   const sql = readFileSync('study_rooms_migration.sql', 'utf8');
-  expect(sql).toMatch(/REVOKE ALL ON study_rooms, study_room_people, study_room_invites FROM anon, authenticated;/);
+  expect(sql).toMatch(/REVOKE ALL ON live_rooms, live_room_people, live_room_invites FROM anon, authenticated;/);
   expect(sql.match(/ENABLE ROW LEVEL SECURITY/g)).toHaveLength(3);
   const made = [...sql.matchAll(/CREATE OR REPLACE FUNCTION public\.(\w+)\(/g)].map(m => m[1]).sort();
   const shut = [...sql.matchAll(/REVOKE ALL ON FUNCTION public\.(\w+)\([^)]*\) FROM PUBLIC, anon, authenticated;/g)].map(m => m[1]).sort();
@@ -67,7 +67,7 @@ test('the migration keeps the tables out of reach, and deleting an account takes
   expect([...sql.matchAll(/GRANT EXECUTE ON FUNCTION public\.(\w+)/g)].map(m => m[1]).sort()).toEqual(['room_act', 'room_beat', 'room_join', 'room_make', 'rooms_home']);
   expect(sql).not.toMatch(/GRANT [^;]*anon/);
   expect(sql).not.toContain('task_text');
-  expect(USER_TABLES).toEqual(expect.arrayContaining(['study_room_people', 'study_room_invites']));
+  expect(USER_TABLES).toEqual(expect.arrayContaining(['live_room_people', 'live_room_invites']));
 });
 
 test('making a room: named for a class, open or by invite, and then you are in it', async ({ page }) => {

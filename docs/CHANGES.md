@@ -23,6 +23,7 @@ still needed.
 - Not here yet: the "Pull a face" buttons and the numbers a room would get, from the mockup. They come with part C, when there is something to send.
 - Deleting an account takes the student out of rooms and deletes their invites (`_deleteUserData.ts`; Data deletion says so). Privacy and Terms come with part D, before `ROOMS=on`.
 - Guard: tests/rooms.spec.ts. tests/friends.spec.ts now expects "Study rooms" in the sidebar’s Together group (changed on purpose), and the camera test in tests/character.spec.ts waits for the page’s own plan check before watching what is sent (on a busy computer that check sometimes counted as "sent"). The migration was run against throwaway databases, not kept in the repo: 93 checks of who may see, enter and invite, each limit, and running it twice; 20 people joining six seats at the same moment, 40 times, on a real Postgres; and two real browsers meeting in a room.
+- The live database already has `study_rooms`, `room_members`, `room_messages`, `room_bans` and `room_reports`: an older chat version, empty and used by nothing in this repo. Left alone, so the new tables are `live_rooms`, `live_room_people` and `live_room_invites`.
 - Setup: run study_rooms_migration.sql. Until then the page says rooms aren't open yet.
 
 ## 2026-12-29 — Your character, for study rooms (branch characters)
