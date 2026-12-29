@@ -57,8 +57,8 @@ Built 2026-12-29 and live since 2026-12-29 (PR #48). It also reads instructions,
 - Add three first-time events in our own table: Canvas connected, first plan made, first timer session. No third-party analytics.
 - Needs: one migration.
 - **Done when** a saved query shows sign-ups by source and how many reached each event.
-Built 2026-12-29 on branch `activation`. The database notes the events itself, so no save path is missed.
-- [x] Source checked end to end · [ ] Migration approved · [x] Three events · [x] Saved query · [x] Tests · [ ] Merged
+Live since 2026-12-29 (PR #49); the migration is run. The database notes the events itself, so no save path is missed.
+- [x] Source checked end to end · [x] Migration approved · [x] Three events · [x] Saved query · [x] Tests · [x] Merged
 
 ### 4. Referral link
 Invite links exist, but a code is made only when the student's invite status is first loaded. Make sure every account has one.
@@ -107,5 +107,5 @@ Needs the owner's yes on the rules, and the totals from slice 7.
 
 ## Open for the owner
 
-1. Yes to `activation_events_migration.sql`, then merge `activation`. Still to do: try the first setup with a real new account.
+1. Try the first setup with a real new account.
 2. Resend's free plan sends 100 emails a day; decide on the paid plan before launch week.
