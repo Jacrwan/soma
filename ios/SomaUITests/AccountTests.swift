@@ -180,7 +180,7 @@ import XCTest
         XCTAssert(app.buttons["Mark Cell review done"].waitForExistence(timeout: 30))
         app.tabBars.buttons["You"].tap()
         app.buttons["Log out"].tap()
-        app.buttons.matching(identifier: "Log out").allElementsBoundByIndex.first { $0.isHittable }!.tap()
+        try XCTUnwrap(app.buttons.matching(identifier: "Log out").allElementsBoundByIndex.first { $0.isHittable }).tap()
         XCTAssert(app.textFields["Email"].waitForExistence(timeout: 10))
         try await eventually("this phone's sign-in ended") { $0.log.contains("logout") }
         app.terminate(); launch(fresh: false)
