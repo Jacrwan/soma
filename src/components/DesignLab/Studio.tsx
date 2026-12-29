@@ -1,8 +1,9 @@
 import { useRef, useState, type CSSProperties } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Shuffle } from 'lucide-react';
+import { Shuffle, Video, VideoOff } from 'lucide-react';
 import Avatar, { Scene } from './Avatar';
-import { COLORS, EARS, EXTRAS, EYES, HATS, KINDS, MOUTHS, NATURAL, OUTFITS, SCENES, shuffle, type Kind, type Self } from './character';
+import { CameraView, useCamera } from './Camera';
+import { COLORS, EXTRAS, EYES, HATS, KINDS, NATURAL, OUTFITS, SCENES, shuffle, type Kind, type Self } from './character';
 import { useLab } from './lab';
 import { Frame, Title } from './parts';
 import { act, usePointerFace, type Act } from './pose';
@@ -18,13 +19,13 @@ const swatch = (id: keyof typeof COLORS) => { const [, l, ch, h] = COLORS[id]; r
 
 type Part = Exclude<keyof Self, 'kind' | 'color' | 'cloth'>;
 const TABS: { name: string; parts: [Part, string, Record<string, string>][] }[] = [
-  { name: 'Face', parts: [['eyes', 'Eyes', EYES], ['mouth', 'Mouth', MOUTHS], ['ears', 'Ears', EARS], ['extra', 'Extras', EXTRAS]] },
+  { name: 'Face', parts: [['eyes', 'Eyes', EYES], ['extra', 'Glasses', EXTRAS]] },
   { name: 'Outfit', parts: [['hat', 'Hat', HATS], ['outfit', 'Top', OUTFITS]] },
   { name: 'Scene', parts: [['scene', 'Behind you', SCENES]] },
 ];
 
 export default function Studio() {
-  const lab = useLab(), stage = useRef<HTMLDivElement>(null), { search } = useLocation(), [tab, setTab] = useState('Character');
+  const lab = useLab(), stage = useRef<HTMLDivElement>(null), { search } = useLocation(), [tab, setTab] = useState('Character'), cam = useCamera();
   usePointerFace(stage);
   const me = lab.self, put = (p: Partial<Self>) => lab.dress({ ...me, ...p });
   const colors = (value: string, on: (id: never) => void, school: boolean, label: string) => (
@@ -40,8 +41,15 @@ export default function Studio() {
       <div className={c.page}>
         <section className={c.live} aria-label="Live preview">
           <div className={c.stage} ref={stage}><Scene of={me.scene} /><Avatar live title={`Your character: ${KINDS[me.kind]}`} /></div>
-          <Faces />
-          <p className={s.quiet}>With a camera, it does what your face does. In this mockup your pointer turns its head.</p>
+          <div className={c.try} data-cam={cam.status !== 'off' || undefined}>
+            <CameraView cam={cam} />
+            <div>
+              {cam.live || cam.busy
+                ? <><button className={s.ghost} onClick={cam.off}><VideoOff size={15} aria-hidden="true" />Turn camera off</button>{cam.live && <button className={s.ghost} onClick={cam.center}>Look straight, then recenter</button>}</>
+                : <><button className={s.btn} onClick={cam.on}><Video size={15} aria-hidden="true" />Try it with your camera</button><Faces /></>}
+              <p className={s.quiet}>{cam.live ? 'Turn, blink, smile, talk. The picture never leaves this device.' : 'Your camera is read on this device and never sent. Without it, your pointer turns the head.'}</p>
+            </div>
+          </div>
         </section>
         <section className={c.edit}>
           <div className={c.tabs}>

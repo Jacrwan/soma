@@ -1,19 +1,22 @@
 .page { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 40px; align-items: start; }
 .stage { position: relative; aspect-ratio: 1 / .92; border-radius: var(--r-lg); overflow: hidden; display: grid; place-items: end center; touch-action: pan-y; }
-.stage > svg:last-child { position: relative; width: 88%; }
+.stage > canvas:last-child { position: relative; width: 100%; }
+.try { display: grid; gap: 16px; margin-top: 14px; align-items: start; }
+.try[data-cam] { grid-template-columns: 220px minmax(0, 1fr); }
+.try p { margin-top: 10px; }
 .live > p { margin-top: 10px; }
 .faces { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
 .tabs { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 20px; }
-.kinds, .parts { list-style: none; border: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; min-width: 0; }
+.kinds, .parts { list-style: none; border: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; min-width: 0; }
+.kinds { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .parts { margin-bottom: 22px; }
 .parts legend, .colors legend { font-size: var(--text-md); font-weight: 600; margin-bottom: 8px; }
 .kinds button, .parts button { width: 100%; padding: 6px 4px 8px; border: 2px solid transparent; border-radius: var(--r-md); background: var(--bg-tertiary); color: inherit; font-size: var(--text-sm); font-weight: 500; line-height: 1.25; }
-.kinds button svg { width: 100%; max-width: 96px; margin: 0 auto 4px; overflow: hidden; }
+.kinds button canvas { max-width: 132px; margin: 0 auto 4px; }
 .kinds button:hover, .parts button:hover { border-color: var(--text-muted); }
 .kinds button[aria-pressed='true'], .parts button[aria-pressed='true'] { border-color: var(--accent); background: var(--bg); font-weight: 600; }
-.thumb { position: relative; display: block; width: 100%; max-width: 84px; aspect-ratio: 1; margin: 0 auto 4px; overflow: hidden; }
-.thumb svg { width: 100%; }
-.parts[data-scene] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.thumb { position: relative; display: block; width: 100%; max-width: 116px; aspect-ratio: 1; margin: 0 auto 4px; overflow: hidden; }
+.parts[data-scene] { grid-template-columns: 1fr 1fr; }
 .parts[data-scene] .thumb { max-width: none; aspect-ratio: 16 / 10; border-radius: var(--r-sm); }
 .colors { border: 0; margin-top: 22px; display: flex; flex-wrap: wrap; gap: 10px; min-width: 0; }
 .colors legend { float: left; width: 100%; margin-bottom: 0; }
@@ -24,10 +27,10 @@
 }
 @container (max-width: 780px) {
   .stage { aspect-ratio: 1 / .8; }
-  .stage > svg:last-child { width: 78%; }
+  .try[data-cam] { grid-template-columns: 132px minmax(0, 1fr); }
   .tabs button[aria-label] span { display: none; }
   .tabs [role='group'] button { padding: 0 10px; }
-  .kinds { grid-template-columns: repeat(4, minmax(0, 1fr)); } .parts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .parts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .parts[data-scene] { grid-template-columns: 1fr 1fr; }
   .faces button { flex: 1; padding: 0 8px; }
 }

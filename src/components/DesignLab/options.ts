@@ -7,10 +7,10 @@ export const GROUPS: Group[] = [
     { id: 'dashboard-c', pick: 'Dashboard C', label: 'The day as a line', differs: 'Your day runs left to right, with friends’ days on the same clock underneath.' },
     { id: 'dashboard-d', pick: 'Dashboard D', label: 'Desk and field', differs: 'Split in two: your desk on one side, the live map and score on the other. The most like a game.' },
   ] },
-  { name: 'Your character', options: [{ id: 'character', pick: 'Character', label: 'Who you are on Soma', differs: 'A frog, a robot, a ghost: mix the parts, and it does what your face does. This is what people see instead of you.' }] },
+  { name: 'Your character', options: [{ id: 'character', pick: 'Character', label: 'Who you are on Soma', differs: 'A 3D frog, cat or robot you dress yourself. Turn your camera on and it does what your face does. This is what people see instead of you.' }] },
   { name: 'Study rooms', options: [
     { id: 'rooms-1', pick: 'Rooms 1', label: 'The long table', differs: 'Your character takes a seat at a shared table. There is no camera anywhere.' },
-    { id: 'rooms-2', pick: 'Rooms 2', label: 'Mirror', differs: 'Your camera, worn as your character: turn, talk or blink and it does too. The picture never leaves your device.' },
+    { id: 'rooms-2', pick: 'Rooms 2', label: 'Mirror', differs: 'Your real camera, worn as your character in one shared 3D room: turn, talk or blink and it does too. The picture never leaves your device.' },
     { id: 'rooms-3', pick: 'Rooms 3', label: 'Window seats', differs: 'You choose how much shows: nothing, your character, a blur, or clear video for friends only.' },
     { id: 'rooms-4', pick: 'Rooms 4', label: 'Lights on', differs: 'No faces or names. Each lit window is someone studying, one building per school.' },
   ] },

@@ -9,6 +9,16 @@ still needed.
 
 ---
 
+## 2026-12-28 — Design lab: characters are 3D and follow your real camera (branch design-lab)
+
+- Why: the owner found the flat characters low effort and asked for 3D like Instagram's and Snapchat's avatars, on the real camera. They approved three.js, and creatures first; people come later.
+- Six creatures (frog, cat, axolotl, bunny, duck, robot) with eye colors, glasses, hats, tops and four 3D places, sculpted in code (`DesignLab/three/`: `forge` shapes them, `heads` and `wear` are the parts, `creature` puts one together, `sets` are the rooms, `view` draws). No downloaded or generated art. Rooms 1 and 2 are single 3D rooms with everyone in them. This replaces the ten flat characters, and the mouth and ear choices.
+- The camera is real and off until the student turns it on. Google's MediaPipe face model runs in the tab (`three/tracker.ts`); files come from Soma, frames go nowhere, and the mockup sends nothing. `read()` in `pose.ts` turns its readings into the ten numbers a room would send. About 7 MB is downloaded the first time a camera is turned on, 0.2 MB for the 3D itself. Without a camera the pointer turns the head.
+- With no graphics chip each picture takes seconds and froze the page, so there the lab shows a letter and plain names instead (`stage.ts`). Slower computers get fewer frames.
+- `vercel.json`: a second headers entry allows the camera and the tracker's WebAssembly on `/design-lab` at `*.vercel.app` addresses only. somastudy.app still blocks the camera. A production build contains no 3D code, model or tracker.
+- New dependencies: `three`, `@mediapipe/tasks-vision`; `@types/three` for development.
+- Guards: `tests/design-lab.spec.ts` (changed on purpose: the character test picked a ghost and read the old drawing's CSS; it now checks a 3D axolotl is really drawn. New: camera off by default, blocked, on and off with nothing leaving the page; mirror directions; the header rule; no graphics chip). Setup: none.
+
 ## 2026-12-28 — Design lab: avatars are characters you wear, not portraits (branch design-lab)
 
 - Why: the owner meant live video with an avatar filter, like Snapchat's or a VTuber's: be a frog if you want, and make it your own. The drawn people were wrong.
