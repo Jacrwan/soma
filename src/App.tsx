@@ -1,4 +1,4 @@
-import { PanelLeft, LayoutDashboard, CalendarClock, ListTodo, GraduationCap, FileText, Calendar, Sparkles, Lock, ChartColumn, Flag, Settings as SettingsIcon, LogOut } from 'lucide-react';
+import { PanelLeft, LayoutDashboard, CalendarClock, ListTodo, GraduationCap, FileText, Calendar, Sparkles, Lock, ChartColumn, Flag, Trophy, Settings as SettingsIcon, LogOut } from 'lucide-react';
 import { useState, useEffect, useRef, Component, type ReactNode, type ErrorInfo } from 'react';
 import { Routes, Route, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import type { User } from '@supabase/supabase-js';
@@ -29,6 +29,8 @@ import LegalPage from './components/Legal/LegalPage';
 import ConnectApproval, { connectReturnPath } from './components/Connect/ConnectApproval';
 import PricingPage from './components/Pricing/PricingPage';
 import TeamPage from './components/Team/TeamPage';
+import LeaderboardPage from './components/Leaderboard/LeaderboardPage';
+import { features } from './lib/features';
 import { myTeam, schoolName, type Membership } from './lib/schoolTeam';
 import { SkeletonBlock } from './components/UI/Skeleton';
 import OnboardingFlow, { onboardingInProgress, type SetupSoFar } from './components/Onboarding/OnboardingFlow';
@@ -221,6 +223,7 @@ function AppShell({ user, sessionResolved, onLogout }: {
       '/ai':        'AI | Soma',
       '/calendar':  'Calendar | Soma',
       '/insights':  'Insights | Soma',
+      '/leaderboard': 'Leaderboard | Soma',
       '/settings':  'Settings | Soma',
     };
     document.title = titles[p] ?? 'Soma';
@@ -324,6 +327,13 @@ function AppShell({ user, sessionResolved, onLogout }: {
             <ChartColumn size={16} strokeWidth={1.75} aria-hidden="true" />
             <span className={styles.navLabel}>Insights</span>
           </button>
+
+          {features.school_race && (
+            <button className={nav('/leaderboard')} onClick={() => navigate('/leaderboard')} title="Leaderboard">
+              <Trophy size={16} strokeWidth={1.75} aria-hidden="true" />
+              <span className={styles.navLabel}>Leaderboard</span>
+            </button>
+          )}
 
           {team !== undefined && (
             <button className={styles.navItem} onClick={() => navigate('/team')} title={teamLabel}>
@@ -619,6 +629,7 @@ export default function App() {
         } />
         <Route path="/ai"       element={<AITab />} />
         <Route path="/insights" element={<InsightsTab userId={user?.id ?? null} />} />
+        <Route path="/leaderboard" element={features.school_race && user ? <LeaderboardPage key={user.id} userId={user.id} /> : <Navigate to={user ? '/dashboard' : '/login'} replace />} />
         <Route path="/settings" element={<SettingsTab />} />
         {/* Unknown app routes → dashboard */}
         <Route path="*" element={<Navigate to="/dashboard" replace />} />

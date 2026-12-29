@@ -43,6 +43,8 @@ export interface DashboardRuntime {
  dump?: ReactNode;
  /** Habits (live dashboard only), as a widget. */
  habits?: ReactNode;
+ /** Rivalry week (Leaderboard/RivalryWidget.tsx). Missing: not offered. */
+ rivalry?: ReactNode;
  /** The student's widgets, and saving a new arrangement (lib/dashboardLayout.ts). */
  layout?: DashboardLayout; onLayout?: (layout: DashboardLayout) => Promise<void>;
  /** Synced Canvas work not handed in yet, by day: fills the subject bar and week strip when nothing is planned. */
@@ -525,6 +527,7 @@ export default function DashboardV2({runtime}:{runtime?:DashboardRuntime}) {
       case 'due': return <DueSoon items={dueItems} origin={origin} timeFormat={timeFormat} onPlan={runtime?.planIt ? x=>planDue({...x,subjectId:dueItems.find(d=>d.id===x.id)?.subjectId}) : undefined}/>;
       case 'stats': return <StudyWeek days={runtime?.pulseDays ?? []} origin={origin}/>;
       case 'habits': return runtime?.habits ?? null;
+      case 'rivalry': return runtime?.rivalry ?? null;
     }
   }
   const savedLayout = runtime?.layout ?? DEFAULT_LAYOUT;

@@ -13,7 +13,7 @@
  * rises into any empty space above it, so the grid never has holes.
  */
 
-export type WidgetId = 'brief' | 'plan' | 'calendar' | 'focus' | 'ask' | 'dump' | 'due' | 'next' | 'stats' | 'habits';
+export type WidgetId = 'brief' | 'plan' | 'calendar' | 'focus' | 'ask' | 'dump' | 'due' | 'next' | 'stats' | 'habits' | 'rivalry';
 export type WidgetSize = 'small' | 'wide' | 'tall' | 'large' | 'xl' | 'full';
 export type WidgetPlacement = { id: WidgetId; size: WidgetSize; x: number; y: number; rows?: number };
 export type DashboardLayout = WidgetPlacement[];
@@ -32,8 +32,11 @@ export const SIZES: Record<WidgetSize, { cols: number; rows: number; label: stri
 /** `rows`: the fewest and most rows the widget can be made tall. */
 export type WidgetInfo = { id: WidgetId; name: string; description: string; sizes: WidgetSize[]; size: WidgetSize; rows: [number, number] };
 
+// The school race can be off (config/schoolRace.ts); tests that read this file directly have no build, and see it on.
+const RACE = typeof __SCHOOL_RACE_ENABLED__ === 'undefined' || __SCHOOL_RACE_ENABLED__;
+
 /** Every widget, in the order the "Add widgets" tray lists them. */
-export const WIDGETS: WidgetInfo[] = [
+export const WIDGETS: WidgetInfo[] = ([
   { id: 'brief', name: 'Daily brief', description: 'What you missed, what’s due, what’s coming this week, and what’s new from your classes.', sizes: ['small', 'wide', 'tall', 'large'], size: 'tall', rows: [1, 4] },
   { id: 'plan', name: 'Today’s plan', description: 'Your schedule for the day, with the week strip and subject progress.', sizes: ['large', 'xl', 'full'], size: 'xl', rows: [2, 6] },
   { id: 'calendar', name: 'Next 7 days', description: 'What’s planned and due each day, side by side. Open a block, or drag it to another day.', sizes: ['large', 'xl', 'full'], size: 'full', rows: [2, 5] },
@@ -44,7 +47,8 @@ export const WIDGETS: WidgetInfo[] = [
   { id: 'due', name: 'Due soon', description: 'Canvas work due in the days on screen, with Plan it.', sizes: ['small', 'tall', 'wide'], size: 'small', rows: [1, 5] },
   { id: 'stats', name: 'Last 7 days', description: 'Minutes of focus each day for the last seven days.', sizes: ['small', 'wide'], size: 'small', rows: [1, 2] },
   { id: 'habits', name: 'Habits', description: 'Habits you want to keep, like the gym or eating well: check off today and see your week.', sizes: ['small', 'tall', 'wide'], size: 'small', rows: [1, 4] },
-];
+  { id: 'rivalry', name: 'Rivalry week', description: 'Your school’s study hours against its rival’s this week, and what you added.', sizes: ['small', 'wide'], size: 'small', rows: [1, 2] },
+] as WidgetInfo[]).filter(w => w.id !== 'rivalry' || RACE);
 
 export const widgetInfo = (id: WidgetId) => WIDGETS.find(w => w.id === id)!;
 
