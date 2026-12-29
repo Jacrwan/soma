@@ -9,6 +9,19 @@ still needed.
 
 ---
 
+## 2026-12-29 — How long work takes, learned from finished work (branch time-estimates)
+
+- Slice 5 of the school-competition redesign. The old guess was one average of whatever was logged in the course, or an hour. The new one is a range plus the length Soma plans with, from tasks the student has finished: the same Canvas group, else the same kind of work in the course, else the course, else that kind anywhere. Under three finished: what that kind usually takes, scaled to the student's pace. No AI. How it works is written at the top of `src/lib/estimator.ts`.
+- From PR #33: `estimator.ts`, `estimateContent.ts`, `estimateCalibration.ts`, unchanged, and their tests. The extension panel, forecast, scheduler and Pro parts of that PR stay there. Scaling by an assignment's size and correcting past misses are in those files but the app doesn't turn them on.
+- `src/lib/estimates.ts` is the app's one way in. `planIt.estimate` is gone; Tasks, a task's page, Plan it, the brain dump, the scheduler and Catch up all use it, so they agree.
+- `kindOf` is now the estimator's: it also knows Spanish, Korean and discussions, "Exam review" is no longer an exam, and "Final project" is a project. It also names the kind saved on new tasks.
+- What students see: "Soma's guess: 1–2h · Based on your last 5 labs in Physics" where it said "1h, a guess". A length the student set is never changed. Tasks with no length set may get more or less time than before.
+- Fixed on the way (it was in the PR's version): checking a block off asked about that task alone, without the student's other work, so it could be measured against a typical lab instead of theirs and be finished too soon or too late (`tasksFrom`'s `past`).
+- Checked on real finished work: 160 tasks from 2 students, each guessed only from what was finished before it began, no names or titles read. Average miss 67 min before, 60 after; middle miss 39, now 32; the range held the real time 57% of the time (the old guess had no range). Where there is no past work like it to go on, it did a little worse than the old guess (89 min against 79, 26 tasks): too few to say, so a new student's lengths are unproven. Run it again once more students have history.
+- Tests changed on purpose: plan-it.spec.ts lost its test of the old guess (replaced in estimator.spec.ts); brain-dump.spec.ts expects 1 hr 30 min for a first problem set, not 1 hr. tasks-page.spec.ts "a task with a guessed length" focuses 1h 30m, not an hour; ai-plan-changes.spec.ts gives its project a set length, since a project with none now gets more than its one 2-hour block. PR #33's tests of the extension, the Pro switch and saved predictions were not taken.
+- Guard: tests/estimator.spec.ts, content-estimates.spec.ts, adaptive-estimates.spec.ts.
+- Setup: none.
+
 ## 2026-12-29 — Every account has an invite link; link tags are gone (branch invite-links)
 
 - Slice 4 of the school-competition redesign, and the owner's call: `?ref=ig`-style links made things more complicated, and setup already asks how they heard about Soma. So that answer is the only record of where a student came from, and `?ref=` only ever means a friend's invite.
