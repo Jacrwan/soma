@@ -115,6 +115,8 @@ test('another account on this browser doesn’t get the last one’s colors', as
 test('pages outside the app keep Soma’s colors', async ({ page }) => {
   await setup(page, { university: cal }, { local: { theme: 'light', university: cal }, owner: account.id });
   await page.goto('/settings');
+  // The app itself, not the shapes shown while it loads.
+  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
   await expect(html(page)).toHaveAttribute('data-colors', B);
   // Without reloading, as a link in the app does it.
   await page.evaluate(() => { history.pushState({}, '', '/pricing'); dispatchEvent(new PopStateEvent('popstate')); });
