@@ -34,7 +34,7 @@ Freeze: Sun Jan 10, 2027. Public launch: Tue Jan 19, 2027. Mockups live on branc
 
 ### 1. School-team waitlist
 
-Live since 2026-12-28 (PR #46). Follow-up on branch `team-joined` (PR #47): after joining, Soma says so. The owner added: the school email is checked with a 6-digit code sent to it, on its own page (`/team`). Needs an email service (Resend proposed) and `school_waitlist_migration.sql`. The 4.8 rating is removed there too.
+Live since 2026-12-28 (PR #46). Follow-up live since 2026-12-29 (PR #47): after joining, Soma says so. The owner added: the school email is checked with a 6-digit code sent to it, on its own page (`/team`). Needs an email service (Resend proposed) and `school_waitlist_migration.sql`. The 4.8 rating is removed there too.
 "Join your school's team" on the landing page and in the app, signed in or not.
 - Saves school email, school from its domain (any domain counts under itself), has an account or not, UTM source, referral code, time. One row per email.
 - Written by the server, rate limited. Nobody can read the emails from the browser; the page only gets a count per school, and only from 10 up.
@@ -49,7 +49,7 @@ Bring the calendar link back to sign-up and Settings. The feed was removed on 20
 - The privacy policy, terms and landing FAQ say Canvas comes through the extension only; they change with this.
 - Tests that say the feed is gone change on purpose, and will be listed.
 - **Done when** a new Berkeley account with bCourses gets a filled week in under 3 minutes on phone and laptop: a Playwright test with a made-up feed, plus a short checklist the owner runs with a real new account.
-Built 2026-12-29 on branch `first-setup` (on top of `team-joined`). It also reads instructions, undated work and announcements from the same link, leaves out orientation and training courses, and moves a task when Canvas moves its due date. The landing page no longer has an FAQ, so nothing changed there. Announcements: not yet seen in a real feed; look again when classes start.
+Built 2026-12-29 on branch `first-setup` (PR #48, waiting for the owner). It also reads instructions, undated work and announcements from the same link, leaves out orientation and training courses, and moves a task when Canvas moves its due date. The landing page no longer has an FAQ, so nothing changed there. Announcements: not yet seen in a real feed; look again when classes start.
 - [x] Sign-up step · [x] Settings · [x] No doubles with the extension · [x] Legal text · [x] Test · [ ] Owner's checklist run · [ ] Merged
 
 ### 3. Sign-up source and activation
@@ -106,5 +106,5 @@ Needs the owner's yes on the rules, and the totals from slice 7.
 
 ## Open for the owner
 
-1. Merge `team-joined` (PR #47), then `first-setup`.
+1. Merge `first-setup` (PR #48) after the owner tries it with a real new account.
 2. Resend's free plan sends 100 emails a day; decide on the paid plan before launch week.
