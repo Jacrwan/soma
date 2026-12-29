@@ -107,7 +107,7 @@ Username, invite link, and contacts only where the browser supports it. Username
 On hold. Nothing is built until the owner picks one and says yes to any new service it needs.
 
 ### 10. School map
-Built 2026-12-29 on branch `school-map`. Uses the leaderboard's weekly hours and its switch (`SCHOOL_RACE=on`); no migration. One hour is one tile of 8 km: about 280 for the Bay Area, 6,600 for California, 122,000 for the lower 48.
+Built 2026-12-29 on branch `school-map`. Uses the leaderboard's weekly hours and its switch (`SCHOOL_RACE=on`); no migration. One hour is one tile of 8 km: about 280 for the Bay Area, 6,400 for California, 122,000 for the lower 48.
 - [x] Rules approved · [x] Real totals · [x] Page · [x] Tests · [ ] Merged
 
 ## iPhone app
