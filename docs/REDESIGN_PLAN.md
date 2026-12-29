@@ -12,9 +12,9 @@ Freeze: Sun Jan 10, 2027. Public launch: Tue Jan 19, 2027. Mockups live on branc
 | Time estimates | Take the estimator from PR #33 only. |
 | University logos | The landing page keeps its logo wall. The competition itself (leaderboard, map, themes, rooms) uses plain names and colors only. |
 | Study rooms | On hold: long table, real desks, and what is free or paid. |
-| Map | Waiting for the owner's yes on the rules (below). |
+| Map | Rules below, approved 2026-12-28. |
 
-### Map rules, proposed
+### Map rules
 
 1. Land grows with the semester's total study hours, outward from campus.
 2. Each school grows around the other, so it also spreads away from its rival.
@@ -33,6 +33,8 @@ Freeze: Sun Jan 10, 2027. Public launch: Tue Jan 19, 2027. Mockups live on branc
 ## Before the freeze (must be done by Jan 10)
 
 ### 1. School-team waitlist
+
+Built 2026-12-28 on branch `school-waitlist`. The owner added: the school email is checked with a 6-digit code sent to it, on its own page (`/team`). Needs an email service (Resend proposed) and `school_waitlist_migration.sql`. The 4.8 rating is removed there too.
 "Join your school's team" on the landing page and in the app, signed in or not.
 - Saves school email, school from its domain (any domain counts under itself), has an account or not, UTM source, referral code, time. One row per email.
 - Written by the server, rate limited. Nobody can read the emails from the browser; the page only gets a count per school, and only from 10 up.
@@ -103,5 +105,5 @@ Needs the owner's yes on the rules, and the totals from slice 7.
 
 ## Open for the owner
 
-1. Map rules: yes, or what to change.
-2. The 4.8 rating from 120 ratings in `index.html` was added on 2026-05-31; the Chrome extension was first built on 2026-10-25, and its store page showed 5.0 from 1 rating on 2026-12-28. Unless there's another source, remove it.
+1. Waitlist emails: yes to Resend, or name another service.
+2. Run `school_waitlist_migration.sql` (branch `school-waitlist`).
