@@ -1,7 +1,7 @@
 /**
  * Study rooms (study_rooms_migration.sql): which rooms are open, who is in
  * yours, and invites. The database decides who may enter and what one student
- * sees of another. Nothing here carries voice, video or anyone's face.
+ * sees of another. Voices and moving faces go through roomLine.ts.
  */
 import { useEffect, useSyncExternalStore } from 'react';
 
@@ -12,6 +12,10 @@ export type Mate = {
   character: string;
   /** Their page has gone quiet for over a minute. */
   away: boolean;
+  /** Their microphone is on. */
+  mic?: boolean;
+  /** Changes when there's something new of theirs to connect to. */
+  wire?: string;
   /** While their timer runs and they share it. */
   studying: { subject: string; seconds: number } | null;
 };
@@ -109,25 +113,40 @@ export const leaveRoom = () => ask('room_act', { p_action: 'leave' }, true);
 export const inviteTo = (username: string) => ask('room_act', { p_action: 'invite', p_who: username });
 export const declineRoom = (id: string) => ask('room_act', { p_action: 'decline', p_who: id });
 
-/** While a room is on screen: says you're still there and brings back who else is. `onLate` hears whether that's getting through. */
-export function useBeat(character: string, onLate: (late: boolean) => void) {
+/** What a connected page adds to "still here": is the mic on, and how much has it received since it last said. */
+export type Report = { mic: boolean; bytes: number };
+let again = () => {};
+/** Someone said something changed: look now, not at the next check-in. */
+export const lookAgain = () => again();
+
+/**
+ * While a room is on screen: says you're still there and brings back who else is.
+ * `onLate` hears whether that's getting through, `onVoice` whether voice may still
+ * be used this month. `report` is null while this page isn't connected.
+ */
+export function useBeat(character: string, onLate: (late: boolean) => void, report: () => Report | null, onVoice: (may: boolean) => void) {
   useEffect(() => {
     let live = true, missed = 0;
     const beat = async () => {
-      const began = changes;
+      const began = changes, said = report();
       try {
-        const { room } = await ask('room_beat', { p_character: character });
+        const { room, voice } = await ask('room_beat', { p_character: character, p_mic: said?.mic ?? null, p_bytes: said?.bytes ?? 0 });
         missed = 0;
+        if (live) onVoice(voice === true);
         if (live && began === changes && typeof state === 'object') got({ ...state.home, room: (room as Room | null) ?? null });
       } catch { missed++; }
-      if (live) onLate(missed > 1);
+      if (!live) return;
+      onLate(missed > 1);
+      // Two minutes without the count reaching Soma: don't go on using data nobody is counting.
+      if (missed > 8) onVoice(false);
     };
     void beat();
+    again = () => void beat();
     const timer = window.setInterval(() => void beat(), BEAT_MS);
     const seen = () => { if (document.visibilityState === 'visible') void beat(); };
     document.addEventListener('visibilitychange', seen);
-    return () => { live = false; window.clearInterval(timer); document.removeEventListener('visibilitychange', seen); };
-  }, [character, onLate]);
+    return () => { live = false; again = () => {}; window.clearInterval(timer); document.removeEventListener('visibilitychange', seen); };
+  }, [character, onLate, report, onVoice]);
 }
 
 /** Keeps each person at the same desk while others come and go. Desk 0 is yours. */

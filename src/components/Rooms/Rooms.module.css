@@ -31,10 +31,17 @@
 .room { display: grid; grid-template-columns: minmax(0, 1fr) 280px; border: 1px solid var(--border); border-radius: var(--r-lg); overflow: hidden; }
 .stage { position: relative; min-height: 600px; overflow: hidden; touch-action: pan-y; }
 .where { position: absolute; left: 16px; top: 16px; }
+.voice { position: absolute; right: 16px; top: 16px; display: grid; justify-items: end; gap: 8px; max-width: 320px; }
+.voice > div { display: flex; gap: 6px; }
+.voice button[aria-pressed='true']:first-child { background: var(--accent-fill); border-color: transparent; color: var(--on-accent); }
+.voice button:disabled { opacity: 1; color: var(--text-tertiary); }
+.voice p { margin: 0; padding: 6px 10px; border-radius: var(--r-md); background: var(--bg); color: var(--text-primary); font-size: var(--text-sm); line-height: 1.4; }
+.voice p:empty { display: none; }
+.voice p button { margin-left: 8px; }
 .side { display: grid; align-content: start; gap: 28px; padding: 20px; font-size: var(--text-md); }
 .side section { display: grid; gap: 12px; min-width: 0; }
 .side h2 { margin: 0; font-size: var(--text-md); }
-.side p { margin: 0; }
+.side p, .side section > [role='group'] { margin: 0; }
 
 .desks { position: absolute; inset: 0; }
 .desks canvas { display: block; width: 100%; height: 100%; background: #5b4636; }
@@ -44,6 +51,8 @@
 .desks > p { position: absolute; margin: 0; padding: 4px 12px; max-width: 30%; translate: -50% -50%; border-radius: 6px; background: var(--bg); color: var(--text-primary); text-align: center; font-size: var(--text-md); line-height: 1.3; }
 .desks b, .desks small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .desks b { font-weight: 600; }
+.desks b svg { margin-left: 4px; vertical-align: -1px; }
+.desks > [data-talking] { outline: 3px solid var(--accent-fill); outline-offset: 2px; }
 .desks small { font-size: var(--text-sm); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .desks > [data-me] { background: var(--accent-fill); color: var(--on-accent); }
 .desks > [data-me] small { color: inherit; }
@@ -53,7 +62,7 @@
 .desks[data-flat] > p { position: static; translate: none; }
 .desks[data-flat] > p:last-child { flex-basis: 100%; max-width: none; }
 
-.sees { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 40px; max-width: 1100px; margin-top: 20px; }
+.sees { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 40px; max-width: 1240px; margin-top: 20px; }
 .sees p { display: flex; gap: 10px; margin: 0; font-size: var(--text-md); line-height: 1.5; color: var(--text-secondary); }
 .sees svg { flex: none; margin-top: 3px; }
 .sees b { font-weight: 600; color: var(--text-primary); }
@@ -70,6 +79,9 @@
   .stage { min-height: 700px; }
   .where { left: 8px; right: 8px; top: 8px; display: flex; }
   .where button { flex: 1; padding: 0 4px; }
+  /* Under your thumb, and over your own shoulders rather than someone's face. */
+  .voice { left: 8px; right: 8px; top: auto; bottom: 12px; max-width: none; justify-items: center; }
+  .voice > div { order: 1; }
   .side, .sees { grid-template-columns: minmax(0, 1fr); }
   .desks > p { max-width: 44%; padding: 3px 8px; font-size: var(--text-sm); }
   .desks small { font-size: var(--text-xs); }
