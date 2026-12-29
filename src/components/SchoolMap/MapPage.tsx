@@ -119,7 +119,7 @@ function Field({ race, season: latest }: { race: Race; season: MapSeason }) {
             <li>A boxed-in school wins border tiles back when its rival holds more land than its hours earned.</li>
             <li>The tiles around a campus can never be taken.</li>
           </ol>
-          <p>About 280 tiles cover the Bay Area, 6,600 California, and 122,000 the lower 48 states. Alaska and Hawaii aren’t on the map yet.</p>
+          <p>About 280 tiles cover the Bay Area, 6,400 California, and 122,000 the lower 48 states. Alaska and Hawaii aren’t on the map yet.</p>
         </section>
         <section>
           <h2>Your part</h2>
