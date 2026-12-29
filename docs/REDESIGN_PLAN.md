@@ -101,7 +101,7 @@ Weekly and semester hours per school from timer sessions, plus your own share. S
 Username, invite link, and contacts only where the browser supports it. Usernames unique and safe to show.
 - Needs: one migration.
 - Built 2026-12-29 on branch `friends`. Search needs a whole username, and contacts never reach Soma: each person gets a text or email with the invite link.
-- [ ] Migration approved · [x] Usernames · [x] Three ways to add · [x] Widget in Customize · [x] Block and remove · [x] Tests · [ ] Merged
+- [x] Migration approved · [x] Usernames · [x] Three ways to add · [x] Widget in Customize · [x] Block and remove · [x] Tests · [x] Merged (PR #57, migration run 2026-12-29)
 
 ### 9. Study rooms
 On hold. Nothing is built until the owner picks one and says yes to any new service it needs.
