@@ -171,7 +171,7 @@
 }
 
 .subjectPickerRowActive {
-  background: oklch(55% 0.22 266 / 0.08);
+  background: color-mix(in srgb, var(--accent-wash) 8%, transparent);
 }
 
 .subjectPickerRowActive .subjectPickerLabel {
@@ -235,11 +235,11 @@
 }
 
 .sessionRowActive {
-  background: oklch(55% 0.22 266 / 0.08);
+  background: color-mix(in srgb, var(--accent-wash) 8%, transparent);
 }
 
 .sessionRowActive:hover {
-  background: oklch(55% 0.22 266 / 0.11);
+  background: color-mix(in srgb, var(--accent-wash) 11%, transparent);
 }
 
 .sessionRowActive .sessionTitle {
@@ -487,7 +487,7 @@
 }
 
 .userBubble {
-  background: oklch(55% 0.22 266 / 0.16);
+  background: color-mix(in srgb, var(--accent-wash) 16%, transparent);
   color: var(--text-primary);
   border-radius: var(--r-lg);
 }
@@ -688,7 +688,7 @@
 
 .saveDocToggleBtnActive {
   opacity: 1;
-  background: oklch(55% 0.22 266 / 0.08);
+  background: color-mix(in srgb, var(--accent-wash) 8%, transparent);
   color: var(--accent);
 }
 
@@ -721,7 +721,7 @@
 .textInput:focus {
   border-color: var(--accent);
   background: var(--bg);
-  box-shadow: 0 0 0 3px oklch(55% 0.22 266 / 0.1);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-wash) 10%, transparent);
   overflow-y: auto;
 }
 
@@ -755,7 +755,7 @@
 
 .filesPanelToggleActive {
   color: var(--accent);
-  background: oklch(55% 0.22 266 / 0.08);
+  background: color-mix(in srgb, var(--accent-wash) 8%, transparent);
 }
 
 .filesSortBtnActive {
@@ -954,7 +954,7 @@
 
 .textInput:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px oklch(55% 0.22 266 / 0.10);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-wash) 10%, transparent);
 }
 
 .sendBtn {

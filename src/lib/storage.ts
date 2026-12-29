@@ -1,3 +1,4 @@
+import type { ColorPick } from './schoolColors';
 import { DETAILS_MESSAGE, DETAILS_MISSING, detailsFromRow, detailsToRow } from './taskDetails';
 import { supabase } from './supabase';
 import { Subject, TimeBlock, TimerSession, CanvasAssignment, CanvasCourse, Todo, TodoSession, GoogleCalendarEvent, ChatMessage, ChatSession, asTodoKind } from '../types';
@@ -8,6 +9,8 @@ import { clearCachedGradeBooks } from './gradeBooks';
 const SOMA_TODOS_KEY = 'soma_todos';
 const SOMA_BLOCKS_KEY = 'soma_blocks';
 const SOMA_SETTINGS_KEY = 'soma_settings';
+/** This browser's copy of the settings changed. */
+export const SETTINGS_CHANGED = 'soma_settings_changed';
 
 // Supabase returns timestamptz as UTC ISO strings, but sometimes without a timezone suffix.
 // Without 'Z' or '+HH:MM', new Date() treats the string as LOCAL time — causing wrong positions.
@@ -31,6 +34,8 @@ export interface SomaSettings {
   /** Settings → Scheduling: how the task scheduler places sittings (lib/taskScheduler.ts). */
   schedule?: SchedulePrefs;
   theme: 'dark' | 'light';
+  /** School colors or Soma's (lib/schoolColors.ts). Nothing here means the student's own school. */
+  colors?: ColorPick;
   /** Clock display preference. Stored times stay canonical 24-hour `HH:MM`. */
   timeFormat?: '12h' | '24h';
   /** The link from before 2026-10-27, when the calendar link was taken out. Not read: a student who wants it connects it again. */
@@ -495,6 +500,9 @@ export const storage = {
       return Promise.race([storage.getSettings(), timeout]);
     };
 
+    const colorsAt = () => { const { university, colors } = storage.getSomaSettings(); return JSON.stringify([university, colors]); };
+    const colorsBefore = colorsAt();
+
     try {
       // A slow/cold Supabase connection can miss a short timeout; retry once
       // with more headroom before giving up. Silently falling back to "no
@@ -511,6 +519,12 @@ export const storage = {
       _courseSites = s.courseSites ?? [];
       _googleToken = s.googleToken ?? '';
       _googleRefreshToken = s.googleRefreshToken ?? '';
+      // The account's school and colors, on every device. Not after a failed
+      // read (it answers with the defaults themselves), and not over a pick
+      // made while this was loading.
+      if (s !== DEFAULT_SETTINGS && colorsAt() === colorsBefore && colorsBefore !== JSON.stringify([s.university, s.colors])) {
+        storage.setSomaSettings({ ...storage.getSomaSettings(), university: s.university, colors: s.colors });
+      }
       // One-time migration: move plaintext Google token out of localStorage
       const migrateKey = (key: string): string => {
         const raw = localStorage.getItem(key);
@@ -736,7 +750,10 @@ export const storage = {
       return DEFAULT_SETTINGS;
     }
   },
-  setSomaSettings: (v: SomaSettings) => set(SOMA_SETTINGS_KEY, v),
+  setSomaSettings: (v: SomaSettings) => {
+    set(SOMA_SETTINGS_KEY, v);
+    window.dispatchEvent(new Event(SETTINGS_CHANGED));
+  },
 
   // ── Todos (Supabase) ─────────────────────────────────────────────────
   async fetchTodos(date: string): Promise<Todo[]> {
@@ -1152,6 +1169,7 @@ export const storage = {
       const { theme, timeFormat } = storage.getSomaSettings();
       localStorage.setItem(SOMA_SETTINGS_KEY, JSON.stringify({ theme, timeFormat }));
       localStorage.setItem(KEYS.localOwner, userId);
+      window.dispatchEvent(new Event(SETTINGS_CHANGED));
     } catch { /* storage blocked: nothing cached to leak */ }
   },
 

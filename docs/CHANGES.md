@@ -9,6 +9,17 @@ still needed.
 
 ---
 
+## 2026-12-29 — School colors (branch school-colors)
+
+- Slice 6 of the school-competition redesign, Theme B from the mockups. A student whose university is UC Berkeley or Stanford sees Soma in their school's colors: a solid sidebar, tinted pages, and the school's color on buttons and links, light and dark. Everyone else sees Soma's blue, exactly as before.
+- Settings → Appearance → Colors: Soma blue, Berkeley or Stanford, for anyone. Saved on the account (`settings.colors`), so other devices follow. Nothing saved, or `'school'`, follows the university they told us; picking their own school stores `'school'`, so changing universities later changes the colors too. A school email isn't needed for colors, only for the leaderboard.
+- Schools are data in `src/lib/schoolColors.ts`, matched on the university's exact name. The leaderboard reads the same list. `useSchoolColors` puts `data-colors` and the `--school-*` values on `<html>` only while the app itself is on screen; `index.css` derives the usual tokens from them. The landing page, sign-in, pricing, team and legal pages keep Soma's colors.
+- In new styles use the tokens, never Soma's blue by its value, or that spot stays blue for a Berkeley or Stanford student. For a light tint: `color-mix(in srgb, var(--accent-wash) N%, transparent)`. Course colors and red for danger don't change.
+- `loadTokens` copies the account's university and colors into this browser's copy, but not after a failed read, nor over a pick made meanwhile. Another account signing in here starts without them (`claimLocalCache`). Saving light or dark in Settings no longer writes back an old university.
+- Names and colors only: no logos, seals or mascots.
+- Guard: tests/school-colors.spec.ts (whose colors, failed reads and saves, other accounts, pages outside the app, contrast of 4.5 to 1 in both schools' light and dark, 390px).
+- Setup: none. Berkeley and Stanford students see the change as soon as it's live.
+
 ## 2026-12-29 — Berkeley against Stanford: the leaderboard and the Rivalry week widget (branch leaderboard)
 
 - Slice 7 of the school-competition redesign, matching the mockup on `design-lab`. `/leaderboard`: this week's and the season's hours for both schools, who leads, what the student added and their share, every week so far, what counts, and when each school is in session. "Rivalry week" is an ordinary widget in Customize, not on the dashboard until a student adds it.
@@ -16,7 +27,7 @@ still needed.
 - The database works everything out (`school_race_migration.sql`). The app can call one function, `school_race()`, which answers with whole hours per school and the student's own time. It never returns another student's id, address or hours. A school's hours stay hidden until 5 of its people have joined, so a total can't be read as one person's. Apps a student connects can't call it.
 - What counts: time from the timer (its sessions have their own kind of id, `TimerContext.tsx`; keep that if session ids ever change), on days when both schools are in session, from the moment the school email was checked, on the day the session started in Pacific time. At most 4 hours a session and 10 a day; two sessions at once count once; saved within 3 days of ending. A week is final one week after it ends.
 - `created_at` on `timer_sessions` is now stamped by the database when the app saves, so a session can't be made up for a day long past.
-- Term dates are rows in `school_terms`, from registrar.berkeley.edu and studentservices.stanford.edu. A new school or term is new rows, plus a name in `schoolTeam.ts` and colours in `schoolRace.ts`.
+- Term dates are rows in `school_terms`, from registrar.berkeley.edu and studentservices.stanford.edu. A new school or term is new rows, plus a name in `schoolTeam.ts` and colours in `schoolColors.ts`.
 - Names and colours only: no logos, seals or mascots. Privacy says what is shown.
 - Not here: streaks and badges from the mockup, and school colours across the app (slice 6).
 - Guard: tests/school-race.spec.ts. The migration was run against a throwaway Postgres (PGlite), not kept in the repo: each limit above, a faked save time, final weeks, the 5-person rule, who may call what, and 720,000 sessions from 2,000 students (4 ms a view, 0.4 s once a minute).

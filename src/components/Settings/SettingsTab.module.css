@@ -484,7 +484,7 @@
 .modalTabBadge {
   font-size: var(--text-xs);
   font-weight: 600;
-  background: oklch(55% 0.22 266 / 0.15);
+  background: color-mix(in srgb, var(--accent-wash) 15%, transparent);
   color: var(--accent);
   border-radius: var(--r-xs);
   padding: 1px 5px;
@@ -1185,3 +1185,8 @@
 /* Study tips by email: the unsubscribe (2026-12-05). */
 .emailOptIn { display: inline-flex; align-items: center; gap: 8px; font-size: var(--text-base); color: var(--text-primary); cursor: pointer; width: fit-content; }
 .emailOptIn input { margin: 0; accent-color: var(--accent-fill); }
+
+/* Colors (ColorsRow.tsx). */
+.colorDot { width: 10px; height: 10px; flex-shrink: 0; border-radius: 50%; box-shadow: 0 0 0 1px color-mix(in oklch, var(--text-primary) 25%, transparent); }
+.colorsNote { display: block; font-size: var(--text-sm); line-height: 1.5; color: var(--text-muted); }
+.colorsError { color: var(--danger); }

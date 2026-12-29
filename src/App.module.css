@@ -17,6 +17,18 @@
   overflow: hidden;
 }
 
+/* On a school's color, everything in the bar is light (index.css, School colors). */
+:global([data-colors]) .sidebar {
+  --text-primary: var(--nav-active);
+  --text-secondary: var(--nav-text);
+  --text-muted: var(--nav-text);
+  --accent: var(--nav-active);
+  --bg-tertiary: oklch(100% 0 0 / .16);
+  --border: oklch(100% 0 0 / .22);
+  --sk-base: oklch(100% 0 0 / .14);
+  --sk-highlight: oklch(100% 0 0 / .24);
+}
+
 /* A text-only wordmark, on the icons' left edge. */
 .brand {
   display: block;
@@ -93,7 +105,7 @@
   align-items: center;
   gap: 12px;
   padding: 9px 18px;
-  background: oklch(55% 0.22 266 / 0.14);
+  background: color-mix(in srgb, var(--accent-wash) 14%, transparent);
   border-bottom: 1px solid var(--border);
   font-size: var(--text-base);
   color: var(--text-primary);
