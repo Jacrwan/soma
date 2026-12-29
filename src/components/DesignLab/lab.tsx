@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { MINE, SUBJECTS, WEEK, type Subject } from './fixtures';
+import { CAST, read, type Self } from './character';
 import { SCHOOLS, rivalOf, type School, type SchoolId } from './schools';
 import styles from './Lab.module.css';
 
@@ -10,6 +11,7 @@ type Lab = {
   set: (p: { school?: SchoolId; look?: Look; mode?: Mode }) => void;
   subjects: Subject[]; running: string | null; seconds: number;
   start: (id: string) => void; pause: () => void; finish: () => void;
+  self: Self; dress: (s: Self) => void;
   today: number; mineWeek: number; week: Record<SchoolId, number>; cheer: { n: number; text: string };
 };
 const Ctx = createContext<Lab | null>(null);
@@ -26,6 +28,7 @@ export function LabProvider({ children }: { children: ReactNode }) {
       mode: q.get('mode') === 'dark' ? 'dark' : 'light',
     };
   });
+  const [self, dress] = useState(() => read(new URLSearchParams(window.location.search).get('me')) ?? CAST[0]);
   const [subjects, setSubjects] = useState(SUBJECTS);
   const [running, setRunning] = useState<string | null>('cs');
   const [seconds, setSeconds] = useState(47 * 60 + 12);
@@ -48,7 +51,7 @@ export function LabProvider({ children }: { children: ReactNode }) {
       setSeconds(0);
     };
     return {
-      home, away: SCHOOLS[rivalOf(pick.school)], look: pick.look, mode: pick.mode, set, subjects, running, seconds,
+      home, away: SCHOOLS[rivalOf(pick.school)], look: pick.look, mode: pick.mode, set, self, dress, subjects, running, seconds,
       start: id => { if (id !== running) bank(); setRunning(id); },
       pause: () => { bank(); setRunning(null); },
       finish: () => {
@@ -59,7 +62,7 @@ export function LabProvider({ children }: { children: ReactNode }) {
       mineWeek: MINE.week + added + (running ? minutes / 60 : 0),
       week: { ...WEEK, [pick.school]: WEEK[pick.school] + added }, cheer,
     };
-  }, [pick, set, subjects, running, seconds, added, cheer]);
+  }, [pick, set, self, subjects, running, seconds, added, cheer]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

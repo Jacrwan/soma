@@ -4,6 +4,8 @@ import { ArrowLeft, ChevronLeft, ChevronRight, Moon, Sun } from 'lucide-react';
 import { LabProvider, Look, useLab, type Look as LookId } from './lab';
 import { ALL, GROUPS } from './options';
 import { SCHOOLS, type SchoolId } from './schools';
+import Studio from './Studio';
+import { CAST, write } from './character';
 import { DashboardA, DashboardB, DashboardC, DashboardD } from './Dashboards';
 import { RoomLights, RoomMirror, RoomTable, RoomWindows } from './Rooms';
 import { Friends, Leaderboard } from './Compete';
@@ -20,7 +22,7 @@ import c from './Compete.module.css';
 const PAGES: Record<string, ComponentType> = {
   'dashboard-a': DashboardA, 'dashboard-b': DashboardB, 'dashboard-c': DashboardC, 'dashboard-d': DashboardD,
   'rooms-1': RoomTable, 'rooms-2': RoomMirror, 'rooms-3': RoomWindows, 'rooms-4': RoomLights,
-  map: MapPage, leaderboard: Leaderboard, friends: Friends,
+  character: Studio, map: MapPage, leaderboard: Leaderboard, friends: Friends,
   'theme-a': DashboardA, 'theme-b': DashboardA, 'theme-c': DashboardA, 'theme-d': DashboardA, themes: Themes,
 };
 const LOOKS: [LookId, string][] = [['a', 'Soma blue'], ['b', 'Your school'], ['c', 'Highlighter'], ['d', 'Evergreen']];
@@ -54,7 +56,7 @@ function Index() {
           <ul>{g.options.map(o => <li key={o.id}><Link to={`/design-lab/${o.id}${search}`}><b>{o.pick.split(' ')[1] ?? ''}</b><span><strong>{o.label}</strong><span>{o.differs}</span></span><ChevronRight size={18} aria-hidden="true" /></Link></li>)}</ul>
         </section>
       ))}
-      <p className={s.answer}>Answer in one line, for example<b>Dashboard B, Rooms 2 and 4, Map as is, Leaderboard as is, Friends as is, Theme B</b></p>
+      <p className={s.answer}>Answer in one line, for example<b>Dashboard B, Character as is, Rooms 2 and 4, Map as is, Leaderboard as is, Friends as is, Theme B</b></p>
     </main>
   );
 }
@@ -63,7 +65,7 @@ function Lab() {
   const lab = useLab(), { pathname } = useLocation(), go = useNavigate();
   const id = pathname.replace(/^\/design-lab\/?/, '').replace(/\/$/, ''), Page = PAGES[id], option = ALL.find(o => o.id === id), n = ALL.findIndex(o => o.id === id);
   const fixed = /^theme-([a-d])$/.exec(id)?.[1] as LookId | undefined, look = id === 'themes' ? 'a' : fixed ?? lab.look;
-  const search = `?${new URLSearchParams({ theme: look, mode: lab.mode, school: lab.home.id })}`;
+  const search = `?${new URLSearchParams({ theme: look, mode: lab.mode, school: lab.home.id, ...(lab.self === CAST[0] ? {} : { me: write(lab.self) }) })}`;
   // The address holds the choices, so a link shows what you were looking at.
   useEffect(() => { go({ pathname, search }, { replace: true }); }, [search, pathname]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { document.title = `${option?.label ?? 'Design lab'} | Soma design lab`; window.scrollTo(0, 0); }, [option]);

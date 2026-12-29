@@ -42,6 +42,29 @@ test('finishing a session adds its minutes to the school; the theme and school s
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 });
 
+test('your character: what you choose follows you into the rooms and the address, and it moves with you', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/design-lab/character');
+  const mine = page.getByRole('img', { name: /^Your character/ });
+  await page.getByRole('button', { name: 'Ghost' }).click();
+  await page.getByRole('button', { name: 'Outfit', exact: true }).click();
+  await page.getByRole('button', { name: 'Crown' }).click();
+  await expect(mine).toHaveAttribute('data-kind', 'ghost');
+  await expect(page).toHaveURL(/me=ghost\..*\.crown\./);
+  // The pointer stands in for a head: left, then right.
+  const turn = () => mine.evaluate(e => Number((e as unknown as SVGElement).style.getPropertyValue('--t')));
+  const box = (await mine.boundingBox())!;
+  await page.mouse.move(box.x + 5, box.y + 100); await expect.poll(turn).toBeLessThan(-.4);
+  await page.mouse.move(box.x + box.width - 5, box.y + 100); await expect.poll(turn).toBeGreaterThan(.4);
+  await page.getByRole('link', { name: 'Use it in a room' }).click();
+  await expect(page.locator('figure[data-me] svg')).toHaveAttribute('data-kind', 'ghost');
+  // Camera off: nothing is read, and nothing is sent.
+  await page.getByRole('button', { name: 'Turn camera off' }).click();
+  await expect(page.locator('aside dd')).toHaveText(['nothing', 'nothing', 'nothing', 'nothing', 'never']);
+  await page.reload();
+  await expect(page.locator('figure[data-me] svg')).toHaveAttribute('data-kind', 'ghost');
+});
+
 test('map: land follows the season total, campuses are never taken, and the same hours give the same map', () => {
   const teams = [SCHOOLS.berkeley, SCHOOLS.stanford], campuses = teams.map(t => t.campus);
   const even = simulate(teams.map(t => SEASON[t.id]), campuses), uneven = simulate([SEASON.berkeley, SEASON.stanford.map(h => h / 2)], campuses);

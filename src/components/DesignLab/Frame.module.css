@@ -7,6 +7,8 @@
 .brand b { font-weight: inherit; }
 .items { display: flex; flex-direction: column; gap: 2px; flex: 1; }
 .items a, .items .off, .foot .off { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 16px; border-radius: var(--r-sm); color: inherit; font-size: var(--text-base); font-weight: 500; text-decoration: none; }
+.self { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 16px 0 9px; border-radius: var(--r-sm); color: inherit; font-size: var(--text-base); font-weight: 500; text-decoration: none; }
+.self:hover, .self[aria-current] { background: var(--nav-pick); color: var(--nav-on); }
 .off { cursor: default; }
 .items a:hover { background: var(--nav-pick); color: var(--nav-on); }
 .items a[aria-current] { background: var(--nav-pick); color: var(--nav-on); font-weight: 600; }
@@ -22,6 +24,8 @@
 [data-nav='top'] .brand { padding: 0 16px 3px 0; font-size: var(--text-2xl); }
 [data-nav='top'] .items { flex-direction: row; }
 [data-nav='top'] .items a, [data-nav='top'] .items .off { padding: 0 12px; }
+[data-nav='rail'] .self { justify-content: center; padding: 0; min-height: 48px; }
+[data-nav='top'] .foot { display: flex; align-items: center; }
 [data-nav='top'] .main { flex: 1; width: 100%; }
 
 .title { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 40px; margin-bottom: 20px; }
@@ -38,7 +42,9 @@
   .nav, [data-nav='top'] .nav { flex-direction: row; align-items: center; min-height: 48px; padding: 6px 16px; border-right: 0; border-bottom: 1px solid var(--border); }
   .brand, [data-nav] .brand { padding: 0 0 3px; font-size: var(--text-2xl); }
   [data-nav='rail'] .brand b { display: inline; }
-  .nav .items, .nav .foot, [data-nav] .nav .items { display: none; }
+  .nav .items, [data-nav] .nav .items, .nav .foot .off, .nav .self span { display: none !important; }
+  .nav .foot { margin-left: auto; }
+  .self, [data-nav='rail'] .self { padding: 0 4px; min-height: 44px; }
   .main { padding: 16px 16px 32px; flex: 1; }
   .tabs { position: sticky; bottom: 0; z-index: 5; display: grid; grid-template-columns: repeat(5, 1fr); background: var(--bg); border-top: 1px solid var(--border); }
   .tabs a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 54px; color: var(--text-secondary); font-size: var(--text-xs); text-decoration: none; }

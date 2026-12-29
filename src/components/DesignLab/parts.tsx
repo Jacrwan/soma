@@ -35,7 +35,7 @@ export function Frame({ nav = 'side', page, children }: { nav?: 'side' | 'rail' 
           {!few && <p className={f.kind}>Together</p>}
           {PLAY.map(item)}
         </div>
-        <div className={f.foot}>{item(['Settings', Settings])}</div>
+        <div className={f.foot}><Link className={f.self} to={`/design-lab/character${search}`} aria-current={page === 'Your character' ? 'page' : undefined} title="Your character" aria-label="Your character"><i className={s.face}><Avatar /></i><span>Your character</span></Link>{item(['Settings', Settings])}</div>
       </nav>
       <main className={f.main}>{children}</main>
       <nav className={f.tabs} aria-label="Soma, phone">{[PAGES[0], ...PLAY].map(item)}</nav>

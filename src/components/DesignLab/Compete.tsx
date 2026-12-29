@@ -52,7 +52,7 @@ export function Leaderboard() {
 
 type Way = 'user' | 'link' | 'contacts';
 const PEOPLE = [{ name: 'Noor', user: 'noor.reads', school: 'Berkeley', look: 1 }, { name: 'Noah', user: 'noahw', school: 'Stanford', look: 4 }, { name: 'Nora', user: 'nora_b', school: 'Berkeley', look: 5 }];
-const BOOK = [{ name: 'Ella M.', on: true, look: 3 }, { name: 'Diego R.', on: true, look: 2 }, { name: 'Priya S.', on: false, look: 0 }];
+const BOOK = [{ name: 'Ella M.', on: true, look: 3 }, { name: 'Diego R.', on: true, look: 2 }, { name: 'Priya S.', on: false, look: 5 }];
 export function Friends() {
   const lab = useLab(), [way, setWay] = useState<Way>('user'), [q, setQ] = useState('no'), [asked, setAsked] = useState<string[]>([]);
   const [copied, setCopied] = useState(false), [can, setCan] = useState(true), [picked, setPicked] = useState(false), [inbox, setInbox] = useState(true), [mates, setMates] = useState(FRIENDS);

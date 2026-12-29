@@ -1,0 +1,27 @@
+/* One set of numbers (pose.ts) moves everything: each layer shifts by how near it is, so a flat drawing turns like a head. */
+.avatar { --t: 0; --n: .1; --r: 0; --a: 0; --l: 1; --e: 1; --m: 0; --s: 0; --b: 0; --w: 0; display: block; overflow: visible; }
+.avatar[data-away] { --n: .75; --r: .55; --l: .06; --e: .06; }
+.body { transform: translateX(calc(var(--t) * 2px)) rotate(calc(var(--r) * 1.5deg)); transform-origin: 100px 200px; }
+.shade { transform: translate(calc(var(--t) * 7px), calc(var(--n) * 2px)); }
+.head { transform: translate(calc(var(--t) * 6px), calc(var(--n) * 5px)) rotate(calc(var(--r) * 9deg + var(--t) * 3deg)); transform-origin: 100px 148px; }
+.behind { transform: translate(calc(var(--t) * -7px), calc(var(--n) * -5px)); }
+.patch { transform: translate(calc(var(--t) * 9px), calc(var(--n) * 5px)); }
+.features { transform: translate(calc(var(--t) * 12px), calc(var(--n) * 7px)) scaleX(calc(1 - var(--a) * .1)); transform-origin: 100px 100px; }
+.snout { transform: translate(calc(var(--t) * 16px), calc(var(--n) * 9px)) scaleX(calc(1 - var(--a) * .08)); transform-origin: 100px 110px; }
+.on, .cap { transform: translate(calc(var(--t) * 3px), calc(var(--n) * 3px)); }
+.sway { transform: rotate(calc(var(--w) * var(--k) * -1deg + var(--n) * 2deg)); transform-origin: var(--o); }
+.left { transform: scaleY(var(--l)); transform-origin: var(--o); opacity: calc((var(--l) - .15) * 12); }
+.right { transform: scaleY(var(--e)); transform-origin: var(--o); opacity: calc((var(--e) - .15) * 12); }
+.shutLeft { opacity: calc((.25 - var(--l)) * 10); }
+.shutRight { opacity: calc((.25 - var(--e)) * 10); }
+.gaze { transform: translate(calc(var(--t) * 2px), calc(var(--n) * 2px)); }
+.look { transform: translate(calc(var(--t) * 5px), calc(var(--n) * 4.5px)); }
+.brow { transform: translateY(calc(var(--b) * -6px)); }
+.open { transform: scaleY(var(--m)); }
+.grin { transform: scaleX(calc(1 + var(--s) * .22)); }
+.jaw { transform: translateY(calc(var(--m) * 9px)); }
+.bar { transform: scaleY(calc(.25 + var(--m) * var(--k) * .75)); transform-origin: 0 .5px; }
+.zz { animation: doze 3s ease-in-out infinite; }
+@keyframes doze { 50% { transform: translateY(-5px); } }
+.scene { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+@media (prefers-reduced-motion: reduce) { .zz { animation: none; } }

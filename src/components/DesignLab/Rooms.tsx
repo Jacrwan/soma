@@ -1,7 +1,11 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Check, Eye, EyeOff, Plus, Video, VideoOff, X } from 'lucide-react';
-import Avatar from './Avatar';
+import Avatar, { Scene } from './Avatar';
+import { Faces } from './Studio';
+import { CAST, type Self } from './character';
+import Person from './Person';
+import { me, usePointerFace, type Face } from './pose';
 import { FRIENDS, LIVE, span } from './fixtures';
 import { useLab } from './lab';
 import { Frame, StartStop, Title, hms, tone, useGap } from './parts';
@@ -48,15 +52,15 @@ const SITTING = [
 export function RoomTable() {
   const lab = useLab(), [seat, setSeat] = useState(6);
   return (
-    <Room id="rooms-1" title="The long table" side={<MyTimer />} sees={{ can: 'your avatar, first name, subject, and how long you’ve been studying.', cannot: 'you. This room has no camera or microphone, and never asks for one.' }}>
+    <Room id="rooms-1" title="The long table" side={<MyTimer />} sees={{ can: 'your character, first name, subject, and how long you’ve been studying.', cannot: 'you. This room has no camera or microphone, and never asks for one.' }}>
       <div className={r.table}>
         {[0, 1, 2, 3, 4, 5, 6, 7].map(i => {
-          const who = SITTING.find(x => x.seat === i), me = seat === i;
+          const who = SITTING.find(x => x.seat === i), mine = seat === i;
           return (
             <div key={i} className={r.seat} data-row={i < 4 ? 'far' : 'near'} style={{ '--col': i % 4 + 1 } as CSSProperties}>
-              {me || who ? <>
-                <div className={r.person} data-me={me || undefined}><Avatar who={me ? 0 : who!.look} tilt={.8} turn={i % 2 ? .3 : -.3} away={me && !lab.running} /></div>
-                <p><b>{me ? 'You' : who!.name}</b><small className={s.num}>{me ? (lab.running ? hms(lab.seconds) : 'On a break') : `${who!.subject}, ${span(who!.minutes)}`}</small></p>
+              {mine || who ? <>
+                <div className={r.person} data-me={mine || undefined}><Avatar who={mine ? 0 : who!.look} live away={mine && !lab.running} /></div>
+                <p><b>{mine ? 'You' : who!.name}</b><small className={s.num}>{mine ? (lab.running ? hms(lab.seconds) : 'On a break') : `${who!.subject}, ${span(who!.minutes)}`}</small></p>
               </> : <button onClick={() => setSeat(i)} aria-label={`Take seat ${i + 1}`}><Plus size={18} aria-hidden="true" /><span>Sit here</span></button>}
             </div>
           );
@@ -67,78 +71,81 @@ export function RoomTable() {
   );
 }
 
+const PLACES: [Self['scene'], string][] = [['library', 'Library'], ['pond', 'Pond'], ['night', 'Night'], ['space', 'Space'], ['cafe', 'Cafe']];
 const POINTS = [[50, 14], [34, 24], [66, 24], [29, 45], [71, 45], [35, 66], [65, 66], [50, 78], [42, 42], [58, 42], [50, 53], [44, 63], [56, 63]];
+/** What your own device sees and the few numbers it sends, read a few times a second. */
+function Tracking({ cam }: { cam: boolean }) {
+  const [f, setF] = useState<Face>(me.face);
+  useEffect(() => { const t = setInterval(() => setF({ ...me.face }), 120); return () => clearInterval(t); }, []);
+  const pct = (n: number) => `${Math.round(Math.max(0, Math.min(1, n)) * 100)}%`;
+  return <>
+    <div className={r.cam} data-off={!cam || undefined}>
+      {cam ? <svg viewBox="0 0 100 92" aria-label="Pretend camera view with tracking points" role="img">
+        <rect width="100" height="92" fill="#6d7480" /><path d="M8 100c0-24 18-32 42-32s42 8 42 32z" fill="#434954" />
+        <g transform={`translate(${f.turn * 5} ${f.nod * 4}) rotate(${f.roll * 8} 50 60)`}><ellipse cx="50" cy="45" rx="21" ry="29" fill="#9aa1ab" /><ellipse cx="50" cy="63" rx="6" ry={Math.max(.6, f.mouth * 6)} fill="#434954" />{POINTS.map(([x, y], i) => <circle key={i} cx={x + f.turn * (i > 7 ? 4 : 1)} cy={y + f.nod * (i > 7 ? 3 : 1)} r="1.5" fill="#d8ff5e" />)}</g>
+      </svg> : <span><VideoOff size={22} aria-hidden="true" />Camera off</span>}
+    </div>
+    <h3>What’s sent</h3>
+    <dl className={s.num}>{([['Head turn', `${Math.round(f.turn * 30)}°`], ['Head tilt', `${Math.round(f.nod * 20)}°`], ['Eyes open', pct(Math.min(f.left, f.right))], ['Mouth open', pct(f.mouth)], ['Picture', 'never']] as const).map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{cam || k === 'Picture' ? v : 'nothing'}</dd></Fragment>)}</dl>
+  </>;
+}
 export function RoomMirror() {
-  const lab = useLab(), stage = useRef<HTMLDivElement>(null);
-  const [cam, setCam] = useState(true), [head, setHead] = useState({ turn: .15, tilt: .2 }), [blink, setBlink] = useState(false);
-  // Stands in for a camera: the head follows the pointer, and drifts when there isn't one.
-  useEffect(() => {
-    if (!cam) return;
-    let held = 0;
-    const move = (e: PointerEvent) => {
-      const b = stage.current?.getBoundingClientRect(); if (!b) return;
-      held = Date.now();
-      const lim = (n: number) => Math.max(-1, Math.min(1, n));
-      setHead({ turn: lim((e.clientX - b.left - b.width / 2) / (b.width / 2)), tilt: lim((e.clientY - b.top - b.height / 2) / (b.height / 2)) });
-    };
-    window.addEventListener('pointermove', move);
-    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const drift = setInterval(() => { if (!still && Date.now() - held > 2500) { const t = Date.now() / 1400; setHead({ turn: Math.sin(t) * .5, tilt: .35 + Math.sin(t * .7) * .3 }); } }, 120);
-    const wink = setInterval(() => { setBlink(true); setTimeout(() => setBlink(false), 140); }, 3600);
-    return () => { window.removeEventListener('pointermove', move); clearInterval(drift); clearInterval(wink); };
-  }, [cam]);
-  const others = [FRIENDS[0], FRIENDS[3], FRIENDS[1]];
+  const lab = useLab(), stage = useRef<HTMLDivElement>(null), { search } = useLocation();
+  const [cam, setCam] = useState(true), [place, setPlace] = useState<Self['scene']>('library');
+  usePointerFace(stage, cam);
+  const others = [FRIENDS[0], FRIENDS[3], FRIENDS[1], FRIENDS[2]];
   return (
-    <Room id="rooms-2" title="Mirror" side={<MyTimer />} sees={{ can: 'an avatar that turns, nods and blinks when you do, and whether you’re at your desk.', cannot: 'your face, your room or any picture. The camera is read on your device; only head angle and blinks are sent.' }}>
-      <div className={r.mirror} ref={stage}>
-        <div className={r.arc}>
-          {others.map((x, i) => <figure key={x.id} data-i={i}><Avatar who={x.look} turn={[.35, 0, -.4][i]} tilt={[.6, .9, .4][i]} /><figcaption><b>{x.name}</b><small>{x.subject}, {span(x.minutes)}</small></figcaption></figure>)}
-          <figure data-me><Avatar who={0} turn={cam ? head.turn : 0} tilt={cam ? head.tilt : .6} blink={blink} away={!lab.running} /><figcaption><b>You</b><small>{lab.running ? 'Studying' : 'On a break'}</small></figcaption></figure>
+    <Room id="rooms-2" title="Mirror" side={<MyTimer />} sees={{ can: 'your character, moving the way you do: turning, blinking, talking, yawning.', cannot: 'your face, your room or any picture. Your device reads the camera and sends only the numbers in the panel.' }}>
+      <div className={r.mirror}>
+        <div className={r.arc} ref={stage}>
+          <Scene of={place} />
+          <div className={`${s.seg} ${r.place}`} role="group" aria-label="Where the room is">{PLACES.map(([id, name]) => <button key={id} aria-pressed={place === id} onClick={() => setPlace(id)}>{name}</button>)}</div>
+          {others.map((x, i) => <figure key={x.id} data-i={i}><Avatar who={x.look} live /><figcaption><b>{x.name}</b><small>{x.subject}, {span(x.minutes)}</small></figcaption></figure>)}
+          <figure data-me><Avatar live={cam} away={!lab.running} /><figcaption><b>You</b><small>{lab.running ? 'Studying' : 'On a break'}</small></figcaption></figure>
         </div>
         <aside className={r.private}>
           <h2>Only you see this</h2>
-          <div className={r.cam} data-off={!cam || undefined}>
-            {cam ? <svg viewBox="0 0 100 92" aria-label="Pretend camera view with tracking points" role="img">
-              <rect width="100" height="92" fill="#6d7480" /><path d="M8 100c0-24 18-32 42-32s42 8 42 32z" fill="#434954" />
-              <g transform={`translate(${head.turn * 5} ${head.tilt * 4})`}><ellipse cx="50" cy="45" rx="21" ry="29" fill="#9aa1ab" />{POINTS.map(([x, y], i) => <circle key={i} cx={x + head.turn * (i > 7 ? 4 : 1)} cy={y + head.tilt * (i > 7 ? 3 : 1)} r="1.5" fill="#d8ff5e" />)}</g>
-            </svg> : <span><VideoOff size={22} aria-hidden="true" />Camera off</span>}
-          </div>
+          <Tracking cam={cam} />
           <button className={s.ghost} onClick={() => setCam(c => !c)}>{cam ? <VideoOff size={15} aria-hidden="true" /> : <Video size={15} aria-hidden="true" />}{cam ? 'Turn camera off' : 'Turn camera on'}</button>
-          <h3>What’s sent</h3>
-          <dl className={s.num}><dt>Head turn</dt><dd>{cam ? `${Math.round(head.turn * 30)}°` : 'nothing'}</dd><dt>Head tilt</dt><dd>{cam ? `${Math.round(head.tilt * 20)}°` : 'nothing'}</dd><dt>Eyes</dt><dd>{cam ? (blink ? 'closed' : 'open') : 'nothing'}</dd><dt>Picture</dt><dd>never</dd></dl>
-          <p className={s.quiet}>In this mockup the camera is pretend: move your pointer.</p>
+          <Link className={s.ghost} to={`/design-lab/character${search}`}>Change your character</Link>
+          {cam && <><h3>Pull a face</h3><Faces /></>}
+          <p className={s.quiet}>In this mockup the camera is pretend. Your pointer turns your head.</p>
         </aside>
       </div>
     </Room>
   );
 }
 
-type Shows = 'off' | 'blur' | 'clear';
-function Video1({ who, shows, tilt = .5 }: { who: number; shows: Shows; tilt?: number }) {
+type Shows = 'off' | 'self' | 'blur' | 'clear';
+function Pane({ who, shows }: { who: number; shows: Shows }) {
+  const lab = useLab();
+  if (shows === 'off') return <div className={r.vid}><Avatar who={who} away /></div>;
+  if (shows === 'self') return <div className={r.vid}><Scene of={who === 0 ? lab.self.scene : CAST[who].scene} /><Avatar who={who} live /></div>;
   const wall = ['#c7b299', '#8fa3ad', '#b9a7a0', '#a7b096', '#a9a2b8'][who % 5];
-  if (shows === 'off') return <div className={r.vid}><Avatar who={who} tilt={tilt} /></div>;
   return (
     <div className={r.vid} data-shows={shows}>
-      <div style={{ background: `linear-gradient(100deg, ${wall}, color-mix(in oklch, ${wall} 70%, #2a2a2a))` }}><i className={r.lamp} /><i className={r.shelf} /><Avatar who={who} tilt={tilt} turn={.2} /></div>
+      <div style={{ background: `linear-gradient(100deg, ${wall}, color-mix(in oklch, ${wall} 70%, #2a2a2a))` }}><i className={r.lamp} /><i className={r.shelf} /><Person who={who} tilt={.7} turn={.2} /></div>
     </div>
   );
 }
 export function RoomWindows() {
-  const lab = useLab(), [mine, setMine] = useState<Shows>('off');
+  const lab = useLab(), [mine, setMine] = useState<Shows>('off'), wall = useRef<HTMLDivElement>(null);
+  usePointerFace(wall);
   const others: { f: typeof FRIENDS[0]; shows: Shows; note: string }[] = [
-    { f: FRIENDS[0], shows: 'clear', note: 'Clear: you’re friends' }, { f: FRIENDS[3], shows: 'blur', note: 'Blurred' },
-    { f: FRIENDS[2], shows: 'off', note: 'Camera off' }, { f: FRIENDS[1], shows: 'blur', note: 'Blurred' },
+    { f: FRIENDS[0], shows: 'clear', note: 'Clear: you’re friends' }, { f: FRIENDS[3], shows: 'self', note: 'As a character' },
+    { f: FRIENDS[2], shows: 'self', note: 'As a character' }, { f: FRIENDS[1], shows: 'blur', note: 'Blurred' },
   ];
-  const says = { off: 'Your camera is off. Everyone sees your avatar.', blur: 'Everyone sees a blur. It’s blurred before it leaves your device.', clear: 'Friends see you. Everyone else still sees the blur.' }[mine];
+  const says = { off: 'Your camera is off. Your character naps in your window.', self: 'Your character does what you do. The picture stays on your device.', blur: 'Everyone sees a blur. It’s blurred before it leaves your device.', clear: 'Friends see you. Everyone else sees your character.' }[mine];
+  const notes = { off: 'Camera off', self: 'As your character', blur: 'Blurred', clear: 'Clear for friends' };
   return (
-    <Room id="rooms-3" title="Window seats" side={<MyTimer />} sees={{ can: 'your avatar until you choose more: then a blur, or clear video if you’re friends.', cannot: 'clear video unless you’re friends and you turned it on. Nothing is recorded, and there is no sound.' }}>
-      <div className={r.wall}>
+    <Room id="rooms-3" title="Window seats" side={<MyTimer />} sees={{ can: 'only what you pick: a napping character, your live character, a blur, or clear video if you’re friends.', cannot: 'clear video unless you’re friends and you turned it on. Nothing is recorded, and there is no sound.' }}>
+      <div className={r.wall} ref={wall}>
         <ul>{[others[0], others[1], null, others[2], others[3]].map((o, i) => o
-          ? <li key={o.f.id} data-i={i}><Video1 who={o.f.look} shows={o.shows} tilt={.7} /><p><b>{o.f.name}</b>, {o.f.subject}<small>{o.note}</small></p></li>
-          : <li key="me" data-me><Video1 who={0} shows={mine} /><p><b>You</b><small>{{ off: 'Camera off', blur: 'Blurred', clear: 'Clear for friends' }[mine]}</small></p></li>)}</ul>
+          ? <li key={o.f.id} data-i={i}><Pane who={o.f.look} shows={o.shows} /><p><b>{o.f.name}</b>, {o.f.subject}<small>{o.note}</small></p></li>
+          : <li key="me" data-me><Pane who={0} shows={mine} /><p><b>You</b><small>{notes[mine]}</small></p></li>)}</ul>
         <section className={r.me}>
           <div>
-            <div className={s.seg} role="group" aria-label="What others see of you">{([['off', 'Off'], ['blur', 'Blurred'], ['clear', 'Clear for friends']] as const).map(([id, name]) => <button key={id} aria-pressed={mine === id} onClick={() => setMine(id)}>{name}</button>)}</div>
+            <div className={s.seg} role="group" aria-label="What others see of you">{([['off', 'Off'], ['self', 'Character'], ['blur', 'Blurred'], ['clear', 'Clear']] as const).map(([id, name]) => <button key={id} aria-pressed={mine === id} onClick={() => setMine(id)}>{name}</button>)}</div>
             <p role="status">{says}</p>
             {mine !== 'off' && <button className={s.ghost} onClick={() => setMine('off')}><X size={15} aria-hidden="true" />Hide me now</button>}
           </div>

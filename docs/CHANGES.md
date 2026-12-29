@@ -9,6 +9,14 @@ still needed.
 
 ---
 
+## 2026-12-28 — Design lab: avatars are characters you wear, not portraits (branch design-lab)
+
+- Why: the owner meant live video with an avatar filter, like Snapchat's or a VTuber's: be a frog if you want, and make it your own. The drawn people were wrong.
+- `/design-lab/character`: ten characters, with eyes, mouth, ears, hat, extras, top, colors and scene each chosen apart. The one you make shows in every room, the nav and the address (`me=`). No bears or trees: they are Berkeley's and Stanford's mascots.
+- One set of numbers (`DesignLab/pose.ts`: turn, tilt, eyes, mouth, brows) moves every character, and is all a room would send. Room 2 is your camera worn as your character; room 3 adds it as a choice between off and a blur. The camera is still pretend: the pointer turns your head. Real tracking needs a library and the camera header in `vercel.json`, so it waits for the owner's yes.
+- `Person.tsx` (the old portraits) now only stands in for real video in room 3.
+- Guards: `tests/design-lab.spec.ts`.
+
 ## 2026-12-28 — Design lab: mockups for school vs school, not live (branch design-lab)
 
 - Why: the owner is redesigning Soma around a school-vs-school study competition and wants to compare directions before any real change. Phase 1 is mockups only; no existing page, table or dependency changed.
