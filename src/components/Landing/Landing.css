@@ -78,6 +78,17 @@
 .ln-logo.is-wide img { max-width: 132px; max-height: 40px; }
 @keyframes lnScroll { to { transform: translateX(-16.6667%); } }
 
+/* ── School teams: the waitlist ── */
+.ln-team { padding-bottom: clamp(70px, 12vh, 140px); }
+.ln-team-sides { display: grid; grid-template-columns: 1fr 1fr; }
+.ln-team-sides p { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 24px; padding: clamp(28px, 6vw, 92px) var(--edge) clamp(16px, 2vw, 28px); color: oklch(98% .006 265); }
+.ln-team-sides b { font-size: clamp(32px, 7.4vw, 132px); font-weight: 600; letter-spacing: -.05em; line-height: .95; }
+.ln-team-sides span { font-size: clamp(15px, 1.5vw, 21px); font-variant-numeric: tabular-nums; }
+.ln-team .is-berkeley { background: oklch(32% .095 253); } .ln-team .is-stanford { background: oklch(38% .145 25); }
+.ln-team-words { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 28px 60px; padding: clamp(28px, 4vw, 52px) var(--edge) 0; }
+.ln-team-words h2 { font-size: clamp(32px, 3.4vw, 50px); }
+.ln-team-words p { max-width: 46ch; margin-top: 12px; color: var(--soft); text-wrap: pretty; }
+
 /* ── The story ── */
 .ln-story { position: relative; }
 .ln-field { position: sticky; top: 0; height: 100vh; overflow: hidden; display: grid; grid-template-columns: minmax(250px, 21vw) minmax(0, 1fr); align-items: center; gap: clamp(24px, 3vw, 56px); padding: 66px clamp(20px, 2.5vw, 44px) 0 var(--edge); color: oklch(98% .006 265); transition: background-color .7s var(--out); }

@@ -1,0 +1,79 @@
+/* Two sides, one page. Stanford's red is the page itself, Berkeley's blue is
+   laid over the left of it, and Soma's own blue covers both for anyone else. */
+.page {
+  --edge: clamp(20px, 5vw, 84px); --out: cubic-bezier(.16, 1, .3, 1); --split: 54%;
+  --ink: oklch(98% .006 265); --dim: oklch(98% .006 265 / .86);
+  position: relative; isolation: isolate; min-height: 100vh; min-height: 100dvh; display: grid; grid-template-rows: auto 1fr; overflow: hidden;
+  background: oklch(38% .145 25); color: var(--ink);
+  font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif; font-size: 17px; line-height: 1.5;
+}
+.page *, .page *::before { box-sizing: border-box; }
+.page :is(h1, h2, p, ul) { margin: 0; }
+.blue, .plain { position: absolute; inset: 0; z-index: -1; transition: clip-path .9s var(--out), opacity .5s; }
+.blue { background: oklch(32% .095 253); clip-path: inset(0 calc(100% - var(--split)) 0 0); }
+.plain { background: oklch(36% .11 262); opacity: 0; }
+.page[data-side='berkeley.edu'] .blue { clip-path: inset(0); }
+.page[data-side='stanford.edu'] .blue { clip-path: inset(0 100% 0 0); }
+.page[data-side='other'] .plain { opacity: 1; }
+
+.top { display: flex; align-items: center; justify-content: space-between; height: 66px; padding: 0 var(--edge); }
+.top a { padding: 8px 0; color: var(--ink); font-size: var(--text-md); text-decoration: none; }
+.top a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.top .word { font-size: 25px; font-weight: 600; letter-spacing: -.045em; }
+.top .word:hover { text-decoration: none; }
+
+.main { display: grid; grid-template-columns: var(--split) minmax(0, 1fr); align-items: center; padding-bottom: 66px; }
+.pitch { display: grid; gap: 26px; padding: 24px clamp(28px, 5vw, 84px) 24px var(--edge); }
+.pitch h1 { font-size: clamp(44px, 6.1vw, 104px); font-weight: 600; letter-spacing: -.038em; line-height: .98; text-wrap: balance; }
+.pitch p { max-width: 42ch; font-size: clamp(17px, 1.45vw, 21px); color: var(--dim); text-wrap: pretty; }
+.counts { display: flex; flex-wrap: wrap; gap: 10px 32px; padding: 0; list-style: none; font-size: 17px; }
+.counts b { margin-right: 4px; font-size: 28px; font-weight: 600; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+
+.join { width: 100%; max-width: 560px; padding: 24px var(--edge) 24px clamp(28px, 4vw, 72px); }
+.join, .join form { display: grid; justify-items: start; gap: 14px; }
+.join form { width: 100%; }
+.join h2 { font-size: clamp(27px, 2.3vw, 36px); font-weight: 600; letter-spacing: -.03em; line-height: 1.12; text-wrap: balance; }
+.join h2:focus { outline: none; }
+.join p { color: var(--dim); text-wrap: pretty; }
+.join strong { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+.join label { margin: 10px 0 -8px; font-size: var(--text-md); font-weight: 500; }
+.join input {
+  width: 100%; height: 58px; padding: 0 18px; border: 1px solid transparent; border-radius: 14px;
+  background: oklch(99% .003 265); color: oklch(20% .02 265); font: inherit; font-size: var(--text-lg);
+}
+.join input::placeholder { color: oklch(52% .015 265); }
+.join input[aria-invalid='true'] { border-color: oklch(82% .13 75); box-shadow: 0 0 0 2px oklch(82% .13 75); }
+.join .code { font-size: 28px; font-weight: 600; letter-spacing: .34em; font-variant-numeric: tabular-nums; }
+.join .code::placeholder { font-weight: 500; color: oklch(82% .008 265); }
+.join .error { color: oklch(92% .09 88); font-size: var(--text-lg); }
+.button {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 54px; margin-top: 4px; padding: 0 28px; border: 0; border-radius: 14px;
+  background: oklch(20% .02 265); color: var(--ink); font: inherit; font-weight: 500; text-decoration: none; cursor: pointer; transition: background .15s;
+}
+.button:hover { background: oklch(28% .02 265); }
+.button:disabled { opacity: .7; cursor: default; }
+.join .note { margin-top: 8px; font-size: var(--text-md); }
+.note a { color: var(--ink); text-underline-offset: 3px; }
+.small { display: flex; flex-wrap: wrap; gap: 4px 24px; margin-top: 4px; }
+.small button { min-height: 40px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: var(--text-md); font-variant-numeric: tabular-nums; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+.small button:disabled { color: var(--dim); text-decoration: none; cursor: default; }
+.page :is(a, button, input):focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; }
+
+@media (max-width: 860px) {
+  .main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; align-items: start; padding: 0; }
+  /* The two sides, one above the other: the colours meet under the words. */
+  .blue { display: none; }
+  .pitch { position: relative; padding: 14px var(--edge) 34px; gap: 16px; }
+  .top { position: relative; }
+  .pitch::before, .top::before { content: ''; position: absolute; inset: 0; z-index: -1; background: oklch(32% .095 253); opacity: 1; transition: opacity .5s; }
+  .page[data-side='stanford.edu'] :is(.pitch, .top)::before, .page[data-side='other'] :is(.pitch, .top)::before { opacity: 0; }
+  .page { transition: background-color .5s; }
+  .page[data-side='berkeley.edu'] { background: oklch(32% .095 253); }
+  .pitch h1 { font-size: clamp(38px, 11vw, 60px); }
+  /* Room for the keyboard once there's a code to type. */
+  .page[data-step='code'] .pitch > :not(h1) { display: none; }
+  .page[data-step='code'] .pitch h1 { font-size: 30px; }
+  .join { max-width: none; padding: 30px var(--edge) 40px; }
+  .button { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) { .page, .blue, .plain, .pitch::before, .top::before { transition: none !important; } }

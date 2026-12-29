@@ -1,4 +1,4 @@
-import { PanelLeft, LayoutDashboard, CalendarClock, ListTodo, GraduationCap, FileText, Calendar, Sparkles, Lock, ChartColumn, Settings as SettingsIcon, LogOut } from 'lucide-react';
+import { PanelLeft, LayoutDashboard, CalendarClock, ListTodo, GraduationCap, FileText, Calendar, Sparkles, Lock, ChartColumn, Flag, Settings as SettingsIcon, LogOut } from 'lucide-react';
 import { useState, useEffect, useRef, Component, type ReactNode, type ErrorInfo } from 'react';
 import { Routes, Route, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import type { User } from '@supabase/supabase-js';
@@ -27,6 +27,8 @@ import LandingPage from './components/Landing/LandingPage';
 import LegalPage from './components/Legal/LegalPage';
 import ConnectApproval, { connectReturnPath } from './components/Connect/ConnectApproval';
 import PricingPage from './components/Pricing/PricingPage';
+import TeamPage from './components/Team/TeamPage';
+import { canJoinTeam } from './lib/schoolTeam';
 import { SkeletonBlock } from './components/UI/Skeleton';
 import OnboardingFlow, { onboardingInProgress } from './components/Onboarding/OnboardingFlow';
 import Walkthrough from './components/Onboarding/Walkthrough';
@@ -182,6 +184,16 @@ function AppShell({ user, sessionResolved, onLogout }: {
     setTrialBannerDismissed(true);
   }
 
+  // The school-team waitlist, until this account has joined (schoolTeam.ts).
+  const [offerTeam, setOfferTeam] = useState(false);
+  const teamUser = user?.id;
+  useEffect(() => {
+    if (!teamUser) return;
+    let live = true;
+    void canJoinTeam(teamUser).then(yes => { if (live) setOfferTeam(yes); });
+    return () => { live = false; };
+  }, [teamUser]);
+
   const [showSemesterModal, setShowSemesterModal] = useState(false);
   useEffect(() => {
     const key = getSemesterKey();
@@ -310,6 +322,13 @@ function AppShell({ user, sessionResolved, onLogout }: {
             <ChartColumn size={16} strokeWidth={1.75} aria-hidden="true" />
             <span className={styles.navLabel}>Insights</span>
           </button>
+
+          {offerTeam && (
+            <button className={styles.navItem} onClick={() => navigate('/team')} title="Join your school’s team">
+              <Flag size={16} strokeWidth={1.75} aria-hidden="true" />
+              <span className={styles.navLabel}>Join your school’s team</span>
+            </button>
+          )}
         </div>
 
         <div className={styles.sidebarBottom}>
@@ -513,7 +532,7 @@ export default function App() {
   }
 
   if (!authReady) {
-    const publicRoutes = ['/', '/login', '/signup', '/pricing'];
+    const publicRoutes = ['/', '/login', '/signup', '/pricing', '/team'];
     const isPublic = publicRoutes.includes(window.location.pathname) ||
       window.location.pathname.startsWith('/privacy') ||
       window.location.pathname.startsWith('/terms') ||
@@ -544,6 +563,9 @@ export default function App() {
 
       {/* Pricing */}
       <Route path="/pricing" element={<PricingPage />} />
+
+      {/* The school-team waitlist, signed in or not */}
+      <Route path="/team" element={<TeamPage user={user} />} />
 
       {/* Legal routes — publicly accessible, no auth required */}
       <Route path="/privacy"       element={<LegalPage type="privacy"       />} />
@@ -583,7 +605,7 @@ export default function App() {
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Route>
     </Routes>
-    {showOnboarding && user && !['/','/login','/signup','/pricing'].includes(window.location.pathname) && (
+    {showOnboarding && user && !['/','/login','/signup','/pricing','/team'].includes(window.location.pathname) && (
       <OnboardingFlow
         userName={
           user.user_metadata?.full_name ??

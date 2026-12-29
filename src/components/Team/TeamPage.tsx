@@ -1,0 +1,114 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import type { User } from '@supabase/supabase-js';
+import { joinWithCode, loadCounts, RIVALS, schoolName, sendCode, sideOf, type SchoolCount } from '../../lib/schoolTeam';
+import styles from './TeamPage.module.css';
+
+const RESEND_AFTER = 60;
+
+/**
+ * Join your school's team (2026-12-28): a school email, then the code sent to
+ * it. The page is half Berkeley's colour and half Stanford's until an address
+ * says which; then that side takes the whole page.
+ */
+export default function TeamPage({ user }: { user: User | null }) {
+  const [email, setEmail] = useState('');
+  const [sentTo, setSentTo] = useState('');
+  const [code, setCode] = useState('');
+  const [school, setSchool] = useState('');
+  const [counts, setCounts] = useState<SchoolCount[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [wait, setWait] = useState(0);
+  const codeBox = useRef<HTMLInputElement>(null), emailBox = useRef<HTMLInputElement>(null), done = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    const prev = document.title, html = document.documentElement, theme = html.dataset.theme;
+    document.title = 'Join your school’s team | Soma';
+    // Its own colours, in light and dark alike.
+    html.dataset.theme = 'light';
+    void loadCounts().then(setCounts);
+    return () => { document.title = prev; if (theme) html.dataset.theme = theme; else delete html.dataset.theme; };
+  }, []);
+  useEffect(() => {
+    if (!wait) return;
+    const id = window.setTimeout(() => setWait(w => w - 1), 1000);
+    return () => window.clearTimeout(id);
+  }, [wait]);
+  useEffect(() => { if (sentTo && !school) codeBox.current?.focus(); }, [sentTo, school]);
+  useEffect(() => { if (school) done.current?.focus(); }, [school]);
+
+  const side = school ? (school in RIVALS ? school : 'other') : sideOf(sentTo || email);
+
+  async function send(address: string) {
+    if (busy) return;
+    setBusy(true); setError('');
+    try { setSentTo(await sendCode(address)); setCode(''); setWait(RESEND_AFTER); }
+    catch (e) { setError((e as Error).message); if (!sentTo) emailBox.current?.focus(); }
+    finally { setBusy(false); }
+  }
+  async function join(digits: string) {
+    if (busy) return;
+    setBusy(true); setError('');
+    try {
+      const joined = await joinWithCode(sentTo, digits);
+      setSchool(joined);
+      void loadCounts().then(setCounts);
+    } catch (e) { setError((e as Error).message); codeBox.current?.select(); }
+    finally { setBusy(false); }
+  }
+  const type = (raw: string) => {
+    const digits = raw.replace(/\D/g, '').slice(0, 6);
+    setCode(digits); setError('');
+    // The last digit sends it; nobody should have to find a button.
+    if (digits.length === 6 && digits !== code) void join(digits);
+  };
+  const people = counts.find(c => c.school === school)?.people;
+
+  return (
+    <div className={styles.page} data-side={side ?? undefined} data-step={school ? 'joined' : sentTo ? 'code' : 'email'}>
+      <div className={styles.blue} aria-hidden="true" /><div className={styles.plain} aria-hidden="true" />
+      <header className={styles.top}>
+        <a href={user ? '/dashboard' : '/'} className={styles.word}>soma</a>
+        {user ? <a href="/dashboard">Back to Soma</a> : <a href="/login">Log in</a>}
+      </header>
+      <main className={styles.main}>
+        <section className={styles.pitch}>
+          <h1>Who studies more, Berkeley or Stanford?</h1>
+          <p>Soma is starting a competition between schools. Every hour you study with Soma’s timer counts for yours. It opens early 2027.</p>
+          {counts.length > 0 && <ul className={styles.counts} aria-label="People on each team">
+            {counts.slice(0, 5).map(c => <li key={c.school}><b>{c.people.toLocaleString('en-US')}</b> {schoolName(c.school)}</li>)}
+          </ul>}
+        </section>
+
+        <section className={styles.join} aria-live="polite">
+          {school ? <>
+            <h2 ref={done} tabIndex={-1}>You’re on the {schoolName(school)} team.</h2>
+            <p>{people ? `You’re one of ${people.toLocaleString('en-US')}. ` : ''}We’ll email {sentTo} when it opens.</p>
+            {user ? <a className={styles.button} href="/dashboard">Back to Soma</a> : <>
+              <p>Soma plans your week from your classes. It’s free, and your team’s hours will come from its timer.</p>
+              <a className={styles.button} href="/signup">Make a free account</a>
+            </>}
+          </> : sentTo ? <form onSubmit={(e: FormEvent) => { e.preventDefault(); if (code.length === 6) void join(code); else setError('The code is 6 digits.'); }} noValidate>
+            <h2>Check your email</h2>
+            <p>We sent a 6-digit code to <strong>{sentTo}</strong>. It works for 10 minutes.</p>
+            <label htmlFor="team-code">Code</label>
+            <input ref={codeBox} id="team-code" className={styles.code} value={code} onChange={e => type(e.target.value)} inputMode="numeric" autoComplete="one-time-code" placeholder="000000" aria-invalid={!!error} aria-describedby={error ? 'team-error' : undefined} />
+            {error && <p id="team-error" role="alert" className={styles.error}>{error}</p>}
+            <button className={styles.button} disabled={busy}>{busy ? 'One moment…' : 'Join the team'}</button>
+            <div className={styles.small}>
+              <button type="button" disabled={busy || wait > 0} onClick={() => void send(sentTo)}>{wait > 0 ? `Send a new code in ${wait}s` : 'Send a new code'}</button>
+              <button type="button" onClick={() => { setSentTo(''); setCode(''); setError(''); setWait(0); }}>Use another email</button>
+            </div>
+          </form> : <form onSubmit={(e: FormEvent) => { e.preventDefault(); void send(email); }} noValidate>
+            <h2>Join your school’s team</h2>
+            <label htmlFor="team-email">School email</label>
+            <input ref={emailBox} id="team-email" type="email" value={email} onChange={e => { setEmail(e.target.value); setError(''); }} autoComplete="email" autoCapitalize="none" spellCheck={false} placeholder="you@berkeley.edu" aria-invalid={!!error} aria-describedby={error ? 'team-error' : 'team-note'} />
+            {error && <p id="team-error" role="alert" className={styles.error}>{error}</p>}
+            <button className={styles.button} disabled={busy}>{busy ? 'Sending…' : 'Email me a code'}</button>
+            <p id="team-note" className={styles.note}>At another school? Join with its email. The schools with the most people get added first. We use your email for this competition only. <a href="/privacy">Privacy</a></p>
+          </form>}
+        </section>
+      </main>
+    </div>
+  );
+}

@@ -9,6 +9,18 @@ still needed.
 
 ---
 
+## 2026-12-28 — Join your school's team: a waitlist with an emailed code (branch school-waitlist)
+
+- New page `/team` (signed in or not): a school email, then the 6-digit code sent to it. The row is saved only once the code comes back, so every row is a real inbox. Slice 1 of the school-competition redesign (docs/REDESIGN_PLAN.md on branch redesign-plan).
+- Buttons: a Berkeley / Stanford band on the landing page (`TeamBand.tsx`), and "Join your school's team" at the end of the app's sidebar, hidden once this account has joined and until the migration runs.
+- Server (`api/_schoolTeam.ts`, actions `team-code`, `team-join`, `team-counts` in `api/stripe.ts`, the first there that work without an account). One row per inbox ("+tag" dropped). cs.berkeley.edu counts as berkeley.edu. Everyday inboxes (gmail, icloud…) are refused; any other domain counts under its own name.
+- Limits, kept in the database: a code lasts 10 minutes and 5 tries, one a minute and 6 a day per address, 500 addresses an hour overall. Only a keyed hash of the code is stored. The reply never says whether an address has already joined.
+- The landing page shows a school's number from 10 people, and only for .edu / .ac.xx / .edu.xx domains, so nobody can put words there with a domain they bought.
+- Deleting an account deletes its waitlist row, also one made with the same email before the account. Privacy and Data Deletion say so.
+- Removed the 4.8 / 120 rating from `index.html` (structured data for Google); no such reviews exist (owner's yes, 2026-12-28).
+- Guard: tests/school-team.spec.ts. The migration's functions were run against a scratch Postgres (PGlite), not the live database.
+- **Setup needed, before merging:** (1) run `school_waitlist_migration.sql`; (2) a Resend account with somastudy.app verified, and `RESEND_API_KEY` in Vercel. Until both, `/team` says the waitlist isn't open yet. Counts: `school_waitlist_counts.sql`.
+
 ## 2026-12-11 — Order items given as {"id","minutes"} are placed, not skipped (branch claude/sequence-item-objects)
 
 - Found with the reply now saved (PR 43): for "today, 5 hours of review week 5-9 first, then … hw10 review, then practicefinal 1(2019)" the model sent `"sequence":{"anchor":"now","items":[{"id":"bec57iw","minutes":300},{"id":"b94ixgu","minutes":300},{"id":"b3v2aeu","minutes":150}]}`. The app took only bare ids or block indexes and skipped anything else without a word, so every item was dropped and nothing was placed (the cause of all four reports that day).

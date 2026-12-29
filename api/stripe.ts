@@ -7,6 +7,7 @@ import { TRIAL_DAYS, EXTENSION_MS, trialLengthMs, computeStatus } from './_trial
 import { budgetStatus, TOPUP_PRICE_CENTS, TOPUP_ADDS_USD } from './_budget';
 import { claimReferral, referralStatus, FREE_WEEK_DAYS } from './_referrals';
 import { sendSupportMessage } from './_support';
+import { joinTeam, sendTeamCode, teamCounts } from './_schoolTeam';
 
 const ALLOWED_ORIGINS = [
   'https://somastudy.app',
@@ -297,6 +298,31 @@ async function createBillingPortal(user: any, admin: any, stripe: Stripe, req: a
   }
 }
 
+async function schoolTeam(action: string, body: Record<string, unknown>, authHeader: string | undefined, res: any) {
+  const supabaseUrl = process.env.VITE_SUPABASE_URL ?? '';
+  const serviceKey  = process.env.SUPABASE_SERVICE_ROLE_KEY ?? '';
+  if (!supabaseUrl || !serviceKey) return res.status(500).json({ error: 'Server not configured' });
+  const admin = createClient(supabaseUrl, serviceKey, { auth: { autoRefreshToken: false, persistSession: false } });
+  if (action === 'team-counts') {
+    const out = await teamCounts(admin);
+    return res.status(out.status).json(out.body);
+  }
+  if (action === 'team-code') {
+    const out = await sendTeamCode(admin, body, serviceKey);
+    return res.status(out.status).json(out.body);
+  }
+  // Signed in is a bonus, not a condition: a stale token joins as a guest.
+  let userId: string | null = null;
+  if (authHeader?.startsWith('Bearer ')) {
+    const token = authHeader.slice(7);
+    const { data } = await admin.auth.getUser(token);
+    if (data.user && isConnectedAppToken(token)) return res.status(403).json({ error: 'not_for_connected_apps' });
+    userId = data.user?.id ?? null;
+  }
+  const out = await joinTeam(admin, userId, body, serviceKey);
+  return res.status(out.status).json(out.body);
+}
+
 // ── Main handler ──────────────────────────────────────────────────────────────
 
 const RATE_LIMITS: Record<string, { max: number; windowMs: number }> = {
@@ -310,6 +336,10 @@ const RATE_LIMITS: Record<string, { max: number; windowMs: number }> = {
   'referral-status':          { max: 20, windowMs: 60_000 },
   'referral-claim':           { max: 5,  windowMs: 60_000 },
   'support-send':             { max: 8,  windowMs: 60_000 },
+  // A whole dorm can share one address, so these are loose; the database counts per email.
+  'team-code':                { max: 20, windowMs: 60_000 },
+  'team-join':                { max: 40, windowMs: 60_000 },
+  'team-counts':              { max: 60, windowMs: 60_000 },
 };
 
 export default async function handler(req: any, res: any) {
@@ -332,6 +362,8 @@ export default async function handler(req: any, res: any) {
   }
 
   const authHeader = req.headers['authorization'] as string | undefined;
+  // The school-team waitlist is open to people without an account (_schoolTeam.ts).
+  if (action.startsWith('team-')) return schoolTeam(action, body, authHeader, res);
   if (!authHeader?.startsWith('Bearer ')) return res.status(401).json({ error: 'No token' });
   const token = authHeader.slice(7);
 

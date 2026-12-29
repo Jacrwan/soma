@@ -83,7 +83,7 @@ export default async function handler(req: any, res: any) {
 
   // Delete the user's files and rows. Failures are logged by name only (no
   // user data) and don't block deleting the account itself.
-  const failed = await deleteUserData(admin, uid);
+  const failed = await deleteUserData(admin, uid, user.email);
   if (failed.length) console.error('[delete-account] cleanup steps failed:', failed.join(', '));
 
   const { error: delErr } = await admin.auth.admin.deleteUser(uid);
