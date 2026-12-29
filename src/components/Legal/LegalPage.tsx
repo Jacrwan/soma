@@ -151,6 +151,13 @@ function Privacy() {
             device: Soma never receives them.
           </li>
           <li>
+            <strong>Messages</strong> — if you use them, what you write to a friend and when. Only the two
+            of you see it in Soma. Messages are stored on our servers and protected in transit and at rest,
+            but not end-to-end encrypted. We don't read them, use them for ads, or give them to the AI. The
+            exception is a message someone reports: we get a copy of it, with who wrote it and who reported it. Chat in a study room can be read by everyone who joins the room, and is
+            deleted after the room empties.
+          </li>
+          <li>
             <strong>Email preference</strong> — whether you want study tips, new features and perks
             by email, and when you said yes or no. You choose during setup and can change it any time
             in Settings → Profile → Emails.
@@ -385,6 +392,10 @@ function Privacy() {
         <ul>
           <li>Account and server-side app data is retained until you delete your account.</li>
           <li>
+            Messages to friends are kept until you delete them or either of you deletes their account.
+            Deleting a message deletes it for both of you. We may keep the copy of a message that was reported.
+          </li>
+          <li>
             Data cached in your browser (Canvas assignments, calendar events, local preferences) is
             kept until you clear your browser storage or use Settings → Clear local Soma data.
           </li>
@@ -554,7 +565,15 @@ function Terms() {
             Use automated means (scrapers, bots) to access or interact with Soma without
             permission.
           </li>
+          <li>
+            Bully, threaten or harass anyone, or send them sexual, hateful or illegal content, spam or
+            scams, in messages, study rooms or your username.
+          </li>
         </ul>
+        <p>
+          You can report a message or block someone from the message itself. We may remove messages and
+          suspend accounts that break these rules.
+        </p>
       </div>
 
       <div className={styles.section}>
@@ -928,6 +947,7 @@ function DataDeletion() {
           <li>How you found Soma (your setup answer), the dates you first used Canvas, a plan and the timer, and your email preference</li>
           <li>Your place on the school-team waitlist, if you joined it</li>
           <li>Your username, friends, friend requests and blocks</li>
+          <li>Your conversations with friends, for both of you, and what you wrote in study rooms</li>
           <li>Which study room you are in and your room invites</li>
         </ul>
         <p>

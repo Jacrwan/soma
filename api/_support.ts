@@ -15,6 +15,46 @@ const APP = 'https://somastudy.app';
 const notSetUp = (e: { code?: string; message?: string } | null) =>
   !!e && (e.code === 'PGRST205' || e.code === '42P01' || /schema cache|does not exist/i.test(e.message ?? ''));
 
+const REPORT = { place: ['direct', 'room'], reason: ['mean', 'sexual', 'spam', 'other'] };
+
+/** Posts to the owner's Discord. Never throws: what it's about is saved already. */
+async function ping(payload: unknown, fetchImpl: typeof fetch, webhook: string) {
+  if (/^https:\/\/(discord\.com|discordapp\.com)\/api\/webhooks\//.test(webhook)) {
+    try {
+      const r = await fetchImpl(webhook, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!r.ok) console.error('[support] Discord answered', r.status);
+    } catch (err: any) {
+      console.error('[support] Discord not reached:', err?.message);
+    }
+  } else if (webhook) {
+    console.error('[support] DISCORD_SUPPORT_WEBHOOK_URL isn’t a Discord webhook address');
+  }
+}
+
+/**
+ * A student reports a message another student wrote (messages_migration.sql).
+ * The database checks they could see it, keeps a copy and puts it in the
+ * owner's inbox. Discord only hears that there is one: what students write to
+ * each other stays in Soma.
+ */
+export async function sendReport(
+  admin: any, user: { id: string; email?: string | null }, raw: unknown,
+  fetchImpl: typeof fetch = fetch, webhook = process.env.DISCORD_SUPPORT_WEBHOOK_URL ?? '',
+) {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  if (!REPORT.place.includes(r.place as string) || !REPORT.reason.includes(r.reason as string) || !Number.isSafeInteger(r.id)) return { status: 400, body: { error: 'Couldn’t send the report.' } };
+  const { data, error } = await admin.rpc('message_report', { p_me: user.id, p_place: r.place, p_id: r.id, p_reason: r.reason });
+  if (error || !data) { console.error('[support] report', error?.code); return { status: 503, body: { error: 'Couldn’t send the report. Please try again.' } }; }
+  if (data.result === 'gone') return { status: 404, body: { error: 'That message isn’t there anymore.' } };
+  if (data.result === 'done') await ping({ content: `**Report ${data.report} from ${user.email || 'a student'}** · someone reported a message\nRead it: ${APP}/dashboard?support=${user.id}`, allowed_mentions: { parse: [] as string[] } }, fetchImpl, webhook);
+  return { status: 200, body: { ok: true } };
+}
+
 /** The Discord post. Mentions are switched off so a message can't ping @everyone. */
 export function discordPayload(email: string, body: string, page: string | null, threadUserId: string) {
   const clip = body.length > 1500 ? `${body.slice(0, 1500)}…` : body;
@@ -43,20 +83,6 @@ export async function sendSupportMessage(
   if (notSetUp(error)) return { status: 503, body: { error: 'not_set_up' } };
   if (error || !data) return { status: 503, body: { error: 'Couldn’t send. Please try again.' } };
 
-  if (/^https:\/\/(discord\.com|discordapp\.com)\/api\/webhooks\//.test(webhook)) {
-    try {
-      const r = await fetchImpl(webhook, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(discordPayload(user.email ?? '', body, page, user.id)),
-        signal: AbortSignal.timeout(5000),
-      });
-      if (!r.ok) console.error('[support] Discord answered', r.status);
-    } catch (err: any) {
-      console.error('[support] Discord not reached:', err?.message);
-    }
-  } else if (webhook) {
-    console.error('[support] DISCORD_SUPPORT_WEBHOOK_URL isn’t a Discord webhook address');
-  }
+  await ping(discordPayload(user.email ?? '', body, page, user.id), fetchImpl, webhook);
   return { status: 200, body: { message: data } };
 }

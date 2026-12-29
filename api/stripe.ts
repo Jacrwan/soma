@@ -6,7 +6,7 @@ import { isRateLimited } from './_rateLimit';
 import { TRIAL_DAYS, EXTENSION_MS, trialLengthMs, computeStatus } from './_trial';
 import { budgetStatus, TOPUP_PRICE_CENTS, TOPUP_ADDS_USD } from './_budget';
 import { claimReferral, referralStatus, FREE_WEEK_DAYS } from './_referrals';
-import { sendSupportMessage } from './_support';
+import { sendReport, sendSupportMessage } from './_support';
 import { joinTeam, sendTeamCode, teamCounts } from './_schoolTeam';
 
 const ALLOWED_ORIGINS = [
@@ -385,7 +385,7 @@ export default async function handler(req: any, res: any) {
   // Message the developer and Invite friends live here too: the project is at
   // Vercel's 12-function limit (_support.ts, _referrals.ts).
   if (action === 'support-send') {
-    const out = await sendSupportMessage(admin, user, body);
+    const out = body.report !== undefined ? await sendReport(admin, user, body.report) : await sendSupportMessage(admin, user, body);
     return res.status(out.status).json(out.body);
   }
 

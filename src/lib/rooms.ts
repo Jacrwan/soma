@@ -117,7 +117,9 @@ export const declineRoom = (id: string) => ask('room_act', { p_action: 'decline'
 export type Report = { mic: boolean; bytes: number };
 let again = () => {};
 /** Someone said something changed: look now, not at the next check-in. */
-export const lookAgain = () => again();
+export const lookAgain = () => { again(); nudged.forEach(look => look()); };
+/** Who else looks then: the room's chat (messages.ts). */
+export const nudged = new Set<() => void>();
 
 /**
  * While a room is on screen: says you're still there and brings back who else is.
