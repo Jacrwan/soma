@@ -22,6 +22,7 @@ import { TimerProvider } from './contexts/TimerContext';
 import { clearMirror } from './lib/activeTimerMirror';
 import { startCanvasBridge } from './lib/canvasExtension';
 import { checkCourseSites } from './lib/courseSites';
+import { checkCanvasLink } from './lib/canvas';
 import TimerOverlay from './components/Timer/TimerOverlay';
 import LandingPage from './components/Landing/LandingPage';
 import LegalPage from './components/Legal/LegalPage';
@@ -509,6 +510,17 @@ export default function App() {
     const id = window.setInterval(check, 10 * 60_000);
     document.addEventListener('visibilitychange', check);
     return () => { window.clearTimeout(first); window.clearInterval(id); document.removeEventListener('visibilitychange', check); };
+  }, [userId]);
+
+  // The Canvas calendar link is read again every two hours while Soma is open,
+  // and right away on a device that hasn't read it yet (canvas.ts).
+  useEffect(() => {
+    if (!userId) return;
+    const check = () => { if (document.visibilityState === 'visible') void checkCanvasLink().catch(err => console.error('[canvasLink]', err instanceof Error ? err.message : 'failed')); };
+    void storage.whenTokensLoaded().then(check);
+    const id = window.setInterval(check, 10 * 60_000);
+    document.addEventListener('visibilitychange', check);
+    return () => { window.clearInterval(id); document.removeEventListener('visibilitychange', check); };
   }, [userId]);
 
   // Signing in with Google from the Claude connector's approval page comes

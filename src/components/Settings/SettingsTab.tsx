@@ -13,7 +13,9 @@ import { applyTimeFormat, formatClock } from '../../lib/timeFormat';
 import { requestMemory, type MemoryState, type MemoryMutation } from '../../lib/aiMemory';
 import CourseSiteImport from './CourseSiteImport';
 import CanvasDeepSyncRow from './CanvasDeepSyncRow';
+import CanvasLinkRow from './CanvasLinkRow';
 import { forgetDeepSync } from '../../lib/canvasExtension';
+import { disconnectCanvasLink } from '../../lib/canvas';
 import { supabase } from '../../lib/supabase';
 import { friendlyError } from '../../lib/errors';
 import { getEmailOptIn, setEmailOptIn } from '../../lib/emailPreferences';
@@ -484,6 +486,7 @@ export default function SettingsTab() {
       // Grades and the rest of what the extension synced also live in the account
       // and the extension; left there, they would come straight back on reload.
       await forgetDeepSync();
+      if (storage.getCanvasFeedLink()) await disconnectCanvasLink();
       storage.clearLocalData();
       // Reload so the app re-initialises from a clean state
       window.location.reload();
@@ -1115,6 +1118,7 @@ export default function SettingsTab() {
             <h2 className={styles.sectionTitle}>Integrations</h2>
             <div className={styles.integrationList}>
 
+              <CanvasLinkRow />
               <CanvasDeepSyncRow />
 
               <div className={`${styles.integrationRow} ${styles.gcalSection}`}>

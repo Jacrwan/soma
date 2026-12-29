@@ -15,7 +15,7 @@ export type LegalType =
 
 // Per page, so an edit to one policy doesn't restamp the others. The static
 // /privacy.html and /terms.html carry the same dates.
-const UPDATED: Partial<Record<LegalType, string>> = { privacy: 'December 28, 2026', 'data-deletion': 'December 28, 2026', ai: 'November 15, 2026', terms: 'November 15, 2026' };
+const UPDATED: Partial<Record<LegalType, string>> = { privacy: 'December 29, 2026', 'data-deletion': 'December 29, 2026', ai: 'November 15, 2026', terms: 'December 29, 2026' };
 const UPDATED_DEFAULT = 'September 24, 2026';
 
 function Privacy() {
@@ -62,8 +62,15 @@ function Privacy() {
             ask it to.
           </li>
           <li>
-            <strong>Canvas data</strong> — Soma gets your Canvas data only from the Soma for Canvas
-            extension, described next. Your courses are saved to your account.
+            <strong>Canvas calendar link</strong> — if you paste your Canvas calendar link, Soma
+            saves it to your account and our server uses it to read your Canvas feeds: your course
+            names, assignments with their due dates and instructions, and recent announcements. It
+            reads them again every two hours while Soma is open. The link carries no grades, no
+            record of what you handed in, and no password, and Soma can't change anything in Canvas
+            with it. What it brings in is kept in your browser, where Soma's AI can use it when you
+            ask it something; your courses, and tasks made from your assignments, are saved to your
+            account. Disconnect it any time in Settings →
+            Integrations.
           </li>
           <li>
             <strong>Soma for Canvas extension</strong> — if you install it, the extension reads
@@ -553,7 +560,7 @@ function Terms() {
       <div className={styles.section}>
         <h2>8. Third-party services</h2>
         <p>
-          Soma integrates with Canvas (through the Soma for Canvas extension), Google (sign-in and Google Calendar),
+          Soma integrates with Canvas (through your calendar link or the Soma for Canvas extension), Google (sign-in and Google Calendar),
           Anthropic (AI), Supabase, Vercel, and Stripe. Use of those services is subject to their
           own terms. Soma is not responsible for the availability, accuracy, or actions of
           third-party services.
@@ -905,7 +912,7 @@ function DataDeletion() {
           <li>Saved AI chats, AI memory, and AI usage records</li>
           <li>Documents you uploaded, including the files themselves</li>
           <li>Google Calendar connections and their stored tokens</li>
-          <li>Canvas details synced by the Soma for Canvas extension</li>
+          <li>Your Canvas calendar link, and Canvas details synced by the Soma for Canvas extension</li>
           <li>App settings and preferences stored on our servers</li>
           <li>Your invite link, the friends who joined with it, free weeks earned, and messages you sent the developer</li>
           <li>How you found Soma (the link tag and referring site recorded at sign-up, and your setup answer) and your email preference</li>
@@ -934,8 +941,8 @@ function DataDeletion() {
           >
             Google account permissions
           </a>{' '}
-          and remove Soma. To stop Canvas syncing, remove the Soma for Canvas extension in Chrome
-          and use Remove synced data in Soma's settings.
+          and remove Soma. To stop Canvas syncing, disconnect your Canvas link and each Canvas
+          site in Settings → Integrations, and remove the Soma for Canvas extension in Chrome.
         </p>
       </div>
 

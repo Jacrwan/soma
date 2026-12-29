@@ -6,7 +6,8 @@ import { listCalendarsForConnection, listConnections, startConnectFlow, updateSe
 import { useSubscription } from '../../lib/subscription';
 import { TRIAL_DAYS } from '../../lib/pricing';
 import { TrialPlanForm } from '../Trial/TrialSetupModal';
-import ExtensionSetup from './ExtensionSetup';
+import CanvasSetup from './CanvasSetup';
+import { getFeed } from '../../lib/canvasFeed';
 import type { University } from '../../lib/universities';
 import UniversityPicker from '../shared/UniversityPicker';
 import InviteLink from '../shared/InviteLink';
@@ -39,7 +40,7 @@ const PROGRESS_KEY = 'soma_ob_progress';
 // is ORDER. 7, "How did you hear about Soma?", comes after education (2026-12-05).
 type Step = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 const ORDER: Step[] = [1, 2, 7, 3, 4, 5];
-type Progress = { step?: Step; birthday?: string; education?: EducationId | ''; university?: University | null; calendarTried?: boolean };
+type Progress = { step?: Step; birthday?: string; education?: EducationId | ''; university?: University | null; calendarTried?: boolean; extensionOpen?: boolean };
 function readProgress(): Progress {
   try { return JSON.parse(sessionStorage.getItem(PROGRESS_KEY) ?? '{}') as Progress; } catch { return {}; }
 }
@@ -90,10 +91,11 @@ export default function OnboardingFlow({ userName, onComplete }: Props) {
     });
   }
 
-  // Step 3 — Canvas, through the extension. Synced once a snapshot has landed.
-  const [synced, setSynced] = useState(() => deepSyncStatus().length > 0);
+  // Step 3 — Canvas, by its calendar link or the extension: in once either has landed.
+  const canvasIn = () => deepSyncStatus().length > 0 || !!getFeed();
+  const [synced, setSynced] = useState(canvasIn);
   useEffect(() => {
-    const refresh = () => setSynced(deepSyncStatus().length > 0);
+    const refresh = () => setSynced(canvasIn());
     window.addEventListener(CANVAS_CHANGED, refresh);
     return () => window.removeEventListener(CANVAS_CHANGED, refresh);
   }, []);
@@ -358,13 +360,17 @@ export default function OnboardingFlow({ userName, onComplete }: Props) {
           </div>
         )}
 
-        {/* ── STEP 3 — Canvas, through the extension ───────────────────── */}
+        {/* ── STEP 3 — Canvas: the calendar link, or the extension ─────── */}
         {step === 3 && (
           <div className={styles.step}>
             <h1 className={styles.heading}>Bring in Canvas</h1>
-            <p className={styles.sub}>Soma for Canvas reads your courses, due dates and grades in your own browser, and keeps Soma up to date on its own.</p>
+            <p className={styles.sub}>One link brings in your courses and everything due, and Soma plans your weeks around it.</p>
 
-            <ExtensionSetup onBeforeReload={() => keepProgress()} />
+            <CanvasSetup
+              university={asksUniversity ? university?.name : undefined}
+              onBeforeReload={() => keepProgress({ extensionOpen: true })}
+              startOpen={saved.extensionOpen}
+            />
 
             <div className={styles.actions}>
               <button className={styles.backBtn} onClick={() => setStep(7)}>Back</button>

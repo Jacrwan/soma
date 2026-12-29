@@ -1168,7 +1168,7 @@
 .prefLabel:has(> input[type='checkbox']) { display: flex; align-items: center; gap: 10px; cursor: pointer; }
 .prefGrid:has(.hoursPair) { gap: 4px; }
 .prefGrid:has(.hoursPair) .prefRow { min-height: 36px; }
-.settingsContent a { color: var(--accent); text-underline-offset: 3px; }
+.settingsContent a:not(.connectBtn) { color: var(--accent); text-underline-offset: 3px; }
 .courseActions { gap: 8px; }
 /* Nothing in a list is red until it is pointed at: these can be undone. */
 .courseRow .deleteSubjectBtn, .courseRow .restoreBtn, .deleteSubjectBtn { border-color: var(--border); background: var(--bg); color: var(--text-secondary); }

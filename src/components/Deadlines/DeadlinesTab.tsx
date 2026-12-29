@@ -6,9 +6,11 @@ import { subjectForCourse, undatedWork } from '../../lib/canvasDeepSync';
 import type { PlanTarget } from '../../lib/planIt';
 import { formatDateTime, useTimeFormat } from '../../lib/timeFormat';
 import { CanvasAssignment, Todo, TodoKind, isSubmittable } from '../../types';
-import { CANVAS_CHANGED, EXTENSION_STORE_URL, deepSyncStatus, extensionPresent, requestSync } from '../../lib/canvasExtension';
+import { CANVAS_CHANGED, deepSyncStatus, extensionPresent, requestSync } from '../../lib/canvasExtension';
 import WhatChanged from './WhatChanged';
-import ExtensionSetup from '../Onboarding/ExtensionSetup';
+import CanvasSetup from '../Onboarding/CanvasSetup';
+import { checkCanvasLink } from '../../lib/canvas';
+import { getFeed } from '../../lib/canvasFeed';
 import { SkeletonBlock, SkeletonPage } from '../UI/Skeleton';
 import PageHeader from '../shared/PageHeader';
 import ui from '../shared/ui.module.css';
@@ -162,13 +164,16 @@ function fmtSynced(ts: number): string {
   return `${mins} mins ago`;
 }
 
+/** When Canvas was last read, by the extension or the calendar link. */
+const lastRead = () => [deepSyncStatus()[0]?.syncedAt, getFeed()?.readAt].filter((x): x is string => !!x).sort().pop() ?? null;
+
 export default function DeadlinesTab() {
   useTimeFormat(); // re-render when the 12h/24h preference changes
   const navigate = useNavigate();
   const [syncing, setSyncing] = useState(false);
   const [syncError, setSyncError] = useState('');
-  // Canvas comes from the Soma for Canvas extension; this is when it last synced.
-  const [synced, setSynced] = useState(() => deepSyncStatus()[0]?.syncedAt ?? null);
+  const [synced, setSynced] = useState(lastRead);
+  const linked = !!storage.getCanvasFeedLink(), canvasIn = linked || deepSyncStatus().length > 0;
 
   const [assignments, setAssignments] = useState<CanvasAssignment[]>(
     () => storage.getCachedIcalAssignments(),
@@ -228,13 +233,17 @@ export default function DeadlinesTab() {
 
   // The Canvas extension's sync can land while this page is open.
   useEffect(() => {
-    const refresh = () => { setAssignments(storage.getCachedIcalAssignments()); setSynced(deepSyncStatus()[0]?.syncedAt ?? null); };
+    const refresh = () => { setAssignments(storage.getCachedIcalAssignments()); setSynced(lastRead()); };
     window.addEventListener(CANVAS_CHANGED, refresh);
     return () => window.removeEventListener(CANVAS_CHANGED, refresh);
   }, []);
 
   async function refreshNow() {
     setSyncing(true); setSyncError('');
+    if (storage.getCanvasFeedLink()) {
+      try { await checkCanvasLink(true); } catch (e) { setSyncError(e instanceof Error ? e.message : 'Could not read Canvas.'); }
+      if (!extensionPresent()) { setSyncing(false); return; }
+    }
     const results = await requestSync(60_000);
     setSyncing(false);
     if (!results.length) setSyncError('The extension didn’t answer. Make sure it’s turned on in Chrome.');
@@ -335,7 +344,7 @@ export default function DeadlinesTab() {
       <div className={styles.setupOverlay}>
         <div className={styles.guideCard}>
           <span className={styles.setupTitle}>Bring in Canvas</span>
-          <ExtensionSetup />
+          <CanvasSetup />
         </div>
       </div>
     );
@@ -541,7 +550,7 @@ export default function DeadlinesTab() {
           )}
           {syncError && <span className={styles.syncError}>{syncError}</span>}
           {taskError && <span className={styles.syncError} role="alert">{taskError}</span>}
-          {extensionPresent() && (
+          {(extensionPresent() || linked) && (
             <button
               className={ui.icon}
               aria-label="Refresh"
@@ -559,7 +568,7 @@ export default function DeadlinesTab() {
         {!loading && assignments.length === 0 && (
           <div className={styles.setupHintNoBorder} style={{ marginBottom: 14 }}>
             These are your imported and hand-written deadlines.{' '}
-            <a href={EXTENSION_STORE_URL} target="_blank" rel="noopener noreferrer">Add the Canvas extension</a> to pull your assignments in too.
+            {canvasIn ? 'Nothing is due in Canvas right now.' : <><a href="/settings?section=integrations">Add your Canvas link</a> to pull your assignments in too.</>}
           </div>
         )}
 

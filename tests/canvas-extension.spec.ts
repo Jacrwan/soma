@@ -67,7 +67,7 @@ const fromExtension = (page: Page, snap: unknown) =>
 test('a synced submission is done, and work the feed missed is added', async ({ page }) => {
   const { saved } = await setup(page);
   await page.goto('/deadlines');
-  await expect(page.getByRole('link', { name: 'Add to Chrome' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Use the Chrome extension instead' })).toBeVisible();
 
   await fromExtension(page, snapshot());
 
@@ -86,7 +86,7 @@ test('an assignment marked done elsewhere leaves the active list', async ({ page
   await setup(page);
   await page.addInitScript(() => localStorage.setItem('canvas_assignment_status', JSON.stringify({ 124: 'done' })));
   await page.goto('/deadlines');
-  await expect(page.getByRole('link', { name: 'Add to Chrome' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Use the Chrome extension instead' })).toBeVisible();
   await fromExtension(page, snapshot());
   await expect(page.getByText('Microscope lab report')).toHaveCount(0);
   await page.getByLabel('Filter by status').selectOption('done');
@@ -97,7 +97,7 @@ test('an assignment marked done elsewhere leaves the active list', async ({ page
 test('undated work from an active course is listed under No due date', async ({ page }) => {
   await setup(page);
   await page.goto('/deadlines');
-  await expect(page.getByRole('link', { name: 'Add to Chrome' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Use the Chrome extension instead' })).toBeVisible();
   const base = snapshot();
   await fromExtension(page, {
     ...base,
@@ -120,7 +120,7 @@ test('undated work from an active course is listed under No due date', async ({ 
 test('a malformed snapshot is ignored', async ({ page }) => {
   const { saved } = await setup(page);
   await page.goto('/deadlines');
-  await expect(page.getByRole('link', { name: 'Add to Chrome' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Use the Chrome extension instead' })).toBeVisible();
 
   await fromExtension(page, { ...snapshot(), v: 99 });
   await fromExtension(page, { ...snapshot(), host: 'not a host' });
@@ -135,7 +135,7 @@ test('an older snapshot does not replace a newer one', async ({ page }) => {
   const { saved } = await setup(page);
   await page.goto('/deadlines');
   // Signed in and listening, as when the extension answers the app's hello.
-  await expect(page.getByRole('link', { name: 'Add to Chrome' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Use the Chrome extension instead' })).toBeVisible();
   await fromExtension(page, snapshot());
   await expect.poll(() => saved.length).toBe(1);
 
@@ -149,7 +149,7 @@ test('Settings shows each synced site and disconnects one from this account', as
   const { deleted } = await setup(page);
   await page.goto('/deadlines');
   // Signed in and listening, as when the extension answers the app's hello.
-  await expect(page.getByRole('link', { name: 'Add to Chrome' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Use the Chrome extension instead' })).toBeVisible();
   await fromExtension(page, snapshot());
   await expect(page.getByText('Microscope lab report')).toBeVisible();
 
@@ -169,7 +169,7 @@ test('Settings shows each synced site and disconnects one from this account', as
 test('Clear local Soma data also removes the synced grades from the account', async ({ page }) => {
   const { deleted } = await setup(page);
   await page.goto('/deadlines');
-  await expect(page.getByRole('link', { name: 'Add to Chrome' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Use the Chrome extension instead' })).toBeVisible();
   await fromExtension(page, snapshot());
   await expect(page.getByText('Microscope lab report')).toBeVisible();
 
@@ -198,7 +198,7 @@ const gradescope = (over: Row = {}) => ({
 test('Gradescope: a linked Canvas entry learns it was handed in, and Gradescope-only work is added', async ({ page }) => {
   const { saved } = await setup(page);
   await page.goto('/deadlines');
-  await expect(page.getByRole('link', { name: 'Add to Chrome' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Use the Chrome extension instead' })).toBeVisible();
   // The other sites join the Canvas courses the extension read.
   await fromExtension(page, snapshot());
 
@@ -218,7 +218,7 @@ test('Gradescope: a linked Canvas entry learns it was handed in, and Gradescope-
 test('Gradescope: a snapshot claiming another host is refused', async ({ page }) => {
   const { saved } = await setup(page);
   await page.goto('/deadlines');
-  await expect(page.getByRole('link', { name: 'Add to Chrome' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Use the Chrome extension instead' })).toBeVisible();
   await page.evaluate(s => window.postMessage({ source: 'soma-extension', type: 'canvas_snapshot', snapshot: s }, window.location.origin), gradescope({ host: 'school.instructure.com' }));
   await page.waitForTimeout(300);
   expect(saved).toHaveLength(0);
@@ -228,7 +228,7 @@ test('Gradescope: a snapshot claiming another host is refused', async ({ page })
 test('Sync now in Settings asks the extension and reports how each site went', async ({ page }) => {
   await setup(page);
   await page.goto('/deadlines');
-  await expect(page.getByRole('link', { name: 'Add to Chrome' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Use the Chrome extension instead' })).toBeVisible();
   await fromExtension(page, snapshot());
   await expect(page.getByText('Microscope lab report')).toBeVisible();
 
@@ -254,7 +254,7 @@ test('Sync now in Settings asks the extension and reports how each site went', a
 test('the app answers the extension once, not every time it says it is here', async ({ page }) => {
   await setup(page);
   await page.goto('/deadlines');
-  await expect(page.getByRole('link', { name: 'Add to Chrome' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Use the Chrome extension instead' })).toBeVisible();
   // Stand in for the bridge, which answers every hello with "present". If the
   // app answered each of those with another hello they would ping-pong forever.
   const hellos = await page.evaluate(async () => {
@@ -285,7 +285,7 @@ const webassign = (over: Row = {}) => ({
 test('WebAssign: work joins its Canvas course, with how far along it is', async ({ page }) => {
   const { saved } = await setup(page);
   await page.goto('/deadlines');
-  await expect(page.getByRole('link', { name: 'Add to Chrome' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Use the Chrome extension instead' })).toBeVisible();
   // The other sites join the Canvas courses the extension read.
   await fromExtension(page, snapshot());
 
@@ -305,7 +305,7 @@ test('WebAssign: work joins its Canvas course, with how far along it is', async 
 test('WebAssign: a snapshot claiming another host is refused', async ({ page }) => {
   const { saved } = await setup(page);
   await page.goto('/deadlines');
-  await expect(page.getByRole('link', { name: 'Add to Chrome' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Use the Chrome extension instead' })).toBeVisible();
   await page.evaluate(s => window.postMessage({ source: 'soma-extension', type: 'canvas_snapshot', snapshot: s }, window.location.origin), webassign({ host: 'www.gradescope.com' }));
   await page.waitForTimeout(300);
   expect(saved).toHaveLength(0);
@@ -315,7 +315,7 @@ test('WebAssign: a snapshot claiming another host is refused', async ({ page }) 
 test('What changed on Deadlines: moved dates, new work and grades, newest first; bad entries dropped', async ({ page }) => {
   await setup(page);
   await page.goto('/deadlines');
-  await expect(page.getByRole('link', { name: 'Add to Chrome' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Use the Chrome extension instead' })).toBeVisible();
   const now = Date.now();
   const ago = (h: number) => new Date(now - h * 3600_000).toISOString();
   await fromExtension(page, snapshot({ changes: [
@@ -346,7 +346,7 @@ test('What changed on Deadlines: moved dates, new work and grades, newest first;
 test('the Daily brief shows the last day’s announcements, grades and moved dates, and opens Deadlines', async ({ page }) => {
   await setup(page);
   await page.goto('/deadlines');
-  await expect(page.getByRole('link', { name: 'Add to Chrome' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Use the Chrome extension instead' })).toBeVisible();
   const ago = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
   await fromExtension(page, snapshot({ changes: [
     { at: ago(1), site: 'canvas', type: 'announcement', name: 'Missing Homeworks', course: 'BIO 101', url: 'https://school.instructure.com/courses/456/discussion_topics/9' },
@@ -367,7 +367,7 @@ test('the Daily brief shows the last day’s announcements, grades and moved dat
 test('What changed stays hidden until there is a change', async ({ page }) => {
   await setup(page);
   await page.goto('/deadlines');
-  await expect(page.getByRole('link', { name: 'Add to Chrome' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Use the Chrome extension instead' })).toBeVisible();
   await fromExtension(page, snapshot());
   await expect(page.getByText('Microscope lab report')).toBeVisible();
   await expect(page.getByRole('region', { name: 'What changed' })).toHaveCount(0);

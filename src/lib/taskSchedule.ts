@@ -226,7 +226,10 @@ export function tasksFrom(snapshot: Pick<Snapshot, 'todos' | 'sessions' | 'subje
  * Canvas assignments live in this browser's cache, not as tasks. With
  * "Schedule imported assignments" on, each one due in the next three weeks,
  * not handed in or marked done, gets a task linked by its assignment id
- * (Deadlines already shows a linked task once, as the assignment).
+ * (Deadlines already shows a linked task once, as the assignment). When Canvas
+ * moves a due date, the task made from it moves too: until 2026-12-29 it kept
+ * the old one, so its study time was planned around the wrong day. The
+ * student's own deadline (myDue) is theirs and stays.
  */
 async function adoptCanvas(userId: string, todos: Todo[]): Promise<number> {
   const subjects = storage.getSubjects(), marked = storage.getAssignmentStatus();
@@ -234,6 +237,12 @@ async function adoptCanvas(userId: string, todos: Todo[]): Promise<number> {
   const now = Date.now();
   let added = 0;
   for (const a of storage.getCachedAssignments()) {
+    const task = a.dueAt ? todos.find(t => t.assignmentId === a.id && t.status !== 'done') : undefined;
+    if (task?.dueDate && +dueMoment(task.dueDate) !== +dueMoment(a.dueAt) && !(task.dueDate.length === 10 && localDate(new Date(a.dueAt)) === task.dueDate)) {
+      const { error } = await supabase.from('todos').update({ due_date: a.dueAt }).eq('id', task.id).eq('user_id', userId);
+      if (error) throw new Error(error.message);
+      added++;
+    }
     if (!a.dueAt || a.submittedAt || (marked[a.id] ?? a.status) === 'done' || linked.has(a.id)) continue;
     const due = new Date(a.dueAt).getTime();
     if (due < now || due > now + ADOPT_DAYS * DAY_MS) continue;
@@ -242,7 +251,6 @@ async function adoptCanvas(userId: string, todos: Todo[]): Promise<number> {
     await storage.saveTodo({ id: crypto.randomUUID(), text: a.name, status: 'nothing', subjectId: subject.id, assignmentId: a.id, dueDate: a.dueAt, kind: asTodoKind(kindOf(a.name)) ?? 'homework', date: localDate(new Date()) });
     added++;
   }
-  void userId;
   return added;
 }
 
