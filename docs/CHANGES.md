@@ -9,6 +9,21 @@ still needed.
 
 ---
 
+## 2026-12-29 — Your character, for study rooms (branch characters)
+
+- Part A of the study rooms, from the character mockup on `design-lab`. `/character`, under "Together" in the sidebar: six creatures, their color, eyes, glasses, hat, top and the place behind them, with a live 3D preview. "Try it with your camera" makes it follow the student's face.
+- **Off on somastudy.app** until `ROOMS=on` is set in Vercel and it is deployed again (`config/rooms.ts`, `features.rooms`). On in development and on previews. The rooms themselves (parts B to D) will use the same switch, so everything can be taken down at once.
+- The camera is read in the tab by a face model Soma serves itself (`three/tracker.ts`, MediaPipe). What comes out is the fifteen numbers in `Face` (`pose.ts`). No picture is sent, stored or logged, and in this part the numbers aren't sent either. Off until asked for, off again on leaving the page.
+- On a slow computer the face model rests for longer than it worked, so the page still answers a click (`timed` in `three/tracker.ts`).
+- Saved on the account as one short word (`settings.character`), read back only through `readSelf`, which refuses anything it couldn't have written. One save at a time and only the latest look (`useCharacter.ts`). `loadTokens` brings it to other devices the way it does the colors. Deleting the account deletes it with the settings.
+- A top starts in the student's school color. No bears or trees: those are the schools' mascots.
+- Security headers, on every page because Soma is one page to the browser: `camera=(self)`, so Soma may ask for the camera (the browser still asks the student, and other sites still can't), and `'wasm-unsafe-eval'`, so the face model may run. `'unsafe-eval'` stays off.
+- Where a browser can't draw 3D quickly, a letter stands in, the choices still work, and the camera isn't offered.
+- New packages: `three` (drawing) and `@mediapipe/tasks-vision` (face model). Both load only on this page; the model's files (about 23 MB before compression) only when the camera is turned on.
+- Before `ROOMS=on`: Privacy and Terms have to say what rooms do (part D).
+- Guard: tests/character.spec.ts (saving, junk, failed saves, the switch, every creature drawn, and the camera under the live site's own headers: on only when asked, nothing sent, off on leaving).
+- Setup: none yet.
+
 ## 2026-12-29 — The school map (branch school-map)
 
 - Slice 10 of the school-competition redesign, from the mockup and the five rules the owner approved. `/map`: the lower 48 as tiles 8 km a side, each school's land growing out from its campus, with a slider and "Play the season" over every week so far. Follow zooms out as the land grows; Bay Area, California and US are one tap, and drag, pinch, + and −, and the arrow keys work too. A plain scroll moves the page; Ctrl or Cmd with it zooms.
