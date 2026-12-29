@@ -9,6 +9,10 @@ still needed.
 
 ---
 
+## 2026-12-28 — Redesign plan written (branch redesign-plan)
+
+- `docs/REDESIGN_PLAN.md`: the school-vs-school slices in order, each with what "done" means and a checklist, and the owner's picks (dashboard A and theme B, both customizable; Canvas by calendar link; estimator from PR #33; rooms on hold). No code changed. Setup: none.
+
 ## 2026-12-11 — Order items given as {"id","minutes"} are placed, not skipped (branch claude/sequence-item-objects)
 
 - Found with the reply now saved (PR 43): for "today, 5 hours of review week 5-9 first, then … hw10 review, then practicefinal 1(2019)" the model sent `"sequence":{"anchor":"now","items":[{"id":"bec57iw","minutes":300},{"id":"b94ixgu","minutes":300},{"id":"b3v2aeu","minutes":150}]}`. The app took only bare ids or block indexes and skipped anything else without a word, so every item was dropped and nothing was placed (the cause of all four reports that day).

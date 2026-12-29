@@ -1,0 +1,107 @@
+# Redesign plan: school vs school
+
+Freeze: Sun Jan 10, 2027. Public launch: Tue Jan 19, 2027. Mockups live on branch `design-lab` at `/design-lab`; they are the reference for anything visual here. The mobile app is out of scope.
+
+## Picked (owner, 2026-12-28)
+
+| Area | Decision |
+| --- | --- |
+| Dashboard | A: today's dashboard plus the rivalry. **Customize stays**: Rivalry week and Friends online are ordinary widgets a student can add, move, resize or remove. |
+| Theme | B: follows the student's school. **Students can change it**: school colors are the default once a school is known; Soma blue is always available, and the other colors can be offered in the same place. |
+| Canvas in sign-up | The calendar link (iCal). It has no announcements, grades or handed-in status. Proposed: the Chrome extension stays as an optional extra for those. |
+| Time estimates | Take the estimator from PR #33 only. |
+| University logos | The landing page keeps its logo wall. The competition itself (leaderboard, map, themes, rooms) uses plain names and colors only. |
+| Study rooms | On hold: long table, real desks, and what is free or paid. |
+| Map | Waiting for the owner's yes on the rules (below). |
+
+### Map rules, proposed
+
+1. Land grows with the semester's total study hours, outward from campus.
+2. Each school grows around the other, so it also spreads away from its rival.
+3. Whoever studies more in a week takes border tiles; a bigger win takes more.
+4. A boxed-in school can win back border tiles when its rival holds more land than its hours earned.
+5. The tiles around a campus can never be taken.
+
+## How each slice works
+
+- Its own branch from `origin/master`, a Vercel preview, then the owner merges. Never a commit to master.
+- `npm run build` and `npm test` before and after, with the output shown. Known failures on master are named, never hidden.
+- An entry in `docs/CHANGES.md`. Screenshots at 1440 and 390 for anything visual.
+- A schema change is a new `*_migration.sql` file, explained, waiting for the owner's yes. The owner runs it.
+- After each slice: stop, report, wait for "next".
+
+## Before the freeze (must be done by Jan 10)
+
+### 1. School-team waitlist
+"Join your school's team" on the landing page and in the app, signed in or not.
+- Saves school email, school from its domain (any domain counts under itself), has an account or not, UTM source, referral code, time. One row per email.
+- Written by the server, rate limited. Nobody can read the emails from the browser; the page only gets a count per school, and only from 10 up.
+- Needs: one migration.
+- **Done when** a count per school is readable in Supabase and shows on the landing page.
+- [ ] Migration written and approved · [ ] Form on landing · [ ] Form in app · [ ] Count from 10 · [ ] Tests · [ ] Merged
+
+### 2. First-run: a filled week in under 3 minutes
+Bring the calendar link back to sign-up and Settings. The feed was removed on 2026-10-27; its server route (`api/canvas-ical.ts`) is still there and was hardened since.
+- Paste the link, courses are found and made, the week is filled. Works on a phone, which the extension can't.
+- The extension is offered afterwards for announcements and grades. A student with both sees each assignment once.
+- The privacy policy, terms and landing FAQ say Canvas comes through the extension only; they change with this.
+- Tests that say the feed is gone change on purpose, and will be listed.
+- **Done when** a new Berkeley account with bCourses gets a filled week in under 3 minutes on phone and laptop: a Playwright test with a made-up feed, plus a short checklist the owner runs with a real new account.
+- [ ] Sign-up step · [ ] Settings · [ ] No doubles with the extension · [ ] Legal and FAQ text · [ ] Test · [ ] Owner's checklist run · [ ] Merged
+
+### 3. Sign-up source and activation
+`signupSource.ts`, `signup_attribution` and `signup_sources.sql` exist. Check them end to end, fix what's broken.
+- Add three first-time events in our own table: Canvas connected, first plan made, first timer session. No third-party analytics.
+- Needs: one migration.
+- **Done when** a saved query shows sign-ups by source and how many reached each event.
+- [ ] Source checked end to end · [ ] Migration approved · [ ] Three events · [ ] Saved query · [ ] Tests · [ ] Merged
+
+### 4. Referral link
+Invite links exist, but a code is made only when the student's invite status is first loaded. Make sure every account has one.
+- **Done when** a saved query shows sign-ups per student who invited them.
+- [ ] Every account has a code · [ ] Saved query · [ ] Tests · [ ] Merged
+
+### 5. Time estimates
+The estimator is in open PR #33, inside 41 commits of extension work. Take the estimator and its tests, not the extension panel, forecast or scheduler changes.
+- It already plans at the middle of the range and scales to the student's own pace, course and kind of work.
+- Its recorded replay of 161 finished tasks from 2 students: range held the real time 43% with its previous version, 58% with the current one (the live estimate gives no range); average miss 67 min with today's live estimate, 63 min after. Two students is a small sample, and these numbers are the PR's own, not yet re-run.
+- **Done when** the check is re-run and the range hit rate is above 50%, with before and after reported.
+- [ ] Estimator moved over · [ ] Old estimate replaced everywhere · [ ] Check re-run · [ ] Tests · [ ] Merged
+
+## After slices 1 to 5
+
+The order below differs from the brief in one way: the two new dashboard widgets need data that comes from later slices, so each widget ships with its data instead of being empty.
+
+### 6. Theme
+School colors by default, changeable in Settings, light and dark, WCAG AA. Coloring uses the school the student says they attend; scoring (slice 7) needs a verified school email.
+- **Done when** both schools' themes match mockup Theme B at 1440 and 390, and a student can switch back.
+- [ ] Themes as data · [ ] Setting · [ ] Contrast checked · [ ] Tests · [ ] Merged
+
+### 7. Leaderboard and the Rivalry week widget
+Weekly and semester hours per school from timer sessions, plus your own share. Season dates come from each school's calendar.
+- School from a verified school email. Only totals leave the database, through RLS-safe functions; never another student's rows.
+- Behind a flag, off in production, for the owner's decision on Jan 10.
+- Needs: one migration, and limits so a left-on timer can't win a week.
+- [ ] Migration approved · [ ] Verified email · [ ] Page · [ ] Widget in Customize · [ ] Flag · [ ] Privacy tests · [ ] Merged
+
+### 8. Friends and the Friends online widget
+Username, invite link, and contacts only where the browser supports it. Usernames unique and safe to show.
+- Needs: one migration.
+- [ ] Migration approved · [ ] Usernames · [ ] Three ways to add · [ ] Widget in Customize · [ ] Block and remove · [ ] Tests · [ ] Merged
+
+### 9. Study rooms
+On hold. Nothing is built until the owner picks one and says yes to any new service it needs.
+
+### 10. School map
+Needs the owner's yes on the rules, and the totals from slice 7.
+- [ ] Rules approved · [ ] Real totals · [ ] Page · [ ] Tests · [ ] Merged
+
+## What fits
+
+- By Jan 10: slices 1 to 5. Then 6 and, if reviews and migrations go quickly, 7 behind its flag.
+- 8 and 10 shouldn't be promised for Jan 10. 9 is on hold.
+
+## Open for the owner
+
+1. Map rules: yes, or what to change.
+2. The 4.8 rating from 120 ratings in `index.html` was added on 2026-05-31; the Chrome extension was first built on 2026-10-25, and its store page showed 5.0 from 1 rating on 2026-12-28. Unless there's another source, remove it.
