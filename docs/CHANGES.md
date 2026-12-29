@@ -9,6 +9,19 @@ still needed.
 
 ---
 
+## 2026-12-29 — Every account has an invite link; link tags are gone (branch invite-links)
+
+- Slice 4 of the school-competition redesign, and the owner's call: `?ref=ig`-style links made things more complicated, and setup already asks how they heard about Soma. So that answer is the only record of where a student came from, and `?ref=` only ever means a friend's invite.
+- Removed: `src/lib/signupSource.ts` (link tags, utm, referring site, first page) and everything that called it (`App.tsx`, `AuthScreen.tsx`, `schoolTeam.ts`; `_schoolTeam.ts` saves no utm). This replaces the 2026-12-05 entry and the link-tag part of the entry below. Rows saved before stay as they are; `signup_attribution` now only takes the answer (`signupAnswers.ts`). A tagged link still opens the site, it just isn't noted.
+- `signup_sources.sql` groups by invite, else the answer, else "no answer". `school_waitlist_counts.sql` lost its utm column.
+- Every account has an invite code: `referral_codes_for_all_migration.sql` gives one to accounts without (37 of 44) and to each new account as it is made (a trigger on `auth.users`; if it fails the sign-up still goes through, and the invite card makes the code as before). Codes already shared don't change.
+- Fixed: `?ref=reddit` or `?ref=tiktok` after a friend's link replaced the friend's code, so the friend got no credit. Only a code Soma makes is kept (`captureRef`).
+- `referral_signups.sql` (read-only): per student, friends who joined with their link, how far those friends got, team waitlist joins, free weeks.
+- Privacy and Data Deletion say so.
+- Tests changed on purpose: `signup-source.spec.ts` is deleted with the feature it tested; school-team.spec.ts expects a friend's code and no utm; onboarding.spec.ts expects no `signup_attribution` row at all without an answer (stricter).
+- Guard: tests/referrals-support.spec.ts "only a friend's code is kept from a link". The migration and both reports were run against a throwaway Postgres (PGlite), not in `npm test`.
+- Setup: run referral_codes_for_all_migration.sql.
+
 ## 2026-12-29 — See how far new students get, per source (branch activation)
 
 - Slice 3 of the school-competition redesign: for each source, how many sign-ups connected Canvas, had a first plan and saved a first study session.

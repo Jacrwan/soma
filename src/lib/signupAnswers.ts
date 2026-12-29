@@ -1,8 +1,8 @@
 /**
  * The setup step "How did you hear about Soma?" (OnboardingFlow, step 7,
  * signup_survey_migration.sql, 2026-12-05). The answer goes on the student's
- * signup_attribution row: added to the row their link tag made at sign-in
- * (signupSource.ts), or a row of its own when there was none. The email
+ * signup_attribution row (accounts from 2026-12-05 to 12-29 may have one
+ * already, from the link tags Soma no longer reads). The email
  * checkbox on the same step is saved by emailPreferences.ts.
  */
 import { supabase } from './supabase';
@@ -31,7 +31,7 @@ export async function saveHeardFrom(userId: string, heard: string, other: string
   try {
     const { data, error } = await supabase.from('signup_attribution').update(answer).eq('user_id', userId).select('user_id');
     if (error || (data && data.length)) return;
-    // No row yet (no link tag, or it's still on its way): this answer starts it.
+    // No row yet: this answer starts it.
     const { error: insertError } = await supabase.from('signup_attribution').insert({ user_id: userId, ...answer });
     if (insertError?.code === '23505') await supabase.from('signup_attribution').update(answer).eq('user_id', userId);
   } catch { /* optional */ }

@@ -2,7 +2,6 @@
  * The school-team waitlist (api/_schoolTeam.ts, school_waitlist_migration.sql).
  * A school email gets a 6-digit code; typing it in joins. Works signed out.
  */
-import { cleanTag, kept } from './signupSource';
 import { pendingCode } from './referrals';
 
 export type SchoolCount = { school: string; people: number };
@@ -51,11 +50,9 @@ export async function sendCode(email: string): Promise<string> {
 
 /** Joins with the code. Returns the school it counts for. */
 export async function joinWithCode(email: string, code: string): Promise<string> {
-  const now = new URLSearchParams(window.location.search), before = kept();
   const out = await ask({
     action: 'team-join', email, code,
-    utmSource: cleanTag(now.get('utm_source')) ?? before?.utm_source ?? null,
-    ref: cleanTag(now.get('ref')) ?? before?.ref ?? pendingCode(),
+    ref: pendingCode(),
   });
   return String(out.school ?? '');
 }

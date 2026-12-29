@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
 import { friendlyError } from '../../lib/errors';
 import { pendingCode } from '../../lib/referrals';
-import { sourceForSignup } from '../../lib/signupSource';
 import styles from './AuthScreen.module.css';
 
 export default function AuthScreen({ initialMode = 'login' }: { initialMode?: 'login' | 'signup' }) {
@@ -53,14 +52,13 @@ export default function AuthScreen({ initialMode = 'login' }: { initialMode?: 'l
       // The confirmation link comes back to this site (not Supabase's Site URL),
       // carrying the invite code, so a friend who confirms on another device or
       // in their mail app's browser still counts (referrals.ts).
-      // The link that brought them comes along too (signupSource.ts).
-      const ref = pendingCode(), source = sourceForSignup();
+      const ref = pendingCode();
       const { data, error } = await supabase.auth.signUp({
         email,
         password,
         options: {
           emailRedirectTo: `${window.location.origin}/dashboard${ref ? `?ref=${ref}` : ''}`,
-          data: ref || source ? { ...(ref ? { ref } : {}), ...(source ? { source } : {}) } : undefined,
+          data: ref ? { ref } : undefined,
         },
       });
       if (error) setError(emailError(error.code) ?? friendlyError('auth'));

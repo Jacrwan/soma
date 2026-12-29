@@ -39,7 +39,6 @@ import SupportChat from './components/Support/SupportChat';
 import InviteNudge from './components/shared/InviteNudge';
 import UpdateCard from './components/shared/UpdateCard';
 import { captureRef, claimPendingRef } from './lib/referrals';
-import { captureSignupSource, saveSignupSource } from './lib/signupSource';
 import styles from './App.module.css';
 
 function getSemesterKey(): string | null {
@@ -417,8 +416,6 @@ export default function App() {
     applyTheme(storage.getSomaSettings().theme ?? 'light');
     // An invite link (?ref=) is kept for the sign-up that follows (referrals.ts).
     captureRef();
-    // Where this visit came from, kept for a sign-up (signupSource.ts).
-    captureSignupSource();
   }, []);
 
   // The free trial is offered once, during sign-up (OnboardingFlow), not on
@@ -461,7 +458,7 @@ export default function App() {
       if (u) lastUid.current = u.id;
       setUser(u);
       // A new account counts for the friend whose invite link brought it here.
-      if (u && (event === 'INITIAL_SESSION' || event === 'SIGNED_IN')) setTimeout(() => { void claimPendingRef(session); void saveSignupSource(session); }, 0);
+      if (u && (event === 'INITIAL_SESSION' || event === 'SIGNED_IN')) setTimeout(() => { void claimPendingRef(session); }, 0);
 
       if (event === 'INITIAL_SESSION') {
         if (u) {

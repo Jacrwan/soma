@@ -67,15 +67,15 @@ test('a code goes to the school inbox, and only that code joins', async () => {
 
   expect((await joinTeam(admin, null, { email: 'oski@berkeley.edu', code: '042918' }, SECRET)).status).toBe(400);
   expect(admin.rows.size).toBe(0);
-  const joined = await joinTeam(admin, 'user-1', { email: 'oski@berkeley.edu', code: ' 042 917 ', utmSource: 'Reddit', ref: 'abc123' }, SECRET);
+  const joined = await joinTeam(admin, 'user-1', { email: 'oski@berkeley.edu', code: ' 042 917 ', ref: 'ABCD2345' }, SECRET);
   expect(joined).toEqual({ status: 200, body: { joined: true, school: 'berkeley.edu' } });
-  expect(admin.rows.get('oski@berkeley.edu')).toMatchObject({ p_school: 'berkeley.edu', p_user_id: 'user-1', p_utm_source: 'reddit', p_referral_code: 'abc123' });
+  expect(admin.rows.get('oski@berkeley.edu')).toMatchObject({ p_school: 'berkeley.edu', p_user_id: 'user-1', p_utm_source: null, p_referral_code: 'abcd2345' });
   // A code belongs to its address.
   await sendTeamCode(admin, { email: 'tree@stanford.edu' }, SECRET, send, 'key', '111111');
   expect((await joinTeam(admin, null, { email: 'oski@berkeley.edu', code: '111111' }, SECRET)).status).toBe(400);
-  // Junk tags are dropped, not saved.
-  await joinTeam(admin, null, { email: 'tree@stanford.edu', code: '111111', utmSource: '<script>', ref: 'x'.repeat(200) }, SECRET);
-  expect(admin.rows.get('tree@stanford.edu')).toMatchObject({ p_utm_source: null, p_referral_code: null, p_user_id: null });
+  // A junk code is dropped, not saved.
+  await joinTeam(admin, null, { email: 'tree@stanford.edu', code: '111111', ref: 'x'.repeat(200) }, SECRET);
+  expect(admin.rows.get('tree@stanford.edu')).toMatchObject({ p_referral_code: null, p_user_id: null });
   for (let i = 0; i < 50; i++) expect(newCode()).toMatch(/^\d{6}$/);
   expect(JSON.stringify(codeEmail('a@b.edu', '123456'))).not.toContain('—');
 });
@@ -147,7 +147,7 @@ const open = (counts: unknown[] = []) => (body: Record<string, any>): Reply =>
 
 test('from the landing page to joined, by keyboard, without an account', async ({ page }) => {
   const asked = await server(page, open([{ school: 'berkeley.edu', people: 14 }]));
-  await page.goto('/?utm_source=reddit&ref=oski');
+  await page.goto('/?ref=abcd2345');
   await expect(page.locator('.ln-team')).toContainText('14 joined');
   await expect(page.locator('.ln-team .is-stanford')).toHaveText('Stanford');
   await page.getByRole('link', { name: 'Join your school’s team' }).click();
@@ -171,7 +171,7 @@ test('from the landing page to joined, by keyboard, without an account', async (
   await expect(page.getByRole('heading', { name: 'You’re on the Berkeley team.' })).toBeFocused();
   await expect(page.getByText('You’re one of 14.')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Make a free account' })).toHaveAttribute('href', '/signup');
-  expect(asked.filter(a => a.action === 'team-join').at(-1)).toMatchObject({ email: 'oski@berkeley.edu', code: '123456', utmSource: 'reddit', ref: 'oski' });
+  expect(asked.filter(a => a.action === 'team-join').at(-1)).toMatchObject({ email: 'oski@berkeley.edu', code: '123456', ref: 'abcd2345' });
 });
 
 test('before setup the page says so, and the landing page shows no numbers', async ({ page }) => {

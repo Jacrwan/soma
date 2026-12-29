@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { referralProgress, planReward, claimReferral, grantIfDue, applyReward, FRIENDS_NEEDED } from '../api/_referrals';
+import { referralProgress, planReward, claimReferral, grantIfDue, applyReward, newCode, FRIENDS_NEEDED } from '../api/_referrals';
 import { discordPayload, sendSupportMessage } from '../api/_support';
 import { computeStatus } from '../api/_trial';
 
@@ -301,6 +301,24 @@ test('a new account that came from an invite link claims it once', async ({ page
   await page.goto('/settings');
   await expect.poll(() => state.api.filter(a => a.action === 'referral-claim')).toEqual([{ action: 'referral-claim', code: 'abcd2345' }]);
   await expect.poll(() => page.evaluate(() => localStorage.getItem('soma_ref'))).toBeNull();
+});
+
+test('only a friend’s code is kept from a link: ?ref=reddit doesn’t replace it, and saves nothing', async ({ page }) => {
+  const stored = () => page.evaluate(() => Object.entries(localStorage).filter(([k]) => /ref|source/.test(k)).map(([k, v]) => `${k} ${v}`).join('\n'));
+  await page.goto('/?ref=abcd2345');
+  await expect.poll(stored).toContain('abcd2345');
+  await page.goto('/?ref=reddit&utm_source=ig');
+  await page.waitForTimeout(500);
+  expect(await stored()).toContain('abcd2345');
+  expect(await stored()).not.toMatch(/reddit|utm|soma_signup_source/);
+
+  const state = await signIn(page, { user: { ...account, id: '66666666-6666-4666-8666-666666666666', created_at: new Date().toISOString() } });
+  await page.goto('/settings');
+  await expect.poll(() => state.api.filter(a => a.action === 'referral-claim')).toEqual([{ action: 'referral-claim', code: 'abcd2345' }]);
+});
+
+test('every code Soma makes is one it keeps from a link', () => {
+  for (let i = 0; i < 200; i++) expect(newCode()).toMatch(/^[a-hjkmnp-z2-9]{8}$/);
 });
 
 test('a confirmation link opened on another browser still claims the invite saved at sign-up', async ({ page }) => {

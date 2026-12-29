@@ -30,10 +30,11 @@ export const FRIENDS_NEEDED = 5;
 
 export const inviteLink = (code: string) => `https://somastudy.app/?ref=${code}`;
 
-/** Keeps a ?ref= code from the address, for the sign-up that follows. */
+/** Keeps a ?ref= code from the address, for the sign-up that follows. Only a code Soma makes
+ * (newCode, api/_referrals.ts): an old ?ref=reddit link must not replace a friend's. */
 export function captureRef(search: string = window.location.search): void {
   const code = new URLSearchParams(search).get('ref')?.trim().toLowerCase();
-  if (!code || !/^[a-z0-9]{6,16}$/.test(code)) return;
+  if (!code || !/^[a-hjkmnp-z2-9]{8}$/.test(code)) return;
   try { localStorage.setItem(KEY, JSON.stringify({ code, at: Date.now() })); } catch { /* private mode */ }
 }
 

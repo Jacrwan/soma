@@ -128,18 +128,15 @@ function Privacy() {
             identify you or link visits to your account.
           </li>
           <li>
-            <strong>How you found Soma</strong> — when you create an account, Soma saves the tag of
-            the link that brought you (such as <code>?ref=</code> or <code>utm_source</code>), the
-            name of the site you came from (not the full address), the first page you opened, and
-            when, plus your answer to "How did you hear about Soma?" during setup, if you give one. It is kept
-            with your account so we can see which channels bring students, and is deleted with it. Next to
-            it, Soma keeps the date you first connected Canvas, first had a study block planned and first
+            <strong>How you found Soma</strong> — your answer to "How did you hear about Soma?"
+            during setup, if you give one, and the friend whose invite link you used, if there was
+            one. It is kept with your account and deleted with it. Next to it, Soma keeps the date you first connected Canvas, first had a study block planned and first
             saved a study session, so we can see where new students get stuck. Those are dates only.
           </li>
           <li>
             <strong>School-team waitlist</strong> — if you join it, your school email, the school it
-            belongs to, whether you have a Soma account, the tag of the link that brought you, and
-            when you joined. We email you a code to check the address, and use it only for the
+            belongs to, whether you have a Soma account, the code of a friend's invite link if one
+            brought you, and when you joined. We email you a code to check the address, and use it only for the
             school competition. You don't need an account to join; to leave the list, contact us.
           </li>
           <li>
@@ -917,7 +914,7 @@ function DataDeletion() {
           <li>Your Canvas calendar link, and Canvas details synced by the Soma for Canvas extension</li>
           <li>App settings and preferences stored on our servers</li>
           <li>Your invite link, the friends who joined with it, free weeks earned, and messages you sent the developer</li>
-          <li>How you found Soma (the link tag and referring site recorded at sign-up, and your setup answer), the dates you first used Canvas, a plan and the timer, and your email preference</li>
+          <li>How you found Soma (your setup answer), the dates you first used Canvas, a plan and the timer, and your email preference</li>
           <li>Your place on the school-team waitlist, if you joined it</li>
         </ul>
         <p>
