@@ -18,12 +18,8 @@ import styles from './ExtensionSetup.module.css';
 interface Props {
   /** The student's university by name, to open their own Canvas. */
   university?: string;
-  /** Offer the extension below the link (Settings has its own row for it). */
+  /** Offer the extension below the link. Not in sign-up; Settings has its own row for it. */
   extension?: boolean;
-  /** Save what the student answered so far, before the extension's reload. */
-  onBeforeReload?: () => void;
-  /** The extension's steps were open before that reload. */
-  startOpen?: boolean;
 }
 
 const dueLabel = (iso: string) => new Date(iso).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
@@ -88,10 +84,10 @@ function WhatCameIn() {
   );
 }
 
-export default function CanvasSetup({ university, extension = true, onBeforeReload, startOpen = false }: Props) {
+export default function CanvasSetup({ university, extension = true }: Props) {
   const here = () => deepSyncStatus().length > 0 || pendingCanvasSites().length > 0 || !!extensionPresent();
   const [linked, setLinked] = useState(() => !!storage.getCanvasFeedLink() && !!getFeed());
-  const [open, setOpen] = useState(() => startOpen || here());
+  const [open, setOpen] = useState(here);
   const [, reread] = useState(0);
   const [pasted, setPasted] = useState('');
   const [busy, setBusy] = useState(false);
@@ -177,7 +173,7 @@ export default function CanvasSetup({ university, extension = true, onBeforeRelo
             {linked ? 'Add grades and what you’ve handed in, with the Chrome extension' : 'Use the Chrome extension instead'}
           </button>
           {!open && <p className={styles.hint}>{linked ? 'Optional, and only on a computer.' : 'Only on a computer. It also brings in grades and what you’ve handed in.'}</p>}
-          {open && <ExtensionSetup onBeforeReload={onBeforeReload} />}
+          {open && <ExtensionSetup />}
         </div>
       )}
     </div>

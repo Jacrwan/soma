@@ -9,6 +9,17 @@ still needed.
 
 ---
 
+## 2026-12-29 — Setup waits for you, and asks for one thing from Canvas (branch setup-resume)
+
+- Reported by the owner, testing sign-up: it seemed to need a Chrome extension, and leaving partway then coming back, setup was gone.
+- Setup was offered only in the first five minutes after the account was made, and kept its place only in that tab. Coming back later marked it finished without saying so (`App.tsx` `checkOnboarding`). Of 17 accounts made since November, 10 never finished. Now an account made since 2026-11-01 gets setup until it finishes it. Older accounts without it are still marked done quietly.
+- Each step is saved on the account as it's reached (`settings.setupStep`, with the birth year, education and university), so it picks up on the same step on any device, says "Welcome back", and doesn't ask the birthday again. Only the birth year is kept, as the page says. `setupStep` goes away when setup is finished.
+- If settings can't be read, setup doesn't open: a finished student is never sent back to it.
+- Sign-up no longer mentions the extension. The calendar link does the job on any device. The extension stays on an empty Deadlines page and in Settings → Integrations, for grades and what's been handed in, which the link doesn't carry.
+- Tests changed on purpose: regressions.spec.ts "onboarding asks for the Canvas link" expects no Chrome extension; the two onboarding.spec.ts tests that guard another person's Canvas now check it on Deadlines, where the extension is still offered.
+- Guard: tests/onboarding.spec.ts, "Leaving partway" (fail without the change).
+- Setup: none.
+
 ## 2026-12-29 — Every account has an invite link; link tags are gone (branch invite-links)
 
 - Slice 4 of the school-competition redesign, and the owner's call: `?ref=ig`-style links made things more complicated, and setup already asks how they heard about Soma. So that answer is the only record of where a student came from, and `?ref=` only ever means a friend's invite.

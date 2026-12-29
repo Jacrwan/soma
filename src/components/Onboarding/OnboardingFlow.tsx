@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { storage } from '../../lib/storage';
 import { CANVAS_CHANGED, deepSyncStatus } from '../../lib/canvasExtension';
@@ -40,31 +40,40 @@ const PROGRESS_KEY = 'soma_ob_progress';
 // is ORDER. 7, "How did you hear about Soma?", comes after education (2026-12-05).
 type Step = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 const ORDER: Step[] = [1, 2, 7, 3, 4, 5];
-type Progress = { step?: Step; birthday?: string; education?: EducationId | ''; university?: University | null; calendarTried?: boolean; extensionOpen?: boolean };
+type Progress = { step?: Step; birthday?: string; education?: EducationId | ''; university?: University | null; calendarTried?: boolean };
 function readProgress(): Progress {
   try { return JSON.parse(sessionStorage.getItem(PROGRESS_KEY) ?? '{}') as Progress; } catch { return {}; }
 }
 
-/**
- * Whether this tab is partway through sign-up. Adding the extension reloads
- * the page and Google Calendar leaves for Google and back; either can take
- * longer than the five minutes App gives a new account, and sign-up must
- * pick up where it was, not end silently.
- */
+/** What the account already holds from a setup left halfway, on any device. */
+export type SetupSoFar = { step?: number; birthYear?: number; education?: string; university?: University };
+
+/** Whether this tab is partway through sign-up: Google Calendar leaves for Google and comes back. */
 export function onboardingInProgress(): boolean {
   return !!readProgress().step;
 }
 
 interface Props {
   userName: string;
+  /** Where they left off, if they did. */
+  resume?: SetupSoFar;
   onComplete: () => void;
 }
 
-export default function OnboardingFlow({ userName, onComplete }: Props) {
-  // Adding the extension means reloading this page, so the answers so far
-  // are kept for the tab's lifetime.
-  const [saved] = useState(readProgress);
+export default function OnboardingFlow({ userName, resume, onComplete }: Props) {
+  // Back from Google this tab knows the most; otherwise the account does.
+  const [saved] = useState((): Progress => {
+    const here = readProgress();
+    if (here.step) return here;
+    return {
+      step: resume?.birthYear && [...ORDER, 6].includes(resume.step as Step) ? resume.step as Step : undefined,
+      education: EDUCATION_OPTIONS.find(o => o.id === resume?.education)?.id,
+      university: resume?.university,
+    };
+  });
   const [step, setStep] = useState<Step>(saved.step ?? 1);
+  // Said once, on the step they come back to.
+  const [returned] = useState(() => !readProgress().step && saved.step && saved.step !== 6 ? saved.step : null);
 
   // Step 1 — age
   const [birthday, setBirthday] = useState(saved.birthday ?? '');
@@ -75,13 +84,28 @@ export default function OnboardingFlow({ userName, onComplete }: Props) {
   const [university, setUniversity] = useState<University | null>(saved.university ?? null);
   const asksUniversity = education === 'college' || education === 'grad';
 
+  // The birth year is all that's kept of the birthday, so a returning student isn't asked again.
+  const birthYear = birthday ? new Date(birthday).getFullYear() : resume?.birthYear;
+
+  // Every step is saved on the account as it's reached: leave, come back a day
+  // later or on another device, and setup is where it was. One save at a time,
+  // and setup never waits on it.
+  const saves = useRef<Promise<void>>(Promise.resolve());
+  function goTo(next: Step) {
+    setStep(next);
+    saves.current = saves.current.then(() => storage.saveSettings({
+      setupStep: next, birthYear, educationLevel: education || undefined,
+      university: asksUniversity && university ? university : undefined,
+    })).catch(() => { /* offline: they start this step again */ });
+  }
+
   // Step 7 — how they heard about Soma (optional) and the email list, its own
   // checkbox apart from the Terms (signupAnswers.ts, emailPreferences.ts).
   const [heardFrom, setHeardFrom] = useState('');
   const [heardOther, setHeardOther] = useState('');
   const [emailOptIn, setEmailOptInChoice] = useState(EMAIL_OPT_IN_DEFAULT);
   function handleHeardNext() {
-    setStep(3);
+    goTo(3);
     // Saved in the background: setup never waits on it.
     void supabase.auth.getUser().then(({ data }) => {
       const uid = data.user?.id;
@@ -91,7 +115,7 @@ export default function OnboardingFlow({ userName, onComplete }: Props) {
     });
   }
 
-  // Step 3 — Canvas, by its calendar link or the extension: in once either has landed.
+  // Step 3 — Canvas, by its calendar link (or an extension already connected).
   const canvasIn = () => deepSyncStatus().length > 0 || !!getFeed();
   const [synced, setSynced] = useState(canvasIn);
   useEffect(() => {
@@ -99,8 +123,8 @@ export default function OnboardingFlow({ userName, onComplete }: Props) {
     window.addEventListener(CANVAS_CHANGED, refresh);
     return () => window.removeEventListener(CANVAS_CHANGED, refresh);
   }, []);
-  const keepProgress = (extra: Partial<Progress> = {}) => {
-    try { sessionStorage.setItem(PROGRESS_KEY, JSON.stringify({ step, birthday, education, university, ...extra })); } catch { /* blocked: they answer again */ }
+  const keepProgress = (extra: Partial<Progress>) => {
+    try { sessionStorage.setItem(PROGRESS_KEY, JSON.stringify({ birthday, education, university, ...extra })); } catch { /* blocked: they answer again */ }
   };
 
   // Step 4 — Google Calendar. Connecting leaves for Google and comes back to
@@ -134,7 +158,7 @@ export default function OnboardingFlow({ userName, onComplete }: Props) {
   const offersTrial = subscription.status === 'free' && !subscription.trialStart && !subscription.error;
   const trialUnknown = subscription.status === 'loading';
   useEffect(() => {
-    if (step === 5 && !trialUnknown && !offersTrial) setStep(6);
+    if (step === 5 && !trialUnknown && !offersTrial) goTo(6);
   }, [step, trialUnknown, offersTrial]);
 
   // Final save
@@ -152,18 +176,19 @@ export default function OnboardingFlow({ userName, onComplete }: Props) {
       - (today < new Date(today.getFullYear(), dob.getMonth(), dob.getDate()) ? 1 : 0);
     if (age < 13) { setAgeBlocked(true); return; }
     setAgeBlocked(false);
-    setStep(2);
+    goTo(2);
   }
 
   // ── Completion ────────────────────────────────────────────────────────────
 
   async function saveAnswers() {
     try {
-      const birthYear = birthday ? new Date(birthday).getFullYear() : undefined;
+      await saves.current;
       const remoteSettings = await storage.getSettings();
       await storage.saveSettings({
         ...remoteSettings,
         onboardingCompleted: true,
+        setupStep: undefined,
         educationLevel: education || undefined,
         university: asksUniversity && university ? university : undefined,
         birthYear,
@@ -220,6 +245,8 @@ export default function OnboardingFlow({ userName, onComplete }: Props) {
             ))}
           </div>
         )}
+
+        {returned === step && <p className={styles.returned} role="status">Welcome back. Your answers are saved, so you can pick up here.</p>}
 
         {/* ── STEP 1 — Age ──────────────────────────────────────────────── */}
         {step === 1 && (
@@ -292,13 +319,13 @@ export default function OnboardingFlow({ userName, onComplete }: Props) {
             )}
 
             <div className={styles.actions}>
-              <button className={styles.backBtn} onClick={() => setStep(1)}>Back</button>
+              {birthday && <button className={styles.backBtn} onClick={() => setStep(1)}>Back</button>}
               <button
                 className={styles.primaryBtn}
                 disabled={!education}
                 onClick={() => {
                   if (education) localStorage.setItem('soma_ob_edu', education);
-                  setStep(7);
+                  goTo(7);
                 }}
               >
                 Continue
@@ -360,24 +387,21 @@ export default function OnboardingFlow({ userName, onComplete }: Props) {
           </div>
         )}
 
-        {/* ── STEP 3 — Canvas: the calendar link, or the extension ─────── */}
+        {/* ── STEP 3 — Canvas: the calendar link ───────────────────────── */}
         {step === 3 && (
           <div className={styles.step}>
             <h1 className={styles.heading}>Bring in Canvas</h1>
             <p className={styles.sub}>One link brings in your courses and everything due, and Soma plans your weeks around it.</p>
 
-            <CanvasSetup
-              university={asksUniversity ? university?.name : undefined}
-              onBeforeReload={() => keepProgress({ extensionOpen: true })}
-              startOpen={saved.extensionOpen}
-            />
+            {/* No extension here: the link does it, on any device. Grades and handed-in work are in Settings. */}
+            <CanvasSetup university={asksUniversity ? university?.name : undefined} extension={false} />
 
             <div className={styles.actions}>
               <button className={styles.backBtn} onClick={() => setStep(7)}>Back</button>
               <div className={styles.actionsRight}>
                 {synced
-                  ? <button className={styles.primaryBtn} onClick={() => setStep(4)}>Continue</button>
-                  : <button className={styles.skipBtn} onClick={() => setStep(4)}>Skip for now</button>}
+                  ? <button className={styles.primaryBtn} onClick={() => goTo(4)}>Continue</button>
+                  : <button className={styles.skipBtn} onClick={() => goTo(4)}>Skip for now</button>}
               </div>
             </div>
 
@@ -416,8 +440,8 @@ export default function OnboardingFlow({ userName, onComplete }: Props) {
               <button className={styles.backBtn} onClick={() => setStep(3)}>Back</button>
               <div className={styles.actionsRight}>
                 {calendars && calendars.length > 0
-                  ? <button className={styles.primaryBtn} onClick={() => setStep(5)}>Continue</button>
-                  : <button className={styles.skipBtn} onClick={() => setStep(5)}>Skip for now</button>}
+                  ? <button className={styles.primaryBtn} onClick={() => goTo(5)}>Continue</button>
+                  : <button className={styles.skipBtn} onClick={() => goTo(5)}>Skip for now</button>}
               </div>
             </div>
 
@@ -440,7 +464,7 @@ export default function OnboardingFlow({ userName, onComplete }: Props) {
 
             <div className={styles.actions}>
               <button className={styles.backBtn} onClick={() => setStep(4)}>Back</button>
-              <button className={styles.skipBtn} onClick={() => setStep(6)}>Not now</button>
+              <button className={styles.skipBtn} onClick={() => goTo(6)}>Not now</button>
             </div>
 
             {consent}

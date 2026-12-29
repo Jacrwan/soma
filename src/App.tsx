@@ -14,7 +14,7 @@ import AITab from './components/AI/AITab';
 import CalendarTab from './components/Calendar/CalendarTab';
 import InsightsTab from './components/Insights/InsightsTab';
 import SettingsTab from './components/Settings/SettingsTab';
-import { storage } from './lib/storage';
+import { storage, type SomaSettings } from './lib/storage';
 import { finishConnectFlow, hasLinkToFinish } from './lib/googleCalendarConnections';
 import { localDate } from './components/DashboardV2/liveData';
 import { useSubscription, refreshSubscription, hasAIAccess } from './lib/subscription';
@@ -31,7 +31,7 @@ import PricingPage from './components/Pricing/PricingPage';
 import TeamPage from './components/Team/TeamPage';
 import { myTeam, schoolName, type Membership } from './lib/schoolTeam';
 import { SkeletonBlock } from './components/UI/Skeleton';
-import OnboardingFlow, { onboardingInProgress } from './components/Onboarding/OnboardingFlow';
+import OnboardingFlow, { onboardingInProgress, type SetupSoFar } from './components/Onboarding/OnboardingFlow';
 import Walkthrough from './components/Onboarding/Walkthrough';
 import PaywallScreen from './components/Paywall/PaywallScreen';
 import SemesterEndModal from './components/shared/SemesterEndModal';
@@ -379,12 +379,16 @@ export function applyTheme(theme: 'dark' | 'light') {
 }
 
 // ── Root component ────────────────────────────────────────────────────────
+/** Accounts made since then finish setup before the dashboard, whenever they come back to it. */
+const SETUP_SINCE = Date.parse('2026-11-01T00:00:00Z');
+
 export default function App() {
   const [user, setUser]             = useState<User | null>(null);
   const [authReady, setAuthReady]   = useState(false);
   // true only when Supabase actually responded — false if the fallback timeout fired
   const [sessionResolved, setSessionResolved] = useState(false);
   const [showOnboarding, setShowOnboarding]   = useState(false);
+  const [setupSoFar, setSetupSoFar] = useState<SetupSoFar>();
   // `?walkthrough` replays the app tour on demand (Settings links to it).
   const [showWalkthrough, setShowWalkthrough] = useState(false);
   // The update card has had its turn (shown and closed, or nothing to show): one popup at a time.
@@ -423,17 +427,21 @@ export default function App() {
 
   async function checkOnboarding(u: User) {
     try {
-      const s = await storage.getSettings();
+      // Read here, not through getSettings, which answers a failed read with
+      // defaults: a finished student would be sent back to setup.
+      const { data, error } = await supabase.from('settings').select('data').eq('user_id', u.id).maybeSingle();
+      if (error) return;
+      const s = (data?.data ?? {}) as Partial<SomaSettings>;
       if (s.onboardingCompleted) return;
-      // Only show onboarding for accounts created in the last 5 minutes (new signups).
-      // Existing users who signed up before onboarding was added skip it silently.
-      const createdAt = new Date(u.created_at).getTime();
-      const fiveMinAgo = Date.now() - 5 * 60 * 1000;
-      if (createdAt < fiveMinAgo && !onboardingInProgress()) {
-        // Existing account — mark onboarding as done silently
-        storage.saveSettings({ ...s, onboardingCompleted: true }).catch(() => {});
+      // Setup waits until it's finished, however long ago it was started. It
+      // used to give up five minutes after the account was made: of 17 accounts
+      // since November, 10 left partway and would never have seen it again.
+      if (Date.parse(u.created_at) < SETUP_SINCE && !onboardingInProgress()) {
+        // From before setup was tracked this way: done, silently.
+        storage.saveSettings({ onboardingCompleted: true }).catch(() => {});
         return;
       }
+      setSetupSoFar({ step: s.setupStep, birthYear: s.birthYear, education: s.educationLevel, university: s.university });
       setShowOnboarding(true);
     } catch { /* fail silently */ }
   }
@@ -618,6 +626,7 @@ export default function App() {
     </Routes>
     {showOnboarding && user && !['/','/login','/signup','/pricing','/team'].includes(window.location.pathname) && (
       <OnboardingFlow
+        resume={setupSoFar}
         userName={
           user.user_metadata?.full_name ??
           user.user_metadata?.name ??

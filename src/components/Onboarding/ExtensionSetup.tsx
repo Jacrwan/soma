@@ -6,14 +6,13 @@ import CanvasGuide from './CanvasGuide';
 import styles from './ExtensionSetup.module.css';
 
 /**
- * Onboarding's Canvas step, driven by the Soma for Canvas extension itself.
+ * Adding Canvas through the Soma for Canvas extension, on an empty Deadlines page.
  * Each part ticks off on its own: installed when the extension's bridge says
  * "present" on this page, synced when its first Canvas snapshot lands. The
  * student only ever does the next thing in front of them.
  *
  * Chrome adds an extension's scripts to pages opened after it is installed,
- * so this tab can't see a fresh install until it reloads. The parent keeps
- * the answers so far across that reload (see OnboardingFlow).
+ * so this tab can't see a fresh install until it reloads.
  *
  * The extension may already hold Canvas from another account in this browser
  * (or from before this account existed). That waits as pending until the
@@ -48,12 +47,7 @@ function Mark({ state, n }: { state: 'todo' | 'active' | 'done'; n: number }) {
   );
 }
 
-interface Props {
-  /** Save what the student answered so far, before the page reloads. */
-  onBeforeReload?: () => void;
-}
-
-export default function ExtensionSetup({ onBeforeReload }: Props) {
+export default function ExtensionSetup() {
   const [live, setLive] = useState(read);
   const [openedStore, setOpenedStore] = useState(false);
   const [back, setBack] = useState(false);
@@ -93,7 +87,6 @@ export default function ExtensionSetup({ onBeforeReload }: Props) {
   }
 
   function reload() {
-    onBeforeReload?.();
     window.location.reload();
   }
 
@@ -149,7 +142,7 @@ export default function ExtensionSetup({ onBeforeReload }: Props) {
               </div>
               {back && (
                 <p className={styles.hint}>
-                  Chrome only connects an extension to pages opened after it was added. Reloading keeps your answers.
+                  Chrome only connects an extension to pages opened after it was added.
                 </p>
               )}
             </>

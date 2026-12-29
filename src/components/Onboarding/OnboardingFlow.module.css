@@ -83,6 +83,14 @@
   margin-top: -10px;
 }
 
+/* A student who left partway is back. */
+.returned {
+  width: 100%;
+  margin: 0 0 16px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
 /* ── Form elements ───────────────────────────────────────────────────────── */
 .field {
   display: flex;
