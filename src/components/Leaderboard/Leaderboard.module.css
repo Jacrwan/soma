@@ -1,0 +1,73 @@
+/* The school race: the page, and the bar it shares with the dashboard widget. */
+.pull, .board { --home: var(--home-light); --away: var(--away-light); }
+:global([data-theme='dark']) :is(.pull, .board) { --home: var(--home-dark); --away: var(--away-dark); }
+
+.pull { display: grid; gap: 8px; }
+.pullTop { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: var(--text-base); font-weight: 600; }
+.pullTop span:first-child { color: var(--home); }
+.pullTop span:last-child { color: var(--away); text-align: right; }
+.pullTop b { display: block; font-size: var(--text-2xl); letter-spacing: -.03em; line-height: 1.05; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+.pullBar { position: relative; display: flex; gap: 3px; height: 12px; }
+.pullBar i { min-width: 0; border-radius: 3px; background: var(--away); }
+.pullBar i:first-child { background: var(--home); transition: width 500ms cubic-bezier(.16, 1, .3, 1); }
+.pullBar i:last-child { flex: 1; }
+.pullBar[data-empty] i { opacity: .3; }
+.pullBar::after { content: ''; position: absolute; left: calc(50% - 1px); top: -4px; bottom: -4px; width: 2px; background: var(--text-primary); }
+.pullBig .pullTop b { font-size: clamp(34px, 5vw, 60px); }
+.pullBig .pullBar { height: 26px; }
+
+.board section > p, .note { font-size: var(--text-md); line-height: 1.55; color: var(--text-secondary); max-width: 68ch; }
+.board h2 { margin: 0 0 12px; font-size: var(--text-lg); font-weight: 600; color: var(--text-primary); }
+.top h2 { margin-bottom: 18px; font-size: var(--text-xl); text-wrap: balance; }
+.top > p { margin: 14px 0 0; }
+.cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 72px; margin-top: 44px; }
+.cols p { margin: 0; }
+.cols h2 > span { margin-left: 8px; font-size: var(--text-base); font-weight: 400; color: var(--text-secondary); }
+.board .you { margin-bottom: 4px; font-size: var(--text-lg); color: var(--text-primary); }
+.you b { margin-right: 4px; font-size: 40px; letter-spacing: -.04em; line-height: 1.2; font-variant-numeric: tabular-nums; }
+
+.weeks { list-style: none; margin: 0; padding: 0; }
+.weeks li { display: grid; grid-template-columns: 60px minmax(0, 1fr) 150px; gap: 14px; align-items: center; min-height: 36px; font-size: var(--text-md); }
+.weeks div { position: relative; height: 14px; background: linear-gradient(var(--border), var(--border)) center / 1px 100% no-repeat; }
+.weeks i { position: absolute; top: 0; bottom: 0; right: 50%; border-radius: 3px 0 0 3px; background: var(--home); }
+.weeks [data-side='away'] i { right: auto; left: 50%; border-radius: 0 3px 3px 0; background: var(--away); }
+.weeks b { font-size: var(--text-base); font-weight: 500; text-align: right; font-variant-numeric: tabular-nums; }
+.weeks small { font-size: inherit; font-weight: 400; color: var(--text-secondary); }
+.weeks [data-live] { font-weight: 600; }
+.weeks [data-live] i { opacity: .55; }
+
+.rules { padding-top: 24px; border-top: 1px solid var(--border); }
+.rules ul:not(.wait) { display: grid; gap: 6px; margin: 0; padding-left: 18px; font-size: var(--text-md); line-height: 1.5; color: var(--text-secondary); max-width: 62ch; }
+.rules dl { display: grid; gap: 6px; margin: 0 0 10px; font-size: var(--text-md); }
+.rules dl > div { display: flex; gap: 14px; }
+.rules dt { flex: none; width: 76px; font-weight: 600; }
+.rules dd { display: flex; flex-wrap: wrap; gap: 2px 24px; margin: 0; }
+.board .next { margin-top: 28px; }
+.wait { list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 32px; margin: 0; padding: 0; font-size: var(--text-md); }
+.wait li { display: flex; justify-content: space-between; gap: 8px; }
+.wait b { font-weight: 500; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+
+.seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--r-md); background: var(--bg-tertiary); }
+.seg button { height: 28px; padding: 0 12px; border: 1px solid transparent; border-radius: var(--r-sm); background: none; color: var(--text-secondary); font: inherit; font-size: var(--text-base); font-weight: 500; white-space: nowrap; }
+.seg button:hover { color: var(--text-primary); }
+.seg [aria-pressed='true'] { border-color: var(--border); background: var(--bg); color: var(--text-primary); font-weight: 600; }
+.button { display: inline-flex; align-items: center; min-height: 36px; margin-top: 14px; padding: 0 14px; border-radius: var(--r-md); background: var(--accent-fill); color: var(--on-accent); font-size: var(--text-md); font-weight: 600; text-decoration: none; }
+.board a:not(.button), .widget a, .link { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.link { padding: 0; border: 0; background: none; font: inherit; }
+
+.widget { display: grid; gap: 10px; margin-top: 10px; }
+.widget p { margin: 0; font-size: var(--text-base); line-height: 1.45; color: var(--text-primary); }
+.widget .quiet { color: var(--text-secondary); }
+.widget .quiet b { font-variant-numeric: tabular-nums; color: var(--text-primary); }
+
+@media (max-width: 900px) {
+  .cols { grid-template-columns: minmax(0, 1fr); gap: 32px; margin-top: 32px; }
+  .pullBig .pullBar { height: 18px; }
+  .weeks li { grid-template-columns: 56px minmax(0, 1fr) 140px; gap: 8px; }
+}
+@media (max-width: 780px) {
+  .seg button { height: 36px; }
+  .button { min-height: 44px; }
+  .wait { gap: 6px 20px; }
+}
+@media (prefers-reduced-motion: reduce) { .pullBar i:first-child { transition: none; } }
