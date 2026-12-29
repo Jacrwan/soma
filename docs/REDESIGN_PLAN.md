@@ -110,14 +110,14 @@ Decided:
 - **What others see:** your character in a shared 3D room (mockup Rooms 2, Mirror). The camera is read on the device; only movements are sent. Real video with the head covered (Rooms 5) is later, if at all.
 - **Avatar off:** a student can show their real camera instead. That needs a paid plan. Characters and voice are free.
 - **Who gets in:** people with a checked school email. Class rooms are for one's own school; friends from either school can invite each other.
-- **Money:** $50 a month is too much. Proposed: Cloudflare Realtime SFU, first 1,000 GB a month free, then $0.05 a GB. Waits for the owner's yes.
+- **Money:** $50 a month is too much. Proposed: Cloudflare Realtime SFU, first 1,000 GB a month free, then $0.05 a GB. The owner made an account (2026-12-29); it asks for a card, and nothing on Cloudflare's side stops at the free amount, so rooms stop opening at 800 GB by our own count. Waits for the owner to add the card or not.
 
 Proposed: up to 6 people, mic off at first, nothing recorded, report, block and remove, our own monthly limit, and one switch that takes rooms down without touching the rest.
 
 Parts, each its own branch and stop:
-- [ ] A. Characters: pick and save one, camera follows your face (no database for the camera; needs a migration for the character)
-- [ ] B. Rooms: list, make, join, leave, invite friends, limits (migration)
-- [ ] C. Voice and moving characters between people (needs the service)
+- [ ] A. Characters: pick and save one, camera follows your face. Built 2026-12-29 on branch `characters`, no migration: it's saved with the student's own settings. Off on the live site until `ROOMS=on`. Waits for the merge.
+- [ ] B. Rooms: list, make, join, leave, invite friends, limits (migration). Others see a character through this, so it copies the character and the school color to where a room can read them.
+- [ ] C. Voice and moving characters between people (needs the service). The camera is read on screen updates now, which stop while the tab is in the background; in a room it has to keep going, or say the person is away.
 - [ ] D. Real camera for paid plans; report, block, remove; Privacy and Terms; the monthly limit
 - [ ] Tried by the owner with 4 or 5 real people before Jan 19
 
