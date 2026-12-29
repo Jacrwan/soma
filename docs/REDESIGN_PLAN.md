@@ -49,15 +49,16 @@ Bring the calendar link back to sign-up and Settings. The feed was removed on 20
 - The privacy policy, terms and landing FAQ say Canvas comes through the extension only; they change with this.
 - Tests that say the feed is gone change on purpose, and will be listed.
 - **Done when** a new Berkeley account with bCourses gets a filled week in under 3 minutes on phone and laptop: a Playwright test with a made-up feed, plus a short checklist the owner runs with a real new account.
-Built 2026-12-29 on branch `first-setup` (PR #48, waiting for the owner). It also reads instructions, undated work and announcements from the same link, leaves out orientation and training courses, and moves a task when Canvas moves its due date. The landing page no longer has an FAQ, so nothing changed there. Announcements: not yet seen in a real feed; look again when classes start.
-- [x] Sign-up step · [x] Settings · [x] No doubles with the extension · [x] Legal text · [x] Test · [ ] Owner's checklist run · [ ] Merged
+Built 2026-12-29 and live since 2026-12-29 (PR #48). It also reads instructions, undated work and announcements from the same link, leaves out orientation and training courses, and moves a task when Canvas moves its due date. The landing page no longer has an FAQ, so nothing changed there. Announcements: not yet seen in a real feed; look again when classes start.
+- [x] Sign-up step · [x] Settings · [x] No doubles with the extension · [x] Legal text · [x] Test · [ ] Owner's checklist run · [x] Merged
 
 ### 3. Sign-up source and activation
 `signupSource.ts`, `signup_attribution` and `signup_sources.sql` exist. Check them end to end, fix what's broken.
 - Add three first-time events in our own table: Canvas connected, first plan made, first timer session. No third-party analytics.
 - Needs: one migration.
 - **Done when** a saved query shows sign-ups by source and how many reached each event.
-- [ ] Source checked end to end · [ ] Migration approved · [ ] Three events · [ ] Saved query · [ ] Tests · [ ] Merged
+Built 2026-12-29 on branch `activation`. The database notes the events itself, so no save path is missed.
+- [x] Source checked end to end · [ ] Migration approved · [x] Three events · [x] Saved query · [x] Tests · [ ] Merged
 
 ### 4. Referral link
 Invite links exist, but a code is made only when the student's invite status is first loaded. Make sure every account has one.
@@ -106,5 +107,5 @@ Needs the owner's yes on the rules, and the totals from slice 7.
 
 ## Open for the owner
 
-1. Merge `first-setup` (PR #48) after the owner tries it with a real new account.
+1. Yes to `activation_events_migration.sql`, then merge `activation`. Still to do: try the first setup with a real new account.
 2. Resend's free plan sends 100 emails a day; decide on the paid plan before launch week.
