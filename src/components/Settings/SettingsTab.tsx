@@ -30,6 +30,7 @@ import PageHeader from '../shared/PageHeader';
 import frame from '../shared/PageHeader.module.css';
 import styles from './SettingsTab.module.css';
 import InviteFriends from './InviteFriends';
+import ColorsRow from './ColorsRow';
 import HoursChangePrompt from './HoursChangePrompt';
 import { MONTHLY_PRICE, TRIAL_DAYS } from '../../lib/pricing';
 
@@ -383,7 +384,9 @@ export default function SettingsTab() {
 
   function save(next: SomaSettings) {
     setSettings(next);
-    storage.setSomaSettings(next);
+    // These have their own controls, so this page's copy of them can be old.
+    const { educationLevel, university, colors } = storage.getSomaSettings();
+    storage.setSomaSettings({ ...next, educationLevel, university, colors });
   }
   // Study hours are typed into time boxes: saved when the box is left, not on
   // every keystroke (a half-typed time was briefly the real window), and then
@@ -915,6 +918,8 @@ export default function SettingsTab() {
                   </button>
                 </div>
               </div>
+
+              <ColorsRow />
 
               <div className={styles.prefRow}>
                 <label className={styles.prefLabel}>Time format</label>

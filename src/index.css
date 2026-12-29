@@ -27,6 +27,8 @@
   --border: oklch(91% 0.006 265);
   --accent: oklch(55% 0.22 266);
   --accent-hover: oklch(50% 0.22 266);
+  /* Mixed with transparent for a light tint, in light and dark alike. */
+  --accent-wash: oklch(55% 0.22 266);
   --accent-warm: oklch(72% 0.12 52);
   --text-primary: oklch(22% .008 265);
   --text-secondary: oklch(43% .008 265);
@@ -81,6 +83,36 @@ html[data-theme="dark"] {
   --danger: oklch(68% 0.19 25);
   --success: oklch(70% 0.17 145);
   --warn: oklch(78% 0.12 60);
+}
+
+/* ── School colors ──
+   html[data-colors] while the app shows a school's (lib/schoolColors.ts, which
+   sets --school-*). Everything else reads the tokens above as usual. Checked
+   for contrast, both schools, light and dark: tests/school-colors.spec.ts. */
+[data-colors] {
+  --bg-secondary: oklch(97.2% .009 var(--school-hue));
+  --bg-tertiary: oklch(92.5% .014 var(--school-hue));
+  --border: oklch(89% .014 var(--school-hue));
+  --accent: var(--school-ink);
+  --accent-fill: var(--school-fill);
+  --accent-hover: color-mix(in oklch, var(--school-ink) 85%, black);
+  --accent-wash: var(--school-ink);
+  --now: oklch(93.5% .026 var(--school-hue));
+  --nav-bg: var(--school-fill);
+  --nav-text: oklch(89% .03 var(--school-hue));
+  --nav-active: oklch(99% .004 var(--school-hue));
+}
+[data-theme="dark"][data-colors] {
+  --bg: oklch(27% .018 var(--school-hue));
+  --bg-secondary: oklch(22.5% .016 var(--school-hue));
+  --bg-tertiary: oklch(33% .024 var(--school-hue));
+  --border: oklch(39% .026 var(--school-hue));
+  --accent: var(--school-ink-dark);
+  --accent-fill: var(--school-fill-dark);
+  --accent-hover: color-mix(in oklch, var(--school-ink-dark) 85%, white);
+  --accent-wash: var(--school-ink-dark);
+  --now: oklch(33% .055 var(--school-hue));
+  --nav-bg: oklch(30% .075 var(--school-hue));
 }
 
 body {

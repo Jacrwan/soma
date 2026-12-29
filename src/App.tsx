@@ -20,6 +20,7 @@ import { localDate } from './components/DashboardV2/liveData';
 import { useSubscription, refreshSubscription, hasAIAccess } from './lib/subscription';
 import { TimerProvider } from './contexts/TimerContext';
 import { clearMirror } from './lib/activeTimerMirror';
+import { useSchoolColors } from './lib/useSchoolColors';
 import { startCanvasBridge } from './lib/canvasExtension';
 import { checkCourseSites } from './lib/courseSites';
 import { checkCanvasLink } from './lib/canvas';
@@ -114,6 +115,7 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { hasError: boole
 
 // ── Auth loading skeleton ─────────────────────────────────────────────────
 function AppSkeleton() {
+  useSchoolColors();
   return (
     <div className={styles.app}>
       <nav className={styles.sidebar}>
@@ -147,6 +149,7 @@ function AppShell({ user, sessionResolved, onLogout }: {
   sessionResolved: boolean;
   onLogout: () => void;
 }) {
+  useSchoolColors();
   const location = useLocation();
   const navigate = useNavigate();
   const subscription = useSubscription();

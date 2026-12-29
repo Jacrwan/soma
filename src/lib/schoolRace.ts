@@ -4,7 +4,8 @@
  * own time; nobody else's time ever reaches the browser.
  */
 import { useEffect, useState } from 'react';
-import { schoolName } from './schoolTeam';
+import { SCHOOL_COLORS } from './schoolColors';
+import { schoolName, type Rival } from './schoolTeam';
 
 export type RaceSchool = {
   school: string;
@@ -31,13 +32,8 @@ export type Race = {
 /** 'closed': the database isn't set up for it yet. */
 export type RaceState = { race: Race } | 'loading' | 'closed' | 'failed';
 
-/** Plain names and colors only. Light, then dark: both hold text and bars on the page. */
-const COLORS: Record<string, [string, string]> = {
-  'berkeley.edu': ['oklch(41% .12 255)', 'oklch(76% .11 250)'],
-  'stanford.edu': ['oklch(45% .165 22)', 'oklch(75% .13 20)'],
-};
 export const raceColors = (race: Race) => {
-  const [a, b] = race.schools.map(s => COLORS[s.school] ?? ['var(--text-secondary)', 'var(--text-secondary)']);
+  const [a, b] = race.schools.map(s => SCHOOL_COLORS[s.school as Rival]?.ink ?? ['var(--text-secondary)', 'var(--text-secondary)']);
   return { '--home-light': a[0], '--home-dark': a[1], '--away-light': b[0], '--away-dark': b[1] };
 };
 
