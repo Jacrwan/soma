@@ -9,6 +9,17 @@ still needed.
 
 ---
 
+## 2026-12-29 — See how far new students get, per source (branch activation)
+
+- Slice 3 of the school-competition redesign: for each source, how many sign-ups connected Canvas, had a first plan and saved a first study session.
+- `activation_events` (`activation_events_migration.sql`): one row per student and first time, date only. The database notes it itself (triggers on `todo_sessions`, `timer_sessions`, `canvas_snapshots` and `settings.data.canvasFeed`), because blocks are saved from a dozen places plus the Claude connector. If noting one fails, the student's save still goes through. Nobody reads or writes the table from the app. Older students are filled in from what they still have. A session typed in by hand counts as a study session: Soma stores both the same way.
+- Fixed in `signup_sources.sql` (read-only report): it ignored the answer to "How did you hear about Soma?", so most sign-ups read "direct" (now "said tiktok" when there was no link tag, and a `they_said` column); it counted finishing setup as being active (`email_preferences`); an invite that wasn't claimed showed its raw code. `activated` is now called `active`.
+- Fixed: an email sign-up lost its source when the confirmation link opened in another browser, which is the normal case from Instagram's or TikTok's own browser. A tagged source now also travels on the account (`user_metadata.source`), as the invite code already did, and is checked again when read back (`signupSource.ts`, `AuthScreen.tsx`).
+- Checked: every account made since tracking began on 2026-12-05 has a source row.
+- Privacy and Data Deletion say so; `activation_events` added to `USER_TABLES` (it also cascades).
+- Guard: tests/signup-source.spec.ts (the last two), tests/delete-account.spec.ts. The migration and report were run against a throwaway Postgres (PGlite), not in `npm test`.
+- Setup: run activation_events_migration.sql. Until then only the three new report columns are missing; the app doesn't use the table.
+
 ## 2026-12-29 — Paste one Canvas link and the week is planned (branch first-setup)
 
 - The Canvas calendar link is back (it was taken out on 2026-10-27): in sign-up, on an empty Deadlines page and in Settings → Integrations. It works on a phone, where the Chrome extension can't. Slice 2 of the school-competition redesign. `CanvasSetup.tsx` (steps, what came in), `CanvasLinkRow.tsx` (Settings), `src/lib/canvas.ts` (reads and saves), `src/lib/canvasFeed.ts` (what's in it). The extension stays, one tap further, for grades and what's been handed in, and opens by itself when it's already in the browser.
