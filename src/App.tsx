@@ -28,7 +28,7 @@ import LegalPage from './components/Legal/LegalPage';
 import ConnectApproval, { connectReturnPath } from './components/Connect/ConnectApproval';
 import PricingPage from './components/Pricing/PricingPage';
 import TeamPage from './components/Team/TeamPage';
-import { canJoinTeam } from './lib/schoolTeam';
+import { myTeam, schoolName, type Membership } from './lib/schoolTeam';
 import { SkeletonBlock } from './components/UI/Skeleton';
 import OnboardingFlow, { onboardingInProgress } from './components/Onboarding/OnboardingFlow';
 import Walkthrough from './components/Onboarding/Walkthrough';
@@ -184,15 +184,17 @@ function AppShell({ user, sessionResolved, onLogout }: {
     setTrialBannerDismissed(true);
   }
 
-  // The school-team waitlist, until this account has joined (schoolTeam.ts).
-  const [offerTeam, setOfferTeam] = useState(false);
+  // The school-team waitlist: an invitation, then the team's name (schoolTeam.ts).
+  const [team, setTeam] = useState<Membership | null | undefined>(undefined);
   const teamUser = user?.id;
   useEffect(() => {
     if (!teamUser) return;
     let live = true;
-    void canJoinTeam(teamUser).then(yes => { if (live) setOfferTeam(yes); });
+    void myTeam(teamUser).then(t => { if (live) setTeam(t); });
     return () => { live = false; };
   }, [teamUser]);
+
+  const teamLabel = team ? `${schoolName(team.school)} team` : 'Join your school’s team';
 
   const [showSemesterModal, setShowSemesterModal] = useState(false);
   useEffect(() => {
@@ -323,10 +325,10 @@ function AppShell({ user, sessionResolved, onLogout }: {
             <span className={styles.navLabel}>Insights</span>
           </button>
 
-          {offerTeam && (
-            <button className={styles.navItem} onClick={() => navigate('/team')} title="Join your school’s team">
+          {team !== undefined && (
+            <button className={styles.navItem} onClick={() => navigate('/team')} title={teamLabel}>
               <Flag size={16} strokeWidth={1.75} aria-hidden="true" />
-              <span className={styles.navLabel}>Join your school’s team</span>
+              <span className={styles.navLabel}>{teamLabel}</span>
             </button>
           )}
         </div>

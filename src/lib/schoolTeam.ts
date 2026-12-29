@@ -68,11 +68,26 @@ export async function loadCounts(): Promise<SchoolCount[]> {
   } catch { return []; }
 }
 
-/** Whether to offer the waitlist in the app: only when it's set up and this account hasn't joined. */
-export async function canJoinTeam(userId: string): Promise<boolean> {
+export type Membership = { school: string; email?: string };
+
+/**
+ * The team this account is on. Null: not on one yet. Undefined: can't tell
+ * (the waitlist isn't set up here, or the read failed), so offer nothing.
+ */
+export async function myTeam(userId: string): Promise<Membership | null | undefined> {
   try {
     const { supabase } = await import('./supabase');
-    const { data, error } = await supabase.from('school_waitlist').select('school').eq('user_id', userId).limit(1);
-    return !error && Array.isArray(data) && data.length === 0;
-  } catch { return false; }
+    const { data, error } = await supabase.from('school_waitlist').select('school,email').eq('user_id', userId).order('joined_at', { ascending: false }).limit(1);
+    if (error || !Array.isArray(data)) return undefined;
+    return data[0] ? { school: String(data[0].school), email: String(data[0].email) } : null;
+  } catch { return undefined; }
+}
+
+// Someone who joined without an account: this browser remembers the school, never the address.
+const JOINED_KEY = 'soma_team_school';
+export function rememberTeam(school: string): void {
+  try { localStorage.setItem(JOINED_KEY, school); } catch { /* private mode */ }
+}
+export function rememberedTeam(): Membership | null {
+  try { const school = localStorage.getItem(JOINED_KEY); return school && /^[a-z0-9.-]{3,253}$/.test(school) ? { school } : null; } catch { return null; }
 }

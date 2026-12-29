@@ -208,7 +208,7 @@ async function signedIn(page: Page, table: 'missing' | 'not joined' | 'joined') 
     const url = new URL(route.request().url()), name = url.pathname.split('/').pop();
     if (url.pathname.includes('/auth/v1/')) return route.fulfill({ json: account });
     if (name === 'settings') return route.fulfill({ json: { data: { onboardingCompleted: true, theme: 'light' } } });
-    if (name === 'school_waitlist') return table === 'missing' ? route.fulfill({ status: 404, json: { code: 'PGRST205', message: 'Could not find the table' } }) : route.fulfill({ json: table === 'joined' ? [{ school: 'berkeley.edu' }] : [] });
+    if (name === 'school_waitlist') return table === 'missing' ? route.fulfill({ status: 404, json: { code: 'PGRST205', message: 'Could not find the table' } }) : route.fulfill({ json: table === 'joined' ? [{ school: 'berkeley.edu', email: 'oski@berkeley.edu' }] : [] });
     return route.fulfill({ json: route.request().headers().accept?.includes('vnd.pgrst.object') ? null : [] });
   });
 }
@@ -231,12 +231,39 @@ test('the app offers it until this account has joined, and joining there sends t
   expect(auth).toBe('Bearer test-token');
 });
 
-for (const table of ['missing', 'joined'] as const) test(`the app’s button is hidden when the table is ${table}`, async ({ page }) => {
-  await signedIn(page, table);
+test('the app’s button is hidden when the waitlist isn’t set up', async ({ page }) => {
+  await signedIn(page, 'missing');
   const asked = page.waitForResponse(/school_waitlist/);
   await page.goto('/insights');
   await asked;
   await expect(page.getByRole('button', { name: 'Insights' })).toBeVisible();
   await page.waitForTimeout(200);
   await expect(page.getByRole('button', { name: 'Join your school’s team' })).toHaveCount(0);
+});
+
+// Reported by the owner, 2026-12-28: after joining, the tab still said "Join" and opened an empty form.
+test('once joined, the app names the team, and the page says so instead of asking again', async ({ page }) => {
+  await signedIn(page, 'joined');
+  await page.route('**/api/stripe', route => route.fulfill({ json: { schools: [], status: 'free' } }));
+  await page.goto('/insights');
+  await expect(page.getByRole('button', { name: 'Berkeley team' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Join your school’s team' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Berkeley team' }).click();
+  await expect(page.getByRole('heading', { name: 'You’re on the Berkeley team.' })).toBeVisible();
+  await expect(page.getByText('We’ll email oski@berkeley.edu when it opens.')).toBeVisible();
+  await expect(page.getByLabel('School email')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Join with another email' }).click();
+  await expect(page.getByLabel('School email')).toHaveValue('');
+});
+
+test('someone without an account is remembered on this browser, by school only', async ({ page }) => {
+  await server(page, open());
+  await page.goto('/team');
+  await page.getByLabel('School email').fill('tree@stanford.edu');
+  await page.getByRole('button', { name: 'Email me a code' }).click();
+  await page.getByLabel('Code', { exact: true }).fill('123456');
+  await expect(page.getByRole('heading', { name: /Stanford team/ })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'You’re on the Stanford team.' })).toBeVisible();
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('tree@');
 });
