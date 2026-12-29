@@ -70,7 +70,7 @@ test('Grades: a card per course with its grade and each score, Canvas and Grades
   await setup(page);
   await page.goto('/deadlines');
   // The app listens for the extension once it has loaded the student's work.
-  await expect(page.getByRole('link', { name: 'Add to Chrome' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Use the Chrome extension instead' })).toBeVisible();
   await send(page, canvas);
   await send(page, gradescope);
   await page.getByRole('button', { name: 'Grades' }).click();
@@ -134,7 +134,7 @@ const bioBook = {
 
 async function openGrades(page: Page) {
   await page.goto('/deadlines');
-  await expect(page.getByRole('link', { name: 'Add to Chrome' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Use the Chrome extension instead' })).toBeVisible();
   await send(page, canvas);
   await page.getByRole('button', { name: 'Grades' }).click();
   await expect(page).toHaveURL(/\/grades$/);
@@ -427,7 +427,7 @@ test('Grades: percents show two decimals', async ({ page }) => {
   const one = { ...canvas, assignments: canvas.assignments.filter(a => a.id !== 1) };
   await setup(page, { subjects: [BIO], books: [book] });
   await page.goto('/deadlines');
-  await expect(page.getByRole('link', { name: 'Add to Chrome' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Use the Chrome extension instead' })).toBeVisible();
   await send(page, one);
   await page.getByRole('button', { name: 'Grades' }).click();
   await expect(page.getByRole('button', { name: /^Biology 101/ }).getByLabel('Weighted grade 74.67%')).toBeVisible();

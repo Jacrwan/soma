@@ -2,6 +2,7 @@ import { storage } from './storage';
 import { getCachedDocuments } from './documents';
 import { withWeekday } from './courseItems';
 import { canvasSnapshots, recentChanges, subjectForChange, subjectForCourse } from './canvasDeepSync';
+import { feedAnnouncements, feedCourses } from './canvasFeed';
 import { search } from './docSearch';
 import type { CanvasAssignment, Todo } from '../types';
 import { isPartSitting } from './planIt';
@@ -147,13 +148,13 @@ export function buildCanvasSection(todos: Todo[] = [], subjects: { id: string; n
  * due dates and exam rooms the feed never shows.
  */
 export function buildCanvasCourseSection(now = new Date()): string {
-  const snapshots = canvasSnapshots();
+  const snapshots = canvasSnapshots(), linked = feedAnnouncements();
   // Gradescope and WebAssign changes count even with no Canvas sync.
-  if (!snapshots.length && !recentChanges(7, undefined, now.getTime()).length) return '';
+  if (!snapshots.length && !linked.length && !recentChanges(7, undefined, now.getTime()).length) return '';
   const subjects = storage.getSubjects();
   // Under the student's own course name; an archived course says nothing.
   const label = (c: { id: number; name: string }) => subjectForCourse(subjects, c.id, c.name)?.name ?? c.name;
-  const courses = snapshots.flatMap(s => s.courses).filter(c => !subjectForCourse(subjects, c.id, c.name)?.archived);
+  const courses = [...snapshots.flatMap(s => s.courses), ...feedCourses()].filter(c => !subjectForCourse(subjects, c.id, c.name)?.archived);
   // The same grade the Grades page shows: weighted by the syllabus when the
   // student set that up (counting scores they typed in), else Canvas's.
   const grades = buildGrades().filter(c => !c.archived).flatMap(c => {
@@ -167,7 +168,8 @@ export function buildCanvasCourseSection(now = new Date()): string {
   });
   const names = new Map(courses.map(c => [c.id, label(c)]));
   const since = now.getTime() - 14 * 86_400_000;
-  const news = snapshots.flatMap(s => s.announcements)
+  const synced = snapshots.flatMap(s => s.announcements);
+  const news = [...synced, ...linked.filter(n => !synced.some(x => x.id === n.id))]
     .filter(n => names.has(n.courseId) && Date.parse(n.postedAt) >= since)
     .sort((a, b) => b.postedAt.localeCompare(a.postedAt)).slice(0, 8)
     .map(n => `- ${withWeekday(dayOf(new Date(n.postedAt)))} · ${names.get(n.courseId)} · ${n.title}: ${n.message.slice(0, 300)}${n.message.length > 300 ? '…' : ''}`);

@@ -65,13 +65,16 @@ test('imported deadlines show even when Canvas was never connected', async ({ pa
   // The bug: this used to be the "Connect Canvas" card and nothing else.
   await expect(page.getByText('Lab 3')).toBeVisible();
   await expect(page.getByText('Connect Canvas')).toHaveCount(0);
-  // The extension is still offered, just not in the way.
-  await expect(page.getByRole('link', { name: 'Add the Canvas extension' })).toBeVisible();
+  // Canvas is still offered, just not in the way.
+  await expect(page.getByRole('link', { name: 'Add your Canvas link' })).toBeVisible();
 });
 
 test('the setup card still shows when there is genuinely nothing due', async ({ page }) => {
   await setup(page);
   await page.goto('/deadlines');
+  await expect(page.getByLabel('Paste it here')).toBeVisible();
+  // The extension is one tap further (2026-12-29).
+  await page.getByRole('button', { name: 'Use the Chrome extension instead' }).click();
   await expect(page.getByRole('link', { name: 'Add to Chrome' })).toBeVisible();
 });
 

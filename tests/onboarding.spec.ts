@@ -105,6 +105,7 @@ test('another account’s Canvas left in this browser does not show for a new si
   await setup(page, { progress: onCanvasStep });
   await page.goto('/dashboard');
   await expect(page.getByRole('heading', { name: 'Bring in Canvas' })).toBeVisible();
+  await page.getByRole('button', { name: 'Use the Chrome extension instead' }).click();
   await expect(page.getByText('Add Soma for Canvas to Chrome')).toBeVisible();
   await expect(page.getByText(/djusd\.instructure\.com/)).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('soma_canvas_deep_sync'))).toBeNull();

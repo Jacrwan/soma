@@ -9,6 +9,23 @@ still needed.
 
 ---
 
+## 2026-12-29 — Paste one Canvas link and the week is planned (branch first-setup)
+
+- The Canvas calendar link is back (it was taken out on 2026-10-27): in sign-up, on an empty Deadlines page and in Settings → Integrations. It works on a phone, where the Chrome extension can't. Slice 2 of the school-competition redesign. `CanvasSetup.tsx` (steps, what came in), `CanvasLinkRow.tsx` (Settings), `src/lib/canvas.ts` (reads and saves), `src/lib/canvasFeed.ts` (what's in it). The extension stays, one tap further, for grades and what's been handed in, and opens by itself when it's already in the browser.
+- The week fills with no AI: work due in the next three weeks becomes tasks the way synced work already did (`adoptCanvas`).
+- `api/canvas-ical.ts` now reads two feeds with the one code: the calendar, and `/feeds/users/<code>.atom` on the same site, which has full course names, instructions, undated work and recent announcements. If the second fails, the calendar is enough. Both go through `safeFetch`. The link is never logged.
+- Fixed in that route, before anyone used it again: every assignment got a made-up id (Canvas writes "event-assignment-123", not "assignment_123"), so a student with the extension would have seen everything twice; work due at 11:59 PM came out as 3:59 PM in California; "Homework 3: Kinematics" lost its first half.
+- Left out: orientation, advising and required training (`isExtraCourse`), named on the page with "Add them". Never a course whose name or code has a department and number.
+- Left out: work already due when the student connected. The link doesn't say what was handed in, so a month of finished homework would read as late.
+- Both the link and the extension: one row per assignment and announcement, with what the extension knows.
+- Announcements, moved due dates and new work from the link show in the Daily brief, Deadlines → What changed, and Soma's context, where the extension's already did. The setup page doesn't promise announcements: none has been seen in a real feed yet (it was winter break).
+- When Canvas moves a due date, the task made from it moves too (extension or link). Until now it kept the old date and was planned around it. The student's own deadline stays theirs.
+- Saved: the link, in the account's settings (`settings.canvasFeed`). What it brings in stays in the browser (`soma_canvas_feed`), read again every two hours while Soma is open, and cleared for another account. A link saved before 2026-10-27 (`canvasIcalUrl`) is not used: a student connects it again.
+- Settings → Integrations: "Add to Chrome" was blue text on a blue button, because the rule that colours links there also caught it. It is readable now. `SettingsTab.module.css`.
+- Privacy, Terms and Data Deletion say so. "Clear local Soma data" disconnects the link, as Data Deletion already said.
+- Tests changed on purpose: an empty Deadlines page and the sign-up step ask for the link first, so tests that waited there for "Add to Chrome" wait for "Use the Chrome extension instead" (canvas-extension, canvas-course-mapping, grades, deadlines, onboarding, regressions). Nothing they check was dropped.
+- Guard: tests/canvas-link.spec.ts. Setup needed: none.
+
 ## 2026-12-29 — After joining a school team, Soma says so (branch team-joined)
 
 - Reported (owner, on the live site): after joining, nothing showed it, and "Join your school's team" stayed in the sidebar and opened an empty form.

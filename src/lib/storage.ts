@@ -1,6 +1,7 @@
 import { DETAILS_MESSAGE, DETAILS_MISSING, detailsFromRow, detailsToRow } from './taskDetails';
 import { supabase } from './supabase';
 import { Subject, TimeBlock, TimerSession, CanvasAssignment, CanvasCourse, Todo, TodoSession, GoogleCalendarEvent, ChatMessage, ChatSession, asTodoKind } from '../types';
+import { clearFeed, feedAssignments, readLink, type FeedLink } from './canvasFeed';
 import { mergeDeepSync, clearLocalSnapshots, subjectForCourse } from './canvasDeepSync';
 import { clearCachedGradeBooks } from './gradeBooks';
 
@@ -32,7 +33,10 @@ export interface SomaSettings {
   theme: 'dark' | 'light';
   /** Clock display preference. Stored times stay canonical 24-hour `HH:MM`. */
   timeFormat?: '12h' | '24h';
+  /** The link from before 2026-10-27, when the calendar link was taken out. Not read: a student who wants it connects it again. */
   canvasIcalUrl?: string;
+  /** The Canvas calendar link; read through readLink (lib/canvasFeed.ts), never trusted as-is. */
+  canvasFeed?: unknown;
   googleToken?: string;
   googleRefreshToken?: string;
   onboardingCompleted?: boolean;
@@ -152,6 +156,8 @@ async function uid(): Promise<string> {
 // In-memory token cache — populated by loadTokens() at auth time.
 // Never written to localStorage; source of truth is Supabase settings.
 let _canvasIcalUrl = '';
+/** settings.canvasFeed as of sign-in or this tab's last change. */
+let _canvasFeed: FeedLink | null = null;
 /** settings.courseSites as of sign-in or this tab's last change; undefined until loaded. */
 let _courseSites: unknown = undefined;
 let _googleToken = '';
@@ -412,6 +418,12 @@ export const storage = {
 
   // ── Canvas (localStorage) ────────────────────────────────────────────
   getCanvasIcalUrl: (): string => _canvasIcalUrl,
+  /** The Canvas calendar link, without a request. */
+  getCanvasFeedLink: (): FeedLink | null => _canvasFeed,
+  async saveCanvasFeedLink(link: FeedLink | null): Promise<void> {
+    await storage.saveSettings({ canvasFeed: link });
+    _canvasFeed = link;
+  },
   /** The saved course websites without a request, so a timer can skip work when there are none. */
   getCachedCourseSites: (): unknown => _courseSites,
   setCachedCourseSites: (v: unknown) => { _courseSites = v; },
@@ -427,9 +439,10 @@ export const storage = {
 
   // Both reads include what the Canvas extension synced (canvasDeepSync.ts),
   // so every page and the AI see descriptions, points and submissions.
-  // The calendar feed is gone: Canvas reaches Soma only through the extension,
-  // so a feed cached by an earlier version is ignored.
-  getCachedIcalAssignments: () => mergeDeepSync([]),
+  // Under them, work from the student's Canvas calendar link (canvasFeed.ts):
+  // the same assignment from both is one, with what the extension knows. A feed
+  // cached by a version from before 2026-10-27 is ignored.
+  getCachedIcalAssignments: () => mergeDeepSync(feedAssignments()),
   setCachedIcalAssignments: (v: import('../types').CanvasAssignment[]) => {
     const normalized = normalizeIcalAssignments(v);
     set(KEYS.cachedIcalAssignments, normalized);
@@ -446,7 +459,7 @@ export const storage = {
   getCachedCourses: (): CanvasCourse[] => get(KEYS.cachedCourses, []),
   setCachedCourses: (v: CanvasCourse[]) => set(KEYS.cachedCourses, v),
 
-  getCachedAssignments: (): CanvasAssignment[] => mergeDeepSync([]),
+  getCachedAssignments: (): CanvasAssignment[] => mergeDeepSync(feedAssignments()),
   setCachedAssignments: (v: CanvasAssignment[]) => set(KEYS.cachedAssignments, normalizeIcalAssignments(v)),
 
   getCacheTimestamp: (): number | null => get<number | null>(KEYS.cacheTimestamp, null),
@@ -492,6 +505,7 @@ export const storage = {
         s = await fetchWithTimeout(10000);
       }
       _canvasIcalUrl = s.canvasIcalUrl ?? '';
+      _canvasFeed = readLink(s.canvasFeed);
       _courseSites = s.courseSites ?? [];
       _googleToken = s.googleToken ?? '';
       _googleRefreshToken = s.googleRefreshToken ?? '';
@@ -1121,12 +1135,12 @@ export const storage = {
       localStorage.removeItem(KEYS.cacheTimestamp);
       localStorage.removeItem(KEYS.googleEvents);
       localStorage.removeItem(KEYS.googleCacheTimestamp);
-      clearLocalSnapshots();
+      clearLocalSnapshots(); clearFeed();
       // Older features' copies, which carried no account (2026-12-03).
       for (const k of ['soma_brief_text', 'soma_brief_date', KEYS.timerSessions, SOMA_BLOCKS_KEY, KEYS.assignmentStatus, KEYS.clearedAssignments, 'soma_subjects', 'soma_todos', 'soma_chat_sessions', 'soma_chat_history', 'soma_google_token', 'soma_canvas_ical_url', 'soma_active_session_id', 'soma_ob_canvas', 'soma_team_school']) localStorage.removeItem(k);
       for (const k of Object.keys(localStorage)) if (k.startsWith('soma_elapsed_')) localStorage.removeItem(k);
       _subjects = []; _todos = [];
-      _canvasIcalUrl = ''; _courseSites = undefined; _googleToken = ''; _googleRefreshToken = '';
+      _canvasIcalUrl = ''; _canvasFeed = null; _courseSites = undefined; _googleToken = ''; _googleRefreshToken = '';
       // This browser's settings copy belongs to the last account too: its
       // habits, dashboard layout, study hours and profile. Until 2026-11-17 it
       // stayed, so the next account saw the last one's habits (and Soma did),
@@ -1150,6 +1164,7 @@ export const storage = {
     localStorage.removeItem(KEYS.assignmentStatus);
     localStorage.removeItem(KEYS.clearedAssignments);
     clearLocalSnapshots();
+    clearFeed();
     clearCachedGradeBooks();
     // Remove Canvas-sourced subjects — write-through syncs deletion to Supabase
     const manualOnly = _subjects.filter(s => s.source !== 'canvas');
@@ -1167,6 +1182,7 @@ export const storage = {
     localStorage.removeItem(SOMA_SETTINGS_KEY);
     // In-memory token cache
     _canvasIcalUrl = '';
+    _canvasFeed = null;
     _courseSites = undefined;
     _googleToken = '';
   },

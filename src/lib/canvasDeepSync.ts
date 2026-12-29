@@ -1,4 +1,5 @@
 import type { CanvasAssignment } from '../types';
+import { feedChanges, feedCourses, feedUndated, getFeed } from './canvasFeed';
 
 /**
  * Deep sync: what the Soma for Canvas extension (extension/) reads from the
@@ -234,10 +235,15 @@ function normalizeChanges(raw: unknown, host: string, site: SnapshotChange['site
   });
 }
 
-/** What changed across every site in the last `days`, newest first. */
-export function recentChanges(days = 7, snapshots = getLocalSnapshots(), now = Date.now()): SnapshotChange[] {
+/**
+ * What changed across every site in the last `days`, newest first: from the
+ * extension, and from the calendar link where the extension didn't have it.
+ */
+export function recentChanges(days = 7, snapshots = getLocalSnapshots(), now = Date.now(), linked = feedChanges()): SnapshotChange[] {
   const since = now - days * 86_400_000;
-  return Object.values(snapshots).flatMap(s => s.changes)
+  const synced = Object.values(snapshots).flatMap(s => s.changes);
+  const same = (a: SnapshotChange, b: SnapshotChange) => a.type === b.type && (a.name === b.name || (!!a.assignmentId && a.assignmentId === b.assignmentId));
+  return [...synced, ...linked.filter(c => !synced.some(x => x.site === 'canvas' && same(x, c)))]
     .filter(c => Date.parse(c.at) >= since)
     .sort((a, b) => b.at.localeCompare(a.at));
 }
@@ -372,7 +378,7 @@ export function mergeDeepSync(feed: CanvasAssignment[], snapshots = getLocalSnap
  * orientation and training courses don't fill the list. Kept apart from
  * mergeDeepSync: every reader of that list counts on a due date.
  */
-export function undatedWork(snapshots = getLocalSnapshots(), now = new Date()): CanvasAssignment[] {
+export function undatedWork(snapshots = getLocalSnapshots(), now = new Date(), linked = feedUndated()): CanvasAssignment[] {
   const out: CanvasAssignment[] = [];
   const since = now.getTime() - 60 * 86_400_000;
   for (const s of canvasSnapshots(snapshots)) {
@@ -382,6 +388,9 @@ export function undatedWork(snapshots = getLocalSnapshots(), now = new Date()): 
       out.push(enrich(undefined, a, s));
     }
   }
+  // From the calendar link, unless the extension has it (and knows if it was handed in).
+  const synced = new Set(canvasSnapshots(snapshots).flatMap(s => s.assignments.map(a => a.id)));
+  out.push(...linked.filter(a => !synced.has(a.id)));
   return out;
 }
 
@@ -451,8 +460,8 @@ export function subjectForCourse<T extends { name: string; canvasCourseId?: numb
  */
 export function canvasCourseOfChange(c: SnapshotChange, snapshots = getLocalSnapshots()): DeepCourse | undefined {
   if (c.site !== 'canvas') return undefined;
-  const canvas = canvasSnapshots(snapshots);
-  const courses = canvas.flatMap(s => s.courses);
+  const canvas = canvasSnapshots(snapshots), feed = getFeed();
+  const courses = [...canvas.flatMap(s => s.courses), ...feedCourses(feed)];
   const id = (c.assignmentId ? canvas.flatMap(s => s.assignments).find(a => a.id === c.assignmentId)?.courseId : undefined)
     ?? (c.type === 'announcement' ? canvas.flatMap(s => s.announcements).find(n => n.title === c.name)?.courseId : undefined);
   return courses.find(x => x.id === id)

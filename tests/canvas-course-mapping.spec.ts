@@ -55,7 +55,7 @@ const snapshot = (course: { id: number; name: string }) => ({
 /** The extension's hand-off, once Deadlines is listening. */
 async function sync(page: Page, course: { id: number; name: string }) {
   await page.goto('/deadlines');
-  await expect(page.getByRole('link', { name: 'Add to Chrome' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Use the Chrome extension instead' })).toBeVisible();
   await page.evaluate(s => window.postMessage({ source: 'soma-extension', type: 'canvas_snapshot', snapshot: s }, window.location.origin), snapshot(course));
 }
 

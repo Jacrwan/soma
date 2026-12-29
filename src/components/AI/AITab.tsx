@@ -1,5 +1,6 @@
 import { Plus } from 'lucide-react';
 import { deepSyncStatus } from '../../lib/canvasExtension';
+import { getFeed } from '../../lib/canvasFeed';
 import { useState, useRef, useEffect, useMemo } from 'react';
 import DOMPurify from 'dompurify';
 import { useNavigate, useLocation } from 'react-router-dom';
@@ -694,7 +695,7 @@ export default function AITab() {
       <div className={styles.chatArea}>
         <div className={styles.messageList}>
           {messages.length === 0 && (() => {
-            const canvasConnected = deepSyncStatus().length > 0;
+            const canvasConnected = deepSyncStatus().length > 0 || !!getFeed();
             const chips = canvasConnected
               ? ['Plan my week', "What's due soon?", 'Help me focus today']
               : ['Plan my day', 'What should I study first?'];
