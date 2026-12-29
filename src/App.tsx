@@ -1,4 +1,4 @@
-import { PanelLeft, LayoutDashboard, CalendarClock, ListTodo, GraduationCap, FileText, Calendar, Sparkles, Lock, ChartColumn, Flag, Trophy, Settings as SettingsIcon, LogOut } from 'lucide-react';
+import { PanelLeft, LayoutDashboard, CalendarClock, ListTodo, GraduationCap, FileText, Calendar, Sparkles, Lock, ChartColumn, Flag, Trophy, Users, Settings as SettingsIcon, LogOut } from 'lucide-react';
 import { useState, useEffect, useRef, Component, type ReactNode, type ErrorInfo } from 'react';
 import { Routes, Route, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import type { User } from '@supabase/supabase-js';
@@ -32,6 +32,8 @@ import PricingPage from './components/Pricing/PricingPage';
 import TeamPage from './components/Team/TeamPage';
 import LeaderboardPage from './components/Leaderboard/LeaderboardPage';
 import { features } from './lib/features';
+import FriendsPage from './components/Friends/FriendsPage';
+import { keepLink, useFriends } from './lib/friends';
 import { myTeam, schoolName, type Membership } from './lib/schoolTeam';
 import { SkeletonBlock } from './components/UI/Skeleton';
 import OnboardingFlow, { onboardingInProgress, type SetupSoFar } from './components/Onboarding/OnboardingFlow';
@@ -199,6 +201,10 @@ function AppShell({ user, sessionResolved, onLogout }: {
     return () => { live = false; };
   }, [teamUser]);
 
+  // Friends shows once the database is set up for it; the number is what waits for an answer.
+  const friends = useFriends(teamUser ?? '');
+  const waiting = typeof friends === 'object' ? friends.home.asks.length + friends.home.invited.length : 0;
+
   const teamLabel = team ? `${schoolName(team.school)} team` : 'Join your school’s team';
 
   const [showSemesterModal, setShowSemesterModal] = useState(false);
@@ -227,6 +233,7 @@ function AppShell({ user, sessionResolved, onLogout }: {
       '/calendar':  'Calendar | Soma',
       '/insights':  'Insights | Soma',
       '/leaderboard': 'Leaderboard | Soma',
+      '/friends':   'Friends | Soma',
       '/settings':  'Settings | Soma',
     };
     document.title = titles[p] ?? 'Soma';
@@ -335,6 +342,14 @@ function AppShell({ user, sessionResolved, onLogout }: {
             <button className={nav('/leaderboard')} onClick={() => navigate('/leaderboard')} title="Leaderboard">
               <Trophy size={16} strokeWidth={1.75} aria-hidden="true" />
               <span className={styles.navLabel}>Leaderboard</span>
+            </button>
+          )}
+
+          {(typeof friends === 'object' || friends === 'failed') && (
+            <button className={nav('/friends')} onClick={() => navigate('/friends')} title="Friends">
+              <Users size={16} strokeWidth={1.75} aria-hidden="true" />
+              <span className={styles.navLabel}>Friends</span>
+              {waiting > 0 && <span className={styles.navCount} aria-label={`${waiting} waiting for you`}>{waiting}</span>}
             </button>
           )}
 
@@ -479,7 +494,14 @@ export default function App() {
       if (u) lastUid.current = u.id;
       setUser(u);
       // A new account counts for the friend whose invite link brought it here.
-      if (u && (event === 'INITIAL_SESSION' || event === 'SIGNED_IN')) setTimeout(() => { void claimPendingRef(session); }, 0);
+      if (u && (event === 'INITIAL_SESSION' || event === 'SIGNED_IN')) setTimeout(() => {
+        void claimPendingRef(session).then(code => {
+          // Someone who has an account already opened a friend's link: Friends asks if they want to add them.
+          if (!code || window.location.pathname.startsWith('/oauth/')) return;
+          keepLink(code);
+          navigate('/friends');
+        });
+      }, 0);
 
       if (event === 'INITIAL_SESSION') {
         if (u) {
@@ -633,6 +655,7 @@ export default function App() {
         <Route path="/ai"       element={<AITab />} />
         <Route path="/insights" element={<InsightsTab userId={user?.id ?? null} />} />
         <Route path="/leaderboard" element={features.school_race && user ? <LeaderboardPage key={user.id} userId={user.id} /> : <Navigate to={user ? '/dashboard' : '/login'} replace />} />
+        <Route path="/friends" element={user ? <FriendsPage key={user.id} userId={user.id} accountName={user.user_metadata?.full_name ?? user.user_metadata?.name ?? ''} /> : <Navigate to="/login" replace />} />
         <Route path="/settings" element={<SettingsTab />} />
         {/* Unknown app routes → dashboard */}
         <Route path="*" element={<Navigate to="/dashboard" replace />} />

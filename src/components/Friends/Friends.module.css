@@ -1,0 +1,67 @@
+/* Friends: the page, and the rows it shares with the dashboard widget. */
+.cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 72px; margin-top: 8px; font-size: var(--text-md); }
+.cols h2, .setup h2, .inbox h2 { margin: 0 0 12px; font-size: var(--text-lg); font-weight: 600; color: var(--text-primary); }
+.cols ul, .online { list-style: none; margin: 0; padding: 0; }
+.cols p, .setup p, .inbox p { margin: 0; max-width: 60ch; line-height: 1.5; }
+.cols .next { margin-top: 32px; }
+.note { font-size: var(--text-base); color: var(--text-secondary); }
+.note b { font-weight: 600; color: var(--text-primary); }
+/* A button inside a sentence sits on its line. */
+.note button { height: auto; padding: 0; vertical-align: baseline; font-size: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.note button:hover:not(:disabled) { background: none; }
+.error { font-size: var(--text-base); color: var(--danger); }
+
+.row { display: flex; align-items: center; gap: 10px; min-height: 48px; }
+.face { position: relative; flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: var(--r-full); background: var(--bg-tertiary); color: var(--text-secondary); font-size: var(--text-md); font-weight: 600; }
+.face[data-on] { color: var(--text-primary); }
+.face[data-on]::after { content: ''; position: absolute; right: -1px; bottom: -1px; width: 11px; height: 11px; border: 2px solid var(--bg); border-radius: var(--r-full); background: var(--success); }
+.who { flex: 1; min-width: 0; display: grid; line-height: 1.35; }
+.who b { font-size: var(--text-md); font-weight: 500; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who small { font-size: var(--text-sm); color: var(--text-secondary); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.school { font-size: var(--text-sm); font-weight: 600; color: var(--ink, var(--text-secondary)); }
+:global([data-theme='dark']) .school { color: var(--ink-dark, var(--text-secondary)); }
+.sent { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-base); font-weight: 600; color: var(--success); }
+
+.seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--r-md); background: var(--bg-tertiary); }
+.seg button { height: 32px; padding: 0 12px; border: 1px solid transparent; border-radius: var(--r-sm); background: none; color: var(--text-secondary); font: inherit; font-size: var(--text-base); font-weight: 500; white-space: nowrap; }
+.seg button:hover { color: var(--text-primary); }
+.seg [aria-pressed='true'] { border-color: var(--border); background: var(--bg); color: var(--text-primary); font-weight: 600; }
+.way { display: grid; gap: 12px; align-content: start; justify-items: start; min-height: 170px; margin-top: 18px; }
+.way > ul, .way > div, .way > form { width: 100%; }
+.way a { color: var(--text-primary); text-decoration: none; }
+.way + p, .cols ul + .note { margin-top: 12px; }
+
+.find { display: flex; align-items: center; gap: 8px; }
+.field { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 14px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg); color: var(--text-muted); }
+.field:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.field input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none; color: var(--text-primary); font-size: var(--text-lg); text-overflow: ellipsis; }
+.field input::placeholder { color: var(--text-muted); }
+.field i { margin-right: -8px; font-style: normal; font-size: var(--text-lg); }
+.find > button { height: 44px; }
+
+.setup { max-width: 440px; display: grid; gap: 12px; margin-top: 8px; font-size: var(--text-md); }
+.setup h2 { margin: 0; }
+.form { display: grid; gap: 14px; margin: 8px 0; }
+.form label { display: grid; gap: 6px; font-size: var(--text-base); font-weight: 500; color: var(--text-primary); }
+.edit { max-width: 440px; }
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.inbox { margin-bottom: 28px; padding: 14px 16px; border-radius: var(--r-lg); background: var(--now, color-mix(in srgb, var(--accent-wash) 10%, transparent)); }
+.inbox h2 { margin-bottom: 4px; }
+.inbox p { font-size: var(--text-md); }
+.inbox .buttons { margin-top: 12px; }
+.inbox .face { background: var(--bg); }
+
+.more { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 0 14px 44px; }
+.more p { flex: 1 0 100%; font-size: var(--text-base); color: var(--text-secondary); }
+.more .danger { color: var(--danger); }
+.share { display: flex; align-items: center; gap: 8px; min-height: 32px; margin-top: 16px; font-weight: 500; }
+.share input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent-fill); }
+
+/* In the widget: rows fill the card and scroll inside it. */
+.online { margin-top: 6px; }
+.online .row { min-height: 44px; }
+
+@media (max-width: 900px) { .cols { grid-template-columns: minmax(0, 1fr); gap: 36px; } .way { min-height: 0; } }
+@media (max-width: 780px) { .seg button { height: 40px; } .share { min-height: 44px; } }
+@media (max-width: 480px) { .row { gap: 8px; } }
