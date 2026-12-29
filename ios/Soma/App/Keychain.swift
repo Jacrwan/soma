@@ -4,7 +4,8 @@ import SomaKit
 
 /// The sign-in, kept in the Keychain on this device only: not in backups, not on other devices.
 struct KeychainVault: SessionVault {
-    private var item: [String: Any] { [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "app.somastudy.session", kSecAttrAccount as String: "session"] }
+    var account = "session"
+    private var item: [String: Any] { [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "app.somastudy.session", kSecAttrAccount as String: account] }
 
     func read() -> Session? {
         var query = item; query[kSecReturnData as String] = true

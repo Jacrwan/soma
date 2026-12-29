@@ -138,7 +138,18 @@ import XCTest
         launch(); waitForPlan(); sleep(1)
         // Contrast is worked out from the colors themselves in SomaKit's tests: Apple's check reads pixels,
         // and fails near-black on white where the tab bar's glass passes over it.
-        try app.performAccessibilityAudit(for: [.sufficientElementDescription, .hitRegion, .trait])
+        let checks: XCUIAccessibilityAuditType = [.sufficientElementDescription, .hitRegion, .trait]
+        try app.performAccessibilityAudit(for: checks)
+        app.tabBars.buttons["You"].tap(); sleep(1)
+        try app.performAccessibilityAudit(for: checks)
+        app.tabBars.buttons["Focus"].tap(); sleep(1)
+        try app.performAccessibilityAudit(for: checks)
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Start focus'")).firstMatch.tap(); sleep(1)
+        try app.performAccessibilityAudit(for: checks)
+        app.buttons["Finish"].tap(); sleep(1)
+        try app.performAccessibilityAudit(for: checks)
+        app.terminate(); launch("-signedout"); sleep(1)
+        try app.performAccessibilityAudit(for: checks)
     }
 
     func testSignIn() {

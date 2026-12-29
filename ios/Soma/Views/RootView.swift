@@ -56,7 +56,7 @@ private struct Locked: View {
             Text(why == "payment" ? "Your payment didn’t go through." : "Your subscription has ended.").font(.dm(28, .semibold, relativeTo: .title)).tracking(-0.5)
             Text("Your plan and your study time are safe in your account, and will be here when it’s active again.").font(.dm(17)).foregroundStyle(Color(palette.secondary))
             Button("Check again") { Task { await model.checkAgain() } }.buttonStyle(FillButton()).padding(.top, 12)
-            Button("Log out") { Task { await model.signOut() } }.font(.dm(16, .medium)).foregroundStyle(Color(palette.accent)).frame(minHeight: 44)
+            Button { Task { await model.signOut() } } label: { Text("Log out").font(.dm(16, .medium)).foregroundStyle(Color(palette.accent)).frame(minWidth: 88, minHeight: 44, alignment: .leading).contentShape(.rect) }
         }
         .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).background(Color(palette.background).ignoresSafeArea())
     }
@@ -121,7 +121,7 @@ struct Problem: View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Image(systemName: "exclamationmark.circle").foregroundStyle(Color(palette.danger)).accessibilityHidden(true)
             Text(words).font(.dm(14)).frame(maxWidth: .infinity, alignment: .leading)
-            if let action { Button(action.name, action: action.run).font(.dm(14, .semibold)).foregroundStyle(Color(palette.accent)).frame(minHeight: 44) }
+            if let action { Button(action: action.run) { Text(action.name).font(.dm(14, .semibold)).foregroundStyle(Color(palette.accent)).frame(minHeight: 44).contentShape(.rect) } }
         }
         .padding(.horizontal, 14).padding(.vertical, action == nil ? 12 : 2)
         .background(Color(palette.card), in: .rect(cornerRadius: 12))

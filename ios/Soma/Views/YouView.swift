@@ -28,7 +28,7 @@ struct YouView: View {
                 group("Everything else", note: "Courses, study hours, Canvas and your plan’s details are on the website.") {
                     Link(destination: URL(string: "https://somastudy.app/settings")!) { line("Open somastudy.app", mark: "arrow.up.right") }.buttonStyle(.plain)
                 }
-                Button("Log out") { leaving = true }.font(.dm(16, .medium)).foregroundStyle(Color(palette.danger)).frame(minHeight: 44)
+                Button { leaving = true } label: { Text("Log out").font(.dm(16, .medium)).foregroundStyle(Color(palette.danger)).frame(minWidth: 88, minHeight: 44, alignment: .leading).contentShape(.rect) }
                     .confirmationDialog(timer.session != nil || timer.unsaved != nil ? "Your timer hasn’t been saved. Log out and lose it?" : "Log out of Soma on this phone?", isPresented: $leaving, titleVisibility: .visible) {
                         Button("Log out", role: .destructive) { Task { await model.signOut() } }
                     }

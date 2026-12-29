@@ -32,19 +32,26 @@ import SwiftUI
     static func launch() -> AppModel {
         #if DEBUG
         // A made-up student, for trying the app and for its tests: nothing is read or saved anywhere.
-        if ProcessInfo.processInfo.arguments.contains("-demo") { return AppModel(account: nil) }
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("-demo") { return AppModel(account: nil) }
+        // The tests' pretend server, with its own place in the Keychain: a real sign-in is never touched.
+        if let i = arguments.firstIndex(of: "-server"), let url = URL(string: arguments[i + 1]) {
+            let vault = KeychainVault(account: "test"), disk = UserDefaults(suiteName: "test")!
+            if arguments.contains("-forget") { vault.write(nil); disk.removePersistentDomain(forName: "test") }
+            return AppModel(account: AccountClient(server: Server(supabase: url, key: "public", site: url), transport: Network(), vault: vault), vault: vault, disk: disk)
+        }
         #endif
         return AppModel(account: AccountClient(server: .configured, transport: Network(), vault: KeychainVault()))
     }
 
-    private init(account: AccountClient?) {
+    private init(account: AccountClient?, vault: KeychainVault = KeychainVault(), disk: UserDefaults = .standard) {
         self.account = account
         core = SomaCore(account: account)
         appearance = Appearance(rawValue: UserDefaults.standard.string(forKey: "appearance") ?? "") ?? .system
-        let signedIn = account == nil ? nil : KeychainVault().read()
+        let signedIn = account == nil ? nil : vault.read()
         phase = account == nil || signedIn != nil ? .ready : .signedOut
         email = signedIn?.email ?? (account == nil ? "Demo student" : "")
-        if let account { timer = FocusTimer(store: AccountTimerStore(account: account), userId: { await account.session?.userId }, disk: .standard) }
+        if let account { timer = FocusTimer(store: AccountTimerStore(account: account), userId: { await account.session?.userId }, disk: disk) }
         else { timer = FocusTimer(store: DemoTimerStore(), userId: { "demo" }, disk: nil) }
         timer.school = { [weak self] in self?.school }
         timer.courseFor = { [weak self] id in self?.plan?.courses.first { $0.id == id } }

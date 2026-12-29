@@ -18,6 +18,8 @@ struct SignInView: View {
             VStack(alignment: .leading, spacing: 24) {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("soma").font(.dm(44, .semibold, relativeTo: .largeTitle)).tracking(-2.2)
+                        // Which server this is, for the tests: they never type a thing unless it's theirs.
+                        .accessibilityIdentifier(model.account?.server.site.host() ?? "demo")
                     Text("Your plan and your focus timer, the same as on somastudy.app.").font(.dm(17)).foregroundStyle(Color(palette.secondary))
                 }
                 .padding(.top, 72)
@@ -27,12 +29,12 @@ struct SignInView: View {
                         .focused($field, equals: .email).submitLabel(.next).onSubmit { field = .password }.modifier(Box(on: field == .email))
                     SecureField("Password", text: $password).textContentType(.password).focused($field, equals: .password).submitLabel(.go).onSubmit(signIn).modifier(Box(on: field == .password))
                     Button(action: signIn) { if busy { ProgressView().tint(Color(palette.onFill)) } else { Text("Log in") } }.buttonStyle(FillButton()).disabled(busy || email.isEmpty || password.isEmpty)
-                    Button(action: google) { Text("Continue with Google").font(.dm(16, .semibold)).frame(maxWidth: .infinity, minHeight: 50) }
+                    Button(action: google) { Text("Continue with Google").font(.dm(16, .semibold)).frame(maxWidth: .infinity, minHeight: 50).contentShape(.rect) }
                         .buttonStyle(.plain).background(Color(palette.card), in: .rect(cornerRadius: 12)).overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(palette.border))).disabled(busy)
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    Link("Forgot your password?", destination: URL(string: "https://somastudy.app/login")!).frame(minHeight: 44)
-                    Link("New here? Sign up on somastudy.app", destination: URL(string: "https://somastudy.app/signup")!).frame(minHeight: 44)
+                    link("Forgot your password?", "https://somastudy.app/login")
+                    link("New here? Sign up on somastudy.app", "https://somastudy.app/signup")
                 }
                 .font(.dm(15, .medium)).foregroundStyle(Color(palette.accent))
             }
@@ -40,6 +42,10 @@ struct SignInView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Color(palette.background).ignoresSafeArea())
+    }
+
+    private func link(_ words: String, _ to: String) -> some View {
+        Link(destination: URL(string: to)!) { Text(words).multilineTextAlignment(.leading).frame(minHeight: 44).contentShape(.rect) }
     }
 
     private func signIn() { run { try await $0.signIn(email: email, password: password) } }
