@@ -95,7 +95,7 @@ Weekly and semester hours per school from timer sessions, plus your own share. S
 - Needs: one migration, and limits so a left-on timer can't win a week.
 - Built 2026-12-29 on branch `leaderboard`. Counts timer sessions only, at most 4 hours a session and 10 a day, on days both schools are in session (Jan 19 to May 14, without Mar 20 to 28). A school's hours show from 5 people. To open it: `SCHOOL_RACE=on` in Vercel, then redeploy.
 - Streaks and badges in the mockup have no slice yet.
-- [ ] Migration approved · [x] Verified email · [x] Page · [x] Widget in Customize · [x] Flag · [x] Privacy tests · [ ] Merged
+- [x] Migration approved · [x] Verified email · [x] Page · [x] Widget in Customize · [x] Flag · [x] Privacy tests · [x] Merged (PR #53, migration run 2026-12-29)
 
 ### 8. Friends and the Friends online widget
 Username, invite link, and contacts only where the browser supports it. Usernames unique and safe to show.
