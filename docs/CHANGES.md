@@ -9,6 +9,17 @@ still needed.
 
 ---
 
+## 2026-12-29 — Setup waits for you, and asks for one thing from Canvas (branch setup-resume)
+
+- Reported by the owner, testing sign-up: it seemed to need a Chrome extension, and leaving partway then coming back, setup was gone.
+- Setup was offered only in the first five minutes after the account was made, and kept its place only in that tab. Coming back later marked it finished without saying so (`App.tsx` `checkOnboarding`). Of 17 accounts made since November, 10 never finished. Now an account made since 2026-11-01 gets setup until it finishes it. Older accounts without it are still marked done quietly.
+- Each step is saved on the account as it's reached (`settings.setupStep`, with the birth year, education and university), so it picks up on the same step on any device, says "Welcome back", and doesn't ask the birthday again. Only the birth year is kept, as the page says. `setupStep` goes away when setup is finished.
+- If settings can't be read, setup doesn't open: a finished student is never sent back to it.
+- Sign-up no longer mentions the extension. The calendar link does the job on any device. The extension stays on an empty Deadlines page and in Settings → Integrations, for grades and what's been handed in, which the link doesn't carry.
+- Tests changed on purpose: regressions.spec.ts "onboarding asks for the Canvas link" expects no Chrome extension; the two onboarding.spec.ts tests that guard another person's Canvas now check it on Deadlines, where the extension is still offered.
+- Guard: tests/onboarding.spec.ts, "Leaving partway" (fail without the change).
+- Setup: none.
+
 ## 2026-12-29 — How long work takes, learned from finished work (branch time-estimates)
 
 - Slice 5 of the school-competition redesign. The old guess was one average of whatever was logged in the course, or an hour. The new one is a range plus the length Soma plans with, from tasks the student has finished: the same Canvas group, else the same kind of work in the course, else the course, else that kind anywhere. Under three finished: what that kind usually takes, scaled to the student's pace. No AI. How it works is written at the top of `src/lib/estimator.ts`.

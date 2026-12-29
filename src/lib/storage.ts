@@ -40,6 +40,8 @@ export interface SomaSettings {
   googleToken?: string;
   googleRefreshToken?: string;
   onboardingCompleted?: boolean;
+  /** The setup step they had reached; gone once setup is finished. */
+  setupStep?: number;
   /** The dashboard tour shown once after onboarding. */
   walkthroughCompleted?: boolean;
   educationLevel?: string;

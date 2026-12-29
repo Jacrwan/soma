@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 
 /**
  * Sign-up (src/components/Onboarding/OnboardingFlow.tsx): age, education,
- * Canvas through the extension, Google Calendar, the free trial, then the
+ * Canvas through its calendar link, Google Calendar, the free trial, then the
  * dashboard. And the extension's hand-off for a new account: the extension
  * belongs to the browser, so whatever Canvas it holds waits for the student's
  * yes instead of filling the new account (src/lib/canvasExtension.ts).
@@ -29,6 +29,8 @@ interface Options {
   subscription?: Row;
   calendars?: Row[];
   createdAt?: string;
+  /** Settings can't be read. */
+  settingsFail?: boolean;
 }
 
 async function setup(page: Page, o: Options = {}) {
@@ -43,6 +45,7 @@ async function setup(page: Page, o: Options = {}) {
     }
   }, { a: user, progress: o.progress ?? null });
   const writes: { table: string; method: string; body: Row; query: string }[] = [];
+  let settings: Row = { theme: 'light', ...(o.settings ?? {}) };
   await page.route('https://soma-regression.supabase.co/**', route => {
     const req = route.request(), url = new URL(req.url()), table = url.pathname.split('/').pop()!;
     if (url.pathname.includes('/auth/v1/')) return route.fulfill({ json: user });
@@ -51,8 +54,8 @@ async function setup(page: Page, o: Options = {}) {
       return route.fulfill({ status: req.method() === 'POST' ? 201 : 200, json: [] });
     }
     if (table === 'settings') {
-      if (req.method() !== 'GET') return route.fulfill({ json: null });
-      return route.fulfill({ json: { data: { theme: 'light', ...(o.settings ?? {}) } } });
+      if (req.method() !== 'GET') { settings = (req.postDataJSON() as { data: Row }).data; return route.fulfill({ json: null }); }
+      return o.settingsFail ? route.fulfill({ status: 503, json: { message: 'down' } }) : route.fulfill({ json: { data: settings } });
     }
     if (table === 'canvas_snapshots') {
       if (req.method() === 'POST') saved.push(req.postDataJSON() as Row);
@@ -68,18 +71,19 @@ async function setup(page: Page, o: Options = {}) {
     if (body.action === 'list_calendars') return r.fulfill({ json: { calendars: [{ id: 'main', summary: 'Me', primary: true }, { id: 'hol', summary: 'Holidays' }] } });
     return r.fulfill({ json: { ok: true } });
   });
-  return { saved, deleted, writes };
+  return { saved, deleted, writes, settings: () => settings };
 }
 
 const extensionSays = (page: Page, msg: Row) =>
   page.evaluate(m => window.postMessage({ source: 'soma-extension', ...m }, window.location.origin), msg);
 
+const finished = { onboardingCompleted: true, walkthroughCompleted: true };
 const onCanvasStep = { step: 3, birthday: '2006-05-01', education: 'college' };
 
 test('a new account does not take the Canvas the extension already has until the student says yes', async ({ page }) => {
-  const { saved } = await setup(page, { progress: onCanvasStep });
-  await page.goto('/dashboard');
-  await expect(page.getByRole('heading', { name: 'Bring in Canvas' })).toBeVisible();
+  const { saved } = await setup(page, { settings: finished });
+  await page.goto('/deadlines');
+  await expect(page.getByLabel('Paste it here')).toBeVisible();
 
   await extensionSays(page, { type: 'present', version: '1.4.0' });
   await extensionSays(page, { type: 'canvas_snapshot', snapshot: snapshot() });
@@ -87,10 +91,10 @@ test('a new account does not take the Canvas the extension already has until the
   await expect(page.getByText(/already has Canvas from/)).toContainText('bcourses.berkeley.edu');
   await page.waitForTimeout(300);
   expect(saved).toHaveLength(0);
-  await expect(page.getByText('You’re connected')).toHaveCount(0);
+  await expect(page.getByText('Hog project')).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Yes, use it' }).click();
-  await expect(page.getByText('You’re connected')).toBeVisible();
+  await expect(page.getByText('Hog project').first()).toBeVisible();
   await expect.poll(() => saved.length).toBe(1);
   expect(saved[0]).toMatchObject({ user_id: account.id, host: 'bcourses.berkeley.edu' });
 });
@@ -102,11 +106,11 @@ test('another account’s Canvas left in this browser does not show for a new si
     localStorage.setItem('soma_local_owner', '99999999-9999-4999-8999-999999999999');
     localStorage.setItem('soma_canvas_deep_sync', JSON.stringify({ [s.host]: s }));
   }, snapshot('djusd.instructure.com'));
-  await setup(page, { progress: onCanvasStep });
-  await page.goto('/dashboard');
-  await expect(page.getByRole('heading', { name: 'Bring in Canvas' })).toBeVisible();
+  await setup(page, { settings: finished });
+  await page.goto('/deadlines');
   await page.getByRole('button', { name: 'Use the Chrome extension instead' }).click();
   await expect(page.getByText('Add Soma for Canvas to Chrome')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Add to Chrome' })).toHaveAttribute('href', /chromewebstore\.google\.com\/detail\/soma-for-canvas\/hfiggdemebihcchcinhdmenhdebioanm/);
   await expect(page.getByText(/djusd\.instructure\.com/)).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('soma_canvas_deep_sync'))).toBeNull();
 });
@@ -294,4 +298,80 @@ test('Settings → Profile → Emails unsubscribes, and is hidden before the mig
   await page.reload();
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
   await expect(page.getByText('Emails', { exact: true })).toHaveCount(0);
+});
+
+// ── Leaving partway (2026-12-29) ────────────────────────────────────────────
+// Setup was only offered for five minutes after sign-up and lived in the tab:
+// a student who left at the Canvas step and came back never saw it again.
+
+const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+const berkeley = { name: 'University of California, Berkeley', country: 'US' };
+
+test('sign-up asks for the Canvas link only: no extension, even when the browser has one', async ({ page }) => {
+  await setup(page, { progress: onCanvasStep });
+  await page.goto('/dashboard');
+  await expect(page.getByLabel('Paste it here')).toBeVisible();
+  await extensionSays(page, { type: 'present', version: '1.4.0' });
+  await extensionSays(page, { type: 'canvas_snapshot', snapshot: snapshot() });
+  await page.waitForTimeout(300);
+  await expect(page.getByText(/extension|Add to Chrome/i)).toHaveCount(0);
+});
+
+test('leaving setup partway and coming back opens it on the same step, answers kept', async ({ page, context }) => {
+  const state = await setup(page);
+  await page.goto('/dashboard');
+  await page.getByLabel('Date of birth').fill('2006-05-01');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: /College/ }).click();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('heading', { name: 'Bring in Canvas' })).toBeVisible();
+  await expect(page.getByText('Welcome back')).toHaveCount(0);
+  await expect.poll(() => state.settings()).toMatchObject({ setupStep: 3, birthYear: 2006, educationLevel: 'college', theme: 'light' });
+  // Only the year is kept, as the page says.
+  expect(JSON.stringify(state.settings())).not.toContain('2006-05');
+  await page.close();
+
+  // A new tab, days later: nothing in this browser but the sign-in.
+  const again = await context.newPage();
+  const later = await setup(again, { settings: state.settings(), createdAt: daysAgo(3) });
+  await again.goto('/dashboard');
+  await expect(again.getByRole('heading', { name: 'Bring in Canvas' })).toBeVisible();
+  await expect(again.getByText('Welcome back. Your answers are saved, so you can pick up here.')).toBeVisible();
+  await again.getByRole('button', { name: 'Skip for now' }).click();
+  await expect(again.getByText('Welcome back')).toHaveCount(0);
+  await again.getByRole('button', { name: 'Skip for now' }).click();
+  await again.getByRole('button', { name: 'Not now' }).click();
+  await again.getByRole('button', { name: 'Start using Soma' }).click();
+  await expect.poll(() => later.settings()).toMatchObject({ onboardingCompleted: true, birthYear: 2006, educationLevel: 'college' });
+  expect(later.settings()).not.toHaveProperty('setupStep');
+});
+
+test('coming back keeps the university, and doesn’t ask for the birthday again', async ({ page }) => {
+  await setup(page, { settings: { setupStep: 2, birthYear: 2006, educationLevel: 'college', university: berkeley }, createdAt: daysAgo(3) });
+  await page.goto('/dashboard');
+  await expect(page.getByRole('heading', { name: 'What best describes you?' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Back' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('link', { name: 'Open bCourses' })).toBeVisible();
+});
+
+test('an account that never finished setup still gets it days later', async ({ page }) => {
+  await setup(page, { createdAt: daysAgo(3) });
+  await page.goto('/dashboard');
+  await expect(page.getByRole('heading', { name: 'First, confirm your age' })).toBeVisible();
+});
+
+test('setup never opens for a finished account, an older one, or when settings can’t be read', async ({ page, context }) => {
+  for (const o of [{ settings: finished, createdAt: daysAgo(3) }, { createdAt: '2026-05-01T00:00:00Z' }, { createdAt: daysAgo(3), settingsFail: true }]) {
+    const p = await context.newPage();
+    await setup(p, o);
+    await p.goto('/dashboard');
+    await expect(p.getByRole('heading', { name: 'Focus', exact: true })).toBeVisible();
+    await p.waitForTimeout(500);
+    await expect(p.getByText('First, confirm your age')).toHaveCount(0);
+    await p.close();
+  }
+  await page.close();
 });

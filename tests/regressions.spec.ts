@@ -173,7 +173,7 @@ test('subscription is refreshed after a free user completes checkout in another 
 });
 
 
-test('onboarding asks for the Canvas link, offers the extension, then lands on the app', async ({ page }) => {
+test('onboarding asks for the Canvas link, no extension, then lands on the app', async ({ page }) => {
   await setup(page, 'active', [], true);
   await page.goto('/day-view?onboarding_source=canvas');
   await page.getByLabel('Date of birth').fill('2000-01-01');
@@ -183,11 +183,10 @@ test('onboarding asks for the Canvas link, offers the extension, then lands on t
   // How they heard about Soma (optional, 2026-12-05): nothing picked, Continue goes on.
   await expect(page.getByRole('heading', { name: 'How did you hear about Soma?' })).toBeVisible();
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
-  // Canvas comes in by its calendar link (2026-12-29); the extension is the other way.
+  // Canvas comes in by its calendar link, and nothing else (2026-12-29).
   await expect(page.getByRole('heading', { name: 'Bring in Canvas' })).toBeVisible();
   await expect(page.getByLabel('Paste it here')).toBeVisible();
-  await page.getByRole('button', { name: 'Use the Chrome extension instead' }).click();
-  await expect(page.getByRole('link', { name: 'Add to Chrome' })).toHaveAttribute('href', /chromewebstore\.google\.com\/detail\/soma-for-canvas\/hfiggdemebihcchcinhdmenhdebioanm/);
+  await expect(page.getByText(/Chrome/)).toHaveCount(0);
   // Nothing synced yet, so the way on is to skip.
   await page.getByRole('button', { name: 'Skip for now', exact: true }).click();
   // Then Google Calendar; a subscriber is not offered the trial.
