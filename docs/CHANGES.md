@@ -9,6 +9,15 @@ still needed.
 
 ---
 
+## 2026-12-29 — After joining a school team, Soma says so (branch team-joined)
+
+- Reported (owner, on the live site): after joining, nothing showed it, and "Join your school's team" stayed in the sidebar and opened an empty form.
+- Cause: the spot was tied to the first account that joined with that address (the owner's school-email account, on the preview). Joining again from another account kept the first one, so the second always looked as if it hadn't joined.
+- Fix: the spot goes to the account signed in when the code is typed (`school_waitlist_account_migration.sql`, replaces `school_waitlist_finish`). Joining signed out never takes a spot from an account.
+- The sidebar item becomes "Berkeley team" once joined, instead of going away. `/team` opens on "You're on the Berkeley team." with a check mark, and "Join with another email". Someone without an account is remembered on that browser by school only (`soma_team_school`, cleared when another account signs in).
+- Test changed on purpose: the sidebar button is no longer hidden once joined; it names the team.
+- Guard: tests/school-team.spec.ts, the last two tests.
+
 ## 2026-12-28 — Join your school's team: a waitlist with an emailed code (branch school-waitlist)
 
 - New page `/team` (signed in or not): a school email, then the 6-digit code sent to it. The row is saved only once the code comes back, so every row is a real inbox. Slice 1 of the school-competition redesign (docs/REDESIGN_PLAN.md on branch redesign-plan).

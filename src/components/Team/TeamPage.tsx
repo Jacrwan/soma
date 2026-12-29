@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { User } from '@supabase/supabase-js';
-import { joinWithCode, loadCounts, RIVALS, schoolName, sendCode, sideOf, type SchoolCount } from '../../lib/schoolTeam';
+import { Check } from 'lucide-react';
+import { joinWithCode, loadCounts, myTeam, rememberedTeam, rememberTeam, RIVALS, schoolName, sendCode, sideOf, type SchoolCount } from '../../lib/schoolTeam';
 import styles from './TeamPage.module.css';
 
 const RESEND_AFTER = 60;
@@ -15,6 +16,8 @@ export default function TeamPage({ user }: { user: User | null }) {
   const [sentTo, setSentTo] = useState('');
   const [code, setCode] = useState('');
   const [school, setSchool] = useState('');
+  // Until we know whether this person has joined already, neither the form nor the answer.
+  const [checking, setChecking] = useState(true);
   const [counts, setCounts] = useState<SchoolCount[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -29,13 +32,25 @@ export default function TeamPage({ user }: { user: User | null }) {
     void loadCounts().then(setCounts);
     return () => { document.title = prev; if (theme) html.dataset.theme = theme; else delete html.dataset.theme; };
   }, []);
+  const userId = user?.id;
+  useEffect(() => {
+    let live = true;
+    void (userId ? myTeam(userId) : Promise.resolve(rememberedTeam())).then(t => {
+      if (!live) return;
+      if (t) { setSchool(t.school); setSentTo(t.email ?? ''); }
+      setChecking(false);
+    });
+    return () => { live = false; };
+  }, [userId]);
   useEffect(() => {
     if (!wait) return;
     const id = window.setTimeout(() => setWait(w => w - 1), 1000);
     return () => window.clearTimeout(id);
   }, [wait]);
+  // Read out on joining; not to someone who only came back to the page.
+  const justJoined = useRef(false);
+  useEffect(() => { if (school && justJoined.current) { justJoined.current = false; done.current?.focus(); } }, [school]);
   useEffect(() => { if (sentTo && !school) codeBox.current?.focus(); }, [sentTo, school]);
-  useEffect(() => { if (school) done.current?.focus(); }, [school]);
 
   const side = school ? (school in RIVALS ? school : 'other') : sideOf(sentTo || email);
 
@@ -51,7 +66,9 @@ export default function TeamPage({ user }: { user: User | null }) {
     setBusy(true); setError('');
     try {
       const joined = await joinWithCode(sentTo, digits);
+      justJoined.current = true;
       setSchool(joined);
+      if (!user) rememberTeam(joined);
       void loadCounts().then(setCounts);
     } catch (e) { setError((e as Error).message); codeBox.current?.select(); }
     finally { setBusy(false); }
@@ -81,13 +98,15 @@ export default function TeamPage({ user }: { user: User | null }) {
         </section>
 
         <section className={styles.join} aria-live="polite">
-          {school ? <>
+          {checking ? null : school ? <>
+            <span className={styles.badge}><Check size={26} strokeWidth={2.5} aria-hidden="true" /></span>
             <h2 ref={done} tabIndex={-1}>You’re on the {schoolName(school)} team.</h2>
-            <p>{people ? `You’re one of ${people.toLocaleString('en-US')}. ` : ''}We’ll email {sentTo} when it opens.</p>
+            <p>You’ve joined, and there’s nothing else to do. {people ? `You’re one of ${people.toLocaleString('en-US')}. ` : ''}We’ll email {sentTo || 'you'} when it opens.</p>
             {user ? <a className={styles.button} href="/dashboard">Back to Soma</a> : <>
               <p>Soma plans your week from your classes. It’s free, and your team’s hours will come from its timer.</p>
               <a className={styles.button} href="/signup">Make a free account</a>
             </>}
+            <div className={styles.small}><button type="button" onClick={() => { setSchool(''); setSentTo(''); setEmail(''); setCode(''); setWait(0); }}>Join with another email</button></div>
           </> : sentTo ? <form onSubmit={(e: FormEvent) => { e.preventDefault(); if (code.length === 6) void join(code); else setError('The code is 6 digits.'); }} noValidate>
             <h2>Check your email</h2>
             <p>We sent a 6-digit code to <strong>{sentTo}</strong>. It works for 10 minutes.</p>
