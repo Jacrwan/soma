@@ -86,7 +86,7 @@ The order below differs from the brief in one way: the two new dashboard widgets
 ### 6. Theme
 School colors by default, changeable in Settings, light and dark, WCAG AA. Coloring uses the school the student says they attend; scoring (slice 7) needs a verified school email.
 - **Done when** both schools' themes match mockup Theme B at 1440 and 390, and a student can switch back.
-- [x] Themes as data · [x] Setting · [x] Contrast checked · [x] Tests · [ ] Merged (PR #54, 2026-12-29)
+- [x] Themes as data · [x] Setting · [x] Contrast checked · [x] Tests · [x] Merged (PR #54, 2026-12-29)
 
 ### 7. Leaderboard and the Rivalry week widget
 Weekly and semester hours per school from timer sessions, plus your own share. Season dates come from each school's calendar.
@@ -100,7 +100,8 @@ Weekly and semester hours per school from timer sessions, plus your own share. S
 ### 8. Friends and the Friends online widget
 Username, invite link, and contacts only where the browser supports it. Usernames unique and safe to show.
 - Needs: one migration.
-- [ ] Migration approved · [ ] Usernames · [ ] Three ways to add · [ ] Widget in Customize · [ ] Block and remove · [ ] Tests · [ ] Merged
+- Built 2026-12-29 on branch `friends`. Search needs a whole username, and contacts never reach Soma: each person gets a text or email with the invite link.
+- [ ] Migration approved · [x] Usernames · [x] Three ways to add · [x] Widget in Customize · [x] Block and remove · [x] Tests · [ ] Merged
 
 ### 9. Study rooms
 On hold. Nothing is built until the owner picks one and says yes to any new service it needs.
