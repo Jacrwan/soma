@@ -9,6 +9,18 @@ still needed.
 
 ---
 
+## 2026-12-29 — iPhone app, first part: sign in, today's plan, the focus timer (branch ios-app)
+
+- Asked for by the owner. A native SwiftUI app in `ios/`, same accounts and data as the website: sign in with email or Google, the plan for today and six days on with check-offs, and Focus with a Live Activity (Lock Screen and Dynamic Island, where Pause works too). School colors, light and dark, follow slice 6. iOS 17.4 and up, iPhone only, no outside Swift packages.
+- **One brain.** What's on the plan, what a check-off does and what missed work does come from the website's own files. `src/native/core.ts` bundles them, and the app runs that in a web view that's never shown (`SomaCore.swift`). Don't write planning rules in Swift. A change to `readPlan`, `setTaskStatus`, `setSittingDone` or `rescheduleTasks` reaches the app only in a new version of the app.
+- The timer is native, in `ios/SomaKit/FocusSession.swift`, and follows TimerContext.tsx rule for rule: the shared `active_timer` row, the order things are saved in, session ids (the leaderboard counts by them), pauses, the 30-minute stop. Change one, change the other. A session finished offline stays on the phone until it's saved, once.
+- Sign-in lives in the Keychain on that phone only. The bundled code gets a token per request and stores nothing; the Canvas link never reaches the phone's copy of the settings.
+- A lapsed subscription closes the app as it does the website, in words only: Apple restricts pointing at payment elsewhere.
+- Not here yet: signing up, resetting a password, Deadlines, Tasks, the AI, the leaderboard, notifications. Checking off work that ran past its block doesn't yet offer to move what follows, as the website does.
+- `npm run ios` opens it in the simulator with a real account, `npm run ios -- demo` with a made-up student, `npm run ios -- test` runs its tests. The key it needs is the website's public one, copied from `.env.local` into a file that isn't in git. Nothing on the website changes; `ios/` isn't uploaded to Vercel.
+- Guard: tests/iphone-core.spec.ts (in `npm test`: the shared code as the app gets it), ios/SomaKit/Tests, ios/SomaUITests (against `ios/tests/server.mjs`, never the real Soma).
+- Setup: for Google sign-in, add `somastudy://signed-in` to Supabase → Authentication → URL Configuration → Redirect URLs. An Apple Developer account before it can go on anyone's phone through TestFlight or the App Store. No migration.
+
 ## 2026-12-29 — School colors (branch school-colors)
 
 - Slice 6 of the school-competition redesign, Theme B from the mockups. A student whose university is UC Berkeley or Stanford sees Soma in their school's colors: a solid sidebar, tinted pages, and the school's color on buttons and links, light and dark. Everyone else sees Soma's blue, exactly as before.
