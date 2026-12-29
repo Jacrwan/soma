@@ -9,6 +9,19 @@ still needed.
 
 ---
 
+## 2026-12-29 — Friends, and the Friends online widget (branch friends)
+
+- Slice 8 of the school-competition redesign, from the mockup on `design-lab`. `/friends`: pick a username, add people, answer requests, and see who is studying, on what and for how long. "Friends online" is an ordinary widget in Customize, not on the dashboard until a student adds it. The sidebar shows how many requests wait.
+- What a friend sees: name, username, school team, and while the timer runs, the subject and the time. Never a task, grade, calendar or email. Nothing at all until the student picks a username, and nothing about studying while "Show friends when I'm studying" is off. A timer left on stops showing after 4 hours.
+- Three ways to add. **Username:** the other person accepts. **Invite link** (the same `?ref=` link as before): a new sign-up is a friend straight away; someone already on Soma lands on `/friends` and confirms with one tap (`claimPendingRef` answers with the code, `lib/friends.ts` keeps it for the tab). Free weeks still count new sign-ups only. **Contacts:** only where the browser has a contact picker (Chrome on Android), hidden elsewhere. Each person picked gets a text or email to send with the link; no contact is ever sent to Soma.
+- Different from the mockup, on purpose: a username has to be typed whole, so nobody can page through who is on Soma; looking someone up doesn't show their school; and Contacts doesn't say who is already on Soma, because that would let anyone check whether an email has an account. Initials instead of the characters, which are on hold with the study rooms. No Join button, for the same reason.
+- Usernames: 3 to 20 letters, numbers, dots or underscores. `jordan.k`, `jordan_k` and `jordank` are one name, so nobody can pose as another. Names like Soma's own, a school's or a slur are refused.
+- Removing, ignoring and blocking are silent. Someone you removed can't get back in with your old link: it becomes a request. After a block neither can find the other.
+- The database decides everything (`friends_migration.sql`): the four tables can't be read from the app, which may call four functions. They never return an account id or email. Apps a student connects can't call them. Limits: 60 look-ups and changes an hour, 50 waiting requests, 200 friends.
+- Deleting an account deletes its username, friends, requests and blocks (`_deleteUserData.ts`). Privacy and Data deletion say all this.
+- Guard: tests/friends.spec.ts. The migration was run against a throwaway Postgres (PGlite), not kept in the repo: 96 checks of who may see, find, add and block whom, each limit, and running it twice.
+- Setup: run friends_migration.sql. Until then there is no Friends in the sidebar.
+
 ## 2026-12-29 — School colors (branch school-colors)
 
 - Slice 6 of the school-competition redesign, Theme B from the mockups. A student whose university is UC Berkeley or Stanford sees Soma in their school's colors: a solid sidebar, tinted pages, and the school's color on buttons and links, light and dark. Everyone else sees Soma's blue, exactly as before.

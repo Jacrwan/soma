@@ -143,6 +143,14 @@ function Privacy() {
             your own time.
           </li>
           <li>
+            <strong>Friends</strong> — if you use it, the username and name you pick, your friends,
+            requests and anyone you blocked. Friends see your name, username, school team, and while your
+            timer runs, the subject and for how long. They never see your tasks, grades, calendar or
+            email, and you can stop sharing when you study at any time. Someone who types your whole
+            username, or has your invite link, sees your name. Contacts you pick to invite stay on your
+            device: Soma never receives them.
+          </li>
+          <li>
             <strong>Email preference</strong> — whether you want study tips, new features and perks
             by email, and when you said yes or no. You choose during setup and can change it any time
             in Settings → Profile → Emails.
@@ -919,6 +927,7 @@ function DataDeletion() {
           <li>Your invite link, the friends who joined with it, free weeks earned, and messages you sent the developer</li>
           <li>How you found Soma (your setup answer), the dates you first used Canvas, a plan and the timer, and your email preference</li>
           <li>Your place on the school-team waitlist, if you joined it</li>
+          <li>Your username, friends, friend requests and blocks</li>
         </ul>
         <p>
           If you have an active subscription or free trial, it is cancelled first, so you are not
