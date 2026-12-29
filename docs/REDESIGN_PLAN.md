@@ -116,7 +116,7 @@ Proposed: up to 6 people, mic off at first, nothing recorded, report, block and 
 
 Parts, each its own branch and stop:
 - [x] A. Characters: pick and save one, camera follows your face. MERGED 2026-12-29 (PR #59), no migration. Off on the live site until `ROOMS=on`.
-- [ ] B. Rooms: list, make, join, leave, invite friends, 6 seats. Built 2026-12-29 on branch `rooms`; `study_rooms_migration.sql` waits for the owner's yes.
+- [x] B. Rooms: list, make, join, leave, invite friends, 6 seats. MERGED 2026-12-29 (PR #60), migration run. Off on the live site until `ROOMS=on`.
 - [ ] C. Voice and moving characters between people (needs the service). The camera is read on screen updates now, which stop while the tab is in the background; in a room it has to keep going, or say the person is away.
 - [ ] D. Real camera for paid plans; report, block, remove; Privacy and Terms; the monthly limit
 - [ ] Tried by the owner with 4 or 5 real people before Jan 19
