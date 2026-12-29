@@ -71,10 +71,15 @@ The estimator is in open PR #33, inside 41 commits of extension work. Take the e
 - It already plans at the middle of the range and scales to the student's own pace, course and kind of work.
 - Its recorded replay of 161 finished tasks from 2 students: range held the real time 43% with its previous version, 58% with the current one (the live estimate gives no range); average miss 67 min with today's live estimate, 63 min after. Two students is a small sample, and these numbers are the PR's own, not yet re-run.
 - **Done when** the check is re-run and the range hit rate is above 50%, with before and after reported.
-- [x] Estimator moved over · [x] Old estimate replaced everywhere · [x] Check re-run · [x] Tests · [ ] Merged (PR #51)
+- [x] Estimator moved over · [x] Old estimate replaced everywhere · [x] Check re-run · [x] Tests · [x] Merged (PR #51)
 - Re-run 2026-12-29 on 160 finished tasks, 2 students: average miss 67 → 60 min, middle miss 39 → 32 min, range right 57%. With no similar past work (26 tasks) it was a little worse: 89 against 79 min. Re-run once launch students have a few weeks of finished work.
 
+### 5b. Setup waits for you
+Found by the owner testing sign-up. Leaving partway and coming back goes on at the same step, on any device; sign-up asks only for the Canvas calendar link. Live since 2026-12-29 (PR #52).
+
 ## After slices 1 to 5
+
+Order, owner 2026-12-29: 7 (leaderboard), then 6 (theme), 8 (friends), 10 (map).
 
 The order below differs from the brief in one way: the two new dashboard widgets need data that comes from later slices, so each widget ships with its data instead of being empty.
 
@@ -88,7 +93,9 @@ Weekly and semester hours per school from timer sessions, plus your own share. S
 - School from a verified school email. Only totals leave the database, through RLS-safe functions; never another student's rows.
 - Behind a flag, off in production, for the owner's decision on Jan 10.
 - Needs: one migration, and limits so a left-on timer can't win a week.
-- [ ] Migration approved · [ ] Verified email · [ ] Page · [ ] Widget in Customize · [ ] Flag · [ ] Privacy tests · [ ] Merged
+- Built 2026-12-29 on branch `leaderboard`. Counts timer sessions only, at most 4 hours a session and 10 a day, on days both schools are in session (Jan 19 to May 14, without Mar 20 to 28). A school's hours show from 5 people. To open it: `SCHOOL_RACE=on` in Vercel, then redeploy.
+- Streaks and badges in the mockup have no slice yet.
+- [ ] Migration approved · [x] Verified email · [x] Page · [x] Widget in Customize · [x] Flag · [x] Privacy tests · [ ] Merged
 
 ### 8. Friends and the Friends online widget
 Username, invite link, and contacts only where the browser supports it. Usernames unique and safe to show.
