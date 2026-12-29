@@ -32,9 +32,9 @@ struct SignInView: View {
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     Link("Forgot your password?", destination: URL(string: "https://somastudy.app/login")!).frame(minHeight: 44)
-                    Link("New to Soma? Make an account on somastudy.app", destination: URL(string: "https://somastudy.app/signup")!).frame(minHeight: 44)
+                    Link("New here? Sign up on somastudy.app", destination: URL(string: "https://somastudy.app/signup")!).frame(minHeight: 44)
                 }
-                .font(.dm(15, .medium)).foregroundStyle(Color(palette.accent)).multilineTextAlignment(.leading)
+                .font(.dm(15, .medium)).foregroundStyle(Color(palette.accent))
             }
             .padding(.horizontal, 24).frame(maxWidth: 480).frame(maxWidth: .infinity)
         }

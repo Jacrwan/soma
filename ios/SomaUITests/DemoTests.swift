@@ -7,14 +7,19 @@ import XCTest
     override func setUp() async throws { continueAfterFailure = false }
 
     private func launch(_ more: String...) {
+        open(["-demo", "-appearance", "light"] + more)
+    }
+    private func open(_ arguments: [String]) {
         app = XCUIApplication()
-        app.launchArguments = ["-demo", "-appearance", "light"] + more
+        app.launchArguments = arguments
         app.launch()
+        // Xcode's first launch on a simulator sometimes loses the arguments, which shows as the sign-in screen.
+        if !arguments.contains("-signedout"), app.buttons["Log in"].waitForExistence(timeout: 1) { app.terminate(); app.launch() }
     }
     private func shot(_ name: String) {
         let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a)
     }
-    private func waitForPlan() { XCTAssert(app.buttons["Monday"].exists || app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'studied of' OR label CONTAINS 'planned'")).firstMatch.waitForExistence(timeout: 30)) }
+    private func waitForPlan() { XCTAssert(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'planned'")).firstMatch.waitForExistence(timeout: 30)) }
     private var firstOpen: XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Mark '")).firstMatch }
 
     func testCheckOffAndBack() {
@@ -64,6 +69,7 @@ import XCTest
         // It stays in sight on the other tabs, and leads back.
         app.tabBars.buttons["Today"].tap()
         XCTAssert(app.buttons["Pause"].waitForExistence(timeout: 3))
+        sleep(1)
         shot("running-today")
         app.tabBars.buttons["Focus"].tap()
         app.buttons["Finish"].tap()
@@ -73,6 +79,25 @@ import XCTest
         shot("finished")
         app.buttons["Not yet"].tap()
         XCTAssertFalse(app.buttons["Yes, it’s done"].waitForExistence(timeout: 1))
+    }
+
+    /// The timer outside the app: the Dynamic Island, then the Lock Screen, where Pause works too.
+    func testLockScreen() {
+        launch("-colors", "berkeley.edu"); waitForPlan()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Start focus'")).firstMatch.tap()
+        XCTAssert(app.buttons["Pause"].waitForExistence(timeout: 5))
+        XCUIDevice.shared.press(.home); sleep(2)
+        shot("island")
+        XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton")); sleep(2)
+        XCUIDevice.shared.press(.home)
+        let phone = XCUIApplication(bundleIdentifier: "com.apple.springboard"), pause = phone.buttons["Pause"]
+        XCTAssert(pause.waitForExistence(timeout: 8))
+        shot("lock")
+        pause.tap()
+        XCTAssert(phone.buttons["Resume"].waitForExistence(timeout: 8))
+        shot("lock-paused")
+        app.activate()
+        XCTAssert(app.buttons["Resume"].waitForExistence(timeout: 8))
     }
 
     func testColors() {
@@ -90,9 +115,7 @@ import XCTest
     private func everyLook(_ look: String) {
         for colors in ["soma", "berkeley.edu", "stanford.edu"] {
             app?.terminate()
-            app = XCUIApplication()
-            app.launchArguments = ["-demo", "-appearance", look, "-colors", colors]
-            app.launch(); waitForPlan(); sleep(1)
+            open(["-demo", "-appearance", look, "-colors", colors]); waitForPlan(); sleep(1)
             shot("today-\(colors.prefix(8))-\(look)")
             app.tabBars.buttons["Focus"].tap(); sleep(1); shot("choose-\(colors.prefix(8))-\(look)")
             app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Start focus'")).firstMatch.tap()

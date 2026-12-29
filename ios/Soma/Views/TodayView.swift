@@ -18,10 +18,7 @@ struct TodayView: View {
                 .padding(.horizontal, 16).padding(.vertical, 20)
             }
         }
-        .background(alignment: .top) {
-            // The header's color carries on when the page is pulled down.
-            VStack(spacing: 0) { Color(palette.header).frame(height: 400); Color(palette.background) }.ignoresSafeArea()
-        }
+        .background(Color(palette.background).ignoresSafeArea())
         // The clock and battery always sit on the header's color, scrolled or not.
         .safeAreaInset(edge: .top, spacing: 0) { Color(palette.header).frame(height: 0).background(Color(palette.header), ignoresSafeAreaEdges: .top) }
         .refreshable { await model.load() }
@@ -35,12 +32,12 @@ struct TodayView: View {
             let earlier = isToday ? day.blocks.filter { $0.id != next?.id && ($0.done || ($0.end ?? .distantFuture) <= now) } : []
             let rest = day.blocks.filter { b in !earlier.contains { $0.id == b.id } }
             VStack(alignment: .leading, spacing: 20) {
-                if !day.work.isEmpty { DayBar(day: day) }
+                if !day.work.isEmpty { DayBar(day: day, ahead: !isToday) }
                 if plan.calendarFailed { Problem(words: "Your calendar couldn’t be read, so classes may be missing.") }
                 VStack(alignment: .leading, spacing: 0) {
                     if !earlier.isEmpty {
                         Earlier(blocks: earlier, open: $showEarlier)
-                        if showEarlier { ForEach(earlier) { PlanRow(block: $0, isNext: false, now: now) } }
+                        if showEarlier { ForEach(earlier) { PlanRow(block: $0, isNext: false, now: now) }; Divider().overlay(Color(palette.border)) }
                     }
                     ForEach(rest) { PlanRow(block: $0, isNext: $0.id == next?.id, now: now) }
                     if day.blocks.isEmpty || (rest.isEmpty && isToday) { Empty(day: day, isToday: isToday) }
@@ -66,7 +63,8 @@ private struct DayHeader: View {
         .foregroundStyle(Color(palette.headerText))
         .padding(.horizontal, 20).padding(.top, 6).padding(.bottom, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(palette.header))
+        // Taller than it needs to be, upwards, so its color carries on when the page is pulled down.
+        .background(alignment: .bottom) { Color(palette.header).frame(height: 1200) }
     }
     private var title: String {
         let date = Moment.noon(of: model.day) ?? Date()
@@ -99,11 +97,12 @@ private struct DayButton: View {
 /// How much of the day is studied, by course: a line, not a chart.
 private struct DayBar: View {
     @Environment(\.palette) private var palette
-    let day: PlanDay
+    let day: PlanDay, ahead: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            (Text(Length.short(minutes: day.studiedSeconds / 60)).fontWeight(.semibold) + Text(" studied of \(Length.short(minutes: day.plannedMinutes)) planned").foregroundStyle(Color(palette.secondary))).font(.dm(15))
+            let words = ahead ? (Length.short(minutes: day.plannedMinutes), " planned") : (Length.short(minutes: day.studiedSeconds / 60), " studied of \(Length.short(minutes: day.plannedMinutes)) planned")
+            (Text(words.0).fontWeight(.semibold) + Text(words.1).foregroundStyle(Color(palette.secondary))).font(.dm(15))
             GeometryReader { box in
                 HStack(spacing: 3) {
                     let width = box.size.width - 3 * CGFloat(max(0, day.bars.count - 1))
@@ -118,7 +117,7 @@ private struct DayBar: View {
         }
         .padding(.horizontal, 4)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(Length.spoken(minutes: day.studiedSeconds / 60)) studied of \(Length.spoken(minutes: day.plannedMinutes)) planned")
+        .accessibilityLabel(ahead ? "\(Length.spoken(minutes: day.plannedMinutes)) planned" : "\(Length.spoken(minutes: day.studiedSeconds / 60)) studied of \(Length.spoken(minutes: day.plannedMinutes)) planned")
     }
 }
 
