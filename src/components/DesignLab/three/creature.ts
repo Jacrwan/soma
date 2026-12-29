@@ -5,7 +5,7 @@ import { egg, lch, sculpt, type RGB, type Shape } from './forge';
 import { bill, gill, head as makeHead, nose, tone, visor, type Eye, type Head } from './heads';
 import { CLOTH, buttons, hat as makeHat, headphones, outfit, strings, type Piece } from './wear';
 
-export type Creature = { root: Group; /** How tall it stands, ears and hat included, to frame it. */ top: number; pose: (f: Face, swing: number, time: number) => void; dispose: () => void };
+export type Creature = { root: Group; /** How tall it stands, ears and hat included, to frame it. */ top: number; /** Where the top of the skull is, without ears or hat. */ crown: number; pose: (f: Face, swing: number, time: number) => void; dispose: () => void };
 /** Shapes are the slow part, so each is sculpted once and shared. */
 const shapes = new Map<string, BufferGeometry>();
 const shaped = (key: string, make: () => Shape) => { let g = shapes.get(key); if (!g) shapes.set(key, g = sculpt(make())); return g; };
@@ -78,16 +78,17 @@ const LOOKS: Record<Piece['look'], () => MeshPhysicalMaterial> = {
 const fabric = { fleece: () => bumped(paint({ roughness: .95, sheen: .8, sheenRoughness: .55 }), 'fleece', 7, 4.5, 4), knit: LOOKS.knit, cotton: LOOKS.cloth, puff: () => bumped(paint({ roughness: .36, clearcoat: .25, clearcoatRoughness: .4, sheen: .3 }), 'skin', 3, 3, .4) };
 
 /** `fine` 1 is for one big character; 2 is lighter, for a room full. */
-export function creature(self: Self, school: RGB, fine: 1 | 2): Creature {
+export function creature(self: Self, school: RGB, fine: 1 | 2, bust = true): Creature {
   const [, L, C, H] = COLORS[self.color], k = tone(L / 100, C, H), step = fine === 1 ? .029 : .046, root = new Group(), skull = new Group(), mine: Material[] = [], key = `${self.kind}.${self.color}.${fine}`;
   const cloth = self.cloth === 'school' ? { base: school, light: school.map(n => n * 1.6 + .04) as RGB, dark: school.map(n => n * .55) as RGB, deep: school.map(n => n * .3) as RGB } : tone(COLORS[self.cloth][1] / 100, COLORS[self.cloth][2], COLORS[self.cloth][3]);
   const add = (to: Object3D, geo: BufferGeometry, mat: Material) => { mine.push(mat); const m = new Mesh(geo, mat); m.castShadow = m.receiveShadow = true; to.add(m); return m; };
   const h: Head = makeHead(self.kind, k, step), warm = new Color(1, .5, .32);
-  const skin = h.skin === 'wet' ? fleshy(bumped(paint({ roughness: .42, clearcoat: .55, clearcoatRoughness: .28, sheen: .25 }), 'skin', 9, 4, .5), warm) : h.skin === 'paint' ? paint({ roughness: .3, metalness: .15, clearcoat: 1, clearcoatRoughness: .1 }) : fleshy(paint({ roughness: .8, sheen: .8, sheenRoughness: .5 }), warm);
+  const skin = h.skin === 'wet' ? fleshy(bumped(paint({ roughness: .72, sheen: .35, sheenRoughness: .6 }), 'skin', 9, 4, .5), warm) : h.skin === 'paint' ? paint({ roughness: .5, metalness: .05, clearcoat: .25, clearcoatRoughness: .4 }) : fleshy(paint({ roughness: .8, sheen: .8, sheenRoughness: .5 }), warm);
   const trunk = new Group(); trunk.position.y = self.kind === 'axolotl' ? .4 : self.kind === 'robot' ? .3 : .22; root.add(trunk);
   const body = add(trunk, shaped(`${self.outfit}.${self.cloth}.${self.cloth === 'school' ? school : ''}.${fine}`, () => outfit(self.outfit, cloth, step * 1.25, (x, y, z) => egg(x, y + .2, z, 1.08, .92, .92))), fabric[CLOTH[self.outfit]]());
   if (self.outfit === 'hoodie') add(trunk, shaped(`strings${fine}`, () => strings(step)), LOOKS.soft());
   if (self.outfit === 'overalls') add(trunk, shaped(`buttons${fine}`, () => buttons(step)), LOOKS.metal());
+  trunk.visible = bust;
   // The head turns about the neck, not its own middle.
   skull.position.y = -.85; root.add(skull); const face = new Group(); face.position.y = .85; skull.add(face);
   const hg = shaped(key, () => h.shape), headMesh = add(face, hg, skin);
@@ -97,12 +98,15 @@ export function creature(self: Self, school: RGB, fine: 1 | 2): Creature {
   const lids: { up: Mesh; low: Mesh; ball: Mesh; side: number }[] = [];
   if (h.eye) for (const side of [-1, 1]) {
     const e = h.eye, at = new Group(); at.position.set(side * e.at[0], e.at[1], e.at[2]); face.add(at);
-    const ballMat = new MeshPhysicalMaterial({ map: iris(e.pupil, e.pupil === 'bead' ? lch(.2, .03, 300) : EYE_HUES[self.eyes]), roughness: .08, clearcoat: 1, clearcoatRoughness: .02, envMapIntensity: 1.35 });
+    const ballMat = new MeshPhysicalMaterial({ map: iris(e.pupil, e.pupil === 'bead' ? lch(.2, .03, 300) : EYE_HUES[self.eyes]), roughness: .7, clearcoat: .2, clearcoatRoughness: .35, envMapIntensity: .3 });
     const globe = new SphereGeometry(e.r, 48, 32); globe.rotateX(Math.PI / 2); const ball = add(at, globe, ballMat); ball.castShadow = false;
-    const lidColor = new Color(...(h.skin === 'wet' ? k.base : k.dark)), lid = (up: boolean) => {
-      const m = new MeshPhysicalMaterial({ color: lidColor, roughness: h.skin === 'wet' ? .4 : .75, clearcoat: h.skin === 'wet' ? .5 : 0, clearcoatRoughness: .3, side: DoubleSide }), g = new SphereGeometry(e.r * 1.065, 40, 18, 0, Math.PI * 2, 0, Math.PI / 2); if (!up) g.rotateX(Math.PI);
-      const cap = add(at, g, m); if (h.skin === 'fur' || h.skin === 'fuzz') { const n = g.getAttribute('position').count; g.setAttribute('fur', new BufferAttribute(new Float32Array(n).fill(1), 1)); g.setAttribute('color', new BufferAttribute(new Float32Array(n * 3).map((_, i) => k.base[i % 3] * .92), 3)); const f = furry(g, .055, fine === 1 ? 14 : 8, h.skin === 'fur' ? 40 : 44); mine.push(f.material as Material); cap.add(f); }
-      const rim = new TorusGeometry(e.r * 1.065, e.r * (up && h.skin !== 'wet' ? .075 : .05), 10, 56); if (up && h.skin !== 'wet') rim.scale(1.05, 1.05, 1); rim.rotateX(Math.PI / 2); add(cap, rim, new MeshPhysicalMaterial({ color: lidColor.clone().multiplyScalar(up ? .22 : .7), roughness: .5 })); return cap;
+    // The lid is the same skin as the face: same color, same finish, with only a thin crease where it closes.
+    const tint = h.skin === 'wet' ? k.base : k.base.map(n => n * .92) as RGB, lid = (up: boolean) => {
+      const g = new SphereGeometry(e.r * 1.03, 40, 18, 0, Math.PI * 2, 0, Math.PI / 2); if (!up) g.rotateX(Math.PI);
+      const n = g.getAttribute('position').count; g.setAttribute('color', new BufferAttribute(new Float32Array(n * 3).map((_, i) => tint[i % 3]), 3));
+      const cap = add(at, g, h.skin === 'wet' ? fleshy(bumped(paint({ roughness: .72, sheen: .35, sheenRoughness: .6, side: DoubleSide }), 'skin', 4, 2, .5), warm) : fleshy(paint({ roughness: .8, sheen: .8, sheenRoughness: .5, side: DoubleSide }), warm)); cap.castShadow = false;
+      if (h.skin !== 'wet') { g.setAttribute('fur', new BufferAttribute(new Float32Array(n).fill(1), 1)); const f = furry(g, .035, fine === 1 ? 12 : 7, h.skin === 'fur' ? 40 : 44); mine.push(f.material as Material); cap.add(f); }
+      const rim = new TorusGeometry(e.r * 1.03, e.r * (up ? h.skin === 'wet' ? .02 : .032 : .016), 10, 56); rim.rotateX(Math.PI / 2); add(cap, rim, new MeshPhysicalMaterial({ color: new Color(...tint).multiplyScalar(up ? h.skin === 'wet' ? .45 : .16 : .7), roughness: .85 })).castShadow = false; return cap;
     };
     if (e.pupil === 'bead') { const u = lid(true), l = lid(false); lids.push({ up: u, low: l, ball, side }); } else lids.push({ up: lid(true), low: lid(false), ball, side });
   }
@@ -113,7 +117,7 @@ export function creature(self: Self, school: RGB, fine: 1 | 2): Creature {
     if (self.kind === 'bunny') { const t = add(face, shaped(`teeth${fine}`, () => ({ step: step * .5, box: [-.15, -.17, -.1, .15, .15, .1], sdf: (x, y, z) => Math.hypot(Math.max(0, Math.abs(Math.abs(x) - .056) - .03), Math.max(0, Math.abs(y) - .07), Math.max(0, Math.abs(z) - .012)) - .024, color: () => lch(.96, .015, 90) })), paint({ roughness: .2, clearcoat: .8 })); t.position.set(0, -.53, .95); }
     if (self.kind === 'cat') for (const s of [-1, 1]) for (let i = 0; i < 3; i++) { const w = add(face, new TorusGeometry(1.25, .0065, 5, 26, .6), new MeshPhysicalMaterial({ color: '#f4f1ea', roughness: .5 })); w.castShadow = false; w.position.set(s * (.3 + .0), -.36 - 1.25 - i * .055, .98); w.rotation.set(0, s > 0 ? .55 : Math.PI - .55, Math.PI / 2 - .62 + (i - 1) * -.12, 'YXZ'); }
   }
-  if (self.kind === 'duck') { const gloss = () => fleshy(paint({ roughness: .38, clearcoat: .4, clearcoatRoughness: .3 }), warm), up = add(face, shaped(`bill${fine}`, () => bill(false, step * .8)), gloss()); jaw = add(face, shaped(`jaw${fine}`, () => bill(true, step * .8)), gloss()); up.position.set(0, -.1, .98); jaw.position.set(0, -.16, .95); }
+  if (self.kind === 'duck') { const gloss = () => fleshy(paint({ roughness: .62 }), warm), up = add(face, shaped(`bill${fine}`, () => bill(false, step * .8)), gloss()); jaw = add(face, shaped(`jaw${fine}`, () => bill(true, step * .8)), gloss()); up.position.set(0, -.1, .98); jaw.position.set(0, -.16, .95); }
   const gills: Group[] = [];
   if (self.kind === 'axolotl') for (const s of [-1, 1]) for (let i = 0; i < 3; i++) { const g = new Group(); g.position.set(s * 1.02, .26 - i * .2, -.2 - i * .06); g.scale.set(s, 1, 1); g.userData.at = [.75, .28, -.2][i]; const m = add(g, shaped(`gill${fine}`, () => gill(step * .55)), fleshy(paint({ roughness: .5, side: DoubleSide }), warm)); m.scale.setScalar([1, .95, .8][i]); m.rotation.y = .35; face.add(g); gills.push(g); }
   if (self.kind === 'robot') { add(face, shaped(`visor${fine}`, () => visor(step * .7)), paint({ roughness: .12, clearcoat: 1, clearcoatRoughness: .04 })); const el = document.createElement('canvas'); el.width = 512; el.height = 320; const t = new CanvasTexture(el); t.colorSpace = SRGBColorSpace; screen = { c: el.getContext('2d')!, t }; const p = add(face, new PlaneGeometry(1.6, 1), new MeshBasicMaterial({ map: t, transparent: true, toneMapped: false })); p.position.set(0, .1, .825); p.castShadow = false; const bulb = add(face, new SphereGeometry(.12, 24, 16), new MeshPhysicalMaterial({ color: '#ff8a4c', emissive: '#ff6a20', emissiveIntensity: .8, roughness: .2, clearcoat: 1 })); bulb.position.y = 1.32; if (self.hat !== 'none' && self.hat !== 'headphones') bulb.visible = false; else { const rod = add(face, new SphereGeometry(1, 12, 8), new MeshPhysicalMaterial({ color: '#cfd3da', metalness: 1, roughness: .25 })); rod.scale.set(.03, .24, .03); rod.position.y = 1.12; } }
@@ -132,7 +136,7 @@ export function creature(self: Self, school: RGB, fine: 1 | 2): Creature {
   root.traverse(o => { if (o instanceof InstancedMesh) o.castShadow = false; });
   const top0 = new Box3().setFromObject(skull).max.y;
   return {
-    root, top: top0,
+    root, top: top0, crown: h.hat.y,
     pose(f, swing, time) {
       const breath = Math.sin(time * 1.5) * .5 + .5;
       body.scale.set(1 + breath * .008, 1 + breath * .006, 1 + breath * .02); root.position.y = breath * .012;

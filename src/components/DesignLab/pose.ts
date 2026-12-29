@@ -55,6 +55,9 @@ export function puppet(who: 'me' | 'asleep' | number) {
     const want = is === 'me' ? me.face : is === 'asleep' ? ASLEEP : still ? REST : study(t, is), quick = is === 'me' && me.seen ? .45 : .16;
     for (const k of KEYS) now[k] += (want[k] - now[k]) * Math.min(1, (k === 'left' || k === 'right' || k === 'mouth' ? .55 : quick) * dt);
     v = (v + (now.turn - lag) * .09 * dt) * .84 ** dt; lag += v * dt;
+  }, /** Straight from a face already read, for a head worn over a video. */ wear(f: Face, t: number) {
+    const dt = Math.min(90, t - last || 16) / 16.7; last = t; for (const k of KEYS) now[k] += (f[k] - now[k]) * Math.min(1, .5 * dt);
+    v = (v + (now.turn - lag) * .09 * dt) * .84 ** dt; lag += v * dt;
   } };
 }
 /** The pointer stands in for your head, measured from the middle of `stage`. */

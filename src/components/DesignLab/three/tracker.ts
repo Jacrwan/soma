@@ -11,9 +11,16 @@ import { REST, me, read } from '../pose';
  */
 export type Status = 'asking' | 'loading' | 'on' | 'lost' | 'denied' | 'none' | 'failed';
 export type Points = { x: number; y: number }[];
+export const files = { wasmLoaderPath: loader, wasmBinaryPath: wasm }, faceModel = model;
+/** Opens the camera into `video`. Says why if it can't. */
+export async function open(video: HTMLVideoElement, width: number, height: number): Promise<MediaStream | Status> {
+  if (!navigator.mediaDevices?.getUserMedia) return 'none';
+  try { const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'user', width: { ideal: width }, height: { ideal: height } } }); video.srcObject = s; await video.play().catch(() => {}); return s; }
+  catch (e) { return (e as Error).name === 'NotAllowedError' ? 'denied' : (e as Error).name === 'NotFoundError' ? 'none' : 'failed'; }
+}
 let ready: Promise<FaceLandmarker> | undefined;
 const load = () => ready ??= (async () => {
-  const { FaceLandmarker } = await import('@mediapipe/tasks-vision'), make = (delegate: 'GPU' | 'CPU') => FaceLandmarker.createFromOptions({ wasmLoaderPath: loader, wasmBinaryPath: wasm }, { baseOptions: { modelAssetPath: model, delegate }, runningMode: 'VIDEO', numFaces: 1, outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true });
+  const { FaceLandmarker } = await import('@mediapipe/tasks-vision'), make = (delegate: 'GPU' | 'CPU') => FaceLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: model, delegate }, runningMode: 'VIDEO', numFaces: 1, outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true });
   return make('GPU').catch(() => make('CPU'));
 })().catch(e => { ready = undefined; throw e; });
 
@@ -23,11 +30,8 @@ export function track(video: HTMLVideoElement, say: (s: Status) => void, points:
   const stop = () => { over = true; cancelAnimationFrame(frame); stream?.getTracks().forEach(t => t.stop()); video.srcObject = null; me.seen = null; points(null); };
   (async () => {
     to('asking');
-    if (!navigator.mediaDevices?.getUserMedia) return to('none');
-    try { stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } } }); }
-    catch (e) { return to((e as Error).name === 'NotAllowedError' ? 'denied' : (e as Error).name === 'NotFoundError' ? 'none' : 'failed'); }
-    if (over) return stream.getTracks().forEach(t => t.stop());
-    video.srcObject = stream; await video.play().catch(() => {}); to('loading');
+    const got = await open(video, 640, 480); if (typeof got === 'string') return to(got);
+    stream = got; if (over) return stop(); to('loading');
     const eye = await load().catch(e => { console.error('Face tracking could not start', e); return null; }); if (over) return; if (!eye) { stop(); over = false; to('failed'); return; }
     const look = () => {
       if (over) return; frame = requestAnimationFrame(look); if (video.currentTime === last || video.readyState < 2) return; last = video.currentTime;

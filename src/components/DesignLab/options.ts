@@ -13,6 +13,7 @@ export const GROUPS: Group[] = [
     { id: 'rooms-2', pick: 'Rooms 2', label: 'Mirror', differs: 'Your real camera, worn as your character in one shared 3D room: turn, talk or blink and it does too. The picture never leaves your device.' },
     { id: 'rooms-3', pick: 'Rooms 3', label: 'Window seats', differs: 'You choose how much shows: nothing, your character, a blur, or clear video for friends only.' },
     { id: 'rooms-4', pick: 'Rooms 4', label: 'Lights on', differs: 'No faces or names. Each lit window is someone studying, one building per school.' },
+    { id: 'rooms-5', pick: 'Rooms 5', label: 'Real desks', differs: 'Your real video, with only your head swapped for your character’s. Hands, pencil and book show, at one shared table or in your own frame.' },
   ] },
   { name: 'School map', options: [{ id: 'map', pick: 'Map', label: 'Territory', differs: 'Play the season week by week and zoom from the Bay Area to the whole country. The rules can be changed on the page.' }] },
   { name: 'Leaderboard', options: [{ id: 'leaderboard', pick: 'Leaderboard', label: 'School vs school', differs: 'This week and the season, how each week went, and what you added.' }] },

@@ -3,7 +3,7 @@ import { VideoOff } from 'lucide-react';
 import type { Points, Status, track } from './three/tracker';
 import a from './Avatar.module.css';
 
-const SAYS: Record<Status | 'off', string> = {
+export const SAYS: Record<Status | 'off', string> = {
   off: 'Camera off', asking: 'Your browser is asking to use the camera', loading: 'Getting ready to follow your face', on: '', lost: 'Can’t see a face. Move into the light, or closer.',
   denied: 'The camera is blocked. Allow it from the icon in the address bar, then try again.', none: 'No camera found on this device.', failed: 'The camera didn’t start. Close other apps that use it, then try again.',
 };

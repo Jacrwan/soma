@@ -9,6 +9,16 @@ still needed.
 
 ---
 
+## 2026-12-28 — Design lab: your real desk on video, with your character's head (branch design-lab)
+
+- Why: the owner wants people to see each other study (hands, book, pencil), with only the head replaced, and disliked the shiny, stuck-on eyelids. Not decided yet: this is a mockup to choose a direction from.
+- `/design-lab/rooms-5` (`Desks.tsx`): real video from your camera, head swapped on this device. Three ways to sit together: one shared table (each person cut out of their room, their real desk set into the table), blurred, or own room. The other three seats are you a few seconds ago; nobody else is connected and nothing is sent.
+- The rule (`three/desk.ts`): a frame is used only after the head was found and smudged. Not found: the last covered frame for up to a second, then a blur. Nobody is drawn before their character has loaded (`shown` in `three/seats.ts`). Looking down defeats the face model, so ears and shoulders from a pose model take over. "My head isn't in the picture" allows desk-only cameras; faces are still covered.
+- Eyes: lids are the same skin and finish as the face and slide out of a real socket; eyeballs, skin and bills are matte.
+- MediaPipe tries to send Google usage counts (never pictures; its README says so and asks apps to get consent). The site's Content-Security-Policy blocks that address on every deployed page, and a test now holds it to that. A local dev server has no such header, so counts do go out there.
+- Two more model files, 6 MB, downloaded only when this room's camera is turned on. No new dependency.
+- Guards: `tests/design-lab.spec.ts` (new: off by default; head smudged and desk untouched; pause then blur; bent over a book still counts; nobody shown before their head is ready). Setup: none.
+
 ## 2026-12-28 — Design lab: characters are 3D and follow your real camera (branch design-lab)
 
 - Why: the owner found the flat characters low effort and asked for 3D like Instagram's and Snapchat's avatars, on the real camera. They approved three.js, and creatures first; people come later.

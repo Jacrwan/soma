@@ -13,7 +13,7 @@ import { Frame, StartStop, Title, hms, tone, useGap } from './parts';
 import s from './Lab.module.css';
 import r from './Rooms.module.css';
 
-const ROOMS = [['rooms-1', 'The long table'], ['rooms-2', 'Mirror'], ['rooms-3', 'Window seats'], ['rooms-4', 'Lights on']];
+const ROOMS = [['rooms-1', 'The long table'], ['rooms-2', 'Mirror'], ['rooms-3', 'Window seats'], ['rooms-4', 'Lights on'], ['rooms-5', 'Real desks']];
 
 /** What the other students see and don't, in two lines, on every room. */
 function Sees({ can, cannot }: { can: string; cannot: string }) {
@@ -24,7 +24,7 @@ function Sees({ can, cannot }: { can: string; cannot: string }) {
     </div>
   );
 }
-function Room({ id, title, sees, children, side }: { id: string; title: string; sees: { can: string; cannot: string }; children: ReactNode; side?: ReactNode }) {
+export function Room({ id, title, sees, children, side }: { id: string; title: string; sees: { can: string; cannot: string }; children: ReactNode; side?: ReactNode }) {
   const { search } = useLocation();
   return (
     <Frame page="Rooms" nav="rail">
@@ -36,7 +36,7 @@ function Room({ id, title, sees, children, side }: { id: string; title: string; 
   );
 }
 /** The timer stays with you in every room. */
-function MyTimer() {
+export function MyTimer() {
   const lab = useLab(), on = lab.subjects.find(x => x.id === lab.running) ?? lab.subjects[0];
   return (
     <div className={r.mine} style={tone(on.color)}>

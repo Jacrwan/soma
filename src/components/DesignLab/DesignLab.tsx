@@ -7,6 +7,7 @@ import { SCHOOLS, type SchoolId } from './schools';
 import Studio from './Studio';
 import { CAST, write } from './character';
 import { DashboardA, DashboardB, DashboardC, DashboardD } from './Dashboards';
+import { RoomDesks } from './Desks';
 import { RoomLights, RoomMirror, RoomTable, RoomWindows } from './Rooms';
 import { Friends, Leaderboard } from './Compete';
 import { Cheer } from './parts';
@@ -21,7 +22,7 @@ import c from './Compete.module.css';
  */
 const PAGES: Record<string, ComponentType> = {
   'dashboard-a': DashboardA, 'dashboard-b': DashboardB, 'dashboard-c': DashboardC, 'dashboard-d': DashboardD,
-  'rooms-1': RoomTable, 'rooms-2': RoomMirror, 'rooms-3': RoomWindows, 'rooms-4': RoomLights,
+  'rooms-1': RoomTable, 'rooms-2': RoomMirror, 'rooms-3': RoomWindows, 'rooms-4': RoomLights, 'rooms-5': RoomDesks,
   character: Studio, map: MapPage, leaderboard: Leaderboard, friends: Friends,
   'theme-a': DashboardA, 'theme-b': DashboardA, 'theme-c': DashboardA, 'theme-d': DashboardA, themes: Themes,
 };

@@ -34,13 +34,20 @@ const GUMS = lch(.36, .1, 18), WHITE = lch(.955, .012, 85), PINK = lch(.78, .085
 
 const cone = (x: number, y: number, z: number, a: RGB, b: RGB, r1: number, r2: number, flat: number) => limb(x, y, z / flat, [a[0], a[1], a[2] / flat], [b[0], b[1], b[2] / flat], r1, r2) * Math.min(1, flat * 1.35);
 
+/** Skin wraps the eye like a real socket: a hollow the ball and lids turn inside, and a round opening smaller than either, so a lid slides out from under the skin. */
+const eyed = (d: number, e: Eye, x: number, y: number, z: number) => {
+  const a = Math.abs(x) - e.at[0], b = y - e.at[1], c = z - e.at[2]; if (Math.hypot(a, b, c) > e.r * 2.2) return d;
+  d = join(d, ball(a, b, c, Math.max(e.r * 1.32, e.r + .11)), e.r * .35); d = Math.max(d, -ball(a, b, c, e.r * 1.11));
+  return carve(d, Math.max(Math.hypot(a, b) - e.r * .9, -c), e.r * .16);
+};
+
 export function head(kind: Kind, k: Tone, step: number): Head {
-  const mouthed = (body: Sdf, m: Mouth, e: Eye, paint: (x: number, y: number, z: number, n: RGB) => RGB, opts: { box: Shape['box']; fur?: Sdf; lip?: number; moves?: Shape['moves']; socket?: number }): Shape => {
-    const gap = hollow(m), [ex, ey, ez] = e.at, so = e.r * (opts.socket ?? 1.1);
+  const mouthed = (body: Sdf, m: Mouth, e: Eye, paint: (x: number, y: number, z: number, n: RGB) => RGB, opts: { box: Shape['box']; fur?: Sdf; lip?: number; moves?: Shape['moves'] }): Shape => {
+    const gap = hollow(m), [ex, ey, ez] = e.at, near0 = (x: number, y: number) => Math.hypot(Math.abs(x) - ex, y - ey) - e.r * .9;
     return {
-      step, box: opts.box, sdf: (x, y, z) => { let d = body(x, y, z); if (d > .5) return d; d = carve(d, ball(Math.abs(x) - ex, y - ey, z - ez, so), .07); return carve(d, gap(x, y, z), opts.lip ?? .07); },
+      step, box: opts.box, sdf: (x, y, z) => { let d = body(x, y, z); if (d > .5) return d; d = eyed(d, e, x, y, z); return carve(d, gap(x, y, z), opts.lip ?? .07); },
       color: (x, y, z, n) => { const c = paint(x, y, z, n), g = gap(x, y, z); return g < .014 ? mix(GUMS, c, smooth(0, .014, g)) : c; },
-      fur: opts.fur && ((x, y, z) => opts.fur!(x, y, z) * smooth(.01, .07, gap(x, y, z)) * smooth(so - .01, so + .1, Math.hypot(Math.abs(x) - ex, y - ey, z - ez))),
+      fur: opts.fur && ((x, y, z) => opts.fur!(x, y, z) * smooth(.01, .07, gap(x, y, z)) * Math.max(smooth(.01, .12, near0(x, y)), smooth(ez, ez - .15, z))),
       moves: { shut: shut(m), grin: grin(m), brow: brows(e), ...opts.moves },
     };
   };
@@ -59,7 +66,7 @@ export function head(kind: Kind, k: Tone, step: number): Head {
       let c = mix(k.base, k.dark, smooth(-.2, .9, -z) * .5); c = mix(c, k.dark, spots * .75); c = mix(c, k.light, belly * .92);
       return mix(c, mix(k.base, PINK, .55), near(Math.abs(x), y, z, .84, -.1, .66, .2) * .6);
     };
-    return { skin: 'wet', eye: e, shape: mouthed(body, m, e, paint, { box: [-1.4, -1.1, -1.15, 1.4, 1.3, 1.35], socket: 1.09 }), hat: { y: .66, z: -.12, r: .56, tilt: -.12 }, cups: { x: 1.15, y: .02, over: 1.24 }, glasses: { y: .6, z: .86, x: .6, r: .42 }, mouth: { y: m.y, z: .58, w: .5, h: m.h } };
+    return { skin: 'wet', eye: e, shape: mouthed(body, m, e, paint, { box: [-1.4, -1.1, -1.15, 1.4, 1.3, 1.35] }), hat: { y: .66, z: -.12, r: .56, tilt: -.12 }, cups: { x: 1.15, y: .02, over: 1.24 }, glasses: { y: .6, z: .86, x: .6, r: .42 }, mouth: { y: m.y, z: .58, w: .5, h: m.h } };
   }
   if (kind === 'axolotl') {
     const e: Eye = { at: [.72, .1, .67], r: .185, pupil: 'bead', open: 1.1 }, m: Mouth = { y: -.18, w: .5, c: .15, h: .44, z: 1.08, d: .5, bend: .4, drop: .45 };
@@ -68,7 +75,7 @@ export function head(kind: Kind, k: Tone, step: number): Head {
       const a = Math.abs(x), dots = smooth(.55, .85, noise(x * 7 + 9, y * 7, z * 7)) * smooth(.15, .7, y);
       let c = mix(k.base, k.light, smooth(.15, -.5, y) * .75); c = mix(c, k.dark, dots * .35); return mix(c, lch(.68, .16, 12), near(a, y, z, .84, -.17, .66, .17) * .75);
     };
-    return { skin: 'wet', eye: e, shape: mouthed(body, m, e, paint, { box: [-1.45, -1, -1.05, 1.45, 1, 1.3], socket: 1.04 }), hat: { y: .72, z: -.02, r: .66, tilt: -.08 }, cups: { x: 1.14, y: -.02, over: 1.08 }, glasses: { y: .08, z: 1.02, x: .62, r: .34 }, mouth: { y: m.y, z: .72, w: .3, h: m.h } };
+    return { skin: 'wet', eye: e, shape: mouthed(body, m, e, paint, { box: [-1.45, -1, -1.05, 1.45, 1, 1.3] }), hat: { y: .72, z: -.02, r: .66, tilt: -.08 }, cups: { x: 1.14, y: -.02, over: 1.08 }, glasses: { y: .08, z: 1.02, x: .62, r: .34 }, mouth: { y: m.y, z: .72, w: .3, h: m.h } };
   }
   if (kind === 'cat') {
     const e: Eye = { at: [.43, .06, .62], r: .325, pupil: 'slit', open: 1.03 }, m: Mouth = { y: -.46, w: .25, c: .1, h: .34, z: 1.08, d: .42, bend: .3, drop: .35 };
@@ -99,8 +106,8 @@ export function head(kind: Kind, k: Tone, step: number): Head {
   }
   if (kind === 'duck') {
     const e: Eye = { at: [.46, .2, .62], r: .215, pupil: 'round', open: 1 };
-    const body: Sdf = (x, y, z) => { const a = Math.abs(x); let d = egg(x, y, z, .98, .97, .94); d = join(d, egg(a - .5, y + .3, z - .32, .46, .4, .46), .25); d = join(d, limb(x, y, z, [0, .9, -.05], [.05, 1.22, -.22], .12, .035), .14); d = join(d, limb(x, y, z, [.02, .9, .05], [-.12, 1.14, .08], .1, .03), .1); return carve(d, ball(a - .46, y - .2, z - .62, .235), .07); };
-    return { skin: 'fuzz', eye: e, shape: { step, box: [-1.2, -1.1, -1.15, 1.2, 1.45, 1.2], sdf: body, color: (x, y, z) => mix(mix(k.base, k.light, smooth(.2, -.7, y) * .5), lch(.76, .14, 45), near(Math.abs(x), y, z, .7, -.12, .66, .2) * .6), fur: (x, y, z) => smooth(.235, .36, Math.hypot(Math.abs(x) - .46, y - .2, z - .62)) * (1 - near(x, y, z, 0, -.14, 1, .34)), moves: { brow: brows(e) } }, hat: { y: .82, z: -.02, r: .54, tilt: -.08 }, cups: { x: 1, y: -.02, over: 1.05 }, glasses: { y: .19, z: .96, x: .44, r: .32 } };
+    const body: Sdf = (x, y, z) => { const a = Math.abs(x); let d = egg(x, y, z, .98, .97, .94); d = join(d, egg(a - .5, y + .3, z - .32, .46, .4, .46), .25); d = join(d, limb(x, y, z, [0, .9, -.05], [.05, 1.22, -.22], .12, .035), .14); d = join(d, limb(x, y, z, [.02, .9, .05], [-.12, 1.14, .08], .1, .03), .1); return eyed(d, e, x, y, z); };
+    return { skin: 'fuzz', eye: e, shape: { step, box: [-1.2, -1.1, -1.15, 1.2, 1.45, 1.2], sdf: body, color: (x, y, z) => mix(mix(k.base, k.light, smooth(.2, -.7, y) * .5), lch(.76, .14, 45), near(Math.abs(x), y, z, .7, -.12, .66, .2) * .6), fur: (x, y, z) => smooth(.19, .3, Math.hypot(Math.abs(x) - .46, y - .2)) * (1 - near(x, y, z, 0, -.14, 1, .34)), moves: { brow: brows(e) } }, hat: { y: .82, z: -.02, r: .54, tilt: -.08 }, cups: { x: 1, y: -.02, over: 1.05 }, glasses: { y: .19, z: .96, x: .44, r: .32 } };
   }
   const shell: Sdf = (x, y, z) => { const a = Math.abs(x); let d = brick(x, y, z, 1.08, .84, .84, .34); d = join(d, brick(a - 1.1, y + .02, z, .14, .3, .3, .1), .03); d = carve(d, brick(x, y - .1, z - .92, .86, .52, .16, .15), .04); d = carve(d, Math.abs(y + .56) - .008 + Math.max(0, -z) * 0, .02); return join(d, ball(x, y - .84, z, .16), .04); };
   return { skin: 'paint', eye: null, shape: { step: step * .8, box: [-1.35, -1, -1, 1.35, 1.1, 1.05], sdf: shell, color: (x, y) => mix(mix(k.base, k.light, smooth(-.55, -.57, y) * .85), k.dark, Math.max(smooth(1.09, 1.11, Math.abs(x)), smooth(.85, .87, y))) }, hat: { y: .8, z: 0, r: .62, tilt: -.05 }, cups: { x: 1.2, y: 0, over: 1.02 }, glasses: { y: .14, z: .98, x: .42, r: .34 } };

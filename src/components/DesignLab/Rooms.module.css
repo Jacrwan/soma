@@ -107,3 +107,13 @@
   .night > p { display: block; margin: 0 -12px; padding: 12px 16px; } .night small { display: block; margin-top: 2px; }
 }
 @media (prefers-reduced-motion: reduce) { .windowsGrid i[data-on] { animation: none; } }
+
+/* 5. */
+.invite { position: absolute; left: 50%; top: 44%; translate: -50% -50%; width: min(340px, calc(100% - 32px)); padding: 22px 24px; border-radius: var(--r-lg); background: var(--bg); text-align: center; z-index: 2; }
+.invite h2 { font-size: var(--text-lg); font-weight: 600; } .invite p { margin: 8px 0 14px; font-size: var(--text-md); color: var(--text-secondary); } .invite p[role] { margin: 14px 0 0; color: var(--text-primary); }
+.raw { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--r-md); transform: scaleX(-1); margin-bottom: 10px; } .raw[hidden] { display: none; }
+.private > .found { margin: 0 0 12px; min-height: 3.9em; font-size: var(--text-base); line-height: 1.4; } .found[data-found='hidden'], .found[data-found='held'] { font-weight: 600; }
+.slide { display: grid; gap: 6px; margin: 8px 0 14px; font-size: var(--text-md); font-weight: 600; } .slide input { width: 100%; accent-color: var(--accent); }
+.slide small, .tick small { display: block; font-weight: 400; font-size: var(--text-sm); color: var(--text-secondary); }
+.tick { display: grid; grid-template-columns: auto 1fr; gap: 10px; margin-bottom: 14px; font-size: var(--text-md); } .tick input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--accent); }
+.where { margin-bottom: 14px; } .where [role='group'] { display: flex; } .where button { flex: 1; padding: 0 4px; font-size: var(--text-sm); }

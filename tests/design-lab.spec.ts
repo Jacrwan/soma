@@ -103,6 +103,42 @@ test('the camera is off until you turn it on, reads on this device only, and sto
   expect(out).toEqual([]);
 });
 
+test('real desks: the camera is off until asked, and without a graphics chip the page says so', async ({ page }) => {
+  await page.goto('/design-lab/rooms-5');
+  await expect(page.getByText('this browser can’t draw 3D')).toBeVisible();
+  expect(await page.locator('aside video').evaluate(v => (v as HTMLVideoElement).srcObject)).toBeNull();
+  await expect(page.locator('[data-found]')).toHaveCount(0);
+});
+
+test('real desks: a frame is used only with the head hidden; no head means a pause, then a blur', async ({ page }) => {
+  await page.goto('/design-lab');
+  const got = await page.evaluate(async () => {
+    const load = (p: string) => import(/* @vite-ignore */ p), { sitter } = await load('/src/components/DesignLab/three/desk.ts'), { shown } = await load('/src/components/DesignLab/three/seats.ts');
+    // A "camera" of fine black and white checks: any part left alone keeps its hard edges.
+    const cam = Object.assign(document.createElement('canvas'), { width: 640, height: 360 }), c = cam.getContext('2d')!; Object.assign(cam, { videoWidth: 640, videoHeight: 360 });
+    for (let y = 0; y < 360; y += 4) for (let x = 0; x < 640; x += 4) { c.fillStyle = (x + y) / 4 % 2 ? '#fff' : '#000'; c.fillRect(x, y, 4, 4); }
+    const person = (nose: number, ears: number, shoulders: number) => { const l = Array.from({ length: 33 }, () => ({ x: .5, y: .5, z: 0, visibility: 1 })); l[0].y = nose; l[7] = { ...l[7], x: .54, y: ears }; l[8] = { ...l[8], x: .46, y: ears }; l[11] = { ...l[11], x: .62, y: shoulders }; l[12] = { ...l[12], x: .38, y: shoulders }; return l; };
+    let body: unknown[] = []; const see = { face: { detectForVideo: () => ({ faceLandmarks: [] }) }, body: { detectForVideo: () => ({ landmarks: body }) }, cut: { segmentForVideo: (_: unknown, __: number, done: (r: unknown) => void) => done({ confidenceMasks: [{ width: 256, height: 144, getAsFloat32Array: () => new Float32Array(256 * 144).fill(1) }] }) } };
+    const you = sitter(see), edges = (x: number, y: number) => { const d = you.shot.pic.getContext('2d')!.getImageData(x, y, 24, 24).data; let lo = 255, hi = 0; for (let i = 0; i < d.length; i += 4) { lo = Math.min(lo, d[i]); hi = Math.max(hi, d[i]); } return hi - lo; };
+    const now = () => ({ face: edges(308, 90), desk: edges(308, 310) }), out: Record<string, unknown> = {};
+    out.nobody = [you.take(cam, 0, false), now()];
+    body = [person(.3, .25, .45)]; out.upright = [you.take(cam, 2000, false), now()];
+    out.waits = [shown({ shot: () => you.shot, wears: { ready: false } }) === null, shown({ shot: () => you.shot, wears: { ready: true } }) === you.shot];
+    body = []; out.lost = you.take(cam, 2500, false); out.gone = [you.take(cam, 3100, false), now()];
+    body = [person(.5, .4, .4)]; out.bent = you.take(cam, 4000, false);
+    body = [person(.7, .8, .4)]; out.nonsense = you.take(cam, 9000, false);
+    out.deskOnly = you.take(cam, 9100, true); return out;
+  }) as Record<string, [string, { face: number; desk: number }]>;
+  expect(got.nobody[0]).toBe('hidden'); expect(got.nobody[1].face).toBeLessThan(60); expect(got.nobody[1].desk).toBeLessThan(60);
+  // Head smudged, desk untouched.
+  expect(got.upright[0]).toBe('body'); expect(got.upright[1].face).toBeLessThan(60); expect(got.upright[1].desk).toBe(255);
+  // And nobody is drawn before the character's head is there to wear.
+  expect(got.waits).toEqual([true, true]);
+  expect(got.lost).toBe('held'); expect(got.gone[0]).toBe('hidden'); expect(got.gone[1].desk).toBeLessThan(60);
+  // Nose below the shoulders is how people read. Ears far below them is not a person at a desk.
+  expect(got.bent).toBe('body'); expect(got.nonsense).toBe('hidden'); expect(got.deskOnly).toBe('desk');
+});
+
 test('camera readings become your face the way a mirror shows it', () => {
   const at = (yaw: number, pitch = 0) => [Math.cos(yaw), 0, -Math.sin(yaw), 0, 0, 1, 0, 0, Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch), 0, 0, 0, 0, 1], level = { nod: 0, turn: 0 };
   // Turning to your own left is the picture's right, and a mirror's left.
@@ -126,6 +162,8 @@ test('only previews of the lab may use the camera; the real site still blocks it
   expect(allow.map(h => [h.source, h.has])).toEqual([['/design-lab(.*)', [{ type: 'host', value: '.*\\.vercel\\.app' }]]]);
   const value = (h: typeof headers[0], key: string) => h.headers.find(x => x.key === key)!.value;
   expect(value(headers[0], 'Permissions-Policy')).toContain('camera=()');
+  // The face tracker's library tries to send Google usage counts. No page may reach that address.
+  for (const h of [headers[0], allow[0]]) expect(value(h, 'Content-Security-Policy').match(/connect-src ([^;]*)/)![1]).not.toMatch(/odml|\*\.googleapis|(^|\s)(\*|https:)(\s|$)/);
   // The lab's page rules are the site's own, plus running the face tracker.
   expect(value(allow[0], 'Content-Security-Policy').replace(" 'wasm-unsafe-eval'", '')).toBe(value(headers[0], 'Content-Security-Policy'));
 });

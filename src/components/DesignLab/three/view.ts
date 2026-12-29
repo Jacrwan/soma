@@ -1,6 +1,6 @@
 import { Group, Scene, PerspectiveCamera, Vector3 } from 'three';
 import { write, type Self } from '../character';
-import { puppet } from '../pose';
+import { puppet, type Face } from '../pose';
 import { creature, type Creature } from './creature';
 import { lch, type RGB } from './forge';
 import { backdrop, board, desk } from './sets';
@@ -61,6 +61,39 @@ export function photo(self: Self, school: string, asleep: boolean, px: number, c
     }); taken.set(key, shot);
   }
   return shot;
+}
+
+/** A head on its own, to wear over a real one. `r` is half the height of the head it has to hide; `dim` 0 to 1 matches it to the light in the picture. */
+export function headgear(self: Self, school: string) {
+  const s = studio(), p = puppet('me'); let c: Creature | undefined, over = false;
+  void soon(() => { if (!over && s) c = creature(self, oklch(school), 2, false); });
+  return {
+    get ready() { return !!c; },
+    paint(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, face: Face, t: number, dim: number, sharp = 1) {
+      if (!c || !s) return;
+      p.wear(face, t); c.pose(p.now, p.swing, still() ? 0 : t / 1000);
+      // One unit in 3D is `u` pixels here. The smallest head is .8 tall and .95 wide each way, so this always covers.
+      const u = r * 1.32, up = Math.max(0, 1.1 * r - c.crown * u), lo = -1.5, hi = c.top + .35, tall = Math.max(hi - lo, 3.7), px = Math.min(900, Math.round(tall * u * sharp)), mid = (lo + hi) / 2, { gl } = renderer()!;
+      s.cam.aspect = 1; s.cam.position.set(0, mid, tall / 2 / Math.tan(11 * Math.PI / 180)); s.cam.lookAt(0, mid, 0); s.cam.updateProjectionMatrix();
+      s.scene.add(c.root); aim(px, px); gl.setClearColor(0, 0); const was = gl.toneMappingExposure; gl.toneMappingExposure = was * (.5 + .55 * dim); gl.render(s.scene, s.cam); gl.toneMappingExposure = was; s.scene.remove(c.root);
+      const w = tall * u; ctx.drawImage(gl.domElement, 2, 2, px - 4, px - 4, x - w / 2 * (1 - 4 / px), y - up + mid * -u - w / 2 * (1 - 4 / px), w * (1 - 4 / px), w * (1 - 4 / px));
+    },
+    dispose() { over = true; c?.dispose(); },
+  };
+}
+export type Headgear = ReturnType<typeof headgear>;
+/** Your own drawing, on the page's one loop. */
+export const loop = (canvas: HTMLCanvasElement, draw: View['draw']) => show({ canvas, seen: true, every: 1, draw });
+/** The empty room, and the long table on its own, as pictures to build a scene from. */
+export function backdropOf(place: Self['scene'], w: number, h: number) {
+  const el = document.createElement('canvas'); el.width = w; el.height = h; const { scene, cam } = set(place); cam.aspect = w / h; cam.fov = 26; cam.position.set(0, 2.6, 12); cam.lookAt(0, 2.2, -8); cam.updateProjectionMatrix(); aim(w, h); renderer()!.gl.render(scene, cam); copy(el, w, h); return el;
+}
+export function plankOf(w: number, h: number) {
+  const s = studio()!, el = document.createElement('canvas'), top = board([]), cam = new PerspectiveCamera(20, w / h, .1, 90); el.width = w; el.height = h;
+  top.fit([{ position: new Vector3() } as Group], false); cam.position.set(0, 15, 24); cam.lookAt(0, -2, 0); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+  // Move the picture so the back edge of the table is the top of it and the front edge sits at 70%.
+  const back = new Vector3(0, -1.94, .1).project(cam), front = new Vector3(0, -1.94, 2.05).project(cam), k = 1.4 / (back.y - front.y); const m = cam.projectionMatrix.elements; for (let i = 0; i < 4; i++) { m[i * 4 + 1] = m[i * 4 + 1] * k + m[i * 4 + 3] * (1 - back.y * k); m[i * 4] *= 1.25 * k * h / w * (w / h) * Math.max(1, .28); }
+  s.scene.add(top.group); aim(w, h); const { gl } = renderer()!; gl.setClearColor(0, 0); gl.render(s.scene, cam); s.scene.remove(top.group); copy(el, w, h); return el;
 }
 
 const sets = new Map<Self['scene'], { scene: Scene; cam: PerspectiveCamera }>();
