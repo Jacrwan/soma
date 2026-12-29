@@ -15,7 +15,7 @@ export type LegalType =
 
 // Per page, so an edit to one policy doesn't restamp the others. The static
 // /privacy.html and /terms.html carry the same dates.
-const UPDATED: Partial<Record<LegalType, string>> = { privacy: 'December 5, 2026', 'data-deletion': 'December 5, 2026', ai: 'November 15, 2026', terms: 'November 15, 2026' };
+const UPDATED: Partial<Record<LegalType, string>> = { privacy: 'December 28, 2026', 'data-deletion': 'December 28, 2026', ai: 'November 15, 2026', terms: 'November 15, 2026' };
 const UPDATED_DEFAULT = 'September 24, 2026';
 
 function Privacy() {
@@ -128,6 +128,12 @@ function Privacy() {
             with your account so we can see which channels bring students, and is deleted with it.
           </li>
           <li>
+            <strong>School-team waitlist</strong> — if you join it, your school email, the school it
+            belongs to, whether you have a Soma account, the tag of the link that brought you, and
+            when you joined. We email you a code to check the address, and use it only for the
+            school competition. You don't need an account to join; to leave the list, contact us.
+          </li>
+          <li>
             <strong>Email preference</strong> — whether you want study tips, new features and perks
             by email, and when you said yes or no. You choose during setup and can change it any time
             in Settings → Profile → Emails.
@@ -145,7 +151,7 @@ function Privacy() {
         <ul>
           <li>To provide, operate, and improve the Soma service.</li>
           <li>To process subscription payments and manage your account.</li>
-          <li>To send transactional emails (account confirmation, billing receipts).</li>
+          <li>To send transactional emails (account confirmation, waitlist codes, billing receipts).</li>
           <li>To email study tips, new features and perks, only if you opted in. Every such email will let you unsubscribe, and you can stop them in Settings.</li>
           <li>To provide AI-powered features by sending context to Anthropic.</li>
           <li>To respond to support and privacy requests.</li>
@@ -184,6 +190,11 @@ function Privacy() {
                 <td>Vercel</td>
                 <td>Hosting, API proxy, and page-view analytics</td>
                 <td>Request data routed through serverless functions; page paths, referrer, browser, device type, and country</td>
+              </tr>
+              <tr>
+                <td>Resend</td>
+                <td>Sending waitlist codes by email</td>
+                <td>The school email you entered and the code</td>
               </tr>
               <tr>
                 <td>Stripe</td>
@@ -898,6 +909,7 @@ function DataDeletion() {
           <li>App settings and preferences stored on our servers</li>
           <li>Your invite link, the friends who joined with it, free weeks earned, and messages you sent the developer</li>
           <li>How you found Soma (the link tag and referring site recorded at sign-up, and your setup answer) and your email preference</li>
+          <li>Your place on the school-team waitlist, if you joined it</li>
         </ul>
         <p>
           If you have an active subscription or free trial, it is cancelled first, so you are not

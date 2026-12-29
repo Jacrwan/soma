@@ -7,6 +7,8 @@
 // table is cleared explicitly. Uploaded files live in Storage, which no
 // database cascade reaches.
 
+import { cleanEmail } from './_schoolTeam';
+
 // Tables keyed by user_id. Order matters only for readability: documents and
 // sessions reference subjects/todos, and each is deleted by user_id anyway.
 export const USER_TABLES = [
@@ -32,6 +34,7 @@ export const USER_TABLES = [
   'referral_rewards',
   'signup_attribution',
   'email_preferences',
+  'school_waitlist',
   // referrals and support_messages cascade from auth.users (other key names).
   // Older tables that may no longer exist; a missing table is just logged.
   'schedule_blocks',
@@ -53,7 +56,7 @@ interface AdminLike {
 }
 
 /** Returns the names of the steps that failed; they are logged, never fatal. */
-export async function deleteUserData(admin: AdminLike, uid: string): Promise<string[]> {
+export async function deleteUserData(admin: AdminLike, uid: string, email?: string | null): Promise<string[]> {
   const failed: string[] = [];
 
   // Uploaded files sit under "<uid>/" in the documents bucket.
@@ -70,6 +73,12 @@ export async function deleteUserData(admin: AdminLike, uid: string): Promise<str
   for (const table of USER_TABLES) {
     const { error } = await admin.from(table).delete().eq('user_id', uid);
     if (error) failed.push(table);
+  }
+  // Joined the school-team waitlist before making the account: known only by its email.
+  const joined = cleanEmail(email);
+  if (joined) for (const table of ['school_waitlist', 'school_waitlist_codes']) {
+    const { error } = await admin.from(table).delete().eq('email', joined);
+    if (error) failed.push(`${table}:email`);
   }
   return failed;
 }

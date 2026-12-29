@@ -7,6 +7,7 @@ import { READ_ON } from './reviews';
 import Magnet from './Magnet';
 import { Reviews, Story } from './stage/Stage';
 import Nav from './Nav';
+import TeamBand from './TeamBand';
 import './Landing.css';
 
 const AI = ['Everything in Free', 'Ask Soma, the AI that plans with you', 'Deadlines from any course website', 'Reading guides read into checklists'];
@@ -59,6 +60,8 @@ export default function LandingPage() {
             </div>)}
           </div></div>
         </section>
+
+        <TeamBand />
 
         <Story />
 

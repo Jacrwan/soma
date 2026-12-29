@@ -61,7 +61,8 @@ export function sourceOf(search: string, referrer: string, path: string, ownHost
 
 const tagged = (s: SignupSource) => !!(s.ref || s.utm_source || s.utm_medium || s.utm_campaign || s.referrer_host);
 
-function kept(): SignupSource | null {
+/** The visit kept on this browser, if no account has signed in here yet. */
+export function kept(): SignupSource | null {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return null;
