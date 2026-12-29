@@ -340,33 +340,39 @@ function AppShell({ user, sessionResolved, onLogout }: {
             <span className={styles.navLabel}>Insights</span>
           </button>
 
-          {features.school_race && (
-            <button className={nav('/leaderboard')} onClick={() => navigate('/leaderboard')} title="Leaderboard">
-              <Trophy size={16} strokeWidth={1.75} aria-hidden="true" />
-              <span className={styles.navLabel}>Leaderboard</span>
-            </button>
-          )}
+          {/* The pages with other people in them, under their own heading. */}
+          {(features.school_race || typeof friends === 'object' || friends === 'failed' || team !== undefined) && (
+            <div className={styles.navGroup} role="group" aria-labelledby="nav-together">
+              <p id="nav-together">Together</p>
+              {features.school_race && (
+                <button className={nav('/leaderboard')} onClick={() => navigate('/leaderboard')} title="Leaderboard">
+                  <Trophy size={16} strokeWidth={1.75} aria-hidden="true" />
+                  <span className={styles.navLabel}>Leaderboard</span>
+                </button>
+              )}
 
-          {features.school_race && (
-            <button className={nav('/map')} onClick={() => navigate('/map')} title="Map">
-              <MapIcon size={16} strokeWidth={1.75} aria-hidden="true" />
-              <span className={styles.navLabel}>Map</span>
-            </button>
-          )}
+              {features.school_race && (
+                <button className={nav('/map')} onClick={() => navigate('/map')} title="Map">
+                  <MapIcon size={16} strokeWidth={1.75} aria-hidden="true" />
+                  <span className={styles.navLabel}>Map</span>
+                </button>
+              )}
 
-          {(typeof friends === 'object' || friends === 'failed') && (
-            <button className={nav('/friends')} onClick={() => navigate('/friends')} title="Friends">
-              <Users size={16} strokeWidth={1.75} aria-hidden="true" />
-              <span className={styles.navLabel}>Friends</span>
-              {waiting > 0 && <span className={styles.navCount} aria-label={`${waiting} waiting for you`}>{waiting}</span>}
-            </button>
-          )}
+              {(typeof friends === 'object' || friends === 'failed') && (
+                <button className={nav('/friends')} onClick={() => navigate('/friends')} title="Friends" aria-label={waiting > 0 ? `Friends, ${waiting} waiting for you` : undefined}>
+                  <Users size={16} strokeWidth={1.75} aria-hidden="true" />
+                  <span className={styles.navLabel}>Friends</span>
+                  {waiting > 0 && <span className={styles.navCount} aria-label={`${waiting} waiting for you`}>{waiting}</span>}
+                </button>
+              )}
 
-          {team !== undefined && (
-            <button className={styles.navItem} onClick={() => navigate('/team')} title={teamLabel}>
-              <Flag size={16} strokeWidth={1.75} aria-hidden="true" />
-              <span className={styles.navLabel}>{teamLabel}</span>
-            </button>
+              {team !== undefined && (
+                <button className={styles.navItem} onClick={() => navigate('/team')} title={teamLabel}>
+                  <Flag size={16} strokeWidth={1.75} aria-hidden="true" />
+                  <span className={styles.navLabel}>{teamLabel}</span>
+                </button>
+              )}
+            </div>
           )}
         </div>
 

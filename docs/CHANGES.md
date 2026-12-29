@@ -19,6 +19,7 @@ still needed.
 - The map must not depend on whose school comes first: the race puts the student's own school first, `mapSeason` sorts them again. While either school's hours are hidden (under 5 people), neither grows, or the other would look like it was winning.
 - The week being counted has no border fight yet. It happens once the week's last day has passed.
 - Tiles are from the US Census Bureau's 2010 boundaries (public domain), in `src/data/usTiles.ts`. Alaska and Hawaii aren't drawn. A new school needs its campus in `CAMPUSES`. Names and colors only: no logos, seals or mascots.
+- Sidebar: Leaderboard, Map, Friends and the school team sit under their own heading, "Together", below the rest, as in the mockup (owner, 2026-12-29). A new page with other people in it goes there. The heading shows as soon as one of them does; collapsed it keeps its space so the icons don't move, and the phone's bar leaves it out. Guard: tests/friends.spec.ts, "sit together under their own heading".
 - Guard: tests/school-map.spec.ts (each rule, the same map for both schools, past weeks staying put, and the page).
 - Setup: none.
 
