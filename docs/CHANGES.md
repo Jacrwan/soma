@@ -9,6 +9,15 @@ still needed.
 
 ---
 
+## 2026-12-28 — Design lab: cleaner characters that follow more of your face (branch design-lab)
+
+- Why: owner feedback. The frog's and axolotl's chins caved in and looked like one shared base, hats cut into heads, edges were rough, the puffer looked like plastic, and the avatar didn't follow them.
+- Mouths: heads are now designed with the mouth shut and sculpted with the jaw swung open (`rise` in `three/heads.ts`), so closing it always gives back the round chin. Before, the jaw was pushed up into the head. Frog and axolotl have their own faces.
+- Edges: points on a sharp fold are pulled into line (`three/forge.ts`), surfaces are finer, and anything hard-edged (crown, grad cap, stars, zip, stitching) is built from exact curves instead of sculpted. Fur strands fade at the edge.
+- Fit: the frog's hats rest on its eyes, beanies stretch over the head, glasses are placed per character with arms along the outside.
+- Following you: small jaw movements count for more, parted lips count, and "oh" is a new shape (`oh` in `pose.ts`). With no face to read (head down over a book) the avatar follows ears and shoulders, as the real desk room already did; that model (6 MB) is fetched the first time it happens. A bent or turned head no longer reads as a wink. The long table can use your camera now; it stays off until you turn it on.
+- Guards: `tests/design-lab.spec.ts` (new: a closed mouth is a round chin; quiet talking, parted lips and "oh" show; bent over isn't a wink). Setup: none.
+
 ## 2026-12-28 — Design lab: your real desk on video, with your character's head (branch design-lab)
 
 - Why: the owner wants people to see each other study (hands, book, pencil), with only the head replaced, and disliked the shiny, stuck-on eyelids. Not decided yet: this is a mockup to choose a direction from.

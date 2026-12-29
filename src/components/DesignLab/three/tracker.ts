@@ -1,7 +1,8 @@
-import type { FaceLandmarker } from '@mediapipe/tasks-vision';
+import type { FaceLandmarker, NormalizedLandmark, PoseLandmarker } from '@mediapipe/tasks-vision';
 import wasm from '@mediapipe/tasks-vision/wasm/vision_wasm_internal.wasm?url';
 import loader from '@mediapipe/tasks-vision/wasm/vision_wasm_internal.js?url';
 import model from './face_landmarker.task?url';
+import body from './pose_landmarker_lite.task?url';
 import { REST, me, read } from '../pose';
 
 /**
@@ -11,7 +12,7 @@ import { REST, me, read } from '../pose';
  */
 export type Status = 'asking' | 'loading' | 'on' | 'lost' | 'denied' | 'none' | 'failed';
 export type Points = { x: number; y: number }[];
-export const files = { wasmLoaderPath: loader, wasmBinaryPath: wasm }, faceModel = model;
+export const files = { wasmLoaderPath: loader, wasmBinaryPath: wasm }, faceModel = model, poses = body;
 /** Opens the camera into `video`. Says why if it can't. */
 export async function open(video: HTMLVideoElement, width: number, height: number): Promise<MediaStream | Status> {
   if (!navigator.mediaDevices?.getUserMedia) return 'none';
@@ -24,8 +25,24 @@ const load = () => ready ??= (async () => {
   return make('GPU').catch(() => make('CPU'));
 })().catch(e => { ready = undefined; throw e; });
 
+let backup: Promise<PoseLandmarker | null> | undefined;
+/** Finds shoulders and ears when there's no face to read. Fetched the first time somebody looks down. */
+const loadBody = () => backup ??= (async () => {
+  const { PoseLandmarker } = await import('@mediapipe/tasks-vision'), make = (delegate: 'GPU' | 'CPU') => PoseLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: poses, delegate }, runningMode: 'VIDEO', numPoses: 1 });
+  return make('GPU').catch(() => make('CPU'));
+})().catch(() => { backup = undefined; return null; });
+/** Bent over a book the face is gone, but ears and shoulders still say where the head is. */
+export function fromBody(l: NormalizedLandmark[], w: number, h: number) {
+  const p = (i: number) => ({ x: l[i].x * w, y: l[i].y * h, v: l[i].visibility ?? 0 }), nose = p(0), a = p(7), b = p(8), s = p(11), t = p(12); if (Math.max(nose.v, a.v, b.v) < .5 || nose.y < -h * .2 || nose.y > h * 1.1) return null;
+  // Somebody at a desk has their ears no lower than their shoulders, even bent over a book; anything else is a guess.
+  if (Math.min(s.v, t.v) < .5 || (a.y + b.y) / 2 > Math.max(s.y, t.y) + Math.abs(s.x - t.x) * .15 || Math.abs(nose.x - (s.x + t.x) / 2) > Math.abs(s.x - t.x) * 1.1 || Math.abs(s.x - t.x) < w * .08) return null;
+  const ears = Math.hypot(a.x - b.x, a.y - b.y), across = Math.hypot(s.x - t.x, s.y - t.y), wide = Math.max(ears * 1.12, across * .4), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+  const down = (nose.y - my) / wide, turn = (nose.x - mx) / wide, r = wide * .78;
+  return { x: mx + (nose.x - mx) * .25, y: my - r * .3, r, face: { ...REST, turn: Math.max(-1, Math.min(1, turn * 1.7)), nod: Math.max(-.6, Math.min(1.5, (down - .08) * 2.4)), roll: Math.max(-1, Math.min(1, Math.atan2(a.y - b.y, Math.abs(a.x - b.x) || 1) / .42)), left: .72, right: .72, gy: .5 } };
+}
+
 export function track(video: HTMLVideoElement, say: (s: Status) => void, points: (p: Points | null) => void) {
-  let stream: MediaStream | undefined, over = false, frame = 0, last = -1, gone = 0, state: Status = 'asking'; const level = { nod: 0, turn: 0 }; let seen = 0;
+  let stream: MediaStream | undefined, over = false, frame = 0, last = -1, gone = 0, state: Status = 'asking'; const level = { nod: 0, turn: 0 }; let seen = 0, shape: PoseLandmarker | null = null;
   const to = (s: Status) => { if (s !== state || s === 'asking') { state = s; if (!over) say(s); } };
   const stop = () => { over = true; cancelAnimationFrame(frame); stream?.getTracks().forEach(t => t.stop()); video.srcObject = null; me.seen = null; points(null); };
   (async () => {
@@ -36,10 +53,16 @@ export function track(video: HTMLVideoElement, say: (s: Status) => void, points:
     const look = () => {
       if (over) return; frame = requestAnimationFrame(look); if (video.currentTime === last || video.readyState < 2) return; last = video.currentTime;
       const r = eye.detectForVideo(video, performance.now()), m = r.facialTransformationMatrixes[0]?.data, b = r.faceBlendshapes[0]?.categories;
-      if (!m || !b) { if (++gone > 12) { me.seen = { ...REST, nod: .3 }; points(null); to('lost'); } return; }
+      if (!m || !b) {
+        if (gone === 2) void loadBody().then(p => { shape = p; });
+        // Head down over a book: no face, but the ears and shoulders still say which way it points. This picture isn't mirrored; your character is.
+        const l = shape?.detectForVideo(video, performance.now()).landmarks[0], h = l && fromBody(l, video.videoWidth, video.videoHeight);
+        if (h) { gone = 3; me.seen = { ...h.face, turn: -h.face.turn, roll: -h.face.roll, nod: Math.min(1.1, h.face.nod) }; points(null); to('on'); return; }
+        if (++gone > 12) { me.seen = { ...REST, nod: .3 }; points(null); to('lost'); } return;
+      }
       gone = 0; const f = read(Object.fromEntries(b.map(c => [c.categoryName, c.score])), m, level);
-      // The first second sets what "straight ahead" is, since laptops look up at you.
-      if (seen++ < 24) { level.nod += (f.raw.nod - level.nod) / Math.min(seen, 24); level.turn += (f.raw.turn - level.turn) / Math.min(seen, 24); }
+      // The first second sets what "straight ahead" is, since laptops look up at you. Starting out bent over a book still counts as looking down.
+      if (seen++ < 24) { level.nod += (Math.min(.5, f.raw.nod) - level.nod) / Math.min(seen, 24); level.turn += (f.raw.turn - level.turn) / Math.min(seen, 24); }
       me.seen = f; points(r.faceLandmarks[0]); to('on');
     };
     look();

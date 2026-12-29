@@ -117,3 +117,7 @@
 .slide small, .tick small { display: block; font-weight: 400; font-size: var(--text-sm); color: var(--text-secondary); }
 .tick { display: grid; grid-template-columns: auto 1fr; gap: 10px; margin-bottom: 14px; font-size: var(--text-md); } .tick input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--accent); }
 .where { margin-bottom: 14px; } .where [role='group'] { display: flex; } .where button { flex: 1; padding: 0 4px; font-size: var(--text-sm); }
+
+.follow { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin-top: 16px; }
+.follow > div { width: 200px; }
+.follow > p { flex: 1 1 260px; margin: 0; }

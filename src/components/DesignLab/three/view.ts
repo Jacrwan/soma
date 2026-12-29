@@ -102,7 +102,7 @@ function set(place: Self['scene']) {
 }
 /** The empty room, for behind one character. Drawn once; CSS throws it out of focus. */
 export function wall(canvas: HTMLCanvasElement, place: Self['scene']) {
-  if (!renderer()) return; const [w, h] = size(canvas, 1); if (!w || !h) return;
+  if (!renderer()) return; const [w, h] = size(canvas); if (!w || !h) return;
   const { scene, cam } = set(place); cam.aspect = w / h; cam.fov = 34; cam.position.set(1.2, 2, 8); cam.lookAt(1.2, 1.6, -8); cam.updateProjectionMatrix(); aim(w, h); renderer()!.gl.render(scene, cam); copy(canvas, w, h);
 }
 

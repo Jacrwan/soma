@@ -77,14 +77,21 @@ function Place({ seats, place, plan, onSit }: { seats: Spot[]; place: Self['scen
 
 const SITTING = [{ ...FRIENDS[0], seat: 0 }, { ...FRIENDS[2], seat: 1 }, { ...FRIENDS[1], seat: 5 }, { ...FRIENDS[4], id: 'sam', name: 'Sam', subject: 'Linguistics', minutes: 17, seat: 3 }];
 export function RoomTable() {
-  const lab = useLab(), [seat, setSeat] = useState(2);
+  const lab = useLab(), [seat, setSeat] = useState(2), cam = useCamera();
   const seats = Array.from({ length: 6 }, (_, i): Spot => {
     if (i === seat) return { self: lab.self, who: 'me', name: 'You', note: lab.running ? hms(lab.seconds) : 'On a break' };
     const x = SITTING.find(p => p.seat === i); return x ? { self: CAST[x.look], who: x.look, name: x.name, note: `${x.subject}, ${span(x.minutes)}` } : null;
   });
   return (
-    <Room id="rooms-1" title="The long table" side={<MyTimer />} sees={{ can: 'your character, first name, subject, and how long you’ve been studying.', cannot: 'you. This room has no camera or microphone, and never asks for one.' }}>
+    <Room id="rooms-1" title="The long table" side={<MyTimer />} sees={{ can: 'your character, first name, subject, and how long you’ve been studying.', cannot: 'you. The camera is off unless you turn it on, and then only moves your character. No picture is sent, and there is no microphone.' }}>
       <div className={r.table}><Place seats={seats} place="cafe" plan="table" onSit={setSeat} /></div>
+      <div className={r.follow}>
+        <CameraView cam={cam} />
+        {cam.live || cam.busy
+          ? <button className={s.ghost} onClick={cam.off}><VideoOff size={15} aria-hidden="true" />Turn camera off</button>
+          : <button className={s.btn} onClick={cam.on}><Video size={15} aria-hidden="true" />Move with my camera</button>}
+        <p className={s.quiet}>{cam.live ? 'Only you see this picture. Your character copies your head, eyes and mouth.' : 'Your character is reading on its own. Turn on your camera and it does what you do.'}</p>
+      </div>
     </Room>
   );
 }

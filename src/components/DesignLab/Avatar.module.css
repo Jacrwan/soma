@@ -1,5 +1,5 @@
 .avatar { display: block; width: 100%; aspect-ratio: 1; }
-.scene { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: cover; filter: blur(3px); transform: scale(1.04); background: #6b5442; }
+.scene { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: cover; filter: blur(1.5px); transform: scale(1.04); background: #6b5442; }
 .scene[data-of='night'] { background: #2c3358; }
 .scene[data-of='cafe'] { background: #cdb08a; }
 .scene[data-of='studio'] { background: #b9c3dc; }

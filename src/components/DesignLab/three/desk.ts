@@ -1,8 +1,7 @@
-import type { FaceLandmarker, ImageSegmenter, NormalizedLandmark, PoseLandmarker } from '@mediapipe/tasks-vision';
+import type { FaceLandmarker, ImageSegmenter, PoseLandmarker } from '@mediapipe/tasks-vision';
 import people from './selfie_segmenter_landscape.tflite?url';
-import poses from './pose_landmarker_lite.task?url';
-import { read, REST, type Face } from '../pose';
-import { faceModel, files } from './tracker';
+import { read, type Face } from '../pose';
+import { faceModel, files, fromBody, poses } from './tracker';
 
 /**
  * Real video of you studying, with your head swapped for your character's.
@@ -29,20 +28,10 @@ const canvas = (w: number, h: number) => { const c = document.createElement('can
 const c01 = (n: number) => Math.max(0, Math.min(1, n));
 
 /** Where a head is, hair included, from the outline of the face. */
-function fromFace(l: NormalizedLandmark[], w: number, h: number) {
+function fromFace(l: Parameters<typeof fromBody>[0], w: number, h: number) {
   const p = (i: number) => [l[i].x * w, l[i].y * h], [tx, ty] = p(10), [cx, cy] = p(152), [ax, ay] = p(234), [bx, by] = p(454), tall = Math.hypot(tx - cx, ty - cy), wide = Math.hypot(ax - bx, ay - by), r = Math.max(tall * 1.36, wide * 1.4) / 2, k = 1 / (tall || 1);
   return { x: cx + (tx - cx) * k * r * .96, y: cy + (ty - cy) * k * r * .96, r };
 }
-/** Bent over a book the face is gone, but ears and shoulders still say where the head is. */
-function fromBody(l: NormalizedLandmark[], w: number, h: number) {
-  const p = (i: number) => ({ x: l[i].x * w, y: l[i].y * h, v: l[i].visibility ?? 0 }), nose = p(0), a = p(7), b = p(8), s = p(11), t = p(12); if (Math.max(nose.v, a.v, b.v) < .5 || nose.y < -h * .2 || nose.y > h * 1.1) return null;
-  // Somebody at a desk has their ears no lower than their shoulders, even bent over a book; anything else is a guess.
-  if (Math.min(s.v, t.v) < .5 || (a.y + b.y) / 2 > Math.max(s.y, t.y) + Math.abs(s.x - t.x) * .15 || Math.abs(nose.x - (s.x + t.x) / 2) > Math.abs(s.x - t.x) * 1.1 || Math.abs(s.x - t.x) < w * .08) return null;
-  const ears = Math.hypot(a.x - b.x, a.y - b.y), across = Math.hypot(s.x - t.x, s.y - t.y), wide = Math.max(ears * 1.12, across * .4), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-  const down = (nose.y - my) / wide, turn = (nose.x - mx) / wide, r = wide * .78;
-  return { x: mx + (nose.x - mx) * .25, y: my - r * .3, r, face: { ...REST, turn: Math.max(-1, Math.min(1, turn * 1.7)), nod: Math.max(-.6, Math.min(1.5, (down - .08) * 2.4)), roll: Math.max(-1, Math.min(1, Math.atan2(a.y - b.y, Math.abs(a.x - b.x) || 1) / .42)), left: .72, right: .72, gy: .5 } };
-}
-
 /** One person's picture. `take` reads a frame and keeps it only once the head is hidden. */
 export function sitter(see: Eyes) {
   let raw = canvas(W, 360), shot: Shot = { pic: canvas(W, 360), mask: canvas(256, 144), head: null, dim: 1 }, last = -1e9, at: Head | null = null, seen = 0; const level = { nod: 0, turn: 0 }, tiny = canvas(5, 5), small = canvas(256, 144), hint = small.getContext('2d', { willReadFrequently: true })!;

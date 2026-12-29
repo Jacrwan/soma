@@ -4,6 +4,7 @@ import { ALL } from '../src/components/DesignLab/options';
 import { SEASON } from '../src/components/DesignLab/fixtures';
 import { SCHOOLS } from '../src/components/DesignLab/schools';
 import { REST, me, puppet, read } from '../src/components/DesignLab/pose';
+import { head, tone } from '../src/components/DesignLab/three/heads';
 import { land, ownersAt, simulate, tileOf } from '../src/components/DesignLab/map/engine';
 import { GRID } from '../src/components/DesignLab/map/usTiles';
 
@@ -151,9 +152,27 @@ test('camera readings become your face the way a mirror shows it', () => {
   expect(wink.left).toBe(0); expect(wink.right).toBe(1);
   const talk = read({ jawOpen: .5, mouthSmileLeft: .8, mouthSmileRight: .8 }, at(0), level);
   expect(talk.mouth).toBeGreaterThan(.7); expect(talk.smile).toBe(1);
+  // Quiet talking barely drops the jaw, and still has to show. So do lips that part with the teeth together, and "oh".
+  expect(read({ jawOpen: .12 }, at(0), level).mouth).toBeGreaterThan(.3); expect(read({}, at(0), level).mouth).toBe(0);
+  expect(read({ mouthLowerDownLeft: .6, mouthLowerDownRight: .6, mouthUpperUpLeft: .4, mouthUpperUpRight: .4 }, at(0), level).mouth).toBeGreaterThan(.2);
+  expect(read({ mouthFunnel: .8 }, at(0), level).oh).toBe(1);
+  // Bent over a book one eye is half hidden. That isn't a wink.
+  const bent = read({ eyeBlinkLeft: .8, eyeBlinkRight: .3 }, at(0, .4), { nod: 0, turn: 0 }); expect(bent.left).toBeCloseTo(bent.right);
   // And the character follows it.
   me.seen = { ...REST, turn: -.8, mouth: 1 }; const p = puppet('me'); for (let t = 16; t < 800; t += 16) p.step(t, false); me.seen = null;
   expect(p.now.turn).toBeLessThan(-.7); expect(p.now.mouth).toBeGreaterThan(.95);
+});
+
+test('closing the mouth gives back a round chin on every character that has one', () => {
+  for (const kind of ['frog', 'axolotl', 'cat', 'bunny'] as const) {
+    const { shape } = head(kind, tone(.7, .1, 140), .03), { rest, moves } = shape; let n = 0;
+    // Walk down to the chin of the open mouth, close it, and land on the head as it was designed.
+    for (let x = -.4; x <= .4; x += .1) for (let z = .3; z <= .7; z += .1) {
+      let y = -1.29; while (y < -.5 && shape.sdf(x, y, z) > 0) y += .002; if (y >= -.5) continue;
+      const [, up] = moves!.shut(x, y, z); expect(up, kind).toBeGreaterThanOrEqual(0); expect(Math.abs(rest!.sdf(x, y + up, z)), `${kind} at ${x}, ${z}`).toBeLessThan(.02); n++;
+    }
+    expect(n, kind).toBeGreaterThan(15);
+  }
 });
 
 test('only previews of the lab may use the camera; the real site still blocks it', () => {

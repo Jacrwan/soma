@@ -17,6 +17,8 @@ export type Shape = {
   moves?: Record<string, Move>;
   /** What else casts soft shade on this shape. */
   near?: Sdf;
+  /** The shape at rest, and where a point sits in it, when it's sculpted in another pose (a mouth, open). Shade is read there. */
+  rest?: { sdf: Sdf; at: (x: number, y: number, z: number) => RGB | null };
 };
 
 export const clamp = (n: number, a = 0, b = 1) => n < a ? a : n > b ? b : n;
@@ -54,13 +56,13 @@ export const lch = (l: number, c: number, h: number): RGB => {
 };
 
 /** Surface nets over the cells that can hold the surface, then every point pulled exactly onto it. */
-export function sculpt({ sdf, box, step, color, fur, moves = {}, near }: Shape): BufferGeometry {
+export function sculpt({ sdf, box, step, color, fur, moves = {}, near, rest }: Shape): BufferGeometry {
   const [x0, y0, z0, x1, y1, z1] = box, B = 4;
   const nx = Math.ceil((x1 - x0) / step / B) * B, ny = Math.ceil((y1 - y0) / step / B) * B, nz = Math.ceil((z1 - z0) / step / B) * B;
   const sx = nx + 1, sxy = sx * (ny + 1), val = new Float32Array(sxy * (nz + 1)).fill(NaN), at = (i: number, j: number, k: number) => i + j * sx + k * sxy;
   const cell = new Int32Array(sxy * (nz + 1)).fill(-1), pos: number[] = [], quads: number[] = [];
   const v = (i: number, j: number, k: number) => { const n = at(i, j, k); if (Number.isNaN(val[n])) val[n] = sdf(x0 + i * step, y0 + j * step, z0 + k * step); return val[n]; };
-  const reach = step * B * .87 * 1.7;
+  const reach = step * B * .87 * (rest ? 2.8 : 1.7);
   for (let K = 0; K < nz; K += B) for (let J = 0; J < ny; J += B) for (let I = 0; I < nx; I += B) {
     if (Math.abs(sdf(x0 + (I + B / 2) * step, y0 + (J + B / 2) * step, z0 + (K + B / 2) * step)) > reach) continue;
     for (let k = K; k < K + B; k++) for (let j = J; j < J + B; j++) for (let i = I; i < I + B; i++) {
@@ -80,18 +82,27 @@ export function sculpt({ sdf, box, step, color, fur, moves = {}, near }: Shape):
     if (s !== val[n + sx] < 0) quad(cell[n], cell[n - sxy], cell[n - sxy - 1], cell[n - 1], !s);
     if (s !== val[n + sxy] < 0) quad(cell[n], cell[n - 1], cell[n - 1 - sx], cell[n - sx], !s);
   }
-  const count = pos.length / 3, P = new Float32Array(pos), N = new Float32Array(count * 3), C = new Float32Array(count * 3), F = new Float32Array(count), e = .004;
+  const count = pos.length / 3, P = new Float32Array(pos), N = new Float32Array(count * 3), C = new Float32Array(count * 3), F = new Float32Array(count); let e = .004;
   const grad = (x: number, y: number, z: number): RGB => { const a = sdf(x + e, y, z) - sdf(x - e, y, z), b = sdf(x, y + e, z) - sdf(x, y - e, z), c = sdf(x, y, z + e) - sdf(x, y, z - e), l = Math.hypot(a, b, c) || 1; return [a / l, b / l, c / l]; };
   for (let i = 0; i < count; i++) {
     let x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2], g = grad(x, y, z);
     for (let t = 0; t < 2; t++) { const d = clamp(sdf(x, y, z), -step * .6, step * .6); x -= g[0] * d * .9; y -= g[1] * d * .9; z -= g[2] * d * .9; }
-    g = grad(x, y, z); P.set([x, y, z], i * 3); N.set(g, i * 3);
+    P.set([x, y, z], i * 3); N.set(g, i * 3);
+  }
+  // A sharp fold lands between grid points and comes out as a saw edge. Find those points and pull them into line with their neighbors.
+  const S = new Float32Array(count * 3), sum = new Uint16Array(count), around = (from: Float32Array) => { S.fill(0); sum.fill(0); const link = (a: number, b: number) => { for (let k = 0; k < 3; k++) { S[a * 3 + k] += from[b * 3 + k]; S[b * 3 + k] += from[a * 3 + k]; } sum[a]++; sum[b]++; }; for (let i = 0; i < quads.length; i += 3) { link(quads[i], quads[i + 1]); link(quads[i + 1], quads[i + 2]); } };
+  around(N); const fold = new Float32Array(count); for (let i = 0; i < count; i++) { const l = Math.hypot(S[i * 3], S[i * 3 + 1], S[i * 3 + 2]) || 1; fold[i] = smooth(.985, .9, (N[i * 3] * S[i * 3] + N[i * 3 + 1] * S[i * 3 + 1] + N[i * 3 + 2] * S[i * 3 + 2]) / l); }
+  for (let t = 0; t < 3; t++) { around(P); for (let i = 0; i < count; i++) if (fold[i] > 0 && sum[i]) for (let k = 0; k < 3; k++) P[i * 3 + k] += (S[i * 3 + k] / sum[i] - P[i * 3 + k]) * .6 * fold[i]; }
+  e = step * .45;
+  for (let i = 0; i < count; i++) {
+    let x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2]; const g = grad(x, y, z), full = sdf, X0 = x, Y0 = y, Z0 = z; N.set(g, i * 3);
+    const home = rest?.at(x, y, z), sdfAt = home ? rest!.sdf : full; let up = g; if (home) { [x, y, z] = home; const a = sdfAt(x + e, y, z) - sdfAt(x - e, y, z), b = sdfAt(x, y + e, z) - sdfAt(x, y - e, z), c = sdfAt(x, y, z + e) - sdfAt(x, y, z - e), l = Math.hypot(a, b, c) || 1; up = [a / l, b / l, c / l]; }
     // Soft shade baked in: how much of the way out from here is blocked.
     let dark = 0;
-    for (const [h, w] of [[.05, 3], [.14, 1.5], [.32, .8], [.6, .4]]) { const X = x + g[0] * h, Y = y + g[1] * h, Z = z + g[2] * h; dark += Math.max(0, h - Math.min(sdf(X, Y, Z), near ? near(X, Y, Z) : 9)) * w; }
-    const ao = clamp(1 - dark * .85, .12), col = color(x, y, z, g);
+    for (const [h, w] of [[.05, 3], [.14, 1.5], [.32, .8], [.6, .4]]) { const X = x + up[0] * h, Y = y + up[1] * h, Z = z + up[2] * h; dark += Math.max(0, h - Math.min(sdfAt(X, Y, Z), near ? near(X, Y, Z) : 9)) * w; }
+    const ao = clamp(1 - dark * .85, .12), col = color(X0, Y0, Z0, g);
     // Shade keeps some of the color, as light through skin does.
-    C[i * 3] = col[0] * ao ** .8; C[i * 3 + 1] = col[1] * ao; C[i * 3 + 2] = col[2] * ao; F[i] = fur ? fur(x, y, z) : 0;
+    C[i * 3] = col[0] * ao ** .8; C[i * 3 + 1] = col[1] * ao; C[i * 3 + 2] = col[2] * ao; F[i] = fur ? fur(X0, Y0, Z0) : 0;
   }
   const geo = new BufferGeometry(), idx = new Uint32Array(quads);
   geo.setAttribute('position', new BufferAttribute(P, 3)); geo.setIndex(new BufferAttribute(idx, 1));
