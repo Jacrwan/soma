@@ -49,6 +49,7 @@ function Board({ race, of }: { race: Race; of: 'week' | 'season' }) {
         <Pull race={race} score={s} big />
         {waiting.length > 0 && <p>{waiting.join(' ')} Know someone there? They join at somastudy.app/team.</p>}
         {week && <p>A new week starts Monday at midnight, Pacific time.</p>}
+        <p><Link to="/map">See the land each school holds</Link></p>
       </section>
       <div className={styles.cols}>
         <Mine race={race} week={week} of={of} total={s?.[0]} />

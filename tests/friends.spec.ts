@@ -280,3 +280,27 @@ for (const width of [390, 1440]) test(`nothing runs off the page at ${width}`, a
   await page.getByRole('button', { name: /Remove or block Wil/ }).click();
   expect(await page.evaluate(() => { const m = document.querySelector('main')!; return Math.max(document.documentElement.scrollWidth - innerWidth, m.scrollWidth - m.clientWidth); })).toBeLessThanOrEqual(0);
 });
+
+test('the pages with other people sit together under their own heading, below the rest', async ({ page }) => {
+  await setup(page, { home: full });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/dashboard');
+  const together = page.getByRole('group', { name: 'Together' }), friends = together.getByRole('button', { name: /^Friends/ });
+  await expect(friends).toBeVisible();
+  await expect(together.getByRole('button')).toHaveText([/Leaderboard/, /Map/, /Friends/, /Join your school’s team/]);
+  const top = async (b: typeof friends) => (await b.boundingBox())!.y;
+  const heading = together.getByText('Together');
+  expect(await top(heading)).toBeGreaterThan(await top(page.getByRole('button', { name: 'Insights', exact: true })));
+  expect(await top(friends)).toBeGreaterThan(await top(heading));
+  // Collapsed, only the words go: every icon stays at its height.
+  const icon = friends.locator('svg'), before = (await icon.boundingBox())!;
+  await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+  await expect(heading).toBeHidden();
+  // Its count sits on the corner instead of pushing the icon aside.
+  await expect.poll(async () => { const now = (await icon.boundingBox())!; return Math.max(Math.abs(now.x - before.x), Math.abs(now.y - before.y)); }).toBeLessThan(1);
+  await expect(friends).toHaveAccessibleName('Friends, 1 waiting for you');
+  // The phone's bar has no room for a heading.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(heading).toBeHidden();
+  await expect(friends).toBeAttached();
+});
