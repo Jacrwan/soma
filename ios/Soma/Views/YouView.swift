@@ -29,7 +29,7 @@ struct YouView: View {
                     Link(destination: URL(string: "https://somastudy.app/settings")!) { line("Open somastudy.app", mark: "arrow.up.right") }.buttonStyle(.plain)
                 }
                 Button { leaving = true } label: { Text("Log out").font(.dm(16, .medium)).foregroundStyle(Color(palette.danger)).frame(minWidth: 88, minHeight: 44, alignment: .leading).contentShape(.rect) }
-                    .confirmationDialog(timer.session != nil || timer.unsaved != nil ? "Your timer hasn’t been saved. Log out and lose it?" : "Log out of Soma on this phone?", isPresented: $leaving, titleVisibility: .visible) {
+                    .confirmationDialog(timer.session != nil || !timer.unsaved.isEmpty ? "Your timer hasn’t been saved. Log out and lose it?" : "Log out of Soma on this phone?", isPresented: $leaving, titleVisibility: .visible) {
                         Button("Log out", role: .destructive) { Task { await model.signOut() } }
                     }
             }

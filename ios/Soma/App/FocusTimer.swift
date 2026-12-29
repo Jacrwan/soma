@@ -21,21 +21,21 @@ import UIKit
     @ObservationIgnored private var writing = 0
     @ObservationIgnored private var activity: Activity<FocusAttributes>?
     @ObservationIgnored private var lockScreenWork: Task<Void, Never>?
-    /// A session that ended here but hasn't reached the account yet. Kept until it does.
-    @ObservationIgnored private(set) var unsaved: Unsaved?
+    /// Sessions that ended here but haven't reached the account yet, oldest first. Kept until they do.
+    @ObservationIgnored private(set) var unsaved: [Unsaved] = []
     struct Unsaved: Codable { var row: TimerSessionRow, active: ActiveTimerRow }
 
     @ObservationIgnored var school: () -> ColorSchool? = { nil }
     @ObservationIgnored var courseFor: (String) -> Course? = { _ in nil }
     @ObservationIgnored var onSaved: () -> Void = {}
 
-    private static let key = "focus.session", unsavedKey = "focus.unsaved"
+    private static let key = "focus.session", unsavedKey = "focus.unsaved", ownerKey = "focus.owner"
     private let disk: UserDefaults?
 
     /// `disk` nil keeps nothing (the demo).
     init(store: TimerStore, userId: @escaping () async -> String?, disk: UserDefaults?) {
         self.store = store; self.userId = userId; self.disk = disk
-        session = read(Self.key); unsaved = read(Self.unsavedKey)
+        session = read(Self.key); unsaved = read(Self.unsavedKey) ?? []
         activity = Activity<FocusAttributes>.activities.first
         ToggleFocusIntent.toggle = { [weak self] in await self?.toggle() }
         if session == nil { endActivity() }
@@ -68,7 +68,7 @@ import UIKit
         saving = true
         let now = end ?? Date(), row = s.finished(userId: user, at: now)
         var stopped = s; stopped.pause(at: now)
-        unsaved = Unsaved(row: row, active: stopped.row(userId: user, now: Date())); write(unsaved, Self.unsavedKey)
+        unsaved.append(Unsaved(row: row, active: stopped.row(userId: user, now: Date()))); write(unsaved, Self.unsavedKey)
         set(nil); endActivity()
         finished = Finished(seconds: row.duration_seconds, task: s.task, course: s.course)
         UINotificationFeedbackGenerator().notificationOccurred(.success)
@@ -80,28 +80,29 @@ import UIKit
     /// Stopped at any point it can run again, and the session's id keeps it one row. A newer
     /// timer in the shared record (started while this phone was offline) is left alone.
     func saveUnsaved() async {
-        guard let u = unsaved, writing == 0 else { return }
+        guard !unsaved.isEmpty, writing == 0 else { return }
         writing += 1; defer { writing -= 1 }
-        do {
+        do { while let u = unsaved.first {
             let ours = try await store.active().map { abs($0.sessionStart.timeIntervalSince(u.active.sessionStart)) < 0.001 } ?? false
             if ours { try await store.save(active: u.active) }
             try await store.save(session: u.row)
             if ours { try await store.clearActive() }
-            unsaved = nil; write(Optional<Unsaved>.none, Self.unsavedKey); problem = nil
+            if !unsaved.isEmpty { unsaved.removeFirst() }
+            write(unsaved, Self.unsavedKey); problem = nil
             onSaved()
-        } catch { problem = "Your focus time is safe on this phone. Soma will save it when you’re back online." }
+        } } catch { problem = "Your focus time is safe on this phone. Soma will save it when you’re back online." }
     }
 
     // MARK: Every device
 
     /// Read the shared timer and follow it. Called when the app opens and every few seconds while it's on screen.
     func sync() async {
-        if unsaved != nil { await saveUnsaved() }
-        guard unsaved == nil, writing == 0 else { return }
+        if !unsaved.isEmpty { await saveUnsaved() }
+        guard unsaved.isEmpty, writing == 0 else { return }
         if let s = session, let end = s.abandoned(at: Date()) { await finish(at: end); return }
         let began = revision
         guard let row = try? await Optional(store.active()) else { return }
-        guard began == revision, writing == 0, unsaved == nil else { return }
+        guard began == revision, writing == 0, unsaved.isEmpty else { return }
         guard let s = session else {
             if let row { adopt(FocusSession(shared: row, course: course(row))) }
             return
@@ -114,7 +115,13 @@ import UIKit
         }
     }
 
-    func clear() { set(nil); unsaved = nil; write(Optional<Unsaved>.none, Self.unsavedKey); problem = nil; finished = nil; endActivity() }
+    /// Whose timer this phone holds. Someone else signing in starts without it.
+    func claim(_ user: String) {
+        if disk?.string(forKey: Self.ownerKey) != user { clear() }
+        disk?.set(user, forKey: Self.ownerKey)
+    }
+
+    func clear() { set(nil); unsaved = []; write(unsaved, Self.unsavedKey); problem = nil; finished = nil; endActivity() }
 
     // MARK: -
 

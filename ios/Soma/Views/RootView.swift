@@ -41,7 +41,7 @@ struct RootView: View {
             phoneIsDark = UIScreen.main.traitCollection.userInterfaceStyle == .dark
             await model.open()
             // The website's rhythm: look at the shared timer every few seconds while on screen.
-            while !Task.isCancelled { try? await Task.sleep(for: .seconds(5)); if !Task.isCancelled { await timer.sync() } }
+            while !Task.isCancelled { try? await Task.sleep(for: .seconds(5)); if !Task.isCancelled { await model.tick() } }
         }
     }
 }

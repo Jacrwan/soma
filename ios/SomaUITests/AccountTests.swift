@@ -98,10 +98,36 @@ import XCTest
         app.buttons["Finish"].tap()
         XCTAssert(app.staticTexts["Your focus time is safe on this phone. Soma will save it when you’re back online."].waitForExistence(timeout: 10))
         shot("offline")
+        // And another one before the connection is back.
+        app.buttons["Not yet"].tap()
+        app.buttons["Start focus: Cell review"].tap()
+        XCTAssert(app.buttons["Finish"].waitForExistence(timeout: 25))
+        sleep(1)
+        app.buttons["Finish"].tap()
+        XCTAssert(app.buttons["Not yet"].waitForExistence(timeout: 10))
         app.terminate()
         try await tell("set", ["failing": false])
         launch(fresh: false)
-        try await eventually("saved when back online") { $0.tables.timer_sessions.count == 1 && $0.tables.active_timer.isEmpty }
+        try await eventually("both saved when back online") { Set($0.tables.timer_sessions.map(\.task_text)) == ["Lab report", "Cell review"] && $0.tables.active_timer.isEmpty }
+    }
+
+    /// The sign-in stops working before the time was saved: it waits, and is saved when they sign in again.
+    func testTimeSurvivesAnEndedSignIn() async throws {
+        try await tell("reset", ["expiresIn": 30])
+        launch(); signIn()
+        let play = app.buttons["Start focus: Lab report"]
+        XCTAssert(play.waitForExistence(timeout: 30))
+        play.tap()
+        try await eventually("the shared timer") { !$0.tables.active_timer.isEmpty }
+        try await tell("set", ["failing": true])
+        app.buttons["Finish"].tap()
+        XCTAssert(app.staticTexts["Your focus time is safe on this phone. Soma will save it when you’re back online."].waitForExistence(timeout: 10))
+        try await tell("set", ["failing": false, "token": 900])   // Its refresh token no longer works.
+        XCTAssert(app.staticTexts["127.0.0.1"].waitForExistence(timeout: 20))
+        let before = try await state().tables.timer_sessions.count
+        XCTAssertEqual(before, 0)
+        signIn()
+        try await eventually("saved after signing in again") { $0.tables.timer_sessions.count == 1 && $0.tables.active_timer.isEmpty }
     }
 
     /// Started on the website: it shows here, and stopping it there stops it here.

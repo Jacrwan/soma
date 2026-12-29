@@ -70,11 +70,18 @@ import SwiftUI
     // MARK: Signing in and out
 
     func signedIn(_ session: Session) async {
+        timer.claim(session.userId)
         email = session.email; phase = .ready
         await open()
     }
-    func signOut() async {
-        core.close(); timer.clear()
+    /// They asked to: nothing of theirs stays on the phone.
+    func signOut() async { timer.clear(); await leave() }
+
+    /// Their sign-in stopped working (a new password, say). Focus time not saved yet waits on the phone for them.
+    private func signInEnded() async { await leave(); problem = SomaError.signedOut.errorDescription }
+
+    private func leave() async {
+        core.close()
         plan = nil; settings = AccountSettings(); problem = nil; locked = nil; lastRefresh = .distantPast; email = ""; tab = .today; phase = .signedOut
         await account?.signOut()
     }
@@ -95,6 +102,13 @@ import SwiftUI
         if (try? await core.refresh()) == true { await load() }
     }
 
+    /// Every few seconds on screen.
+    func tick() async {
+        guard phase == .ready else { return }
+        await timer.sync()
+        if let account, await account.session == nil, phase == .ready { await signInEnded() }
+    }
+
     func checkAgain() async { lastRefresh = .distantPast; await open() }
 
     func load() async {
@@ -107,7 +121,7 @@ import SwiftUI
             guard saving == 0, phase == .ready else { return }
             if next.day(day) == nil || plan?.today != next.today { day = next.today }
             plan = next; problem = nil
-        } catch SomaError.signedOut { await signOut(); problem = SomaError.signedOut.errorDescription }
+        } catch SomaError.signedOut { await signInEnded() }
         catch { problem = (error as? SomaError ?? .failed("")).errorDescription }
     }
 
