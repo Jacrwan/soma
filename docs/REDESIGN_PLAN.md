@@ -71,7 +71,8 @@ The estimator is in open PR #33, inside 41 commits of extension work. Take the e
 - It already plans at the middle of the range and scales to the student's own pace, course and kind of work.
 - Its recorded replay of 161 finished tasks from 2 students: range held the real time 43% with its previous version, 58% with the current one (the live estimate gives no range); average miss 67 min with today's live estimate, 63 min after. Two students is a small sample, and these numbers are the PR's own, not yet re-run.
 - **Done when** the check is re-run and the range hit rate is above 50%, with before and after reported.
-- [ ] Estimator moved over · [ ] Old estimate replaced everywhere · [ ] Check re-run · [ ] Tests · [ ] Merged
+- [x] Estimator moved over · [x] Old estimate replaced everywhere · [x] Check re-run · [x] Tests · [ ] Merged (PR #51)
+- Re-run 2026-12-29 on 160 finished tasks, 2 students: average miss 67 → 60 min, middle miss 39 → 32 min, range right 57%. With no similar past work (26 tasks) it was a little worse: 89 against 79 min. Re-run once launch students have a few weeks of finished work.
 
 ## After slices 1 to 5
 
