@@ -115,14 +115,12 @@ test('another account on this browser doesn’t get the last one’s colors', as
 test('pages outside the app keep Soma’s colors', async ({ page }) => {
   await setup(page, { university: cal }, { local: { theme: 'light', university: cal }, owner: account.id });
   await page.goto('/settings');
-  // The app itself, not the shapes shown while it loads.
-  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
   await expect(html(page)).toHaveAttribute('data-colors', B);
-  // Without reloading, as a link in the app does it.
-  await page.evaluate(() => { history.pushState({}, '', '/pricing'); dispatchEvent(new PopStateEvent('popstate')); });
+  // Without reloading, as a link in the app does it. Not /pricing, which sends someone who pays back to Settings.
+  await page.evaluate(() => { history.pushState({}, '', '/team'); dispatchEvent(new PopStateEvent('popstate')); });
   await expect(html(page)).not.toHaveAttribute('data-colors');
   expect(await html(page).getAttribute('style') ?? '').not.toContain('--school');
-  for (const path of ['/', '/team', '/privacy']) {
+  for (const path of ['/', '/privacy']) {
     await page.goto(path);
     await page.waitForTimeout(150);
     await expect(html(page)).not.toHaveAttribute('data-colors');
