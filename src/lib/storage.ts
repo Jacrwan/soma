@@ -36,6 +36,8 @@ export interface SomaSettings {
   theme: 'dark' | 'light';
   /** School colors or Soma's (lib/schoolColors.ts). Nothing here means the student's own school. */
   colors?: ColorPick;
+  /** Their character for study rooms; read through readSelf (lib/character.ts), never trusted as-is. */
+  character?: unknown;
   /** Clock display preference. Stored times stay canonical 24-hour `HH:MM`. */
   timeFormat?: '12h' | '24h';
   /** The link from before 2026-10-27, when the calendar link was taken out. Not read: a student who wants it connects it again. */
@@ -500,8 +502,8 @@ export const storage = {
       return Promise.race([storage.getSettings(), timeout]);
     };
 
-    const colorsAt = () => { const { university, colors } = storage.getSomaSettings(); return JSON.stringify([university, colors]); };
-    const colorsBefore = colorsAt();
+    const looksAt = () => { const { university, colors, character } = storage.getSomaSettings(); return JSON.stringify([university, colors, character]); };
+    const looksBefore = looksAt();
 
     try {
       // A slow/cold Supabase connection can miss a short timeout; retry once
@@ -519,11 +521,11 @@ export const storage = {
       _courseSites = s.courseSites ?? [];
       _googleToken = s.googleToken ?? '';
       _googleRefreshToken = s.googleRefreshToken ?? '';
-      // The account's school and colors, on every device. Not after a failed
+      // The account's school, colors and character, on every device. Not after a failed
       // read (it answers with the defaults themselves), and not over a pick
       // made while this was loading.
-      if (s !== DEFAULT_SETTINGS && colorsAt() === colorsBefore && colorsBefore !== JSON.stringify([s.university, s.colors])) {
-        storage.setSomaSettings({ ...storage.getSomaSettings(), university: s.university, colors: s.colors });
+      if (s !== DEFAULT_SETTINGS && looksAt() === looksBefore && looksBefore !== JSON.stringify([s.university, s.colors, s.character])) {
+        storage.setSomaSettings({ ...storage.getSomaSettings(), university: s.university, colors: s.colors, character: s.character });
       }
       // One-time migration: move plaintext Google token out of localStorage
       const migrateKey = (key: string): string => {

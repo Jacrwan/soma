@@ -1,4 +1,4 @@
-import { PanelLeft, LayoutDashboard, CalendarClock, ListTodo, GraduationCap, FileText, Calendar, Sparkles, Lock, ChartColumn, Flag, Trophy, Map as MapIcon, Users, Settings as SettingsIcon, LogOut } from 'lucide-react';
+import { PanelLeft, LayoutDashboard, CalendarClock, ListTodo, GraduationCap, FileText, Calendar, Sparkles, Lock, ChartColumn, Flag, Trophy, Map as MapIcon, Users, Cat, Settings as SettingsIcon, LogOut } from 'lucide-react';
 import { useState, useEffect, useRef, Component, type ReactNode, type ErrorInfo } from 'react';
 import { Routes, Route, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import type { User } from '@supabase/supabase-js';
@@ -34,6 +34,7 @@ import LeaderboardPage from './components/Leaderboard/LeaderboardPage';
 import { features } from './lib/features';
 import MapPage from './components/SchoolMap/MapPage';
 import FriendsPage from './components/Friends/FriendsPage';
+import CharacterPage from './components/Character/CharacterPage';
 import { keepLink, useFriends } from './lib/friends';
 import { myTeam, schoolName, type Membership } from './lib/schoolTeam';
 import { SkeletonBlock } from './components/UI/Skeleton';
@@ -236,6 +237,7 @@ function AppShell({ user, sessionResolved, onLogout }: {
       '/leaderboard': 'Leaderboard | Soma',
       '/map':       'School map | Soma',
       '/friends':   'Friends | Soma',
+      '/character': 'Your character | Soma',
       '/settings':  'Settings | Soma',
     };
     document.title = titles[p] ?? 'Soma';
@@ -341,7 +343,7 @@ function AppShell({ user, sessionResolved, onLogout }: {
           </button>
 
           {/* The pages with other people in them, under their own heading. */}
-          {(features.school_race || typeof friends === 'object' || friends === 'failed' || team !== undefined) && (
+          {(features.school_race || features.rooms || typeof friends === 'object' || friends === 'failed' || team !== undefined) && (
             <div className={styles.navGroup} role="group" aria-labelledby="nav-together">
               <p id="nav-together">Together</p>
               {features.school_race && (
@@ -363,6 +365,13 @@ function AppShell({ user, sessionResolved, onLogout }: {
                   <Users size={16} strokeWidth={1.75} aria-hidden="true" />
                   <span className={styles.navLabel}>Friends</span>
                   {waiting > 0 && <span className={styles.navCount} aria-label={`${waiting} waiting for you`}>{waiting}</span>}
+                </button>
+              )}
+
+              {features.rooms && (
+                <button className={nav('/character')} onClick={() => navigate('/character')} title="Your character">
+                  <Cat size={16} strokeWidth={1.75} aria-hidden="true" />
+                  <span className={styles.navLabel}>Your character</span>
                 </button>
               )}
 
@@ -672,6 +681,7 @@ export default function App() {
         <Route path="/leaderboard" element={features.school_race && user ? <LeaderboardPage key={user.id} userId={user.id} /> : <Navigate to={user ? '/dashboard' : '/login'} replace />} />
         <Route path="/map" element={features.school_race && user ? <MapPage key={user.id} userId={user.id} /> : <Navigate to={user ? '/dashboard' : '/login'} replace />} />
         <Route path="/friends" element={user ? <FriendsPage key={user.id} userId={user.id} accountName={user.user_metadata?.full_name ?? user.user_metadata?.name ?? ''} /> : <Navigate to="/login" replace />} />
+        <Route path="/character" element={features.rooms && user ? <CharacterPage key={user.id} /> : <Navigate to={user ? '/dashboard' : '/login'} replace />} />
         <Route path="/settings" element={<SettingsTab />} />
         {/* Unknown app routes → dashboard */}
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
