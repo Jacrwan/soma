@@ -111,6 +111,20 @@ async function open() {
   return { set: !!data, theme: s.theme, timeFormat: s.timeFormat ?? '12h', university: s.university?.name ?? null, colors: s.colors ?? null, setupDone: !!s.onboardingCompleted };
 }
 
+/** Whether the website would show its paywall (src/App.tsx) instead of the plan. Not when billing couldn't be checked: that may be someone who pays. */
+async function locked(): Promise<'payment' | 'ended' | null> {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) throw new Error('signed_out');
+  try {
+    const res = await fetch('/api/stripe', {
+      method: 'POST', headers: { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'get-subscription' }), signal: AbortSignal.timeout(10_000),
+    });
+    const status = res.ok ? (await res.json())?.status : null;
+    return status === 'past_due' || status === 'unpaid' ? 'payment' : status === 'canceled' ? 'ended' : null;
+  } catch { return null; }
+}
+
 /** The same setting as Settings → Appearance → Colors on the website. */
 async function saveColors(colors: ColorPick) {
   await account();
@@ -122,4 +136,4 @@ const answer = <A extends unknown[]>(run: (...args: A) => Promise<unknown>) => a
   try { return JSON.stringify({ ok: (await run(...args)) ?? null }); }
   catch (e) { return JSON.stringify({ error: e instanceof Error ? e.message : 'failed' }); }
 };
-Object.assign(window, { soma: { open: answer(open), plan: answer(plan), check: answer(check), refresh: answer(refresh), saveColors: answer(saveColors) } });
+Object.assign(window, { soma: { open: answer(open), plan: answer(plan), check: answer(check), refresh: answer(refresh), saveColors: answer(saveColors), locked: answer(locked) } });

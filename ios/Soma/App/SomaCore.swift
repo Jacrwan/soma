@@ -29,6 +29,9 @@ import WebKit
     /// Moves missed and unfinished work on. True when the plan changed.
     func refresh() async throws -> Bool { _ = try await open(); return try await call("refresh") }
 
+    /// "payment" or "ended" when the website would show its paywall.
+    func locked() async throws -> String? { try await call("locked") }
+
     /// "school", "soma" or a school, as the website stores it.
     func save(colors: String) async throws {
         _ = try await open()

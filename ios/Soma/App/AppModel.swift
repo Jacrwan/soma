@@ -16,7 +16,8 @@ import SwiftUI
     private(set) var plan: Plan?
     private(set) var settings = AccountSettings()
     private(set) var problem: String?
-    private(set) var loading = false
+    /// The subscription lapsed ("payment" or "ended"): the website is closed to them, so this is too.
+    private(set) var locked: String?
     var day = ""
     var tab: Tab = .today
     var appearance: Appearance { didSet { UserDefaults.standard.set(appearance.rawValue, forKey: "appearance") } }
@@ -49,6 +50,7 @@ import SwiftUI
         timer.courseFor = { [weak self] id in self?.plan?.courses.first { $0.id == id } }
         timer.onSaved = { [weak self] in Task { await self?.load() } }
         #if DEBUG
+        if account == nil, ProcessInfo.processInfo.arguments.contains("-signedout") { phase = .signedOut }
         if account == nil, let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-colors") { demoColors = ProcessInfo.processInfo.arguments[i + 1] }
         #endif
     }
@@ -66,7 +68,7 @@ import SwiftUI
     }
     func signOut() async {
         core.close(); timer.clear()
-        plan = nil; settings = AccountSettings(); problem = nil; email = ""; tab = .today; phase = .signedOut
+        plan = nil; settings = AccountSettings(); problem = nil; locked = nil; lastRefresh = .distantPast; email = ""; tab = .today; phase = .signedOut
         await account?.signOut()
     }
 
@@ -80,13 +82,16 @@ import SwiftUI
         await load()
         await timer.sync()
         guard due, plan != nil, problem == nil else { return }
+        locked = (try? await core.locked()) ?? nil
+        guard locked == nil else { return }
         lastRefresh = Date()
         if (try? await core.refresh()) == true { await load() }
     }
 
+    func checkAgain() async { lastRefresh = .distantPast; await open() }
+
     func load() async {
         guard phase == .ready, saving == 0 else { return }
-        loading = true; defer { loading = false }
         do {
             var s = try await core.open()
             if let demoColors { s.colors = demoColors }

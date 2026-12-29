@@ -4,32 +4,61 @@ import SwiftUI
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(FocusTimer.self) private var timer
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.scenePhase) private var scene
 
-    private var palette: Palette { Palette(school: model.phase == .ready ? model.school : nil, dark: (model.appearance.scheme ?? scheme) == .dark) }
+    /// The phone's own setting, which `colorScheme` no longer tells once the status bar below is asked to change.
+    @State private var phoneIsDark = UIScreen.main.traitCollection.userInterfaceStyle == .dark
+
+    private var look: ColorScheme { model.appearance.scheme ?? (phoneIsDark ? .dark : .light) }
+    private var palette: Palette { Palette(school: model.phase == .ready ? model.school : nil, dark: look == .dark) }
+    /// Behind the clock and battery: light marks on a school's color or the running timer.
+    private var barIsDark: Bool {
+        guard model.phase == .ready else { return look == .dark }
+        switch model.tab {
+        case .today: return palette.headerIsDark
+        case .focus: return timer.session != nil || look == .dark
+        case .you: return look == .dark
+        }
+    }
 
     var body: some View {
         @Bindable var model = model
         Group {
-            if model.phase == .signedOut { SignInView() } else {
+            if model.phase == .signedOut { SignInView() } else if let why = model.locked { Locked(why: why) } else {
                 TabView(selection: $model.tab) {
-                    TodayView().withRunningTimer().tabItem { Label("Today", systemImage: "checklist") }.tag(AppModel.Tab.today)
-                    FocusView().tabItem { Label("Focus", systemImage: "timer") }.tag(AppModel.Tab.focus)
-                    YouView().withRunningTimer().tabItem { Label("You", systemImage: "person.crop.circle") }.tag(AppModel.Tab.you)
+                    TodayView().withRunningTimer().environment(\.colorScheme, look).toolbarColorScheme(look, for: .tabBar).tabItem { Label("Today", systemImage: "checklist") }.tag(AppModel.Tab.today)
+                    FocusView().environment(\.colorScheme, look).toolbarColorScheme(timer.session == nil ? look : .dark, for: .tabBar).tabItem { Label("Focus", systemImage: "timer") }.tag(AppModel.Tab.focus)
+                    YouView().withRunningTimer().environment(\.colorScheme, look).toolbarColorScheme(look, for: .tabBar).tabItem { Label("You", systemImage: "person.crop.circle") }.tag(AppModel.Tab.you)
                 }
-                .tint(Color(palette.accent))
+                .tint(Color(model.tab == .focus && timer.session != nil ? palette.onFill : palette.accent))
             }
         }
         .environment(\.palette, palette)
         .foregroundStyle(Color(palette.text))
-        .preferredColorScheme(model.appearance.scheme)
+        .preferredColorScheme(barIsDark ? .dark : .light)
         .task(id: scene) {
             guard scene == .active else { return }
+            phoneIsDark = UIScreen.main.traitCollection.userInterfaceStyle == .dark
             await model.open()
             // The website's rhythm: look at the shared timer every few seconds while on screen.
             while !Task.isCancelled { try? await Task.sleep(for: .seconds(5)); if !Task.isCancelled { await timer.sync() } }
         }
+    }
+}
+
+/// The website's paywall in words only: Apple doesn't allow an app to point at paying somewhere else.
+private struct Locked: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.palette) private var palette
+    let why: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(why == "payment" ? "Your payment didn’t go through." : "Your subscription has ended.").font(.dm(28, .semibold, relativeTo: .title)).tracking(-0.5)
+            Text("Your plan and your study time are safe in your account, and will be here when it’s active again.").font(.dm(17)).foregroundStyle(Color(palette.secondary))
+            Button("Check again") { Task { await model.checkAgain() } }.buttonStyle(FillButton()).padding(.top, 12)
+            Button("Log out") { Task { await model.signOut() } }.font(.dm(16, .medium)).foregroundStyle(Color(palette.accent)).frame(minHeight: 44)
+        }
+        .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).background(Color(palette.background).ignoresSafeArea())
     }
 }
 

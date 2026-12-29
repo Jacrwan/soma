@@ -49,6 +49,8 @@ public struct Palette: Equatable, Sendable {
     public var focus: OKLCH, focusSecondary: OKLCH
     public var success: OKLCH, danger: OKLCH
 
+    public var headerIsDark: Bool { header.l < 60 }
+
     public init(school: ColorSchool?, dark: Bool) {
         text = dark ? OKLCH(94, 0.004, 265) : OKLCH(22, 0.008, 265)
         secondary = dark ? OKLCH(76, 0.010, 265) : OKLCH(43, 0.008, 265)

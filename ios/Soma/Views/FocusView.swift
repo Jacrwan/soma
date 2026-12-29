@@ -48,7 +48,6 @@ private struct Running: View {
         .padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background(Color(palette.focus).ignoresSafeArea())
-        .statusBarHidden(false)
     }
 }
 
@@ -64,7 +63,7 @@ private struct Choose: View {
                 if let done = timer.finished { Finished(done: done) }
                 if let words = timer.problem { Problem(words: words) }
                 let now = Date(), open = (model.today?.work ?? []).filter { !$0.done && $0.subjectId != nil }, next = model.today?.next(at: now)
-                if !open.isEmpty { section("On today’s plan") { ForEach(open) { b in row(b.title, b.detail, b.color, isNext: b.id == next?.id) { start(b) } } } }
+                if !open.isEmpty { section("On today’s plan") { ForEach(open) { b in row(b.title, [b.start.map(model.clock), b.detail].compactMap { $0 }.joined(separator: " · "), b.color, isNext: b.id == next?.id) { start(b) } } } }
                 if let courses = model.plan?.courses, !courses.isEmpty { section(open.isEmpty ? "Pick a course" : "Or just a course") { ForEach(courses) { c in row(c.name, "", c.color, isNext: false) { Task { await timer.start(c, task: "") } } } } }
                 else if model.plan == nil { ProgressView().frame(maxWidth: .infinity) }
                 else { Text("Add a course on somastudy.app to start timing.").font(.dm(15)).foregroundStyle(Color(palette.secondary)) }

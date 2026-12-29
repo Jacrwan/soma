@@ -22,6 +22,8 @@ struct TodayView: View {
             // The header's color carries on when the page is pulled down.
             VStack(spacing: 0) { Color(palette.header).frame(height: 400); Color(palette.background) }.ignoresSafeArea()
         }
+        // The clock and battery always sit on the header's color, scrolled or not.
+        .safeAreaInset(edge: .top, spacing: 0) { Color(palette.header).frame(height: 0).background(Color(palette.header), ignoresSafeAreaEdges: .top) }
         .refreshable { await model.load() }
         .scrollIndicators(.hidden)
     }
