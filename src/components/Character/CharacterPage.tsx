@@ -7,10 +7,10 @@ import frame from '../shared/PageHeader.module.css';
 import ui from '../shared/ui.module.css';
 import Avatar, { Scene, canDraw } from './Avatar';
 import { CameraView, useCamera } from './Camera';
-import { act, usePointerFace, type Act } from './pose';
+import Faces from './Faces';
+import { usePointerFace } from './pose';
 import styles from './Character.module.css';
 
-const FACES: [Act, string][] = [['talk', 'Talk'], ['smile', 'Smile'], ['gasp', 'Surprised'], ['sad', 'Sad'], ['cry', 'Cry'], ['mad', 'Angry'], ['wink', 'Wink'], ['yawn', 'Yawn']];
 const TABS = ['Character', 'Face', 'Outfit', 'Scene'] as const;
 type Part = Exclude<keyof Self, 'kind' | 'color' | 'cloth'>;
 const PARTS: Record<string, [Part, string, Record<string, string>][]> = {
@@ -53,7 +53,7 @@ export default function CharacterPage() {
                   </div>
                 ) : <>
                   <button type="button" className={ui.primary} onClick={() => void cam.on()}><Video size={15} aria-hidden="true" />Try it with your camera</button>
-                  <div className={styles.faces} role="group" aria-label="Pull a face">{FACES.map(([id, name]) => <button key={id} type="button" className={ui.btn} onClick={() => act(id)}>{name}</button>)}</div>
+                  <Faces />
                 </>}
                 <p className={styles.note}>{cam.live ? 'Turn, blink, smile, talk. The picture never leaves this device.' : 'Your camera is read on this device and never sent. Without it, the head follows your pointer or finger.'}</p>
               </div>

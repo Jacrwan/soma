@@ -9,6 +9,26 @@ still needed.
 
 ---
 
+## 2026-12-29 — Study rooms: voice, characters that move for everyone, and the 800 GB limit (branch room-voice)
+
+- Part C of the study rooms. In a room you hear the others, your mic is off until you press it, and your character does for everyone what your face does while your camera is on (or when you "pull a face"). **Still off on somastudy.app** until `ROOMS=on`.
+- Goes through Cloudflare Realtime: 1,000 GB a month free, then $0.05 a GB, and Cloudflare has no switch that stops it. **So Soma stops itself at 800 GB.**
+  - The count is in our database (`live_room_usage`, `room_beat`), and counted high: 3,000 bytes a second per face received (measured 1,600) and 8,000 per voice (measured 5,000). In a real call it counted 2.4 times what was received. If a browser reports more than that, its number counts, up to a cap, so nobody can shut voice off for everyone with a made-up number.
+  - Over the last 31 days, not the calendar month, so it covers any billing month.
+  - At 800 GB: no new connections (`room_line` says no before Cloudflare is asked), and open pages hang up at their next check-in, at most 15 seconds later. **The room itself stays open**: seats, characters, names and timers cost nothing. It comes back by itself.
+  - If the count can't be read, nobody connects. If a page can't check in for two minutes, it hangs up. If a page receives far more than voices can be, it hangs up.
+  - To stop voice by hand at any moment, the one-line SQL is at the top of room_voice_migration.sql.
+- What goes out: voice, only while the mic is on, and 16 bytes up to 15 times a second saying what the face is doing (`pack` in `pose.ts`). Never a picture: the server refuses a connection offer with video in it. Mic off lets go of the microphone, so the browser's own light goes out. Nothing is recorded.
+- A browser never talks to Cloudflare's API. It asks `api/room.ts`, which asks the database who may be connected to whom. Connection ids and keys never reach a browser. This is server function 10 of Vercel's 12.
+- **Nobody can stay and listen after leaving.** When someone leaves, loses their seat, or opens the room in another tab, the next person's page has the server close the old connection at Cloudflare. After a block, both sides stop receiving each other. Tested by changing a page so it stays connected after leaving: cut off in 7 to 9 seconds.
+- Without a camera a character's mouth moves with its voice, and whoever is talking has their name outlined. Without either it reads, as before. In a background tab the camera isn't read, so the character goes back to reading; the voice goes on.
+- One person at a time can hold Cloudflare's "reply" on a channel, used to say "I'm here"; taking it from someone who already hung up takes Cloudflare 5 seconds, so it's given back at once (`said`).
+- Known: only UDP gets through, so on a network that blocks it the page says voice couldn't connect. Cloudflare's relay (TURN) would solve that and shares the same free 1,000 GB; not added until a real campus network needs it.
+- Going to another page in Soma ends voice, as it already gave up the seat after 3 minutes.
+- `room_beat` is replaced by one that takes two more values (the old call still works) and `room_here` says whose mic is on.
+- Guard: tests/room-voice.spec.ts (the server's decisions, the limit, the mic, what is sent). Run outside the repo: 61 checks of the count, the limit and who may be connected on a throwaway database; joining, leaving, connecting and sweeping all at once for 20 people on a real Postgres; and two real browsers with real speech through the real Cloudflare, including pretending 799.9999 GB were used: both hung up within 15 seconds, received 0 bytes after that, and couldn't reconnect.
+- Setup: run room_voice_migration.sql. `CLOUDFLARE_ROOMS_APP_ID` and `CLOUDFLARE_ROOMS_APP_SECRET` are in Vercel already. Before `ROOMS=on`: Privacy and Terms (part D).
+
 ## 2026-12-29 — Study rooms: making, joining and inviting (branch rooms)
 
 - Part B of the study rooms, from the "Mirror" mockup the owner picked. `/rooms`, under "Together": the rooms open at your school, invites, and "Make a room" named for a class. In a room the page is the room: up to six characters at desks in 3D, you at the front, with each person's subject and time under them, your own timer, your camera (seen only by you) and your friends to invite.

@@ -6,8 +6,10 @@ export const REST: Face = { turn: 0, nod: .05, roll: 0, left: 1, right: 1, mouth
 const ASLEEP: Face = { ...REST, nod: .75, roll: .5, left: 0, right: 0, smile: .3 };
 const lim = (n: number, k = 1) => Math.max(-k, Math.min(k, n)), c01 = (n: number) => Math.max(0, Math.min(1, n)), ramp = (a: number, b: number, n: number) => c01((n - a) / (b - a));
 
+/** Everyone else in your room, by username: the last face they sent, when, and how loud they are right now (roomLine.ts). */
+export const others = new Map<string, { face: Face | null; at: number; loud: () => number }>();
 /** You. A real camera (tracker.ts) wins; without one the pointer turns your head, the buttons pull faces, and left alone you study. */
-export const me = { on: true, seen: null as Face | null, face: { ...REST }, held: -1e9, turn: 0, nod: 0, act: '' as Act | '', until: 0 };
+export const me = { loud: () => 0, on: true, seen: null as Face | null, face: { ...REST }, held: -1e9, turn: 0, nod: 0, act: '' as Act | '', until: 0 };
 export type Act = 'talk' | 'smile' | 'wink' | 'gasp' | 'yawn' | 'sad' | 'cry' | 'mad';
 export const act = (a: Act) => { me.act = a; me.until = performance.now() + (({ talk: 2600, yawn: 2200, cry: 5000, sad: 2600, mad: 2200 } as Partial<Record<Act, number>>)[a] ?? 1600); };
 
@@ -16,6 +18,11 @@ function study(t: number, seed: number): Face {
   const s = t / 1000 + seed * 7.3, line = (s * .5) % 1, look = Math.sin(s * .37 + seed), up = look > .78, b = (s + seed) % (3.4 + seed % 3 * .7) < .14 ? 0 : 1;
   const y = (s + 5) % 41 - 39, yawn = y > 0 ? Math.sin(y / 2 * Math.PI) : 0, x = -.5 + (line < .88 ? line / .88 : (1 - line) / .12);
   return { ...REST, turn: up ? Math.sin(s * .37 + seed * 2) * .45 : x * .16 + Math.sin(seed * 5) * .1, nod: up ? -.05 : .42 + Math.sin(s * .8) * .05, roll: Math.sin(s * .5) * .2, left: Math.min(b, 1 - yawn), right: Math.min(b, 1 - yawn), mouth: yawn, oh: yawn * .4, smile: up ? .6 : .1, brow: up ? .3 : yawn * .6, gx: up ? 0 : x * .7, gy: up ? -.1 : .55 };
+}
+/** Someone heard but not seen: the mouth moves with the voice, and they look up from the page. */
+function speak(f: Face, loud: number, t: number): Face {
+  const open = c01(Math.sqrt(loud) * 2 - .2);
+  return open ? { ...f, mouth: Math.max(f.mouth, open), oh: Math.max(0, Math.sin(t / 170)) * open * .6, nod: f.nod * .4, gy: f.gy * .3 } : f;
 }
 function mine(t: number, still: boolean): Face {
   if (!me.on) return REST;
@@ -32,7 +39,7 @@ function mine(t: number, still: boolean): Face {
     if (me.act === 'mad') Object.assign(f, { mad: 1, smile: -.5, nod: .12 });
     if (me.act === 'yawn') Object.assign(f, { mouth: 1, left: 0, right: 0, nod: -.35, brow: .6 });
   }
-  return f;
+  return speak(f, me.loud(), t);
 }
 
 /** How you look doing nothing: how you hold your head, and how your own brows and mouth sit. Expressions are measured from there. */
@@ -76,13 +83,15 @@ export function read(shapes: Record<string, number>, m: ArrayLike<number>, level
 const KEYS = (Object.keys(REST) as (keyof Face)[]).filter(k => k !== 'cry');
 /** Follows a face smoothly. Ears, gills and hats trail behind the head and swing past it: `swing`. */
 export function puppet(who: 'me' | 'asleep' | number) {
-  const now: Face = { ...(who === 'asleep' ? ASLEEP : REST) }; let is = who, lag = 0, v = 0, last = 0, low = 0;
+  const now: Face = { ...(who === 'asleep' ? ASLEEP : REST) }; let is = who, name = '', lag = 0, v = 0, last = 0, low = 0;
   // A camera can't see tears. Staying clearly sad for a moment brings them, and they dry when the face lets go.
   const well = (f: Face, dt: number) => { low = Math.max(0, Math.min(150, low + (f.sad > .55 ? dt : -dt * 2))); now.cry += (Math.max(f.cry, ramp(70, 130, low)) - now.cry) * Math.min(1, .05 * dt); };
-  return { now, be(w: typeof who) { is = w; }, get swing() { return now.turn - lag; }, step(t: number, still: boolean) {
+  return { now, be(w: typeof who, key = '') { is = w; name = key; }, get swing() { return now.turn - lag; }, step(t: number, still: boolean) {
     const dt = Math.min(60, t - last || 16) / 16.7; last = t;
     if (is === 'me') me.face = mine(t, still);
-    const want = is === 'me' ? me.face : is === 'asleep' ? ASLEEP : still ? REST : study(t, is), quick = is === 'me' && me.seen ? .45 : .16;
+    // A face that stopped coming a moment ago isn't theirs any more: their camera is off, or they're in another tab. They go back to reading.
+    const them = typeof is === 'number' ? others.get(name) : undefined, sent = them?.face && t - them.at < 1500 ? them.face : null;
+    const want = is === 'me' ? me.face : is === 'asleep' ? ASLEEP : still ? REST : sent ?? speak(study(t, is), them?.loud() ?? 0, t), quick = is === 'me' && me.seen ? .45 : sent ? .3 : .16;
     for (const k of KEYS) now[k] += (want[k] - now[k]) * Math.min(1, (k === 'left' || k === 'right' || k === 'mouth' || k === 'oh' ? .75 : quick) * dt);
     well(want, dt); v = (v + (now.turn - lag) * .09 * dt) * .84 ** dt; lag += v * dt;
   } };
@@ -98,4 +107,13 @@ export function usePointerFace(stage: RefObject<HTMLElement | null>, on = true) 
     window.addEventListener('pointermove', move);
     return () => { window.removeEventListener('pointermove', move); me.on = true; };
   }, [stage, on]);
+}
+
+/** A face as 16 bytes, to send. The first only counts up, so an older one that arrives late is dropped. */
+const SENT = Object.keys(REST) as (keyof Face)[], STEP = 80;
+export const pack = (f: Face, n: number) => new Int8Array([n, ...SENT.map(k => Math.round(lim(f[k], 1.5) * STEP))]);
+export function unpack(b: ArrayBuffer): { n: number; face: Face } | null {
+  if (b.byteLength !== SENT.length + 1) return null;
+  const v = new Int8Array(b);
+  return { n: v[0] & 255, face: Object.fromEntries(SENT.map((k, i) => [k, lim(v[i + 1] / STEP, 1.5)])) as Face };
 }

@@ -111,7 +111,7 @@ export function room(canvas: HTMLCanvasElement, label: (at: { x: number; y: numb
     sit(who: (Seat | null)[]) {
       seats.forEach((s, i) => {
         const x = who[i], look = x ? [x.key, write(x.self), x.top].join() : '';
-        if (x) s.p.be(x.who);
+        if (x) s.p.be(x.who, x.key);
         if (look === s.look) return;
         const same = s.look.split(',')[0] === x?.key; s.look = look;
         const clear = () => { if (s.c) { s.g.remove(s.c.root); s.c.dispose(); s.c = null; } };
