@@ -19,7 +19,7 @@ still needed.
 - Deleting an account deletes its waitlist row, also one made with the same email before the account. Privacy and Data Deletion say so.
 - Removed the 4.8 / 120 rating from `index.html` (structured data for Google); no such reviews exist (owner's yes, 2026-12-28).
 - Guard: tests/school-team.spec.ts. The migration's functions were run against a scratch Postgres (PGlite), not the live database.
-- **Setup needed, before merging:** (1) run `school_waitlist_migration.sql`; (2) a Resend account with somastudy.app verified, and `RESEND_API_KEY` in Vercel. Until both, `/team` says the waitlist isn't open yet. Counts: `school_waitlist_counts.sql`.
+- **Setup done 2026-12-28:** `school_waitlist_migration.sql` run on production; somastudy.app added to Resend (DNS records `resend._domainkey`, `rsend`, `send`, `_dmarc` in Vercel); `RESEND_API_KEY` (send-only) in Vercel for Production and the school-waitlist preview. The owner joined with a real emailed code on the preview. Resend's free plan sends 100 emails a day. Counts: `school_waitlist_counts.sql`.
 
 ## 2026-12-11 — Order items given as {"id","minutes"} are placed, not skipped (branch claude/sequence-item-objects)
 
