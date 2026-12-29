@@ -1,4 +1,4 @@
-import { PanelLeft, LayoutDashboard, CalendarClock, ListTodo, GraduationCap, FileText, Calendar, Sparkles, Lock, ChartColumn, Flag, Trophy, Users, Settings as SettingsIcon, LogOut } from 'lucide-react';
+import { PanelLeft, LayoutDashboard, CalendarClock, ListTodo, GraduationCap, FileText, Calendar, Sparkles, Lock, ChartColumn, Flag, Trophy, Map as MapIcon, Users, Settings as SettingsIcon, LogOut } from 'lucide-react';
 import { useState, useEffect, useRef, Component, type ReactNode, type ErrorInfo } from 'react';
 import { Routes, Route, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import type { User } from '@supabase/supabase-js';
@@ -32,6 +32,7 @@ import PricingPage from './components/Pricing/PricingPage';
 import TeamPage from './components/Team/TeamPage';
 import LeaderboardPage from './components/Leaderboard/LeaderboardPage';
 import { features } from './lib/features';
+import MapPage from './components/SchoolMap/MapPage';
 import FriendsPage from './components/Friends/FriendsPage';
 import { keepLink, useFriends } from './lib/friends';
 import { myTeam, schoolName, type Membership } from './lib/schoolTeam';
@@ -233,6 +234,7 @@ function AppShell({ user, sessionResolved, onLogout }: {
       '/calendar':  'Calendar | Soma',
       '/insights':  'Insights | Soma',
       '/leaderboard': 'Leaderboard | Soma',
+      '/map':       'School map | Soma',
       '/friends':   'Friends | Soma',
       '/settings':  'Settings | Soma',
     };
@@ -342,6 +344,13 @@ function AppShell({ user, sessionResolved, onLogout }: {
             <button className={nav('/leaderboard')} onClick={() => navigate('/leaderboard')} title="Leaderboard">
               <Trophy size={16} strokeWidth={1.75} aria-hidden="true" />
               <span className={styles.navLabel}>Leaderboard</span>
+            </button>
+          )}
+
+          {features.school_race && (
+            <button className={nav('/map')} onClick={() => navigate('/map')} title="Map">
+              <MapIcon size={16} strokeWidth={1.75} aria-hidden="true" />
+              <span className={styles.navLabel}>Map</span>
             </button>
           )}
 
@@ -655,6 +664,7 @@ export default function App() {
         <Route path="/ai"       element={<AITab />} />
         <Route path="/insights" element={<InsightsTab userId={user?.id ?? null} />} />
         <Route path="/leaderboard" element={features.school_race && user ? <LeaderboardPage key={user.id} userId={user.id} /> : <Navigate to={user ? '/dashboard' : '/login'} replace />} />
+        <Route path="/map" element={features.school_race && user ? <MapPage key={user.id} userId={user.id} /> : <Navigate to={user ? '/dashboard' : '/login'} replace />} />
         <Route path="/friends" element={user ? <FriendsPage key={user.id} userId={user.id} accountName={user.user_metadata?.full_name ?? user.user_metadata?.name ?? ''} /> : <Navigate to="/login" replace />} />
         <Route path="/settings" element={<SettingsTab />} />
         {/* Unknown app routes → dashboard */}

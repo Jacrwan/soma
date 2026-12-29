@@ -9,6 +9,19 @@ still needed.
 
 ---
 
+## 2026-12-29 — The school map (branch school-map)
+
+- Slice 10 of the school-competition redesign, from the mockup and the five rules the owner approved. `/map`: the lower 48 as tiles 8 km a side, each school's land growing out from its campus, with a slider and "Play the season" over every week so far. Follow zooms out as the land grows; Bay Area, California and US are one tap, and drag, pinch, + and −, and the arrow keys work too. A plain scroll moves the page; Ctrl or Cmd with it zooms.
+- **Off on somastudy.app** with the leaderboard, by the same switch (`SCHOOL_RACE=on`, `features.school_race`).
+- Uses only what `school_race()` already answers: whole hours per school and week. Nothing new is stored, asked for or shown about a student. The land is worked out in the browser (`src/lib/schoolMap.ts`), so the same hours give everyone the same map.
+- The rules: an hour is a tile, nearest to campus first; each school grows around the other; a finished week's winner takes border tiles, more for a bigger win; once the country is full, land goes back to a school that earned more than it holds; the 21 tiles nearest a campus are there from the start and are never taken.
+- **An hour is a tile** (new here). The mockup sized the land from the season's final total, which nobody knows while it runs. A fixed rate keeps past weeks as they were. It takes about 280 hours to cover the Bay Area, 6,600 for California and 122,000 for the lower 48.
+- The map must not depend on whose school comes first: the race puts the student's own school first, `mapSeason` sorts them again. While either school's hours are hidden (under 5 people), neither grows, or the other would look like it was winning.
+- The week being counted has no border fight yet. It happens once the week's last day has passed.
+- Tiles are from the US Census Bureau's 2010 boundaries (public domain), in `src/data/usTiles.ts`. Alaska and Hawaii aren't drawn. A new school needs its campus in `CAMPUSES`. Names and colors only: no logos, seals or mascots.
+- Guard: tests/school-map.spec.ts (each rule, the same map for both schools, past weeks staying put, and the page).
+- Setup: none.
+
 ## 2026-12-29 — Friends, and the Friends online widget (branch friends)
 
 - Slice 8 of the school-competition redesign, from the mockup on `design-lab`. `/friends`: pick a username, add people, answer requests, and see who is studying, on what and for how long. "Friends online" is an ordinary widget in Customize, not on the dashboard until a student adds it. The sidebar shows how many requests wait.
