@@ -928,6 +928,7 @@ function DataDeletion() {
           <li>How you found Soma (your setup answer), the dates you first used Canvas, a plan and the timer, and your email preference</li>
           <li>Your place on the school-team waitlist, if you joined it</li>
           <li>Your username, friends, friend requests and blocks</li>
+          <li>Which study room you are in and your room invites</li>
         </ul>
         <p>
           If you have an active subscription or free trial, it is cancelled first, so you are not

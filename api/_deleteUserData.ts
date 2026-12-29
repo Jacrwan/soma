@@ -39,6 +39,8 @@ export const USER_TABLES = [
   'friend_profiles',
   'friend_blocks',
   'friend_tries',
+  'study_room_people',
+  'study_room_invites',
   // friendships, referrals and support_messages cascade from auth.users (other key names).
   // Older tables that may no longer exist; a missing table is just logged.
   'schedule_blocks',

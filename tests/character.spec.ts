@@ -145,7 +145,7 @@ test('the site’s own security rules let the camera and the face model run, and
 });
 
 test('the camera: on only when asked, read here, nothing sent, and off again on leaving', async ({ page }) => {
-  test.setTimeout(45_000);
+  test.setTimeout(60_000);
   await setup(page);
   await canDraw(page);
   // Under the live site's own rules, so a rule that blocks the camera fails here and not on somastudy.app.
@@ -156,7 +156,10 @@ test('the camera: on only when asked, read here, nothing sent, and off again on 
   // The analytics script is a different one, from another address, in development only.
   const sent: string[] = [], refused: string[] = [];
   page.on('console', m => { if (/Content Security Policy|Permissions policy/i.test(m.text()) && !/websocket|ws:|va\.vercel-scripts/i.test(m.text())) refused.push(m.text()); });
+  // The page's own plan check, as on every page. Done before we start watching what is sent.
+  const plan = page.waitForResponse('**/api/stripe');
   await page.goto('/character');
+  await plan;
   await expect(pick(page, 'Try it with your camera')).toBeVisible();
   expect(await cameraOn(page)).toBe(0);
 

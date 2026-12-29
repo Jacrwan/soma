@@ -1,4 +1,4 @@
-import { PanelLeft, LayoutDashboard, CalendarClock, ListTodo, GraduationCap, FileText, Calendar, Sparkles, Lock, ChartColumn, Flag, Trophy, Map as MapIcon, Users, Cat, Settings as SettingsIcon, LogOut } from 'lucide-react';
+import { PanelLeft, LayoutDashboard, CalendarClock, ListTodo, GraduationCap, FileText, Calendar, Sparkles, Lock, ChartColumn, Flag, Trophy, Map as MapIcon, Users, Cat, DoorOpen, Settings as SettingsIcon, LogOut } from 'lucide-react';
 import { useState, useEffect, useRef, Component, type ReactNode, type ErrorInfo } from 'react';
 import { Routes, Route, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import type { User } from '@supabase/supabase-js';
@@ -35,7 +35,9 @@ import { features } from './lib/features';
 import MapPage from './components/SchoolMap/MapPage';
 import FriendsPage from './components/Friends/FriendsPage';
 import CharacterPage from './components/Character/CharacterPage';
+import RoomsPage from './components/Rooms/RoomsPage';
 import { keepLink, useFriends } from './lib/friends';
+import { useRooms } from './lib/rooms';
 import { myTeam, schoolName, type Membership } from './lib/schoolTeam';
 import { SkeletonBlock } from './components/UI/Skeleton';
 import OnboardingFlow, { onboardingInProgress, type SetupSoFar } from './components/Onboarding/OnboardingFlow';
@@ -207,6 +209,10 @@ function AppShell({ user, sessionResolved, onLogout }: {
   const friends = useFriends(teamUser ?? '');
   const waiting = typeof friends === 'object' ? friends.home.asks.length + friends.home.invited.length : 0;
 
+  // An invite to a study room shows in the sidebar, wherever they are in Soma.
+  const rooms = useRooms(features.rooms ? teamUser ?? '' : '');
+  const roomInvites = typeof rooms === 'object' ? rooms.home.invites.length : 0;
+
   const teamLabel = team ? `${schoolName(team.school)} team` : 'Join your school’s team';
 
   const [showSemesterModal, setShowSemesterModal] = useState(false);
@@ -238,6 +244,7 @@ function AppShell({ user, sessionResolved, onLogout }: {
       '/map':       'School map | Soma',
       '/friends':   'Friends | Soma',
       '/character': 'Your character | Soma',
+      '/rooms':     'Study rooms | Soma',
       '/settings':  'Settings | Soma',
     };
     document.title = titles[p] ?? 'Soma';
@@ -265,7 +272,7 @@ function AppShell({ user, sessionResolved, onLogout }: {
   return (
     <TimerProvider key={user?.id} userId={user?.id ?? null}>
     <div className={styles.app}>
-      {p !== '/dashboard' && <TimerOverlay />}
+      {p !== '/dashboard' && <TimerOverlay pill={p !== '/rooms'} />}
       {showSemesterModal && (
         <SemesterEndModal
           onConfirm={() => {
@@ -365,6 +372,14 @@ function AppShell({ user, sessionResolved, onLogout }: {
                   <Users size={16} strokeWidth={1.75} aria-hidden="true" />
                   <span className={styles.navLabel}>Friends</span>
                   {waiting > 0 && <span className={styles.navCount} aria-label={`${waiting} waiting for you`}>{waiting}</span>}
+                </button>
+              )}
+
+              {features.rooms && (
+                <button className={nav('/rooms')} onClick={() => navigate('/rooms')} title="Study rooms" aria-label={roomInvites > 0 ? `Study rooms, ${roomInvites} ${roomInvites === 1 ? 'invite' : 'invites'}` : undefined}>
+                  <DoorOpen size={16} strokeWidth={1.75} aria-hidden="true" />
+                  <span className={styles.navLabel}>Study rooms</span>
+                  {roomInvites > 0 && <span className={styles.navCount} aria-hidden="true">{roomInvites}</span>}
                 </button>
               )}
 
@@ -681,6 +696,7 @@ export default function App() {
         <Route path="/leaderboard" element={features.school_race && user ? <LeaderboardPage key={user.id} userId={user.id} /> : <Navigate to={user ? '/dashboard' : '/login'} replace />} />
         <Route path="/map" element={features.school_race && user ? <MapPage key={user.id} userId={user.id} /> : <Navigate to={user ? '/dashboard' : '/login'} replace />} />
         <Route path="/friends" element={user ? <FriendsPage key={user.id} userId={user.id} accountName={user.user_metadata?.full_name ?? user.user_metadata?.name ?? ''} /> : <Navigate to="/login" replace />} />
+        <Route path="/rooms" element={features.rooms && user ? <RoomsPage key={user.id} userId={user.id} accountName={user.user_metadata?.full_name ?? user.user_metadata?.name ?? ''} /> : <Navigate to={user ? '/dashboard' : '/login'} replace />} />
         <Route path="/character" element={features.rooms && user ? <CharacterPage key={user.id} /> : <Navigate to={user ? '/dashboard' : '/login'} replace />} />
         <Route path="/settings" element={<SettingsTab />} />
         {/* Unknown app routes → dashboard */}
