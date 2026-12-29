@@ -63,7 +63,8 @@ Live since 2026-12-29 (PR #49); the migration is run. The database notes the eve
 ### 4. Referral link
 Invite links exist, but a code is made only when the student's invite status is first loaded. Make sure every account has one.
 - **Done when** a saved query shows sign-ups per student who invited them.
-- [ ] Every account has a code · [ ] Saved query · [ ] Tests · [ ] Merged
+Built 2026-12-29 on branch `invite-links`. Owner's call: link tags (`?ref=ig`, utm) are removed; the setup question says where a student came from, and `?ref=` only means a friend's invite.
+- [x] Every account has a code (migration waits for a yes) · [x] Saved query · [x] Tests · [ ] Merged
 
 ### 5. Time estimates
 The estimator is in open PR #33, inside 41 commits of extension work. Take the estimator and its tests, not the extension panel, forecast or scheduler changes.
