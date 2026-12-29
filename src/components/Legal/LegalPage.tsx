@@ -132,7 +132,9 @@ function Privacy() {
             the link that brought you (such as <code>?ref=</code> or <code>utm_source</code>), the
             name of the site you came from (not the full address), the first page you opened, and
             when, plus your answer to "How did you hear about Soma?" during setup, if you give one. It is kept
-            with your account so we can see which channels bring students, and is deleted with it.
+            with your account so we can see which channels bring students, and is deleted with it. Next to
+            it, Soma keeps the date you first connected Canvas, first had a study block planned and first
+            saved a study session, so we can see where new students get stuck. Those are dates only.
           </li>
           <li>
             <strong>School-team waitlist</strong> — if you join it, your school email, the school it
@@ -915,7 +917,7 @@ function DataDeletion() {
           <li>Your Canvas calendar link, and Canvas details synced by the Soma for Canvas extension</li>
           <li>App settings and preferences stored on our servers</li>
           <li>Your invite link, the friends who joined with it, free weeks earned, and messages you sent the developer</li>
-          <li>How you found Soma (the link tag and referring site recorded at sign-up, and your setup answer) and your email preference</li>
+          <li>How you found Soma (the link tag and referring site recorded at sign-up, and your setup answer), the dates you first used Canvas, a plan and the timer, and your email preference</li>
           <li>Your place on the school-team waitlist, if you joined it</li>
         </ul>
         <p>

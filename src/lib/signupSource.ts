@@ -7,11 +7,15 @@
  * row is saved once to its own signup_attribution row and the browser copy
  * goes away. Old accounts never save one.
  *
+ * An email sign-up also notes a tagged source on the account itself (2026-12-29):
+ * the confirmation link often opens in another browser, which never saw the visit.
+ *
  * ?ref= also carries invite codes (referrals.ts); both read it. The usage
  * query tells them apart by the referrals table.
  */
 import type { Session } from '@supabase/supabase-js';
 import { isMissingTable } from './missingTable';
+import { pendingCode } from './referrals';
 
 const KEY = 'soma_signup_source';
 const KEEP_MS = 30 * 86_400_000;
@@ -84,10 +88,36 @@ export function captureSignupSource(): void {
   } catch { /* private mode */ }
 }
 
+/** The source an email sign-up carries on the account, for a confirmation link opened in another
+ * browser. Nothing for an untagged visit, or one whose only tag the link already carries
+ * as ?ref= (AuthScreen, referrals.ts). */
+export function sourceForSignup(): SignupSource | null {
+  const s = kept();
+  if (!s || !tagged(s)) return null;
+  return s.ref && s.ref === pendingCode() && !tagged({ ...s, ref: null }) ? null : s;
+}
+
+/** That source, read back. An account's details can be edited by its owner, so each part is checked again. */
+export function sourceOnAccount(raw: unknown): SignupSource | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>, text = (v: unknown) => typeof v === 'string' ? v : null;
+  const host = text(r.referrer_host), seen = Date.parse(text(r.first_seen_at) ?? '');
+  const s: SignupSource = {
+    ref: cleanTag(text(r.ref)), utm_source: cleanTag(text(r.utm_source)), utm_medium: cleanTag(text(r.utm_medium)), utm_campaign: cleanTag(text(r.utm_campaign)),
+    referrer_host: host && /^[a-z0-9.-]{1,253}$/.test(host) ? host : null,
+    landing_path: (text(r.landing_path) ?? '/').slice(0, 200),
+    first_seen_at: new Date(Number.isFinite(seen) ? seen : Date.now()).toISOString(),
+  };
+  return tagged(s) ? s : null;
+}
+
 let saving = false;
 /** Called on sign-in. Saves the kept source once, for a new account. */
 export async function saveSignupSource(session: Session | null): Promise<void> {
-  const s = kept();
+  let done = false;
+  try { done = localStorage.getItem(KEY) === DONE; } catch { /* private mode */ }
+  // The sign-up's own visit first: this browser may only have seen the confirmation link.
+  const s = done ? null : sourceOnAccount(session?.user.user_metadata?.source) ?? kept();
   if (!s || !session || saving) return;
   const created = Date.parse(session.user.created_at ?? '');
   const drop = () => { try { localStorage.setItem(KEY, DONE); } catch { /* ignore */ } };

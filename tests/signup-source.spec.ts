@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { cleanTag, referrerHost, sourceOf } from '../src/lib/signupSource';
+import { cleanTag, referrerHost, sourceOf, sourceOnAccount } from '../src/lib/signupSource';
 
 // Where sign-ups come from, 2026-12-05. The owner shares links like
 // somastudy.app/?ref=reddit and ?ref=ig and wants to see which channel each
@@ -83,4 +83,38 @@ test('before the migration runs, the source stays on the browser for the next si
   await page.goto('/settings');
   await page.waitForTimeout(800);
   expect(await kept(page)).toContain('"tiktok"');
+});
+
+test('an email sign-up keeps its source when the confirmation link opens in another browser', async ({ page, browser }) => {
+  // Instagram's own browser: the visit and the sign-up.
+  const sent: any[] = [];
+  await page.route('https://soma-regression.supabase.co/**', route => {
+    if (route.request().url().includes('/auth/v1/signup')) sent.push(route.request().postDataJSON());
+    return route.fulfill({ json: { id: newAccount().id, email: account.email, identities: [{ id: 'x' }] } });
+  });
+  await page.goto('/?ref=ig&utm_campaign=rivalry', { referer: 'https://l.instagram.com/' });
+  await expect.poll(() => kept(page)).toContain('rivalry');
+  await page.goto('/signup');
+  await page.getByPlaceholder('Email').fill('student@example.com');
+  await page.getByPlaceholder('Password').fill('correct-horse-9');
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0].data.source).toMatchObject({ ref: 'ig', utm_campaign: 'rivalry', referrer_host: 'l.instagram.com', landing_path: '/' });
+
+  // The phone's browser: the link from the email, on a visit of its own.
+  const other = await browser.newPage();
+  const inserts = await signIn(other, { ...newAccount(), user_metadata: sent[0].data });
+  await other.goto('/dashboard', { referer: 'https://mail.example.com/' });
+  await expect.poll(() => inserts.length).toBe(1);
+  expect(inserts[0]).toMatchObject({ user_id: newAccount().id, ref: 'ig', utm_campaign: 'rivalry', referrer_host: 'l.instagram.com', landing_path: '/' });
+  await expect.poll(() => kept(other)).toBe('{"done":true}');
+  await other.close();
+});
+
+test('a source read back from the account is checked like a visit’s', () => {
+  expect(sourceOnAccount(undefined)).toBeNull();
+  expect(sourceOnAccount('ig')).toBeNull();
+  expect(sourceOnAccount({ landing_path: '/' })).toBeNull();
+  expect(sourceOnAccount({ ref: '<script>', utm_source: 7, referrer_host: 'a b' })).toBeNull();
+  expect(sourceOnAccount({ ref: 'IG', referrer_host: 'x y', first_seen_at: 'never', extra: 1 })).toEqual({ ref: 'ig', utm_source: null, utm_medium: null, utm_campaign: null, referrer_host: null, landing_path: '/', first_seen_at: expect.any(String) });
 });

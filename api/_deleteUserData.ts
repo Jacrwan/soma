@@ -33,6 +33,7 @@ export const USER_TABLES = [
   'referral_codes',
   'referral_rewards',
   'signup_attribution',
+  'activation_events',
   'email_preferences',
   'school_waitlist',
   // referrals and support_messages cascade from auth.users (other key names).
