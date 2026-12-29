@@ -86,7 +86,7 @@ The order below differs from the brief in one way: the two new dashboard widgets
 ### 6. Theme
 School colors by default, changeable in Settings, light and dark, WCAG AA. Coloring uses the school the student says they attend; scoring (slice 7) needs a verified school email.
 - **Done when** both schools' themes match mockup Theme B at 1440 and 390, and a student can switch back.
-- [ ] Themes as data · [ ] Setting · [ ] Contrast checked · [ ] Tests · [ ] Merged
+- [x] Themes as data · [x] Setting · [x] Contrast checked · [x] Tests · [ ] Merged (PR #54, 2026-12-29)
 
 ### 7. Leaderboard and the Rivalry week widget
 Weekly and semester hours per school from timer sessions, plus your own share. Season dates come from each school's calendar.
@@ -108,6 +108,12 @@ On hold. Nothing is built until the owner picks one and says yes to any new serv
 ### 10. School map
 Needs the owner's yes on the rules, and the totals from slice 7.
 - [ ] Rules approved · [ ] Real totals · [ ] Page · [ ] Tests · [ ] Merged
+
+## iPhone app
+
+Asked for by the owner 2026-12-29. Branch `ios-app`, on top of school colors. Doesn't change the website.
+- [x] Sign in · [x] Today's plan with check-offs · [x] Focus timer, Lock Screen included · [x] School colors · [ ] Tried by the owner on a real account · [ ] Apple Developer account · [ ] TestFlight
+- Next parts, in an order for the owner to pick: notifications, deadlines, tasks, the AI, leaderboard, sign-up.
 
 ## What fits
 
