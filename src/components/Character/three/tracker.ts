@@ -42,23 +42,27 @@ function fromBody(l: NormalizedLandmark[], w: number, h: number) {
 }
 
 export function track(video: HTMLVideoElement, say: (s: Status) => void, points: (p: Points | null) => void) {
-  let stream: MediaStream | undefined, over = false, frame = 0, last = -1, gone = 0, state: Status = 'asking'; const level: Level = { nod: 0, turn: 0 }; let seen = 0, shape: PoseLandmarker | null = null;
+  let stream: MediaStream | undefined, over = false, frame = 0, last = -1, gone = 0, since = 0, state: Status = 'asking'; const level: Level = { nod: 0, turn: 0 }; let seen = 0, shape: PoseLandmarker | null = null;
   const to = (s: Status) => { if (s !== state || s === 'asking') { state = s; if (!over) say(s); } };
-  const stop = () => { over = true; cancelAnimationFrame(frame); stream?.getTracks().forEach(t => t.stop()); video.srcObject = null; me.seen = null; points(null); };
+  // The video has the camera a moment before `stream` does, so leaving right then turns it off too.
+  const stop = () => { over = true; cancelAnimationFrame(frame); for (const from of [stream, video.srcObject as MediaStream | null]) from?.getTracks().forEach(t => t.stop()); video.srcObject = null; me.seen = null; points(null); };
   (async () => {
     to('asking');
     const got = await open(video, 640, 480); if (typeof got === 'string') return to(got);
     stream = got; if (over) return stop(); to('loading');
     const eye = await load().catch(e => { console.error('Face tracking could not start', e); return null; }); if (over) return; if (!eye) { stop(); over = false; to('failed'); return; }
+    // On a slow computer one reading can take longer than a frame. Then it rests for longer than it worked, so the page still answers a click.
+    let rest = 0; const timed = <T,>(read: () => T) => { const from = performance.now(), got = read(), now = performance.now(); if (now - from > 25) rest = now + (now - from) * 1.5; return got; };
     const look = () => {
-      if (over) return; frame = requestAnimationFrame(look); if (video.currentTime === last || video.readyState < 2) return; last = video.currentTime;
-      const r = eye.detectForVideo(video, performance.now()), m = r.facialTransformationMatrixes[0]?.data, b = r.faceBlendshapes[0]?.categories;
+      if (over) return; frame = requestAnimationFrame(look); if (performance.now() < rest) return; if (video.currentTime === last || video.readyState < 2) return; last = video.currentTime;
+      const r = timed(() => eye.detectForVideo(video, performance.now())), m = r.facialTransformationMatrixes[0]?.data, b = r.faceBlendshapes[0]?.categories;
       if (!m || !b) {
         if (gone === 2) void loadBody().then(p => { shape = p; });
         // Head down over a book: no face, but the ears and shoulders still say which way it points. This picture isn't mirrored; your character is.
-        const l = shape?.detectForVideo(video, performance.now()).landmarks[0], h = l && fromBody(l, video.videoWidth, video.videoHeight);
-        if (h) { gone = 3; me.seen = { ...h, turn: -h.turn, roll: -h.roll, nod: Math.min(1.1, h.nod) }; points(null); to('on'); return; }
-        if (++gone > 12) { me.seen = { ...REST, nod: .3 }; points(null); to('lost'); } return;
+        const l = timed(() => shape?.detectForVideo(video, performance.now()).landmarks[0]), h = l && fromBody(l, video.videoWidth, video.videoHeight);
+        if (h) { gone = 3; since = performance.now(); me.seen = { ...h, turn: -h.turn, roll: -h.roll, nod: Math.min(1.1, h.nod) }; points(null); to('on'); return; }
+        if (!gone++) since = performance.now();
+        if (gone > 2 && performance.now() - since > 400) { me.seen = { ...REST, nod: .3 }; points(null); to('lost'); } return;
       }
       gone = 0; const s: Record<string, number> = Object.fromEntries(b.map(c => [c.categoryName, c.score])); s.corners = corners(r.faceLandmarks[0], video.videoWidth, video.videoHeight);
       const f = read(s, m, level);

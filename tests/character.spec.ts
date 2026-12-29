@@ -178,7 +178,8 @@ test('the camera: on only when asked, read here, nothing sent, and off again on 
   const track = await camera(page).evaluateHandle((v: HTMLVideoElement) => (v.srcObject as MediaStream).getTracks()[0]);
   await page.getByRole('button', { name: 'Tasks', exact: true }).click();
   await expect(page).toHaveURL(/\/tasks$/);
-  expect(await track.evaluate(t => t.readyState)).toBe('ended');
+  // The address changes a moment before the page does.
+  await expect.poll(() => track.evaluate(t => t.readyState), { timeout: 2000 }).toBe('ended');
 });
 
 test('where 3D can’t run, a letter stands in, the choices still work and no camera is offered', async ({ page }) => {
@@ -215,6 +216,25 @@ test('every creature is really drawn, by a slow stand-in for a graphics chip', a
     return seen.size > 30 && d[3] === 0;
   })), { timeout: 50_000 }).toEqual([true, true, true, true, true, true]);
   expect(wrong).toEqual([]);
+});
+
+test('on a slow computer the page still answers while the camera is read', async ({ page }) => {
+  test.setTimeout(45_000);
+  await setup(page);
+  await canDraw(page);
+  // A face model that takes a third of a second to look at each picture.
+  await page.route('**/@mediapipe_tasks-vision.js*', r => r.fulfill({ contentType: 'text/javascript', body: `
+    const slow = { detectForVideo() { const t = performance.now(); while (performance.now() - t < 300); window.looks = (window.looks ?? 0) + 1; return { facialTransformationMatrixes: [], faceBlendshapes: [], faceLandmarks: [], landmarks: [] }; } };
+    export const FaceLandmarker = { createFromOptions: async () => slow }, PoseLandmarker = { createFromOptions: async () => slow };` }));
+  await page.goto('/character');
+  await pick(page, 'Try it with your camera').click();
+  await page.waitForFunction(() => ((window as unknown as { looks?: number }).looks ?? 0) > 1);
+  // How much of the time the page is free to do anything else.
+  const free = await page.evaluate(() => new Promise<number>(done => {
+    const w = window as unknown as { looks: number }, from = performance.now(), had = w.looks;
+    setTimeout(() => done(1 - (w.looks - had) * 300 / (performance.now() - from)), 3000);
+  }));
+  expect(free).toBeGreaterThan(.4);
 });
 
 test('a camera that is blocked says how to allow it', async ({ page }) => {
