@@ -9,6 +9,14 @@ still needed.
 
 ---
 
+## 2026-12-28 — Design lab: mockups for school vs school, not live (branch design-lab)
+
+- Why: the owner is redesigning Soma around a school-vs-school study competition and wants to compare directions before any real change. Phase 1 is mockups only; no existing page, table or dependency changed.
+- `/design-lab`: an index and 16 pages with made-up data. Dashboards A to D, study rooms 1 to 4, the territory map, leaderboard, friends, themes A to D and all four side by side. A bar switches theme, light or dark, and the student's school. Like `/dashboard-v2`: nothing it loads may import storage, and it makes no backend requests. On in previews and locally, left out of production builds (`__DESIGN_LAB_ENABLED__` in `vite.config.ts`); not linked from the app.
+- Schools are data (`DesignLab/schools.ts`), each with its own term dates. The map's rules are apart from its drawing (`map/engine.ts`) and are a proposal. `map/usTiles.ts` is the lower 48 as 8 km tiles, from Census Bureau boundaries (public domain).
+- `PRODUCT.md`: the owner said badges, streaks and confetti are fine now, and Soma is a school competition too.
+- Guard: tests/design-lab.spec.ts. Setup: none.
+
 ## 2026-12-11 — Order items given as {"id","minutes"} are placed, not skipped (branch claude/sequence-item-objects)
 
 - Found with the reply now saved (PR 43): for "today, 5 hours of review week 5-9 first, then … hw10 review, then practicefinal 1(2019)" the model sent `"sequence":{"anchor":"now","items":[{"id":"bec57iw","minutes":300},{"id":"b94ixgu","minutes":300},{"id":"b3v2aeu","minutes":150}]}`. The app took only bare ids or block indexes and skipped anything else without a word, so every item was dropped and nothing was placed (the cause of all four reports that day).

@@ -9,6 +9,8 @@ export default defineConfig(({ mode }) => ({
       ...loadEnv(mode, process.cwd(), ''),
       ...process.env,
     })),
+    // /design-lab (src/components/DesignLab) is left out of production builds.
+    __DESIGN_LAB_ENABLED__: JSON.stringify(process.env.VERCEL_ENV !== 'production'),
   },
   plugins: [react(), blogPlugin()],
   server: {

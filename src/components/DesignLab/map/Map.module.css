@@ -1,0 +1,35 @@
+.canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+.canvas:active { cursor: grabbing; }
+.canvas[data-still] { touch-action: auto; cursor: default; }
+.page { margin: -24px -32px -48px; display: flex; flex-direction: column; min-height: calc(100% + 72px); }
+.field { position: relative; flex: 1; min-height: 560px; overflow: hidden; }
+.score { position: absolute; left: 20px; top: 20px; width: 292px; padding: 16px 18px; border-radius: var(--r-lg); background: var(--bg); border: 1px solid var(--border); pointer-events: none; }
+.score h1 { font-size: var(--text-xl); font-weight: 600; letter-spacing: -.02em; margin-bottom: 8px; }
+.score p { display: grid; grid-template-columns: 10px 1fr auto; align-items: center; gap: 0 8px; padding: 5px 0; font-size: var(--text-md); }
+.score p span { font-weight: 600; }
+.score small { grid-column: 2 / -1; font-size: var(--text-sm); color: var(--text-secondary); }
+.score .news { display: block; margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--border); font-size: var(--text-base); color: var(--text-secondary); min-height: 50px; }
+.news b { color: var(--text-primary); }
+.views { position: absolute; right: 20px; top: 20px; border: 1px solid var(--border); }
+.play { display: flex; align-items: center; gap: 10px; padding: 14px 20px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); background: var(--bg); }
+.play button { min-height: 40px; }
+.play input { flex: 1; min-width: 0; height: 32px; accent-color: var(--accent); margin-left: 10px; }
+.rules { display: grid; grid-template-columns: minmax(0, 3fr) minmax(240px, 2fr); gap: 56px; padding: 28px 32px 40px; }
+.rules h2 { font-size: var(--text-lg); font-weight: 600; }
+.rules ol { margin: 12px 0 0 18px; display: grid; gap: 7px; font-size: var(--text-md); max-width: 66ch; }
+.rules li::marker { color: var(--text-secondary); font-weight: 600; }
+.knobs { display: grid; gap: 12px; align-content: start; }
+.knobs label { display: flex; align-items: center; justify-content: space-between; gap: 16px; font-size: var(--text-md); font-weight: 500; }
+.knobs select { height: 36px; width: 210px; max-width: 60%; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg); color: inherit; font-size: var(--text-base); }
+@container (max-width: 780px) {
+  .page { margin: -16px -16px -32px; }
+  .field { flex: none; min-height: 0; display: flex; flex-direction: column; }
+  .field .canvas { position: relative; height: 400px; order: 1; }
+  .score { position: static; width: auto; border: 0; border-radius: 0; padding: 14px 16px 10px; }
+  .score .news { min-height: 0; border: 0; padding: 0; }
+  .views { position: static; order: 2; margin: 10px 16px; justify-content: space-between; }
+  .views button { padding: 0 10px; flex: 1; }
+  .play { padding: 10px 16px; flex-wrap: wrap; }
+  .play input { flex-basis: 100%; margin: 0; }
+  .rules { grid-template-columns: minmax(0, 1fr); gap: 24px; padding: 20px 16px 28px; }
+}
