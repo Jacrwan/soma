@@ -9,3 +9,9 @@ dist-extension/
 
 playwright-report/
 test-results/
+
+# iPhone app: built by `npm run ios`
+ios/Soma/Core/*.js
+ios/Config/Local.xcconfig
+ios/SomaKit/.build/
+xcuserdata/

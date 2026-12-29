@@ -1,0 +1,110 @@
+import SomaKit
+import SwiftUI
+
+struct RootView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(FocusTimer.self) private var timer
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.scenePhase) private var scene
+
+    private var palette: Palette { Palette(school: model.phase == .ready ? model.school : nil, dark: (model.appearance.scheme ?? scheme) == .dark) }
+
+    var body: some View {
+        @Bindable var model = model
+        Group {
+            if model.phase == .signedOut { SignInView() } else {
+                TabView(selection: $model.tab) {
+                    TodayView().withRunningTimer().tabItem { Label("Today", systemImage: "checklist") }.tag(AppModel.Tab.today)
+                    FocusView().tabItem { Label("Focus", systemImage: "timer") }.tag(AppModel.Tab.focus)
+                    YouView().withRunningTimer().tabItem { Label("You", systemImage: "person.crop.circle") }.tag(AppModel.Tab.you)
+                }
+                .tint(Color(palette.accent))
+            }
+        }
+        .environment(\.palette, palette)
+        .foregroundStyle(Color(palette.text))
+        .preferredColorScheme(model.appearance.scheme)
+        .task(id: scene) {
+            guard scene == .active else { return }
+            await model.open()
+            // The website's rhythm: look at the shared timer every few seconds while on screen.
+            while !Task.isCancelled { try? await Task.sleep(for: .seconds(5)); if !Task.isCancelled { await timer.sync() } }
+        }
+    }
+}
+
+extension View {
+    /// The running timer stays in sight on the other tabs, just above the tab bar.
+    func withRunningTimer() -> some View { modifier(RunningTimerBar()) }
+}
+
+private struct RunningTimerBar: ViewModifier {
+    @Environment(AppModel.self) private var model
+    @Environment(FocusTimer.self) private var timer
+    @Environment(\.palette) private var palette
+
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .bottom, spacing: 0) {
+            if let s = timer.session {
+                HStack(spacing: 12) {
+                    Button { model.tab = .focus } label: {
+                        HStack(spacing: 10) {
+                            Circle().fill(Color(hex: s.course.color)).frame(width: 9, height: 9).overlay(Circle().stroke(Color(palette.onFill).opacity(0.5), lineWidth: 1))
+                            Text(s.task.isEmpty ? s.course.name : s.task).font(.dm(15, .medium)).lineLimit(1)
+                            Spacer(minLength: 8)
+                            Clock(session: s).font(.dm(17, .semibold))
+                        }
+                        .frame(minHeight: 48).contentShape(.rect)
+                    }
+                    .accessibilityHint("Opens the timer")
+                    Button { Task { await timer.toggle() } } label: { Image(systemName: s.isPaused ? "play.fill" : "pause.fill").font(.system(size: 17, weight: .semibold)).frame(width: 44, height: 44) }
+                        .accessibilityLabel(s.isPaused ? "Resume" : "Pause")
+                }
+                .buttonStyle(.plain)
+                .padding(.leading, 16).padding(.trailing, 6)
+                .foregroundStyle(Color(palette.onFill))
+                .background(Color(palette.focus), in: .rect(cornerRadius: 14))
+                .padding(.horizontal, 12).padding(.bottom, 8)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+    }
+}
+
+/// The running time, counted from when it began rather than tick by tick.
+struct Clock: View {
+    let session: FocusSession
+    var body: some View {
+        TimelineView(.periodic(from: session.clockStart, by: 1)) { context in
+            let seconds = session.elapsed(at: context.date)
+            Text(Length.clock(seconds)).monospacedDigit().contentTransition(.identity)
+                .accessibilityLabel("\(Length.spoken(minutes: seconds / 60))\(session.isPaused ? ", paused" : "")")
+        }
+    }
+}
+
+/// One line when something went wrong, with a way to close it.
+struct Problem: View {
+    @Environment(\.palette) private var palette
+    let words: String
+    var action: (name: String, run: () -> Void)?
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: "exclamationmark.circle").foregroundStyle(Color(palette.danger)).accessibilityHidden(true)
+            Text(words).font(.dm(14)).frame(maxWidth: .infinity, alignment: .leading)
+            if let action { Button(action.name, action: action.run).font(.dm(14, .semibold)).foregroundStyle(Color(palette.accent)).frame(minHeight: 44) }
+        }
+        .padding(.horizontal, 14).padding(.vertical, action == nil ? 12 : 2)
+        .background(Color(palette.card), in: .rect(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(palette.border)))
+    }
+}
+
+struct FillButton: ButtonStyle {
+    @Environment(\.palette) private var palette
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(.dm(16, .semibold)).foregroundStyle(Color(palette.onFill)).frame(maxWidth: .infinity, minHeight: 50)
+            .background(Color(palette.fill).opacity(enabled ? 1 : 0.5), in: .rect(cornerRadius: 12)).opacity(configuration.isPressed ? 0.85 : 1)
+    }
+}

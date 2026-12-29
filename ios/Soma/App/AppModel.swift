@@ -1,0 +1,143 @@
+import Foundation
+import Observation
+import SomaKit
+import SwiftUI
+
+@MainActor @Observable final class AppModel {
+    enum Phase { case signedOut, ready }
+    enum Appearance: String, CaseIterable { case system, light, dark
+        var scheme: ColorScheme? { self == .system ? nil : self == .dark ? .dark : .light }
+        var name: String { self == .system ? "Automatic" : self == .dark ? "Dark" : "Light" }
+    }
+    enum Tab { case today, focus, you }
+
+    private(set) var phase: Phase
+    private(set) var email = ""
+    private(set) var plan: Plan?
+    private(set) var settings = AccountSettings()
+    private(set) var problem: String?
+    private(set) var loading = false
+    var day = ""
+    var tab: Tab = .today
+    var appearance: Appearance { didSet { UserDefaults.standard.set(appearance.rawValue, forKey: "appearance") } }
+
+    let timer: FocusTimer
+    let account: AccountClient?
+    @ObservationIgnored private let core: SomaCore
+    /// Check-offs on their way: a plan read before one is saved would undo it on screen.
+    @ObservationIgnored private var saving = 0
+    @ObservationIgnored private var lastRefresh = Date.distantPast
+
+    static func launch() -> AppModel {
+        #if DEBUG
+        // A made-up student, for trying the app and for its tests: nothing is read or saved anywhere.
+        if ProcessInfo.processInfo.arguments.contains("-demo") { return AppModel(account: nil) }
+        #endif
+        return AppModel(account: AccountClient(server: .configured, transport: Network(), vault: KeychainVault()))
+    }
+
+    private init(account: AccountClient?) {
+        self.account = account
+        core = SomaCore(account: account)
+        appearance = Appearance(rawValue: UserDefaults.standard.string(forKey: "appearance") ?? "") ?? .system
+        let signedIn = account == nil ? nil : KeychainVault().read()
+        phase = account == nil || signedIn != nil ? .ready : .signedOut
+        email = signedIn?.email ?? (account == nil ? "Demo student" : "")
+        if let account { timer = FocusTimer(store: AccountTimerStore(account: account), userId: { await account.session?.userId }, disk: .standard) }
+        else { timer = FocusTimer(store: DemoTimerStore(), userId: { "demo" }, disk: nil) }
+        timer.school = { [weak self] in self?.school }
+        timer.courseFor = { [weak self] id in self?.plan?.courses.first { $0.id == id } }
+        timer.onSaved = { [weak self] in Task { await self?.load() } }
+        #if DEBUG
+        if account == nil, let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-colors") { demoColors = ProcessInfo.processInfo.arguments[i + 1] }
+        #endif
+    }
+    @ObservationIgnored private var demoColors: String?
+
+    var school: ColorSchool? { ColorSchool.showing(picked: settings.colors, university: settings.university) }
+    var ownSchool: ColorSchool? { ColorSchool.own(settings.university) }
+    var today: PlanDay? { plan.flatMap { $0.day($0.today) } }
+
+    // MARK: Signing in and out
+
+    func signedIn(_ session: Session) async {
+        email = session.email; phase = .ready
+        await open()
+    }
+    func signOut() async {
+        core.close(); timer.clear()
+        plan = nil; settings = AccountSettings(); problem = nil; email = ""; tab = .today; phase = .signedOut
+        await account?.signOut()
+    }
+
+    // MARK: The plan
+
+    /// The app came on screen: the plan first, then what missed work does to it, as on the website.
+    func open() async {
+        guard phase == .ready else { return }
+        let due = Date().timeIntervalSince(lastRefresh) > 60
+        if due { core.forgetSettings() }
+        await load()
+        await timer.sync()
+        guard due, plan != nil, problem == nil else { return }
+        lastRefresh = Date()
+        if (try? await core.refresh()) == true { await load() }
+    }
+
+    func load() async {
+        guard phase == .ready, saving == 0 else { return }
+        loading = true; defer { loading = false }
+        do {
+            var s = try await core.open()
+            if let demoColors { s.colors = demoColors }
+            if s != settings { settings = s }
+            let next = try await core.plan(from: 0, days: 7)
+            guard saving == 0, phase == .ready else { return }
+            if next.day(day) == nil || plan?.today != next.today { day = next.today }
+            plan = next; problem = nil
+        } catch SomaError.signedOut { await signOut(); problem = SomaError.signedOut.errorDescription }
+        catch { problem = (error as? SomaError ?? .failed("")).errorDescription }
+    }
+
+    /// Shown at once, then saved. If it can't be, it goes back and says so.
+    func check(_ block: PlanBlock, done: Bool) async {
+        guard block.canCheck, set(block, done) else { return }
+        UIImpactFeedbackGenerator(style: done ? .medium : .light).impactOccurred()
+        saving += 1
+        var failure: String?
+        do { try await core.check(block, done: done) }
+        catch { failure = (error as? SomaError ?? .failed("")).errorDescription; _ = set(block, !done) }
+        saving -= 1
+        // One sitting done can take the next one off the plan.
+        if failure == nil, saving == 0 { _ = try? await core.refresh() }
+        await load()
+        if let failure { problem = failure }
+    }
+    private func set(_ block: PlanBlock, _ done: Bool) -> Bool {
+        guard let d = plan?.days.firstIndex(where: { $0.date == block.day }), let b = plan?.days[d].blocks.firstIndex(where: { $0.id == block.id }) else { return false }
+        plan?.days[d].blocks[b].done = done
+        return true
+    }
+
+    func pick(colors: ColorSchool?) async {
+        let before = settings.colors, next = colors.map { $0 == ownSchool ? "school" : $0.rawValue } ?? "soma"
+        demoColors = nil; settings.colors = next
+        do { try await core.save(colors: next) } catch { settings.colors = before; problem = (error as? SomaError ?? .failed("")).errorDescription }
+    }
+
+    func dismissProblem() { problem = nil }
+
+    /// A time as this student reads them: their setting on the website, 1:30 PM or 13:30.
+    func clock(_ date: Date) -> String {
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = settings.timeFormat == "24h" ? "HH:mm" : "h:mm a"
+        return f.string(from: date)
+    }
+}
+
+extension Server {
+    /// From Config/Local.xcconfig, which `npm run ios` writes. All three are public: the website sends them to every visitor.
+    static var configured: Server {
+        let value = { (key: String) in (Bundle.main.object(forInfoDictionaryKey: key) as? String) ?? "" }
+        return Server(supabase: URL(string: "https://\(value("SomaSupabaseHost"))") ?? URL(string: "https://invalid.supabase.co")!, key: value("SomaSupabaseKey"), site: URL(string: "https://\(value("SomaSiteHost"))") ?? URL(string: "https://somastudy.app")!)
+    }
+}
