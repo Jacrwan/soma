@@ -3,11 +3,8 @@
 -- activation_events_migration.sql. Owner excluded; change `me` if needed.
 --
 -- source: 'invite' when the account joined through a friend's invite link
--- (referrals table, or the code of one); else the ?ref= tag, utm_source, or the
--- referring site; 'said tiktok' when the visit had none but the student answered
--- "How did you hear about Soma?"; 'direct' with neither; 'before tracking' for accounts made
--- before the migration ran or on a browser that never saw the landing visit
--- (e.g. the confirmation email opened on another device).
+-- (referrals table); else the answer to "How did you hear about Soma?"; else
+-- 'no answer' (it's optional, and was first asked on 2026-12-05).
 -- canvas_connected / plan_made / timer_session: how many ever did each one
 -- (activation_events). all_three: did all of them.
 -- active: any activity row (tasks, blocks, timer, chat, docs...); finishing
@@ -42,21 +39,9 @@ users as (
   select u.id, u.created_at as signed_up,
     case
       when exists (select 1 from public.referrals r where r.referred_user_id = u.id) then 'invite'
-      when a.user_id is null then 'before tracking'
-      when exists (select 1 from public.referral_codes c where c.code = a.ref) then 'invite'
-      when a.ref is not null then a.ref
-      when a.utm_source is not null then a.utm_source
-      when a.referrer_host ~ '(^|\.)reddit\.com$' then 'reddit (site)'
-      when a.referrer_host ~ '(^|\.)instagram\.com$' then 'ig (site)'
-      when a.referrer_host ~ '(^|\.)tiktok\.com$' then 'tiktok (site)'
-      when a.referrer_host in ('t.co','x.com','twitter.com') then 'x (site)'
-      when a.referrer_host ~ '(^|\.)(google|bing|duckduckgo|yahoo)\.' then 'search'
-      when a.referrer_host is not null then 'site: ' || a.referrer_host
-      when a.heard_from is not null then 'said ' || a.heard_from
-      else 'direct'
+      else coalesce(a.heard_from, 'no answer')
     end as source,
-    a.utm_campaign,
-    a.heard_from
+    a.heard_from_other
   from auth.users u
   left join public.signup_attribution a on a.user_id = u.id
   where u.id <> (select id from me)
@@ -89,8 +74,7 @@ select u.source,
   count(*) filter (where s.trial)                                                   as started_trial,
   count(*) filter (where s.paying)                                                  as paying,
   round(100.0 * count(*) filter (where exists (select 1 from ev where ev.uid = u.id)) / count(*)) as active_pct,
-  string_agg(distinct u.utm_campaign, ', ')                                         as campaigns,
-  string_agg(distinct u.heard_from, ', ')                                           as they_said
+  string_agg(distinct u.heard_from_other, ', ')                                     as other_said
 from users u
 left join subs s on s.user_id = u.id
 left join did d on d.user_id = u.id

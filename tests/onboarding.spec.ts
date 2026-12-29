@@ -233,9 +233,8 @@ test('setup asks how they heard about Soma after education, and saves the answer
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Bring in Canvas' })).toBeVisible();
 
-  // Added to the row the link tag made, or (no row, as here) a row of its own.
-  // (The sign-in's own source row, without an answer, is signupSource.ts's.)
-  const answers = () => writes.filter(w => w.table === 'signup_attribution' && 'heard_from' in w.body);
+  // Added to a row the account already has, or (as here) a row of its own.
+  const answers = () => writes.filter(w => w.table === 'signup_attribution');
   await expect.poll(() => answers().length).toBe(2);
   const [update, insert] = answers();
   expect(update).toMatchObject({ method: 'PATCH', body: { heard_from: 'other', heard_from_other: 'my RA' } });
@@ -261,7 +260,7 @@ test('skipping the question saves no answer; unticking saves a no with the time'
   const pref = writes.find(w => w.table === 'email_preferences')!;
   expect(pref.body).toMatchObject({ marketing_opt_in: false, source: 'onboarding' });
   expect(pref.body.opted_out_at).toBeTruthy();
-  expect(writes.filter(w => w.table === 'signup_attribution' && 'heard_from' in w.body)).toHaveLength(0);
+  expect(writes.filter(w => w.table === 'signup_attribution')).toHaveLength(0);
 });
 
 test('Settings → Profile → Emails unsubscribes, and is hidden before the migration', async ({ page }) => {

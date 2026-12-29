@@ -8,8 +8,7 @@ select w.school,
   count(*) filter (where w.has_account)                             as had_account,
   count(*) filter (where w.user_id is not null or exists (
     select 1 from auth.users u where lower(u.email) = w.email))     as has_account_now,
-  count(*) filter (where w.referral_code is not null)               as came_with_ref,
-  string_agg(distinct w.utm_source, ', ')                           as utm_sources,
+  count(*) filter (where w.referral_code is not null)               as came_from_a_friend,
   max(w.joined_at)                                                  as newest
 from public.school_waitlist w
 group by w.school

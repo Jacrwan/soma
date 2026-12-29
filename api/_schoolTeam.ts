@@ -109,7 +109,7 @@ export async function joinTeam(admin: any, userId: string | null, raw: Record<st
 
   const { data, error } = await admin.rpc('school_waitlist_finish', {
     p_email: email, p_code_hash: hash(secret, email, code), p_school: school,
-    p_user_id: userId, p_utm_source: tag(raw.utmSource), p_referral_code: tag(raw.ref),
+    p_user_id: userId, p_utm_source: null, p_referral_code: tag(raw.ref),
   });
   if (notSetUp(error)) return NOT_OPEN;
   if (data === 'joined') return { status: 200, body: { joined: true, school } };
