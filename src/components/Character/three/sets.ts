@@ -60,3 +60,16 @@ export function backdrop(place: Place): { group: Group; lights: Group; env: numb
   }
   const bend = new MeshStandardMaterial({ color: '#b9c3dc', roughness: 1 }); put(g, new PlaneGeometry(80, 40), bend, 0, 6, -9); sun('#fff2e0', 2.6, [-6, 8, 10]); const rim = new DirectionalLight('#bcd4ff', 2.4); rim.position.set(5, 5, -7); l.add(rim, new AmbientLight('#ffffff', .3)); return { group: g, lights: l, env: .6 };
 }
+
+/** A desk with somebody's things on it. The front edge hides where a bust ends. */
+export function desk(width: number, seed: number, mine = false) {
+  const g = new Group(), r = seeded(seed * 97 + 13), top = wood('#b07a4b', .42), metal = new MeshPhysicalMaterial({ color: '#c39a55', metalness: 1, roughness: .28 });
+  put(g, slab(width, .16, 1.9, .06), top, 0, 0, 0); put(g, slab(width - .2, 2.6, .12, .05), wood('#8f5d36', .5), 0, -1.38, .72);
+  const laptop = (x: number, z: number, a: number) => { const n = new Group(); n.position.set(x, .1, z); n.rotation.y = a; g.add(n); const alu = new MeshPhysicalMaterial({ color: '#c4c8d0', metalness: .9, roughness: .32 }); put(n, slab(1.35, .05, .9, .02), alu, 0, 0, 0); const lid = put(n, slab(1.35, .86, .045, .03), alu, 0, .4, .48); lid.rotation.x = .28; };
+  const pile = (x: number, z: number, n: number) => { let y = .08; for (let i = 0; i < n; i++) { const h = .1 + r() * .08, b = put(g, slab(.95 - r() * .15, h, .66, .02), new MeshStandardMaterial({ color: COVERS[Math.floor(r() * COVERS.length)], roughness: .7 }), x, y + h / 2, z); b.rotation.y = (r() - .5) * .5; y += h; } };
+  const mug = (x: number, z: number) => { const c = new MeshPhysicalMaterial({ color: ['#f5efe2', '#d9704f', '#5b87b5', '#e6b450'][Math.floor(r() * 4)], roughness: .25, clearcoat: .8 }), m = put(g, new CylinderGeometry(.16, .14, .34, 32), c, x, .25, z), h = new Mesh(new TorusGeometry(.1, .028, 10, 24), c); h.position.x = .18; m.add(h); };
+  const lamp = (x: number, z: number) => { put(g, new CylinderGeometry(.2, .24, .06, 32), metal, x, .11, z); put(g, new CylinderGeometry(.025, .025, .8, 10), metal, x, .5, z); const s = put(g, new CylinderGeometry(.2, .3, .24, 40), new MeshPhysicalMaterial({ color: '#2f8a63', emissive: '#1d6b45', emissiveIntensity: .55, roughness: .15, clearcoat: 1 }), x, .98, z); s.scale.x = 1.7; const p = new PointLight('#ffc983', 3.2, 4); p.position.set(x, .75, z + .1); g.add(p); };
+  const w = width / 2;
+  if (mine) { pile(-w + .75, .2, 3); mug(w - .7, .35); } else { const k = Math.floor(r() * 3); if (k === 0) { laptop(.15, .3, .1); mug(w - .35, .4); } else if (k === 1) { pile(-w + .65, .3, 2); lamp(w - .5, .2); } else { laptop(-.25, .3, -.12); pile(w - .6, .35, 2); } }
+  return g;
+}

@@ -1,0 +1,138 @@
+/**
+ * Study rooms (study_rooms_migration.sql): which rooms are open, who is in
+ * yours, and invites. The database decides who may enter and what one student
+ * sees of another. Nothing here carries voice, video or anyone's face.
+ */
+import { useEffect, useSyncExternalStore } from 'react';
+
+export const ROOM_SIZE = 6;
+export type Mate = {
+  username: string; name: string; school: string | null;
+  /** As saved on their account: read it with readSelf. */
+  character: string;
+  /** Their page has gone quiet for over a minute. */
+  away: boolean;
+  /** While their timer runs and they share it. */
+  studying: { subject: string; seconds: number } | null;
+};
+export type Room = { id: string; name: string; school: string; open: boolean; people: Mate[]; /** Usernames you invited. */ invited: string[] };
+export type Listed = { id: string; name: string; count: number; friends: string[]; characters: string[] };
+export type Invite = { id: string; name: string; school: string; from: string; count: number };
+export type RoomsHome = {
+  /** The school whose email they proved. Rooms need one. */
+  school: string | null;
+  /** Whether they've picked a username and name (friends.ts). */
+  named: boolean;
+  room: Room | null;
+  invites: Invite[];
+  rooms: Listed[];
+};
+/** `lost`: the room they dropped out of without leaving it. 'closed': the database isn't set up for it yet. */
+export type RoomsState = { home: RoomsHome; at: number; lost: string } | 'loading' | 'closed' | 'failed';
+
+const POLL_MS = 60_000, BEAT_MS = 15_000;
+const isHome = (v: unknown): v is RoomsHome => !!v && typeof v === 'object' && ['invites', 'rooms'].every(k => Array.isArray((v as Record<string, unknown>)[k]));
+
+// One copy for the sidebar and the page, so they agree and ask once.
+let owner = '', state: RoomsState = 'loading', changes = 0, busy = false;
+const listeners = new Set<() => void>();
+const set = (next: RoomsState) => { state = next; listeners.forEach(l => l()); };
+const got = (home: RoomsHome, left = false) => {
+  const was = typeof state === 'object' ? state : null;
+  changes++;
+  set({ home, at: Date.now(), lost: home.room || left ? '' : was?.home.room?.name ?? was?.lost ?? '' });
+};
+
+async function client() { return (await import('./supabase')).supabase; }
+
+export async function loadRooms(): Promise<void> {
+  if (busy || !owner) return;
+  busy = true;
+  const asked = owner, began = changes;
+  let home: RoomsHome | null = null, next: RoomsState = 'closed';
+  try {
+    const { data, error } = await (await client()).rpc('rooms_home', undefined, { get: true });
+    if (error) next = error.code === 'PGRST202' || error.code === '42883' ? 'closed' : 'failed';
+    else if (isHome(data)) home = data;
+  } catch { next = 'failed'; }
+  busy = false;
+  if (asked !== owner) { void loadRooms(); return; }
+  // Something was changed here meanwhile: this answer may be from before it.
+  // A failed refresh keeps what's on the page.
+  if (began !== changes || (next === 'failed' && typeof state === 'object')) return;
+  if (home) got(home); else set(next);
+}
+
+/** Kept up to date once a minute while in view, so an invite shows up. */
+export function useRooms(userId: string): RoomsState {
+  const now = useSyncExternalStore(l => { listeners.add(l); return () => { listeners.delete(l); }; }, () => owner === userId ? state : 'loading');
+  useEffect(() => {
+    // Another account, or none: the last one's rooms go first.
+    if (owner !== userId) { owner = userId; changes++; set('loading'); }
+    if (!userId) return;
+    void loadRooms();
+    const seen = () => { if (document.visibilityState === 'visible') void loadRooms(); };
+    const timer = window.setInterval(seen, POLL_MS);
+    document.addEventListener('visibilitychange', seen);
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', seen); };
+  }, [userId]);
+  return now;
+}
+
+const WORDS: Record<string, string> = {
+  slow: 'That’s a lot of tries. Wait a bit and try again.',
+  no_school: 'Join your school’s team first, so we know which rooms to show.',
+  no_username: 'Pick a username first.',
+  bad_name: 'Use a name of up to 40 letters, without links or symbols like @.',
+  bad_character: 'Your character didn’t load. Refresh the page and try again.',
+  closed: 'That room isn’t open anymore. Try another one.',
+  full: `That room is full. Rooms hold ${ROOM_SIZE} people.`,
+  not_friends: 'You can only invite your friends.',
+};
+const FAILED = 'Couldn’t reach Soma. Check your connection and try again.';
+
+async function ask(fn: string, args: Record<string, unknown>, left = false): Promise<Record<string, unknown>> {
+  let out: { data: unknown; error: unknown };
+  const mine = owner;
+  try { out = await (await client()).rpc(fn, args); } catch { throw new Error(FAILED); }
+  if (out.error || !out.data || typeof out.data !== 'object') throw new Error(FAILED);
+  const data = out.data as Record<string, unknown>;
+  if (mine === owner && isHome(data.home)) got(data.home, left);
+  const words = WORDS[String(data.result)];
+  if (words) throw new Error(words);
+  return data;
+}
+
+export const makeRoom = (name: string, open: boolean, character: string) => ask('room_make', { p_name: name, p_open: open, p_character: character });
+export const joinRoom = (id: string, character: string) => ask('room_join', { p_room: id, p_character: character });
+export const leaveRoom = () => ask('room_act', { p_action: 'leave' }, true);
+export const inviteTo = (username: string) => ask('room_act', { p_action: 'invite', p_who: username });
+export const declineRoom = (id: string) => ask('room_act', { p_action: 'decline', p_who: id });
+
+/** While a room is on screen: says you're still there and brings back who else is. `onLate` hears whether that's getting through. */
+export function useBeat(character: string, onLate: (late: boolean) => void) {
+  useEffect(() => {
+    let live = true, missed = 0;
+    const beat = async () => {
+      const began = changes;
+      try {
+        const { room } = await ask('room_beat', { p_character: character });
+        missed = 0;
+        if (live && began === changes && typeof state === 'object') got({ ...state.home, room: (room as Room | null) ?? null });
+      } catch { missed++; }
+      if (live) onLate(missed > 1);
+    };
+    void beat();
+    const timer = window.setInterval(() => void beat(), BEAT_MS);
+    const seen = () => { if (document.visibilityState === 'visible') void beat(); };
+    document.addEventListener('visibilitychange', seen);
+    return () => { live = false; window.clearInterval(timer); document.removeEventListener('visibilitychange', seen); };
+  }, [character, onLate]);
+}
+
+/** Keeps each person at the same desk while others come and go. Desk 0 is yours. */
+export function seatUp(before: (string | null)[], here: string[]): (string | null)[] {
+  const next = Array.from({ length: ROOM_SIZE - 1 }, (_, i) => here.includes(before[i] ?? '') ? before[i] : null);
+  for (const who of here) if (!next.includes(who)) { const free = next.indexOf(null); if (free >= 0) next[free] = who; }
+  return next;
+}

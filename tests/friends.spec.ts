@@ -287,7 +287,7 @@ test('the pages with other people sit together under their own heading, below th
   await page.goto('/dashboard');
   const together = page.getByRole('group', { name: 'Together' }), friends = together.getByRole('button', { name: /^Friends/ });
   await expect(friends).toBeVisible();
-  await expect(together.getByRole('button')).toHaveText([/Leaderboard/, /Map/, /Friends/, /Your character/, /Join your school’s team/]);
+  await expect(together.getByRole('button')).toHaveText([/Leaderboard/, /Map/, /Friends/, /Study rooms/, /Your character/, /Join your school’s team/]);
   const top = async (b: typeof friends) => (await b.boundingBox())!.y;
   const heading = together.getByText('Together');
   expect(await top(heading)).toBeGreaterThan(await top(page.getByRole('button', { name: 'Insights', exact: true })));

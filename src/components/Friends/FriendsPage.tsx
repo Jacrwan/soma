@@ -31,7 +31,7 @@ export default function FriendsPage({ userId, accountName }: { userId: string; a
 }
 
 /** Runs one thing at a time; what went wrong is said in words. */
-function useDoing() {
+export function useDoing() {
   const [doing, setDoing] = useState(''), [error, setError] = useState('');
   const run = async (what: string, job: () => Promise<unknown>) => {
     if (doing) return false;
@@ -55,7 +55,7 @@ function Setup({ home, fromLink, accountName }: { home: Home; fromLink: boolean;
   );
 }
 
-function MeForm({ username, name, sharing, action, onDone, children }: { username: string; name: string; sharing: boolean; action: string; onDone?: () => void; children?: ReactNode }) {
+export function MeForm({ username, name, sharing, action, onDone, children }: { username: string; name: string; sharing: boolean; action: string; onDone?: () => void; children?: ReactNode }) {
   const [user, setUser] = useState(username), [shown, setShown] = useState(name.slice(0, 30));
   const { doing, error, run } = useDoing();
   const save = async (e: FormEvent) => { e.preventDefault(); if (await run('save', () => saveMe(user, shown, sharing))) onDone?.(); };

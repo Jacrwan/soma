@@ -9,6 +9,23 @@ still needed.
 
 ---
 
+## 2026-12-29 — Study rooms: making, joining and inviting (branch rooms)
+
+- Part B of the study rooms, from the "Mirror" mockup the owner picked. `/rooms`, under "Together": the rooms open at your school, invites, and "Make a room" named for a class. In a room the page is the room: up to six characters at desks in 3D, you at the front, with each person's subject and time under them, your own timer, your camera (seen only by you) and your friends to invite.
+- **Off on somastudy.app** by the same `ROOMS=on` switch as the characters.
+- **No voice, and nobody else sees your character move yet** (part C). The camera is read in the tab as on `/character`; nothing is sent to anyone, and nothing here uses Cloudflare or can cost money.
+- Who gets in: a school email checked with a code (the school team) and a username. A room is open to its school or by invite only. Only someone in a room can invite, and only their own friends, from any school. After a block neither person is put in a room with the other; the room just isn't there for them.
+- What others see. Before joining: the room's name, how many are in it, their characters, and which of your own friends. In the room: name, username, school, character, and the subject and time while the timer runs, unless "Show friends when I'm studying" is off. Never a task, grade, email or account id.
+- The database decides everything (`study_rooms_migration.sql`): three tables the app can't read, five functions it can call. Joining locks the room, so six seats are six people. An open page says "still here" every 15 seconds (`useBeat`); after 90 seconds of quiet the character sleeps ("Away"), after 3 minutes the seat is free. Browsers slow a background tab to once a minute, which is why it isn't shorter. A room with nobody in it isn't listed and is deleted later. No history is kept.
+- Going to another page keeps the seat for 3 minutes; Leave gives it up at once. The timer keeps running either way.
+- `/rooms` has its own timer in the header, so the floating one stays away there (`TimerOverlay pill={false}`).
+- People keep their desk while others come and go (`seatUp`); only someone new, or in new clothes, is drawn again (`room()` in `three/view.ts`). Where the room is (library, night window, cafe, plain) is each person's own choice and isn't shared.
+- Not here yet: the "Pull a face" buttons and the numbers a room would get, from the mockup. They come with part C, when there is something to send.
+- Deleting an account takes the student out of rooms and deletes their invites (`_deleteUserData.ts`; Data deletion says so). Privacy and Terms come with part D, before `ROOMS=on`.
+- Guard: tests/rooms.spec.ts. tests/friends.spec.ts now expects "Study rooms" in the sidebar’s Together group (changed on purpose), and the camera test in tests/character.spec.ts waits for the page’s own plan check before watching what is sent (on a busy computer that check sometimes counted as "sent"). The migration was run against throwaway databases, not kept in the repo: 93 checks of who may see, enter and invite, each limit, and running it twice; 20 people joining six seats at the same moment, 40 times, on a real Postgres; and two real browsers meeting in a room.
+- The live database already has `study_rooms`, `room_members`, `room_messages`, `room_bans` and `room_reports`: an older chat version, empty and used by nothing in this repo. Left alone, so the new tables are `live_rooms`, `live_room_people` and `live_room_invites`.
+- Setup: run study_rooms_migration.sql. Until then the page says rooms aren't open yet.
+
 ## 2026-12-29 — Your character, for study rooms (branch characters)
 
 - Part A of the study rooms, from the character mockup on `design-lab`. `/character`, under "Together" in the sidebar: six creatures, their color, eyes, glasses, hat, top and the place behind them, with a live 3D preview. "Try it with your camera" makes it follow the student's face.
