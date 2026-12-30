@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import type { User } from '@supabase/supabase-js';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { isOwner } from '../../lib/widgetRequests';
 import { storage, SomaSettings } from '../../lib/storage';
 import SemesterEndModal from '../shared/SemesterEndModal';
@@ -17,9 +18,10 @@ import CanvasLinkRow from './CanvasLinkRow';
 import { forgetDeepSync } from '../../lib/canvasExtension';
 import { disconnectCanvasLink } from '../../lib/canvas';
 import { supabase } from '../../lib/supabase';
-import { friendlyError } from '../../lib/errors';
+import { friendlyError, passwordError as passwordProblem } from '../../lib/errors';
+import { account, lastSeen, remember } from '../../lib/lastSeen';
 import { getEmailOptIn, setEmailOptIn } from '../../lib/emailPreferences';
-import { useSubscription, openBillingPortal, refreshSubscription, hasAIAccess, getGoogleCalendarLimit, GOOGLE_CALENDAR_LIMIT_PREMIUM } from '../../lib/subscription';
+import { useShownSubscription, openBillingPortal, refreshSubscription, hasAIAccess, getGoogleCalendarLimit, GOOGLE_CALENDAR_LIMIT_PREMIUM } from '../../lib/subscription';
 import {
   listConnections, listCalendarsForConnection, updateSelectedCalendars, disconnectConnection, startConnectFlow,
 } from '../../lib/googleCalendarConnections';
@@ -48,10 +50,19 @@ const LEGAL_LINKS: [string, string, string][] = [
   ['/contact',       'Contact',          'Reach the Soma team'],
 ];
 
-export default function SettingsTab() {
+/** Notes about conversations, as last read. In memory only, one account at a time. */
+let lastMemory: { who: string; state: MemoryState } | null = null;
+
+// Google keeps an address in the metadata or the identity when the top-level one is blank.
+const emailOf = (u: User | null) => u?.email || (u?.user_metadata?.email as string | undefined) || (u?.identities?.find(i => i.identity_data?.email)?.identity_data?.email as string | undefined) || '';
+/** A password can be added to an account made with Google; Supabase doesn't list that as a way in, so Soma notes it on the account. */
+const hasPassword = (u: User | null) => u?.app_metadata?.provider === 'email' || !!u?.identities?.some(i => i.provider === 'email') || u?.user_metadata?.password_set === true;
+const usesGoogle = (u: User | null) => u?.app_metadata?.provider === 'google' || !!u?.identities?.some(i => i.provider === 'google');
+
+export default function SettingsTab({ user }: { user: User | null }) {
   // The owner can open the update card again.
-  const [owner, setOwner] = useState(false);
-  useEffect(() => { let gone = false; void isOwner().then(yes => { if (!gone) setOwner(yes); }); return () => { gone = true; }; }, []);
+  const [owner, setOwner] = useState(() => lastSeen('owner')?.value === true);
+  useEffect(() => { let gone = false; const who = account(); void isOwner().then(yes => { remember(who, 'owner', yes || undefined); if (!gone) setOwner(yes); }); return () => { gone = true; }; }, []);
   const navigate = useNavigate();
   const [settings, setSettings] = useState<SomaSettings>(() => storage.getSomaSettings());
   const aiBudget = useAiBudget();
@@ -63,17 +74,22 @@ export default function SettingsTab() {
     if (q.get('section') === 'integrations' || q.has('gcal_connected') || q.has('gcal_error')) return 'integrations';
     return 'profile';
   });
-  const subscription = useSubscription();
+  const subscription = useShownSubscription();
   const [subLoading, setSubLoading] = useState(false);
   const [subError, setSubError] = useState<string | null>(null);
 
   // Profile state
-  const [profileEmail, setProfileEmail]       = useState('');
-  const [profileName, setProfileName]         = useState('');
-  const [isEmailProvider, setIsEmailProvider] = useState(false);
+  // Known from being signed in; read again below, for a change made on another device.
+  const [profile, setProfile]                 = useState(user);
+  const profileEmail = emailOf(profile), profileName = profile?.user_metadata?.full_name ?? profile?.user_metadata?.name ?? '';
+  const withPassword = hasPassword(profile), withGoogle = usesGoogle(profile);
+  // Here from a link that lets them set a new password (App.tsx).
+  const [fromLink, setFromLink]               = useState(false), asked = useLocation().search.includes('password');
+  const passwordBox = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (asked) { setActiveSection('profile'); setFromLink(true); navigate('/settings', { replace: true }); } }, [asked]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (fromLink) { passwordBox.current?.scrollIntoView({ block: 'center' }); passwordBox.current?.focus({ preventScroll: true }); } }, [fromLink]);
   // Study tips by email (emailPreferences.ts): undefined hides the row (table not there or unread).
-  const [profileUid, setProfileUid]           = useState('');
-  const [emailOptIn, setEmailOptInState]      = useState<boolean | null | undefined>(undefined);
+  const [emailOptIn, setEmailOptInState]      = useState<boolean | null | undefined | 'loading'>(() => lastSeen<boolean>('emails')?.value ?? 'loading');
   const [emailOptInError, setEmailOptInError] = useState<string | null>(null);
   const [newPassword, setNewPassword]         = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -128,30 +144,37 @@ export default function SettingsTab() {
 
   // Memory: what Soma has learned, reviewable and deletable here because it is
   // saved automatically without asking.
-  const [memory, setMemory] = useState<MemoryState | null>(null);
+  const [memory, setMemory] = useState<MemoryState | null>(() => lastMemory && lastMemory.who === user?.id ? lastMemory.state : null);
   const [memoryError, setMemoryError] = useState('');
   const [memoryBusy, setMemoryBusy] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
 
   // The conversation note being edited in Settings → Memory.
   const [editingNote, setEditingNote] = useState<{ id: string; title: string; note: string } | null>(null);
+  const memoryTurn = useRef(0);
   async function memoryCall(action?: MemoryMutation) {
-    setMemoryBusy(true);
+    const turn = ++memoryTurn.current;
+    // Reading again behind a list that's already shown doesn't switch its buttons off.
+    if (action || !memory) setMemoryBusy(true);
     setMemoryError('');
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) throw new Error('Sign in again to manage your memories.');
-      setMemory(await requestMemory(session.access_token, action));
+      const state = await requestMemory(session.access_token, action);
+      // A change made meanwhile is newer than this answer.
+      if (turn !== memoryTurn.current) return;
+      lastMemory = { who: session.user.id, state };
+      setMemory(state);
     } catch (e) {
-      setMemoryError(e instanceof Error ? e.message : 'Memory is not available right now.');
+      if (turn === memoryTurn.current) setMemoryError(e instanceof Error ? e.message : 'Memory is not available right now.');
     } finally {
-      setMemoryBusy(false);
+      if (turn === memoryTurn.current) setMemoryBusy(false);
     }
   }
 
-  useEffect(() => {
-    if (activeSection === 'memory' && !memory && !memoryBusy) void memoryCall();
-  }, [activeSection]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Read while another section is on screen, so it's there when this one opens.
+  useEffect(() => { void memoryCall(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (activeSection === 'memory' && !memory && !memoryBusy) void memoryCall(); }, [activeSection]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Upcoming deadlines per course, and which course just received an import —
   // so an import visibly lands in the course it was meant for.
@@ -168,6 +191,7 @@ export default function SettingsTab() {
       }
       setDeadlineCounts(counts);
     };
+    refresh();
     void storage.fetchAllTodos().then(refresh, refresh);
     window.addEventListener('soma_todos_changed', refresh);
     return () => window.removeEventListener('soma_todos_changed', refresh);
@@ -246,10 +270,14 @@ export default function SettingsTab() {
 
   // Google Calendar integration state — multiple connected accounts, each
   // with its own set of calendars to sync.
-  const [gcalConnections, setGcalConnections] = useState<GoogleCalendarConnection[]>([]);
+  const [gcalConnections, setGcalConnections] = useState<GoogleCalendarConnection[]>(() => lastSeen<GoogleCalendarConnection[]>('gcal')?.value ?? []);
+  // Whether that list is this visit's answer, not last time's.
+  const [gcalRead, setGcalRead] = useState(false);
   const [gcalConnectMsg, setGcalConnectMsg] = useState('');
   const [gcalActionError, setGcalActionError] = useState('');
-  const [availableCalendars, setAvailableCalendars] = useState<Record<string, GoogleCalendarInfo[]>>({});
+  const [availableCalendars, setAvailableCalendars] = useState<Record<string, GoogleCalendarInfo[]>>(() => lastSeen<Record<string, GoogleCalendarInfo[]>>('gcal-calendars')?.value ?? {});
+  useEffect(() => { if (gcalRead && user) remember(user.id, 'gcal', gcalConnections); }, [gcalRead, gcalConnections]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (gcalRead && user) remember(user.id, 'gcal-calendars', availableCalendars); }, [gcalRead, availableCalendars]); // eslint-disable-line react-hooks/exhaustive-deps
   const calendarsRequested = useRef(new Set<string>());
 
   const gcalLimit = getGoogleCalendarLimit(subscription.status);
@@ -277,6 +305,7 @@ export default function SettingsTab() {
   }
 
   useEffect(() => {
+    if (!gcalRead) return;
     for (const connection of gcalConnections) {
       if (calendarsRequested.current.has(connection.id)) continue;
       calendarsRequested.current.add(connection.id);
@@ -287,7 +316,7 @@ export default function SettingsTab() {
           setGcalActionError('Could not load calendars for that account. Reconnect it and try again.');
         });
     }
-  }, [gcalConnections]);
+  }, [gcalRead, gcalConnections]);
 
   // On mount (including right after the OAuth redirect back from the connect
   // flow, which lands here via /api/google-calendar-oauth-callback), load
@@ -296,7 +325,7 @@ export default function SettingsTab() {
     const params = new URLSearchParams(window.location.search);
     const connected = params.get('gcal_connected');
     void listConnections().then(connections => {
-      setGcalConnections(connections);
+      setGcalConnections(connections); setGcalRead(true);
       if (connected) void selectPrimaryIfNone(connections, connected);
     }).catch(() => {});
     const error = params.get('gcal_error');
@@ -349,18 +378,8 @@ export default function SettingsTab() {
     supabase.auth.getUser().then(({ data }) => {
       const u = data.user;
       if (!u) return;
-      // Google-provider sessions don't always populate top-level `email`
-      // immediately after OAuth; fall back to metadata/identity so this
-      // field doesn't render blank for a genuinely signed-in user.
-      const email = u.email
-        || (u.user_metadata?.email as string | undefined)
-        || u.identities?.find(i => i.identity_data?.email)?.identity_data?.email
-        || '';
-      setProfileEmail(email);
-      setProfileName(u.user_metadata?.full_name ?? u.user_metadata?.name ?? '');
-      setIsEmailProvider(u.app_metadata?.provider === 'email');
-      setProfileUid(u.id);
-      void getEmailOptIn(u.id).then(setEmailOptInState);
+      setProfile(u);
+      void getEmailOptIn(u.id).then(yes => { remember(u.id, 'emails', yes ?? undefined); setEmailOptInState(yes); });
     });
   }, []);
 
@@ -368,7 +387,8 @@ export default function SettingsTab() {
     const before = emailOptIn;
     setEmailOptInState(next);
     setEmailOptInError(null);
-    if (!(await setEmailOptIn(profileUid, next))) {
+    if (await setEmailOptIn(profile?.id ?? '', next)) remember(profile?.id ?? '', 'emails', next);
+    else {
       setEmailOptInState(before);
       setEmailOptInError('Couldn’t save that. Please try again.');
     }
@@ -441,11 +461,17 @@ export default function SettingsTab() {
       return;
     }
     setPasswordLoading(true);
-    const { error } = await supabase.auth.updateUser({ password: newPassword });
-    if (error) {
-      setPasswordError(friendlyError('auth'));
+    const { data, error } = await supabase.auth.updateUser({ password: newPassword, data: { password_set: true } });
+    if (error?.code === 'reauthentication_needed') {
+      // Signed in a while ago: Supabase wants to know it's still them. The link does that.
+      const sent = await supabase.auth.resetPasswordForEmail(profileEmail, { redirectTo: `${window.location.origin}/settings` });
+      if (sent.error) setPasswordError(passwordProblem(sent.error.code) ?? friendlyError('general'));
+      else setPasswordSuccess(`One more step, to be sure it’s you: open the link we sent to ${profileEmail}, and set your password there.`);
+    } else if (error) {
+      setPasswordError(passwordProblem(error.code) ?? friendlyError('general'));
     } else {
-      setPasswordSuccess('Password updated.');
+      setPasswordSuccess(withGoogle ? `Saved. You can log in with Google, or with ${profileEmail} and this password.` : 'Password updated.');
+      setProfile(data.user); setFromLink(false);
       setNewPassword('');
       setConfirmPassword('');
     }
@@ -672,13 +698,17 @@ export default function SettingsTab() {
 
             {/* Change password */}
             <div className={styles.profileBlock}>
-              <span className={styles.profileLabel}>Change password</span>
-              {isEmailProvider ? (
-                <form onSubmit={handlePasswordChange} className={styles.profilePassForm}>
+              <span className={styles.profileLabel}>{fromLink ? 'Set your new password' : withPassword ? 'Change password' : 'Add a password'}</span>
+              {!withPassword && !fromLink && <span className={styles.profileGoogleNote}>You log in with Google. With a password you can also log in with {profileEmail}. Google keeps working.</span>}
+              <form onSubmit={handlePasswordChange} className={styles.profilePassForm}>
+                  <input type="email" value={profileEmail} autoComplete="username" readOnly hidden />
                   <input
+                    ref={passwordBox}
                     className={styles.profilePassInput}
                     type="password"
                     placeholder="New password"
+                    aria-label="New password"
+                    minLength={6}
                     autoComplete="new-password"
                     value={newPassword}
                     onChange={e => setNewPassword(e.target.value)}
@@ -688,20 +718,18 @@ export default function SettingsTab() {
                     className={styles.profilePassInput}
                     type="password"
                     placeholder="Confirm password"
+                    aria-label="Confirm password"
                     autoComplete="new-password"
                     value={confirmPassword}
                     onChange={e => setConfirmPassword(e.target.value)}
                     required
                   />
-                  {passwordError   && <p className={styles.profileMsgError}>{passwordError}</p>}
-                  {passwordSuccess && <p className={styles.profileMsgOk}>{passwordSuccess}</p>}
+                  {passwordError   && <p role="alert" className={styles.profileMsgError}>{passwordError}</p>}
+                  {passwordSuccess && <p role="status" className={styles.profileMsgOk}>{passwordSuccess}</p>}
                   <button className={styles.profilePassBtn} type="submit" disabled={passwordLoading}>
-                    {passwordLoading ? 'Updating…' : 'Update password'}
+                    {passwordLoading ? 'Saving…' : withPassword && !fromLink ? 'Update password' : 'Save password'}
                   </button>
                 </form>
-              ) : (
-                <span className={styles.profileGoogleNote}>Password is managed by Google.</span>
-              )}
             </div>
 
             <div className={styles.profileSep} />
@@ -711,7 +739,7 @@ export default function SettingsTab() {
                 <div className={styles.profileBlock}>
                   <span className={styles.profileLabel}>Emails</span>
                   <label className={styles.emailOptIn}>
-                    <input type="checkbox" checked={!!emailOptIn} onChange={e => void handleEmailOptIn(e.target.checked)} />
+                    <input type="checkbox" checked={emailOptIn === true} disabled={emailOptIn === 'loading'} onChange={e => void handleEmailOptIn(e.target.checked)} />
                     <span>Study tips, new features and perks</span>
                   </label>
                   {emailOptInError && <p className={styles.profileMsgError}>{emailOptInError}</p>}

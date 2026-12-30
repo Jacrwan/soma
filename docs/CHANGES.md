@@ -9,6 +9,22 @@ still needed.
 
 ---
 
+## 2026-12-29 — Pages open whole, a password for Google accounts, and a polish of everything under "Together" (branch together-polish)
+
+- Asked for by the owner: logging in with email and password after signing up with Google, everything on a page appearing at once, and a fine-tuning of the new pages, starting with Messages.
+- **An account made with Google can also have a password.** Settings, Profile says "Add a password" where it said "Password is managed by Google." Google keeps working. "Forgot password, or never set one?" on the login page does the same by email, and a login that doesn't match says so. Supabase doesn't list an added password as a way to sign in, so Soma notes it on the account (`password_set`).
+- **The emailed password link now opens on the box for the new password.** It used to land on plain Settings: Supabase says "this is a password link" once, before the page listens. It's noted while the address is read now (`passwordLink` in `lib/supabase.ts`).
+- Two accounts with different email addresses are not merged. Supabase links Google and a password by itself only when the address is the same.
+- **What a page showed last time is there at once** (`src/lib/lastSeen.ts`), and the server's answer replaces it: friends, who you wrote with, rooms, the race, your team, your plan, this month's Soma, invite count, connected calendars. It belongs to one account: another account signing in, signing out, or "Clear local Soma data" clears it. Kept 14 days at most. **Nothing is decided from it**: the paywall, limits and popups wait for the real answer (`useSubscription`, not `useShownSubscription`). What was written in messages is never stored; who was studying is dropped after two minutes.
+- The sidebar has its whole "Together" list from the start, so it no longer grows while you look. The first visit on a device shows quiet grey rows instead of an empty page (`shared/Waiting.tsx`).
+- Settings knows your name and email from being signed in, and reads the Memory notes before you open that section.
+- **Messages.** A hovered message is a rounded row inside the list with its "..." inside the row; it used to cut through the outline and hang over the edge. The outline when moving by keyboard goes round the list only. Your own letter shows instead of "Y". On a phone the help button no longer sits on Send while a conversation is open.
+- Friends: your friends come first and Add a friend is beside them (first when you have none). One picker (`.seg` in `shared/ui.module.css`) for Friends, Rooms, Character, Leaderboard and Map, with bigger targets on a phone. "Add more Soma" is a Soma button; it was the browser's grey one.
+- Privacy says what is kept in the browser, in the app and in `public/`.
+- Changed test, on purpose: tests/signup-email.spec.ts expects the new sentence for an email that already has an account (it mentions Google now).
+- Guard: tests/open-whole.spec.ts.
+- Setup: none. No database change.
+
 ## 2026-12-29 — Study rooms: real camera, removing and reporting someone, and the legal text (branch room-camera)
 
 - Part D, the last part of the study rooms. **Still off on somastudy.app** until `ROOMS=on`.

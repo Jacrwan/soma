@@ -1,5 +1,5 @@
 /* Friends: the page, and the rows it shares with the dashboard widget. */
-.cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 72px; margin-top: 8px; font-size: var(--text-md); }
+.cols { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 56px; align-items: start; margin-top: 8px; font-size: var(--text-md); }
 .cols h2, .setup h2, .inbox h2 { margin: 0 0 12px; font-size: var(--text-lg); font-weight: 600; color: var(--text-primary); }
 .cols ul, .online { list-style: none; margin: 0; padding: 0; }
 .cols p, .setup p, .inbox p { margin: 0; max-width: 60ch; line-height: 1.5; }
@@ -22,22 +22,20 @@
 :global([data-theme='dark']) .school { color: var(--ink-dark, var(--text-secondary)); }
 .sent { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-base); font-weight: 600; color: var(--success); }
 
-.seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--r-md); background: var(--bg-tertiary); }
-.seg button { height: 32px; padding: 0 12px; border: 1px solid transparent; border-radius: var(--r-sm); background: none; color: var(--text-secondary); font: inherit; font-size: var(--text-base); font-weight: 500; white-space: nowrap; }
-.seg button:hover { color: var(--text-primary); }
-.seg [aria-pressed='true'] { border-color: var(--border); background: var(--bg); color: var(--text-primary); font-weight: 600; }
-.way { display: grid; gap: 12px; align-content: start; justify-items: start; min-height: 170px; margin-top: 18px; }
+.way { display: grid; gap: 12px; align-content: start; justify-items: start; margin-top: 14px; }
 .way > ul, .way > div, .way > form { width: 100%; }
 .way a { color: var(--text-primary); text-decoration: none; }
-.way + p, .cols ul + .note { margin-top: 12px; }
+.way + p, .cols ul + .note { margin-top: 14px; }
+/* The last button in a row lines up with the edge above it by its icon or word, not its padding. */
+.row > :is([class*='icon'], [class*='textBtn']):last-child { margin-right: -8px; }
 
 .find { display: flex; align-items: center; gap: 8px; }
-.field { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 14px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg); color: var(--text-muted); }
+.field { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg); color: var(--text-muted); }
 .field:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
-.field input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none; color: var(--text-primary); font-size: var(--text-lg); text-overflow: ellipsis; }
+.field input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none; color: var(--text-primary); font: inherit; font-size: var(--text-md); font-weight: 400; text-overflow: ellipsis; }
 .field input::placeholder { color: var(--text-muted); }
-.field i { margin-right: -8px; font-style: normal; font-size: var(--text-lg); }
-.find > button { height: 44px; }
+.field i { margin-right: -8px; font-style: normal; font-size: var(--text-md); font-weight: 400; }
+.find > button { height: 40px; }
 
 .setup { max-width: 440px; display: grid; gap: 12px; margin-top: 8px; font-size: var(--text-md); }
 .setup h2 { margin: 0; }
@@ -62,6 +60,10 @@
 .online { margin-top: 6px; }
 .online .row { min-height: 44px; }
 
-@media (max-width: 900px) { .cols { grid-template-columns: minmax(0, 1fr); gap: 36px; } .way { min-height: 0; } }
-@media (max-width: 780px) { .seg button { height: 40px; } .share { min-height: 44px; } }
+@media (max-width: 900px) { .cols { grid-template-columns: minmax(0, 1fr); gap: 36px; }
+  /* Nobody here yet: adding someone comes first. */
+  .cols[data-new] > :last-child { order: -1; }
+}
+/* 16px in a box: smaller, and an iPhone zooms the page in. */
+@media (max-width: 780px) { .share { min-height: 44px; } .field, .find > button { height: 44px; } .field input, .field i { font-size: var(--text-lg); } }
 @media (max-width: 480px) { .row { gap: 8px; } }

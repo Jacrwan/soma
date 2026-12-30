@@ -33,6 +33,8 @@
   .launcher { width: 46px; padding: 0; justify-content: center; }
   .launcherWords { display: none; }
 }
+/* On a phone it would sit on the Send button of a conversation with a friend. */
+@media (max-width: 780px) { :global(body:has(form[data-chat])) .launcher { display: none; } }
 @media (prefers-reduced-motion: reduce) { .launcher { transition: none; } }
 
 .badge {

@@ -23,6 +23,16 @@
 .icon:hover:not(:disabled) { background: var(--bg-tertiary); color: var(--text-primary); }
 .icon:disabled { opacity: 0.4; cursor: not-allowed; }
 
+/* One of a few: the picked one stands out. As tall as a button beside it. */
+.seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--r-md); background: var(--bg-tertiary); }
+.seg button {
+  height: 30px; padding: 0 12px; border: 1px solid transparent; border-radius: var(--r-sm);
+  background: none; color: var(--text-secondary); font: inherit; font-size: var(--text-base); font-weight: 500; white-space: nowrap;
+  transition: color 120ms;
+}
+.seg button:hover { color: var(--text-primary); }
+.seg [aria-pressed='true'] { border-color: var(--border); background: var(--bg); color: var(--text-primary); font-weight: 600; }
+
 .filters { display: flex; align-items: center; gap: 8px; margin: 0 0 16px; }
 .select {
   appearance: none; height: 32px; max-width: 200px; padding: 0 28px 0 10px;
@@ -41,4 +51,5 @@
   .filters > * { flex-shrink: 0; }
   .btn, .primary { height: 40px; }
   .icon { width: 40px; height: 40px; }
+  .seg button { height: 36px; }
 }

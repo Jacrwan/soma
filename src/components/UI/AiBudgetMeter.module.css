@@ -5,5 +5,5 @@
 .line { font-size: var(--text-xs); line-height: 1.5; color: var(--text-secondary, oklch(43% .008 265)); margin: 0; }
 .out .line { color: var(--text-primary, oklch(22% .008 265)); }
 .line a { color: inherit; text-decoration: underline; }
-.topup { justify-self: start; font-size: var(--text-xs) !important; min-height: 28px !important; padding: 4px 10px !important; }
+.topup { justify-self: start; margin: 4px 0; }
 @media (prefers-reduced-motion: reduce) { .bar span { transition: none; } }

@@ -4,6 +4,7 @@ import { supabase } from './supabase';
 import { Subject, TimeBlock, TimerSession, CanvasAssignment, CanvasCourse, Todo, TodoSession, GoogleCalendarEvent, ChatMessage, ChatSession, asTodoKind } from '../types';
 import { clearFeed, feedAssignments, readLink, type FeedLink } from './canvasFeed';
 import { mergeDeepSync, clearLocalSnapshots, subjectForCourse } from './canvasDeepSync';
+import { forgetLastSeen } from './lastSeen';
 import { clearCachedGradeBooks } from './gradeBooks';
 
 const SOMA_TODOS_KEY = 'soma_todos';
@@ -1156,7 +1157,7 @@ export const storage = {
       localStorage.removeItem(KEYS.cacheTimestamp);
       localStorage.removeItem(KEYS.googleEvents);
       localStorage.removeItem(KEYS.googleCacheTimestamp);
-      clearLocalSnapshots(); clearFeed();
+      clearLocalSnapshots(); clearFeed(); forgetLastSeen();
       // Older features' copies, which carried no account (2026-12-03).
       for (const k of ['soma_brief_text', 'soma_brief_date', KEYS.timerSessions, SOMA_BLOCKS_KEY, KEYS.assignmentStatus, KEYS.clearedAssignments, 'soma_subjects', 'soma_todos', 'soma_chat_sessions', 'soma_chat_history', 'soma_google_token', 'soma_canvas_ical_url', 'soma_active_session_id', 'soma_ob_canvas', 'soma_team_school']) localStorage.removeItem(k);
       for (const k of Object.keys(localStorage)) if (k.startsWith('soma_elapsed_')) localStorage.removeItem(k);
@@ -1188,6 +1189,7 @@ export const storage = {
     clearLocalSnapshots();
     clearFeed();
     clearCachedGradeBooks();
+    forgetLastSeen();
     // Remove Canvas-sourced subjects — write-through syncs deletion to Supabase
     const manualOnly = _subjects.filter(s => s.source !== 'canvas');
     storage.setSubjects(manualOnly);

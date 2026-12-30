@@ -5,6 +5,7 @@
  * claim: only sign-ups count.
  */
 import type { Session } from '@supabase/supabase-js';
+import { account, lastSeen, remember } from './lastSeen';
 
 const KEY = 'soma_ref';
 const KEEP_MS = 30 * 86_400_000;
@@ -90,7 +91,11 @@ export async function claimPendingRef(session: Session | null): Promise<string |
   return null;
 }
 
+/** As it was last time, until loadReferralStatus answers. */
+export const lastReferralStatus = () => lastSeen<ReferralStatus>('referrals')?.value ?? null;
+
 export async function loadReferralStatus(): Promise<ReferralStatus> {
+  const who = account();
   const { supabase } = await import('./supabase');
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
@@ -103,5 +108,6 @@ export async function loadReferralStatus(): Promise<ReferralStatus> {
   const body = await res.json().catch(() => ({})) as Partial<ReferralStatus> & { error?: string };
   if (body.error === 'not_set_up') throw new ReferralsNotSetUpError();
   if (!res.ok || !body.code) throw new Error(body.error ?? 'Couldn’t load your invite link. Please retry.');
+  remember(who, 'referrals', body);
   return body as ReferralStatus;
 }
