@@ -7,6 +7,9 @@
  */
 import { supabase } from './supabase';
 
+/** Accounts made since then finish setup before the dashboard, whenever they come back to it (App.tsx, and the iPhone app). */
+export const SETUP_SINCE = Date.parse('2026-11-01T00:00:00Z');
+
 export const HEARD_FROM = [
   { value: 'instagram', label: 'Instagram' },
   { value: 'tiktok', label: 'TikTok' },

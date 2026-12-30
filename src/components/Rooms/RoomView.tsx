@@ -30,7 +30,7 @@ import { useWork, type Row } from './useWork';
 import Work from './Work';
 import styles from './Rooms.module.css';
 
-const note = (m: Mate, at: number) => m.away ? 'Away' : m.studying ? `${m.studying.subject || 'Studying'}, ${studyTime(m.studying.seconds + Math.max(0, (Date.now() - at) / 1000))}` : 'Here';
+export const note = (m: Mate, at: number) => m.away ? 'Away' : m.studying ? `${m.studying.subject || 'Studying'}, ${studyTime(m.studying.seconds + Math.max(0, (Date.now() - at) / 1000))}` : 'Here';
 
 const MIC: Partial<Record<MicState, string>> = {
   asking: 'Your browser is asking to use the microphone.',
@@ -179,10 +179,10 @@ function Dress({ who, done }: { who: ReturnType<typeof useCharacter>; done: () =
 }
 
 /** Whether this room has a leader. Not before room_leader_migration.sql: then everyone picks their own background. */
-const led = (room: Room) => room.leader !== undefined;
+export const led = (room: Room) => room.leader !== undefined;
 const LEADS_MS = 10_000;
 /** The background everyone sees, picking it, and hearing that the lead passed to you. */
-function useLead(room: Room, own: Self['scene'], setOwn: (to: Self['scene']) => void, doing: string, run: ReturnType<typeof useDoing>['run'], tell: () => void) {
+export function useLead(room: Room, own: Self['scene'], setOwn: (to: Self['scene']) => void, doing: string, run: ReturnType<typeof useDoing>['run'], tell: () => void) {
   const [trying, setTrying] = useState<Self['scene'] | null>(null), want = useRef<Self['scene'] | null>(null);
   const [leads, setLeads] = useState(false), was = useRef(room.mine), mine = !!room.mine;
   useEffect(() => {
@@ -229,9 +229,9 @@ function useNews({ messages, state }: Said, open: boolean) {
   return { unread: read === null || open ? 0 : messages.filter(m => m.id > read && !m.mine).length, says };
 }
 
-type Label = { who: string; leads: boolean; cam: boolean; name: string; note: string; says?: string; mic: boolean; talking: boolean; phone: boolean };
+export type Label = { who: string; leads: boolean; cam: boolean; name: string; note: string; says?: string; mic: boolean; talking: boolean; phone: boolean };
 /** One 3D room with everyone in it. Names are real text, put under each desk. */
-function Desks({ seats, labels, place, kind }: { seats: (Seat | null)[]; labels: (Label | null)[]; place: Self['scene']; kind: string }) {
+export function Desks({ seats, labels, place, kind }: { seats: (Seat | null)[]; labels: (Label | null)[]; place: Self['scene']; kind: string }) {
   const canvas = useRef<HTMLCanvasElement>(null), [made, setMade] = useState<ReturnType<typeof draw> | null>(null);
   const [spots, setSpots] = useState<{ x: number; y: number }[]>([]), [flat, setFlat] = useState(false), cast = JSON.stringify(seats);
   useEffect(() => {

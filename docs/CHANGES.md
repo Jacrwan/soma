@@ -9,6 +9,24 @@ still needed.
 
 ---
 
+## 2026-12-30 — iPhone app: everything Soma does, in the app (branch ios-app)
+
+- Asked for by the owner: on a phone the app is the main way to use Soma, so nothing in it sends a student to the website. The first part had today's plan and the timer; now it has the rest. Terms and Privacy open as pages inside the app.
+- **Five tabs:** Today, Work, Focus, Together, Ask Soma. Your character at the top right opens **You** (Insights and all of Settings).
+- **Today:** as a list or by the hour. Open a block to rename it, move it, change its length, keep it there, take it off, or start Focus; hold and drag it by the hour (iOS 18 and up; on 17 change the time in the block). Add study or an event, skip a class, see what Soma moved and why with Undo, answer loose ends, habits and the brain dump.
+- **Work:** tasks with priority, steps, deadline and notes; deadlines with Canvas; grades.
+- **Ask Soma:** the same chats as the website, with one-tap Accept and dictation.
+- **Together:** the race and its map, rooms, friends, messages, team, your character. **Study rooms** with your character following your face, voice, the real camera, chat and Up next. What `ROOMS=on` and `SCHOOL_RACE=on` hide on the website is hidden here too, and appears by itself (the app reads `/open.json`).
+- **Sign up, confirm an email, a forgotten password, and the first setup** all happen in the app, with the website's step numbers, so setup started in one place goes on in the other. The free trial step is left out: Apple decides how an app may take payment, and that's not settled.
+- **Reminders** before study blocks are set on the phone from the plan. Nothing is sent from a server.
+- **Still one brain.** `src/native/` (core, day, work, talk, together, you) answers the app with the website's own code; `room.tsx` and `studio.ts` are the website's 3D. Swift draws and asks. Words meant for the student start with `say:`; anything else shows the app's own line, so a database error never reaches the screen.
+- Moved so both can use it, with nothing changed for the website: saving a task (`lib/taskSave.ts`), study-hour changes (`lib/hoursMove.ts`), `SETUP_SINCE` (`lib/signupAnswers.ts`). `api/_googleCallback.ts` sends a calendar connection that began in the app back to the app; the state is checked the same way. `/open.json` also carries the public Google client id.
+- **Fixed:** signing back in right after a sign-in ended could sign the student out again. Two things did it: a page of the shared code started while nobody was signed in was kept for the next person, and two sign-outs could overlap (`SomaCore.page`, `AppModel.leave`; guard: AccountTests.testTimeSurvivesAnEndedSignIn).
+- Known: a Canvas item marked done in the app doesn't show as done on the website, because the website keeps that in the browser.
+- The app is about 45 MB larger, for the face and object finders. They run on the phone, and no picture leaves it.
+- Tests changed on purpose: signing in is behind "I have an account", You is a button and not a tab, tomorrow is called Tomorrow. What they guard is the same. New: every page opens with its data, sign-up to plan, a forgotten password, an address that has an account, the accessibility check on every tab (ios/SomaUITests); links that only work on the phone that asked, age, overlaps, shades (ios/SomaKit/Tests); moving and removing a block, setup (tests/iphone-core.spec.ts).
+- Setup: `somastudy://signed-in` in Supabase → Authentication → URL Configuration → Redirect URLs. Without it Google sign-in, confirming an email and resetting a password can't come back to the app. No migration of its own; it contains rooms work from `room-feedback`, whose `username_changes_migration.sql` is still to run.
+
 ## 2026-12-30 — Owner's review: one panel in a room, Focus in the middle, Friends without jumping, Settings > Social (branch room-feedback)
 
 - Asked for by the owner after trying the rooms, Friends, Messages and the leaderboard.
@@ -241,6 +259,20 @@ still needed.
 - Deleting an account deletes its username, friends, requests and blocks (`_deleteUserData.ts`). Privacy and Data deletion say all this.
 - Guard: tests/friends.spec.ts. The migration was run against a throwaway Postgres (PGlite), not kept in the repo: 96 checks of who may see, find, add and block whom, each limit, and running it twice.
 - Setup: run friends_migration.sql. Until then there is no Friends in the sidebar.
+
+---
+
+## 2026-12-29 — iPhone app, first part: sign in, today's plan, the focus timer (branch ios-app)
+
+- Asked for by the owner. A native SwiftUI app in `ios/`, same accounts and data as the website: sign in with email or Google, the plan for today and six days on with check-offs, and Focus with a Live Activity (Lock Screen and Dynamic Island, where Pause works too). School colors, light and dark, follow slice 6. iOS 17.4 and up, iPhone only, no outside Swift packages.
+- **One brain.** What's on the plan, what a check-off does and what missed work does come from the website's own files. `src/native/core.ts` bundles them, and the app runs that in a web view that's never shown (`SomaCore.swift`). Don't write planning rules in Swift. A change to `readPlan`, `setTaskStatus`, `setSittingDone` or `rescheduleTasks` reaches the app only in a new version of the app.
+- The timer is native, in `ios/SomaKit/FocusSession.swift`, and follows TimerContext.tsx rule for rule: the shared `active_timer` row, the order things are saved in, session ids (the leaderboard counts by them), pauses, the 30-minute stop. Change one, change the other. A session finished offline stays on the phone until it's saved, once.
+- Sign-in lives in the Keychain on that phone only. The bundled code gets a token per request and stores nothing; the Canvas link never reaches the phone's copy of the settings.
+- A lapsed subscription closes the app as it does the website, in words only: Apple restricts pointing at payment elsewhere.
+- Not here yet: signing up, resetting a password, Deadlines, Tasks, the AI, the leaderboard, notifications. Checking off work that ran past its block doesn't yet offer to move what follows, as the website does.
+- `npm run ios` opens it in the simulator with a real account, `npm run ios -- demo` with a made-up student, `npm run ios -- test` runs its tests. The key it needs is the website's public one, copied from `.env.local` into a file that isn't in git. Nothing on the website changes; `ios/` isn't uploaded to Vercel.
+- Guard: tests/iphone-core.spec.ts (in `npm test`: the shared code as the app gets it), ios/SomaKit/Tests, ios/SomaUITests (against `ios/tests/server.mjs`, never the real Soma).
+- Setup: for Google sign-in, add `somastudy://signed-in` to Supabase → Authentication → URL Configuration → Redirect URLs. An Apple Developer account before it can go on anyone's phone through TestFlight or the App Store. No migration.
 
 ## 2026-12-29 — School colors (branch school-colors)
 

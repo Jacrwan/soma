@@ -141,6 +141,11 @@ class Query implements PromiseLike<Result> {
 
 type AuthListener = (event: string, s: Session | null) => void;
 
+/** People for the demo student to study with: only the iPhone app's demo has them so far (src/native/demo.ts). */
+type StandIn = (name: string, args: Record<string, unknown>) => unknown;
+let people: StandIn | null = null;
+export const withPeople = (answer: StandIn) => { people = answer; };
+
 export function createDemoClient(): SupabaseClient {
   const db = buildTables();
   if (!PROMO) addShowcase(db);
@@ -163,6 +168,8 @@ export function createDemoClient(): SupabaseClient {
     },
     // The demo student also gets the owner's tools, like reopening the update card.
     rpc: (name: string, args?: { idea?: string; choice?: number }) => {
+      const answer = people?.(name, (args ?? {}) as Record<string, unknown>);
+      if (answer !== undefined) return ok(clone(answer));
       if (name === 'widget_board') return ok(IDEAS.map(i => ({ ...i })));
       const idea = name === 'vote_widget' ? IDEAS.find(i => i.id === args?.idea) : undefined;
       if (idea) { const was = idea.mine, now = args?.choice ?? 0; idea.up += +(now === 1) - +(was === 1); idea.down += +(now === -1) - +(was === -1); idea.mine = now; }
