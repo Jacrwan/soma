@@ -217,13 +217,18 @@ test('your own can be deleted; someone else’s can be reported, or the person b
   const state = await setup(page);
   state.said = [{ ...them(1, 'oops'), mine: true }, them(2, 'you are dumb')];
   await page.goto('/messages?with=mina');
-  await button(page, 'Delete “oops”').click();
+  await button(page, 'Delete “oops”').click(); await page.getByRole('menuitem', { name: 'Delete' }).click();
+  expect(state.calls).toEqual([]);
   await button(page, 'Delete for everyone').click();
   await expect(log(page).getByText('oops')).toHaveCount(0);
   expect(state.calls).toEqual([{ fn: 'chat_unsay', args: { p_place: 'direct', p_id: 1 } }]);
 
+  // The circle has the same space around it on all three sides.
+  const [top, left, bottom] = await log(page).locator('[data-starts]').last().evaluate(el => { const a = el.getBoundingClientRect(), b = el.firstElementChild!.getBoundingClientRect(); return [b.top - a.top, b.left - a.left, a.bottom - b.bottom]; });
+  expect(Math.max(top, left, bottom) - Math.min(top, left, bottom)).toBeLessThan(1);
   await button(page, 'Report or block Mina').click();
-  await expect(button(page, 'Delete for everyone')).toHaveCount(0);
+  await expect(page.getByRole('menuitem')).toHaveText(['Report message', 'Block Mina']);
+  await page.getByRole('menuitem', { name: 'Report message' }).click();
   state.reportStatus = 503;
   await button(page, 'Bullying or threats').click();
   await expect(page.getByRole('alert')).toContainText('Couldn’t send the report');
@@ -231,7 +236,7 @@ test('your own can be deleted; someone else’s can be reported, or the person b
   await button(page, 'Bullying or threats').click();
   await expect(page.getByText('Reported. We read every report.')).toBeVisible();
   expect(state.reports.at(-1)).toEqual({ action: 'support-send', report: { place: 'direct', id: 2, reason: 'mean' } });
-  await button(page, 'Block Mina').click();
+  await button(page, 'Block Mina').click(); await button(page, 'Block').click();
   await expect(log(page)).toHaveCount(0);
   expect(state.calls.at(-1)).toEqual({ fn: 'friend_act', args: { p_action: 'block', p_who: 'mina' } });
 });
@@ -291,6 +296,7 @@ test('on a phone it’s the list, then the conversation, and back', async ({ pag
 test('room chat: what was said before, writing, and who can read it', async ({ page }) => {
   const state = await setup(page);
   await page.goto('/rooms');
+  await button(page, 'Chat').click();
   await expect(page.getByText('Everyone in the room can read this, also people who join later.')).toBeVisible();
   state.room = [{ ...them(1, 'question 3?'), username: 'mina', name: 'Mina' }];
   await expect(log(page).getByText('question 3?')).toBeVisible({ timeout: 8000 });
@@ -299,7 +305,7 @@ test('room chat: what was said before, writing, and who can read it', async ({ p
   await expect(log(page).getByText('it’s recursive')).toBeVisible();
   await expect(page.getByText('Sending…')).toHaveCount(0);
   expect(state.calls).toEqual([{ fn: 'room_say', args: { p_body: 'it’s recursive', p_key: expect.any(String) } }]);
-  await button(page, 'Report or block Mina').click();
+  await button(page, 'Report or block Mina').click(); await page.getByRole('menuitem', { name: 'Report message' }).click();
   await button(page, 'Spam or a scam').click();
   await expect(page.getByText('Reported.')).toBeVisible();
   expect(state.reports.at(-1).report).toEqual({ place: 'room', id: 1, reason: 'spam' });
@@ -309,6 +315,7 @@ test('a room message while the chat isn’t open: a count, and it shows at their
   const state = await setup(page);
   state.room = [{ ...them(1, 'from before you came'), username: 'mina', name: 'Mina' }];
   await page.goto('/rooms');
+  await button(page, 'Chat').click();
   await expect(log(page).getByText('from before you came')).toBeVisible();
   await button(page, 'Close chat').click();
   const desk = page.locator('p', { hasText: 'Mina' }).filter({ hasText: /Statistics|over here/ });
@@ -333,6 +340,7 @@ test('the camera goes on while you’re in the chat, and off with the room', asy
     };
   });
   await page.goto('/rooms');
+  await button(page, 'Chat').click();
   await expect(button(page, 'Chat')).toHaveAttribute('aria-pressed', 'true');
   // From the chat straight away: it takes you to where you can see yourself.
   await button(page, 'Camera off').click();

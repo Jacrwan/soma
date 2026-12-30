@@ -9,6 +9,23 @@ still needed.
 
 ---
 
+## 2026-12-30 — Owner's review: one panel in a room, Focus in the middle, Friends without jumping, Settings > Social (branch room-feedback)
+
+- Asked for by the owner after trying the rooms, Friends, Messages and the leaderboard.
+- **In a room, tasks or the chat, never both.** The panel beside the room takes the whole height, and the bar is only as wide as the picture.
+- **Focus is right under your own desk.** The timer was in the middle of the whole window while your character is in the middle of the picture, which looked off. The bar has as many buttons left of Focus as right of it; Leave moved to the top right of the picture, opposite the room's name (where it already was on a phone).
+- On a window under 900 wide the tasks or the chat go over the picture instead of squeezing it to 300 pixels, and the bar shows pictures without words sooner, so nothing runs over the edge (room-layout, 800 and 1024 wide).
+- **One Focus button** in place of the subject list and Start timer. It opens your subjects; picking one shows its tasks, and picking a task starts the timer on it. A subject with no tasks starts right away, and "Just <subject>" does the same for one that has some. The bar shows the task you're on (`Rooms/FocusPick.tsx`).
+- **Your tasks look like Up next on the dashboard:** the next thing large, with Focus and Done, then what comes after with the same two as small buttons. What today's plan has comes first, by its time; then by due date; then the rest. While the timer runs, the task it's on is on top. A task of your own without a subject asks which one it's for, since time counts for a subject (`Rooms/Work.tsx`, `Rooms/useWork.ts`).
+- **Friends no longer moves.** Adding is a field that's always there above the list, one step: type a username, Send request, and the answer shows on the line under it. Before, it opened beside the list and pushed every row's buttons aside. Whoever is studying comes first, as games show who's playing. The school sits beside the name. Your invite link opens from the top right. Looked at for it: Discord, Fortnite and Brawl Stars.
+- **The three dots open a small menu over the page** (`shared/Menu.tsx`), and removing, blocking, reporting, deleting a message or handing over the lead asks in the middle of the page first. Nothing opens under a row anymore, also in rooms and messages.
+- **Settings has a Social tab** with your username, the name friends see, "Show friends when I'm studying" (moved off Friends) and who you blocked (moved too).
+- **Usernames stay.** Only a paying student can change theirs, once every 3 months; the name friends see can still be changed any time. `username_changes_migration.sql` makes the database hold it. Before it's run there's simply no way to change one in the app.
+- **Messages:** the circle sits in the middle of the highlight with the same space around it, stays visible on it, and the day has its own line with room above and below.
+- **Leaderboard:** the line for an even split is in the middle of the gap between the two colors. It touched Berkeley's side.
+- Changed on purpose in tests: room-layout, rooms, room-camera, room-leader, messages and friends specs follow the new buttons, menus and the one panel; what they guard is the same. New: Focus's subjects and tasks, today's plan first, adding a friend moves nothing, Settings > Social, who may change a username, the line and the circle in the middle. The migration was run against a throwaway Postgres (PGlite), not in the repo: 34 checks of who may change a username and when, that a refused try costs nothing, that names and sharing still change, who may call what, and running it twice.
+- Setup: run `username_changes_migration.sql` in the Supabase SQL editor.
+
 ## 2026-12-30 — In a study room your character does what you do (branch camera-doing)
 
 - Asked for by the owner: with your camera on, your character uses what you use (laptop, book, notebook, phone), so friends keep each other at it. **There is no switch for it, on purpose** (owner, 2026-12-30): camera on means the room sees when you're on your phone. The way out is turning the camera off. The camera panel says so before and after you turn it on, and shows what the room sees you doing right now; What others see and the privacy policy say it too.

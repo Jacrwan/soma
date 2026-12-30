@@ -100,8 +100,7 @@ test('first a username: taken ones say so, and nothing is shared before', async 
   await expect(page.getByRole('alert')).toHaveText('That username isn’t available. Try another.');
   taken = false;
   await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('button', { name: 'Add a friend' }).click();
-  await expect(page.getByText('People find you as @jordan.k')).toBeVisible();
+  await expect(page.getByText('Friends can add you as @jordan.k.')).toBeVisible();
   expect(state.calls.at(-1)).toEqual({ fn: 'friend_save', args: { p_username: 'jordan.k', p_name: 'Jordan', p_sharing: true } });
 });
 
@@ -111,6 +110,9 @@ test('friends, who is studying, and a request to accept', async ({ page }) => {
   const row = (name: string) => page.getByRole('listitem').filter({ hasText: name });
   await expect(row('Ana')).toContainText('Organic Chem, 1h 36m');
   await expect(row('Ana')).toContainText('Berkeley');
+  // Whoever is studying comes first, like who's playing in a game.
+  await expect(page.getByRole('region', { name: 'Studying now' }).getByRole('listitem')).toHaveCount(2);
+  await expect(page.getByRole('region', { name: 'Your friends' }).getByRole('listitem')).toHaveCount(1);
   await expect(row('Jo')).toContainText('Not studying');
   await expect(page.getByText('1 friend joined with your link and hasn’t picked a username yet.')).toBeVisible();
   await expect(page.getByRole('button', { name: /^Friends/ }).getByLabel('1 waiting for you')).toBeVisible();
@@ -121,56 +123,104 @@ test('friends, who is studying, and a request to accept', async ({ page }) => {
   expect(state.calls).toEqual([{ fn: 'friend_act', args: { p_action: 'accept', p_who: 'kai.codes' } }]);
 });
 
-test('adding by username: only a whole one is looked up, once, on Find', async ({ page }) => {
-  const state = await setup(page, { home: { ...empty, me }, answer: (c, home) => c.fn === 'friend_find'
-    ? (c.args.p_username === 'noor.reads' ? { result: 'found', person: { username: 'noor.reads', name: 'Noor' }, tie: null } : { result: 'nobody' })
-    : { result: 'done', home: { ...home, sent: [{ username: 'noor.reads', name: 'Noor' }] } } });
+test('adding by username: one step, only a whole one is looked up, and nothing on the page moves', async ({ page }) => {
+  const state = await setup(page, { home: { ...empty, me, friends: [ana, jo] }, answer: (c, home) => c.args.p_who !== 'noor.reads' ? { result: 'nobody', home }
+    : { result: 'done', home: { ...home, sent: c.args.p_action === 'ask' ? [{ username: 'noor.reads', name: 'Noor' }] : [] } } });
   await page.goto('/friends');
   const box = page.getByRole('textbox', { name: 'Their username' });
-  await expect(page.getByRole('heading', { name: 'Your friends' }).or(page.getByRole('button', { name: 'Add a friend' })).first()).toBeVisible();
-  await expect(box).toHaveCount(0);
-  await page.getByRole('button', { name: 'Add a friend' }).click();
-  await expect(box).toBeFocused();
+  // The owner's list jumped when Add opened (2026-12-30): now there's nothing to open.
+  const where = async () => JSON.stringify(await Promise.all((await page.getByRole('button', { name: /^More for/ }).all()).map(b => b.boundingBox())));
+  await expect(page.getByRole('button', { name: 'More for Jo' })).toBeVisible();
+  const before = await where();
   await box.fill('noo');
   expect(state.calls).toEqual([]);
   await box.press('Enter');
   await expect(page.getByText('Nobody goes by “noo”.')).toBeVisible();
-  await box.fill('@noor.reads');
-  await page.getByRole('button', { name: 'Find' }).click();
-  await page.getByRole('button', { name: 'Add Noor' }).click();
-  await expect(page.getByText('Asked')).toBeVisible();
+  expect(await where()).toBe(before);
+  await box.fill('@Noor.reads');
+  await page.getByRole('button', { name: 'Send request' }).click();
+  await expect(page.getByText('Request sent to Noor.')).toBeVisible();
+  await expect(box).toHaveValue('');
+  expect(await where()).toBe(before);
   await expect(page.getByRole('heading', { name: 'Waiting for an answer' })).toBeVisible();
   await page.getByRole('button', { name: 'Take back your request to Noor' }).click();
   await expect.poll(() => state.calls.at(-1)!.args).toEqual({ p_action: 'remove', p_who: 'noor.reads' });
+  // Someone who is a friend already isn't asked again.
+  const calls = state.calls.length; await box.fill('ana_r'); await box.press('Enter');
+  await expect(page.getByText('You and Ana are friends already.')).toBeVisible(); expect(state.calls.length).toBe(calls);
 });
 
-test('remove, block and unblock; and sharing can be turned off', async ({ page }) => {
+test('remove and block from the three dots, asked first and without anything moving', async ({ page }) => {
   const state = await setup(page, { home: full, answer: (c, home) => c.fn === 'friend_save' ? { result: 'saved', home: { ...home, me: { ...me, sharing: c.args.p_sharing } } }
     : c.args.p_action === 'unblock' ? { result: 'done', home: { ...home, blocked: [] } }
     : { result: 'done', home: { ...home, friends: home.friends.filter(f => f.username !== c.args.p_who), blocked: c.args.p_action === 'block' ? [{ username: 'theo', name: 'Theo' }] : [] } } });
   await page.goto('/friends');
-  await page.getByRole('button', { name: 'Remove or block Jo' }).click();
-  await page.getByRole('button', { name: 'Remove friend' }).click();
+  const dots = (name: string) => page.getByRole('button', { name: `More for ${name}` }), dialog = page.getByRole('dialog'), at = await dots('Jo').boundingBox();
+  await dots('Jo').click();
+  await expect(page.getByRole('menuitem', { name: 'Remove friend' })).toBeFocused();
+  expect(await dots('Jo').boundingBox()).toEqual(at);
+  await page.keyboard.press('ArrowDown'); await expect(page.getByRole('menuitem', { name: 'Block' })).toBeFocused();
+  await page.keyboard.press('Escape'); await expect(page.getByRole('menu')).toHaveCount(0); await expect(dots('Jo')).toBeFocused();
+  await dots('Jo').click(); await page.getByRole('menuitem', { name: 'Remove friend' }).click();
+  await expect(dialog).toContainText('Remove Jo?');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0); expect(state.calls).toEqual([]);
+  await dots('Jo').click(); await page.getByRole('menuitem', { name: 'Remove friend' }).click();
+  await dialog.getByRole('button', { name: 'Remove friend' }).click();
   await expect(page.getByText('Not studying')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Remove or block Theo' }).click();
-  await page.getByRole('button', { name: 'Block', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Blocked' })).toBeVisible();
+  await dots('Theo').click(); await page.getByRole('menuitem', { name: 'Block' }).click();
+  await dialog.getByRole('button', { name: 'Block' }).click();
+  await expect(page.getByText('Theo', { exact: true })).toHaveCount(0);
+  expect(state.calls.map(c => c.args.p_action)).toEqual(['remove', 'block']);
+});
+
+test('Settings, Social: sharing, the name friends see, and who is blocked', async ({ page }) => {
+  const state = await setup(page, { home: { ...full, blocked: [{ username: 'theo', name: 'Theo' }] }, answer: (c, home) => c.fn === 'friend_save' ? { result: 'saved', home: { ...home, me: { username: c.args.p_username as string, name: c.args.p_name as string, sharing: c.args.p_sharing as boolean } } } : { result: 'done', home: { ...home, blocked: [] } } });
+  await page.goto('/settings');
+  await page.getByRole('button', { name: 'Social', exact: true }).click();
+  await expect(page.getByText('@jordan.k')).toBeVisible();
+  // Before the database change, and without Premium: no way to change the username.
+  await expect(page.getByRole('button', { name: 'Change username' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Unblock Theo' }).click();
-  await expect(page.getByRole('heading', { name: 'Blocked' })).toHaveCount(0);
+  await expect(page.getByText('Nobody. You can block someone')).toBeVisible();
+  await page.getByRole('button', { name: 'Change name your friends see' }).click();
+  await page.getByLabel('Name your friends see').fill('Jordy'); await page.keyboard.press('Enter');
+  await expect(page.getByText('Jordy', { exact: true })).toBeVisible();
   const share = page.getByLabel('Show friends when I’m studying');
   await expect(share).toBeChecked();
   await share.click();
-  await expect(page.getByText('Friends see you as not studying.')).toBeVisible();
+  await expect(page.getByText('Friends and people in study rooms don’t see your subject or time.')).toBeVisible();
   await expect(share).not.toBeChecked();
-  expect(state.calls.map(c => c.args.p_action ?? c.args.p_sharing)).toEqual(['remove', 'block', 'unblock', false]);
+  expect(state.calls.map(c => c.args.p_action ?? [c.args.p_username, c.args.p_name, c.args.p_sharing])).toEqual(['unblock', ['jordan.k', 'Jordy', true], ['jordan.k', 'Jordy', false]]);
+  await page.goto('/friends'); await expect(page.getByLabel('Show friends when I’m studying')).toHaveCount(0);
+});
+
+test('a username stays: only Premium changes it, every 3 months', async ({ page }) => {
+  const at = (days: number) => new Date(Date.now() + days * 864e5).toISOString(), change = page.getByRole('button', { name: 'Change username' });
+  const state = await setup(page, { home: { ...empty, me: { ...me, rename: 'plan' } }, answer: (c, home) => c.args.p_username === 'taken' ? { result: 'not_available' } : { result: 'saved', home: { ...home, me: { ...me, username: c.args.p_username as string, rename: at(90) } } } });
+  const open = async () => { await page.goto('/settings?section=social'); await expect(page.getByText('@jordan.k')).toBeVisible(); };
+  await open(); await expect(page.getByText('With Soma Premium you can change it every 3 months.')).toBeVisible(); await expect(change).toHaveCount(0);
+  state.home = { ...empty, me: { ...me, rename: at(20) } };
+  await open(); await expect(page.getByText('You can change it again on')).toBeVisible(); await expect(change).toHaveCount(0);
+  state.home = { ...empty, me: { ...me, rename: at(-1) } };
+  await open(); await change.click();
+  await page.getByLabel('Username').fill('taken'); await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('alert')).toHaveText('That username isn’t available. Try another.');
+  await page.getByLabel('Username').fill('@Jordan2'); await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('@jordan2')).toBeVisible(); await expect(change).toHaveCount(0);
+  // The database is what holds it: a change needs friend_rename's yes there.
+  const sql = readFileSync('username_changes_migration.sql', 'utf8'), made = [...sql.matchAll(/CREATE OR REPLACE FUNCTION public\.(\w+)\(/g)].map(m => m[1]).sort();
+  expect([...sql.matchAll(/REVOKE ALL ON FUNCTION public\.(\w+)\([^)]*\) FROM PUBLIC, anon, authenticated;/g)].map(m => m[1]).sort()).toEqual(made);
+  expect([...sql.matchAll(/GRANT EXECUTE ON FUNCTION public\.(\w+)/g)].map(m => m[1]).sort()).toEqual(['friend_save', 'friends_home']);
+  expect(sql).not.toMatch(/GRANT [^;]*anon/);
 });
 
 test('the invite link to copy, and contacts only where the browser has them', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await setup(page, { home: { ...empty, me } });
-  await page.goto('/friends?add');
+  await page.goto('/friends');
   await page.getByRole('button', { name: 'Invite link' }).click();
-  await expect(page.getByRole('button', { name: 'Contacts' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Choose contacts' })).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Your invite link' })).toHaveValue('https://somastudy.app/?ref=abcd2345');
   await expect(page.getByText('3 more sign-ups within 2 months earn you a free week.')).toBeVisible();
   await page.getByRole('button', { name: 'Copy' }).click();
@@ -186,8 +236,8 @@ test('picked contacts get a text or email to send, and never leave the phone', a
   });
   const sent: string[] = [];
   page.on('request', r => sent.push(`${r.url()} ${r.postData() ?? ''}`));
-  await page.goto('/friends?add');
-  await page.getByRole('button', { name: 'Contacts', exact: true }).click();
+  await page.goto('/friends');
+  await page.getByRole('button', { name: 'Invite link' }).click();
   await page.getByRole('button', { name: 'Choose contacts' }).click();
   await expect(page.getByRole('link', { name: 'Text Ella M.' })).toHaveAttribute('href', /^sms:\+15105550101\?body=.*abcd2345$/);
   await expect(page.getByRole('link', { name: 'Email Priya S.' })).toHaveAttribute('href', /^mailto:priya%40example\.com\?/);
@@ -266,7 +316,7 @@ test('Friends online is added from Customize and shows only who is studying', as
   await expect(widget).toContainText('Your friend isn’t studying right now.');
   await widget.getByRole('link', { name: 'Add' }).click();
   await expect(page).toHaveURL(/\/friends\?add$/);
-  await expect(page.getByRole('region', { name: 'Add a friend' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Their username' })).toBeFocused();
 });
 
 test('another account signing in here never sees the last one’s friends', async ({ page }) => {
@@ -283,7 +333,7 @@ for (const width of [390, 1440]) test(`nothing runs off the page at ${width}`, a
   await page.setViewportSize({ width, height: 900 });
   await setup(page, { home: { ...full, friends: [{ ...ana, name: 'Wilhelmina-Alexandra Featherst', studying: { subject: 'Introduction to Comparative Literature and Critical Theory', seconds: 60 } }, ...full.friends.slice(1)] } });
   await page.goto('/friends');
-  await page.getByRole('button', { name: /Remove or block Wil/ }).click();
+  await page.getByRole('button', { name: /More for Wil/ }).click();
   expect(await page.evaluate(() => { const m = document.querySelector('main')!; return Math.max(document.documentElement.scrollWidth - innerWidth, m.scrollWidth - m.clientWidth); })).toBeLessThanOrEqual(0);
 });
 

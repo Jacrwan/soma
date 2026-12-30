@@ -15,7 +15,8 @@ export type Friend = Person & {
 };
 export type Home = {
   /** Null until the student picks a username. Nobody sees anything about them before that. */
-  me: (Person & { sharing: boolean }) | null;
+  /** `rename`: when the username may change next, or 'plan' without Premium. Missing before username_changes_migration.sql. */
+  me: (Person & { sharing: boolean; rename?: string }) | null;
   /** Names of friends already made by invite link, while there's no username yet. */
   invited: string[];
   friends: Friend[];
@@ -96,6 +97,8 @@ const WORDS: Record<string, string> = {
   full: 'One of you already has 200 friends, which is the most Soma allows.',
   too_many: 'You have 50 requests waiting. Take some back first.',
   no_username: 'Pick a username first.',
+  plan: 'Changing your username is part of Soma Premium.',
+  not_yet: 'You can change your username once every 3 months.',
 };
 const FAILED = 'Couldn’t reach Soma. Check your connection and try again.';
 
@@ -124,6 +127,14 @@ export async function act(action: Action, who: string): Promise<boolean> {
   const out = await ask('friend_act', { p_action: action, p_who: who });
   if (out.result === 'nobody') throw new Error('They aren’t on Soma anymore.');
   return out.result !== 'asked';
+}
+
+/** Asks someone to be friends, by their whole username. Null: nobody by that name. `friends`: they had asked too, so it's done. */
+export async function askFriend(username: string): Promise<{ name: string; friends: boolean } | null> {
+  const out = await ask('friend_act', { p_action: 'ask', p_who: username });
+  if (out.result === 'nobody' || !isHome(out.home)) return null;
+  const by = (p: Person) => p.username === username, friend = out.home.friends.find(by);
+  return { name: (friend ?? out.home.sent.find(by))?.name ?? `@${username}`, friends: !!friend };
 }
 
 export const nowSeconds = (f: Friend, at: number) => (f.studying?.seconds ?? 0) + Math.max(0, (Date.now() - at) / 1000);

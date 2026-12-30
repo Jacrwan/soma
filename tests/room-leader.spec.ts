@@ -53,7 +53,7 @@ test('everyone sees the room’s background, and only the leader can pick it', a
   await expect(page.locator('p').filter({ hasText: 'Mina' }).getByLabel('Leads the room')).toBeVisible();
   await button(page, 'People').click();
   await expect(page.getByText('Leader · CS 61A, 28m')).toBeVisible();
-  await expect(button(page, 'Report or block Mina')).toBeVisible();
+  await expect(button(page, 'More for Mina')).toBeVisible();
   // Mina picks another one.
   state.room = { ...state.room, scene: 'night' };
   await again(page);
@@ -91,13 +91,13 @@ test('handing over the lead asks first, and isn’t offered for someone who is a
   const state = await enter(page, { mine: true, leader: null, scene: 'library' }, a => { if (a.p_action === 'lead') state.room = { ...state.room, mine: false, leader: a.p_who }; });
   await button(page, 'People').click();
   await expect(page.getByText('You lead it: you pick the background')).toBeVisible();
-  await button(page, 'Remove, report or block Theo').click();
-  await expect(button(page, 'Make leader')).toHaveCount(0);
-  await button(page, 'Make leader, remove, report or block Mina').click();
-  await button(page, 'Make leader').click();
+  await button(page, 'More for Theo').click();
+  await expect(page.getByRole('menuitem')).toHaveText(['Remove from room', 'Report', 'Block']);
+  await button(page, 'More for Mina').click();
+  await page.getByRole('menuitem', { name: 'Make leader' }).click();
   await expect(page.getByText('Only they can give it back.')).toBeVisible();
   expect(state.acts).toEqual([]);
-  await button(page, 'Make Mina leader').click();
+  await button(page, 'Make leader').click();
   await expect(page.getByText('Leader · CS 61A, 28m')).toBeVisible();
   await expect(page.getByText('Only they can give it back.')).toHaveCount(0);
   await expect(page.getByText('You lead it')).toHaveCount(0);

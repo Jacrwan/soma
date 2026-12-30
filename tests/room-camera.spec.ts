@@ -313,16 +313,16 @@ test('someone else’s real camera shows, with a sign beside their name, until t
 test('the leader can remove someone, and still report them after', async ({ page }) => {
   const state = await enter(page, { mine: true });
   await button(page, 'People').click();
-  await button(page, 'Remove, report or block Mina').click();
-  await button(page, 'Remove from room').click();
+  await button(page, 'More for Mina').click();
+  await page.getByRole('menuitem', { name: 'Remove from room' }).click();
   await expect(page.getByText('They can’t come back to this room unless you invite them again.')).toBeVisible();
   expect(state.acts).toEqual([]);
-  await button(page, 'Remove Mina').click();
+  await button(page, 'Remove').click();
   await expect(page.getByText('Nobody else yet.')).toBeVisible();
   expect(state.acts).toEqual([{ p_action: 'remove', p_who: 'mina' }]);
   const gone = page.getByRole('region', { name: 'Were here' });
-  await gone.getByRole('button', { name: 'Report or block Mina' }).click();
-  await gone.getByRole('button', { name: 'Report', exact: true }).click();
+  await gone.getByRole('button', { name: 'More for Mina' }).click();
+  await gone.getByRole('menuitem', { name: 'Report' }).click();
   await gone.getByLabel('What happened?').fill('Shouted at everyone');
   await gone.getByRole('button', { name: 'Bullying or threats' }).click();
   await expect(gone.getByText('Reported. We read every report. Mina isn’t told.')).toBeVisible();
@@ -332,11 +332,15 @@ test('the leader can remove someone, and still report them after', async ({ page
 test('anyone can block or report; only the leader can remove', async ({ page }) => {
   const state = await enter(page);
   await button(page, 'People').click();
-  await button(page, 'Report or block Mina').click();
-  await expect(button(page, 'Remove from room')).toHaveCount(0);
+  await button(page, 'More for Mina').click();
+  await expect(page.getByRole('menuitem')).toHaveText(['Report', 'Block']);
+  await page.getByRole('menuitem', { name: 'Block' }).click();
+  expect(state.acts).toEqual([]);
   await button(page, 'Block').click();
-  await expect(page.getByText('You blocked them.')).toBeVisible();
-  await expect(button(page, 'Block')).toHaveCount(0);
+  await expect(page.getByText('Blocked', { exact: true })).toBeVisible();
+  // The list stays open behind the question, and there's nothing left to block.
+  await button(page, 'More for Mina').click();
+  await expect(page.getByRole('menuitem')).toHaveText(['Report']);
   expect(state.acts).toHaveLength(1);
   expect(state.acts[0]).toMatchObject({ p_action: 'block' });
 });
@@ -361,7 +365,7 @@ test('it fits a phone, with the way back in reach', async ({ page }) => {
   await expect(button(page, 'Back to my character')).toHaveCount(2);
   expect(await wide()).toBeLessThanOrEqual(0);
   await button(page, 'People').click();
-  await button(page, 'Remove, report or block Mina').click();
-  await button(page, 'Report').click();
+  await button(page, 'More for Mina').click();
+  await page.getByRole('menuitem', { name: 'Report' }).click();
   expect(await wide()).toBeLessThanOrEqual(0);
 });

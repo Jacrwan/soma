@@ -12,8 +12,8 @@ const mina = { username: 'mina', name: 'Mina', school: 'berkeley.edu', character
 type Row = Record<string, unknown>;
 const task = (id: string, text: string, due: string | null, extra: Row = {}): Row => ({ id, user_id: account.id, text, subject_id: 'hist', status: 'nothing', date: day(0), due_date: due, estimated_minutes: 60, auto_schedule: !!due, assignment_id: null, ...extra });
 
-async function enter(page: Page, opts: { settings?: Row; todos?: Row[]; subject?: string } = {}) {
-  const state = { saved: [] as Row[], settings: { onboardingCompleted: true, walkthroughCompleted: true, theme: 'light', roomExplained: true, ...opts.settings } as Row, tables: { subjects: [{ id: 'hist', user_id: account.id, name: opts.subject ?? 'HIST 10', color: '#ab47bc', archived: false }], todos: opts.todos ?? [] } as Record<string, Row[]> };
+async function enter(page: Page, opts: { settings?: Row; todos?: Row[]; subject?: string; sessions?: Row[]; more?: Row[] } = {}) {
+  const state = { saved: [] as Row[], settings: { onboardingCompleted: true, walkthroughCompleted: true, theme: 'light', roomExplained: true, ...opts.settings } as Row, tables: { subjects: [{ id: 'hist', user_id: account.id, name: opts.subject ?? 'HIST 10', color: '#ab47bc', archived: false }, ...(opts.more ?? [])], todos: opts.todos ?? [], todo_sessions: opts.sessions ?? [] } as Record<string, Row[]> };
   await page.clock.setFixedTime(now);
   await page.addInitScript(([user, s]) => localStorage.setItem('sb-soma-regression-auth-token', JSON.stringify({ access_token: 't', refresh_token: 'r', token_type: 'bearer', expires_at: Number(s), expires_in: 36000, user })), [account, Math.floor(now.getTime() / 1000) + 36_000] as const);
   await page.route('https://soma-regression.supabase.co/**', route => {
@@ -45,15 +45,18 @@ const box = async (l: ReturnType<typeof region>) => (await l.boundingBox())!;
 test('the room fills the window beside the sidebar, with the bar at the bottom', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await enter(page);
-  await expect(region(page, 'Chat')).toBeVisible();
+  await expect(region(page, 'Your tasks')).toBeVisible();
   const picture = await box(page.locator('[data-room] > div').first()), side = await box(page.getByRole('complementary', { name: 'Beside the room' })), low = await box(bar(page));
-  expect([picture.y, side.x + side.width, low.y + low.height].map(Math.round)).toEqual([0, 1440, 900]);
+  expect([picture.y, side.x + side.width, low.y + low.height, side.y, side.y + side.height].map(Math.round)).toEqual([0, 1440, 900, 0, 900]);
   expect(Math.round(picture.x + picture.width)).toBe(Math.round(side.x));
   expect(Math.abs(picture.y + picture.height - low.y)).toBeLessThan(1);
-  await expect(region(page, 'Your tasks')).toBeVisible();
+  // Tasks or the chat, never both.
+  await expect(region(page, 'Chat')).toHaveCount(0);
+  await tool(page, 'Chat').click();
   await expect(region(page, 'Chat')).toBeVisible();
-  // With both closed the picture takes their place.
-  await tool(page, 'Tasks').click(); await tool(page, 'Chat').click();
+  await expect(region(page, 'Your tasks')).toHaveCount(0);
+  // With it closed the picture takes its place.
+  await tool(page, 'Chat').click();
   await expect(page.getByRole('complementary', { name: 'Beside the room' })).toHaveCount(0);
   expect((await box(page.locator('[data-room] > div').first())).width).toBeGreaterThan(picture.width + 200);
 });
@@ -92,17 +95,51 @@ test('one thing at a time floats above the bar, and Escape, a click outside or i
   await expect(region(page, 'People')).toHaveCount(0);
 });
 
-test('your tasks beside the room: soonest first, checked off as on Tasks, and undone', async ({ page }) => {
+test('your tasks beside the room: the next one to focus on or check off, then the rest, and undone', async ({ page }) => {
   const state = await enter(page, { todos: [task('b', 'Read chapter 6', `${day(4)}T23:59`), task('a', 'Essay draft', `${day(1)}T17:00`), task('c', 'Email the TA', null), task('d', 'Old thing', `${day(2)}T12:00`, { status: 'done' })] });
-  const work = region(page, 'Your tasks');
-  await expect(work.getByRole('listitem')).toHaveText([/Essay draftHIST 10.*Tomorrow, 5/, /Read chapter 6HIST 10.*Friday/, /Email the TA/]);
-  await work.getByRole('checkbox', { name: /Essay draft/ }).click();
+  const work = region(page, 'Your tasks'), next = work.getByRole('region', { name: 'Up next' }), then = work.getByRole('region', { name: 'After that' }).getByRole('listitem');
+  await expect(next).toContainText(/Essay draftHIST 10.*Tomorrow, 5/);
+  await expect(then).toHaveText([/Read chapter 6HIST 10.*Friday/, /Email the TA/]);
+  await work.getByRole('button', { name: 'Done: Essay draft' }).click();
   await expect(work.getByText('Done: Essay draft')).toBeVisible();
-  await expect(work.getByRole('listitem')).toHaveCount(2);
+  await expect(next).toContainText('Read chapter 6'); await expect(then).toHaveCount(1);
   await expect.poll(() => state.tables.todos.find(t => t.id === 'a')!.status).toBe('done');
   await work.getByRole('button', { name: 'Undo' }).click();
-  await expect(work.getByRole('listitem')).toHaveCount(3);
+  await expect(next).toContainText('Essay draft');
   await expect.poll(() => state.tables.todos.find(t => t.id === 'a')!.status).toBe('nothing');
+  // Focus on one further down: it moves to the top, and the timer is on it.
+  await work.getByRole('button', { name: 'Focus: Read chapter 6' }).click();
+  await expect(work.getByRole('region', { name: 'Focusing on' })).toContainText('Read chapter 6');
+  await expect(work.getByRole('button', { name: /^Focus/ })).toHaveCount(0);
+  await expect(bar(page).getByRole('group', { name: 'Focus timer' })).toContainText('Read chapter 6');
+});
+
+test('what today’s plan has comes first, with its time', async ({ page }) => {
+  await enter(page, { todos: [task('a', 'Essay draft', `${day(1)}T17:00`), task('c', 'Email the TA', null)], sessions: [{ id: 'x', user_id: account.id, todo_id: 'c', date: day(0), start_time: new Date(2026, 10, 16, 15, 0).toISOString(), end_time: new Date(2026, 10, 16, 15, 30).toISOString(), done_at: null }] });
+  await expect(region(page, 'Your tasks').getByRole('region', { name: 'Up next' })).toContainText(/Email the TA.*3:00 PM to 3:30 PM/);
+});
+
+test('Focus asks for a subject, then one of its tasks; a subject with none starts right away', async ({ page }) => {
+  const state = await enter(page, { todos: [task('a', 'Essay draft', `${day(1)}T17:00`), task('n', 'Call the bank', null, { subject_id: null })], more: [{ id: 'gym', user_id: account.id, name: 'Reading group', color: '#66bb6a', archived: false }] });
+  const pop = region(page, 'Focus'), timer = bar(page).getByRole('group', { name: 'Focus timer' }), finish = async () => { state.tables.active_timer = []; await page.reload(); await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (/timer/i.test(k)) localStorage.removeItem(k); }); await page.reload(); };
+  await tool(page, 'Focus').click();
+  await expect(pop.getByRole('button')).toHaveText([/HIST 10.*1 task/, 'Reading group']);
+  await pop.getByRole('button', { name: /HIST 10/ }).click();
+  await expect(pop.getByRole('listitem')).toHaveText([/Essay draft/, /Just HIST 10/]);
+  await pop.getByRole('button', { name: 'Back to subjects' }).click();
+  await expect(pop.getByRole('button', { name: /HIST 10/ })).toBeFocused();
+  await pop.getByRole('button', { name: /HIST 10/ }).click(); await pop.getByRole('button', { name: 'Essay draft' }).click();
+  await expect(pop).toHaveCount(0); await expect(timer).toContainText('Essay draft');
+  await finish();
+  // Nothing to do for this one: the time counts for the subject alone.
+  await tool(page, 'Focus').click(); await pop.getByRole('button', { name: 'Reading group' }).click();
+  await expect(pop).toHaveCount(0); await expect(timer).toContainText('Reading group');
+  await finish();
+  // A task of its own without a subject asks which one it's for, and keeps its name.
+  await region(page, 'Your tasks').getByRole('button', { name: 'Focus: Call the bank' }).click();
+  await expect(pop.getByRole('heading', { name: 'Which subject is it for?' })).toBeVisible();
+  await pop.getByRole('button', { name: 'Reading group' }).click();
+  await expect(timer).toContainText('Call the bank');
 });
 
 test('the line beside the room drags and moves with the arrow keys, and stays where you left it', async ({ page }) => {
@@ -125,27 +162,30 @@ test('the line beside the room drags and moves with the arrow keys, and stays wh
   expect(await wide()).toBe(280);
 });
 
-for (const width of [1440, 1280, 1024, 800]) test(`at ${width} wide the timer is in the middle of the bar, and the rest reaches both ends`, async ({ page }) => {
+for (const width of [1440, 1280, 1024, 800]) test(`at ${width} wide Focus is right under your desk, with as much on its left as on its right`, async ({ page }) => {
   await page.setViewportSize({ width, height: 720 });
   await enter(page, { subject: 'Introduction to Organic Chemistry Laboratory' });
-  const middle = async (l: ReturnType<typeof region>) => { const b = await box(l); return b.x + b.width / 2; };
-  const all = await box(bar(page)), subject = bar(page).getByRole('combobox', { name: 'Subject' }), start = tool(page, 'Start timer'), a = await box(subject), b = await box(start);
-  expect(Math.abs((a.x + b.x + b.width) / 2 - (all.x + all.width / 2))).toBeLessThan(2);
-  expect((await box(tool(page, 'Mic off'))).x - all.x).toBeLessThan(16);
-  const leave = await box(tool(page, 'Leave'));
-  expect(all.x + all.width - leave.x - leave.width).toBeLessThan(16);
-  // Nothing on top of anything else.
-  const rows = await Promise.all((await bar(page).locator('button, select').all()).map(async l => (await l.boundingBox())!));
+  for (const shut of [false, true]) {
+    if (shut) await tool(page, 'Tasks').click();
+    const middle = async (l: ReturnType<typeof region>) => { const b = await box(l); return b.x + b.width / 2; };
+    const all = await box(bar(page)), picture = await box(page.locator('[data-room] > div').first());
+    expect(Math.abs(await middle(tool(page, 'Focus')) - picture.x - picture.width / 2)).toBeLessThan(1.5);
+    const left = await box(tool(page, 'Mic off')), right = await box(tool(page, 'Chat'));
+    expect(left.x - all.x).toBeLessThan(26); expect(Math.abs((left.x - all.x) - (all.x + all.width - right.x - right.width))).toBeLessThan(2);
+    // The leader has the background too, which makes four on each side.
+  }
+  const all = await box(bar(page)), start = tool(page, 'Focus');
+  const rows = await Promise.all((await bar(page).locator('button').all()).map(async l => (await l.boundingBox())!));
   for (const [i, x] of rows.entries()) for (const y of rows.slice(i + 1)) expect(x.x + x.width <= y.x + .5 || y.x + y.width <= x.x + .5 || x.y + x.height <= y.y + .5 || y.y + y.height <= x.y + .5).toBe(true);
-  await start.click();
+  await start.click(); await region(page, 'Focus').getByRole('button').first().click();
   await expect(bar(page).getByRole('group', { name: 'Focus timer' })).toBeVisible();
-  expect(Math.abs(await middle(bar(page).getByRole('group', { name: 'Focus timer' })) - (all.x + all.width / 2))).toBeLessThan(2);
+  const on = await box(bar(page).getByRole('group', { name: 'Focus timer' })); expect(Math.abs(on.x + on.width / 2 - (all.x + all.width / 2))).toBeLessThan(2);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 });
 
-test('a double click on Start only starts', async ({ page }) => {
+test('a double click on a subject only starts', async ({ page }) => {
   await enter(page);
-  await tool(page, 'Start timer').dblclick();
+  await tool(page, 'Focus').click(); await region(page, 'Focus').getByRole('button').first().dblclick();
   await expect(bar(page).getByRole('group', { name: 'Focus timer' })).toBeVisible();
   await expect(tool(page, 'Finish')).toBeDisabled(); // The clock stands still in this test.
   await expect(tool(page, 'Pause timer')).toBeVisible();
@@ -163,6 +203,7 @@ test('on a phone: the room first, then one thing over it at a time', async ({ pa
   await expect(region(page, 'Chat')).toHaveCount(0);
   await expect(region(page, 'Your tasks')).toBeVisible();
   await page.getByRole('button', { name: 'Close tasks' }).click();
-  for (const name of ['Mic off', 'Camera off', 'You', 'People', 'Background', 'Tasks', 'Chat', 'Leave']) await expect(tool(page, name)).toBeInViewport({ ratio: 1 });
+  for (const name of ['Mic off', 'Camera off', 'You', 'Focus', 'People', 'Background', 'Tasks', 'Chat']) await expect(tool(page, name)).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('button', { name: 'Leave' })).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => [document.documentElement.scrollWidth - innerWidth, document.documentElement.scrollHeight - innerHeight])).toEqual([0, 0]);
 });
