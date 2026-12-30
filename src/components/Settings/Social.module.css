@@ -1,0 +1,25 @@
+/* Settings, Social: plain rows with a line between them. */
+.rows { font-size: var(--text-md); }
+.rows > * { padding: 16px 0; }
+.rows > * + * { border-top: 1px solid var(--border); }
+.rows > :first-child { padding-top: 0; }
+.rows b { font-weight: 600; color: var(--text-primary); }
+.rows small { display: block; max-width: 56ch; margin-top: 3px; font-size: var(--text-base); line-height: 1.5; color: var(--text-secondary); }
+.rows ul { list-style: none; margin: 6px 0 -8px; padding: 0; }
+.line, .check { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+.line span, .check span { min-width: 0; }
+.line em { display: block; margin-top: 2px; font-style: normal; color: var(--text-primary); overflow-wrap: anywhere; }
+.check { cursor: pointer; }
+.check input { appearance: none; position: relative; flex: none; width: 42px; height: 25px; margin: 0; border-radius: var(--r-full); background: color-mix(in oklch, var(--text-muted) 45%, var(--bg)); cursor: pointer; transition: background 140ms; }
+.check input::after { content: ''; position: absolute; left: 3px; top: 3px; width: 19px; height: 19px; border-radius: 50%; background: oklch(99% 0.003 265); transition: translate 140ms ease-out; }
+.check input:checked { background: var(--accent-fill); }
+.check input:checked::after { translate: 17px 0; }
+.check input:disabled { opacity: .6; }
+.edit { display: grid; gap: 6px; }
+.edit input { box-sizing: border-box; width: 100%; max-width: 360px; height: 40px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg); color: var(--text-primary); font: inherit; }
+.buttons { display: flex; gap: 8px; margin-top: 12px; }
+.wrong { margin: 8px 0 0; font-size: var(--text-base); color: var(--danger); }
+.none { display: grid; gap: 12px; justify-items: start; }
+.none p { margin: 0; color: var(--text-secondary); }
+@media (max-width: 780px) { .edit input { max-width: none; height: 44px; font-size: var(--text-lg); } }
+@media (prefers-reduced-motion: reduce) { .check input, .check input::after { transition: none; } }

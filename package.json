@@ -11,7 +11,8 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "playwright test",
-    "build:extension": "node extension/build-release.mjs"
+    "build:extension": "node extension/build-release.mjs",
+    "ios": "ios/run.sh"
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "^1.5.0",

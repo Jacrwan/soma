@@ -1,6 +1,7 @@
 import { Group, Mesh, PerspectiveCamera, Scene, Vector3, type Material } from 'three';
 import { write, type Self } from '../../../lib/character';
 import { cams, puppet } from '../pose';
+import { alert } from './alert';
 import { creature, type Creature } from './creature';
 import { lch, type RGB } from './forge';
 import { screen } from './screen';
@@ -94,8 +95,8 @@ export function room(canvas: HTMLCanvasElement, label: (at: { x: number; y: numb
   let place: Self['scene'] = 'library', shape = '', over = false;
   const floor = steps(3); all.add(floor.root); floor.look(place);
   const seats = WIDE.map((_, i) => {
-    const g = new Group(), wide = i ? 3.1 : 4.4, d = desk(wide), own = work(wide, i); own.root.visible = false; g.add(own.root); d.position.set(0, -2.02, 1.15); g.add(d); all.add(g);
-    return { g, own, p: puppet(i, true), c: null as Creature | null, look: '', cam: '', tv: null as ReturnType<typeof screen> | null };
+    const g = new Group(), wide = i ? 3.1 : 4.4, d = desk(wide), own = work(wide, i), mark = alert(); own.root.visible = false; g.add(own.root, mark.root); d.position.set(0, -2.02, 1.15); g.add(d); all.add(g);
+    return { g, own, mark, p: puppet(i, true), c: null as Creature | null, look: '', cam: '', tv: null as ReturnType<typeof screen> | null };
   });
   const stop = show({ canvas, seen: true, every: 1, draw(t, w, h) {
     const tall = w / h < .85, now = `${w}x${h}`;
@@ -114,7 +115,7 @@ export function room(canvas: HTMLCanvasElement, label: (at: { x: number; y: numb
       if (video && !s.tv) s.g.add((s.tv = screen(video, s.cam === 'me')).root);
       const real = !!s.tv?.on(t); if (s.tv) s.tv.root.visible = real; if (s.c) s.c.root.visible = !real; s.own.root.visible = !!s.c && !real;
     });
-    seats.forEach(({ c, p, own }, i) => { if (!own.root.visible) return; p.step(t, still()); if (!c) return; c.pose(p.now, p.swing, still() ? 0 : t / 1000 + i * 1.7, p.posture); own.step(t, p.hands, c.reach, still()); });
+    seats.forEach(({ c, p, own, mark }, i) => { if (!own.root.visible) { mark.root.visible = false; return; } p.step(t, still()); if (!c) return; c.pose(p.now, p.swing, still() ? 0 : t / 1000 + i * 1.7, { ...p.posture, lean: p.posture.lean + own.lean }); own.step(t, p.hands, c.reach, still()); mark.step(t, own.phone > .7, SEATED[1] + c.top, cam, w < h * .85, still()); });
     const { scene } = set(place); scene.add(all); aim(w, h); renderer()!.gl.render(scene, cam); scene.remove(all); copy(canvas, w, h);
   } });
   return {

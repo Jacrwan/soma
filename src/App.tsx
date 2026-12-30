@@ -51,6 +51,7 @@ import SupportChat from './components/Support/SupportChat';
 import InviteNudge from './components/shared/InviteNudge';
 import UpdateCard from './components/shared/UpdateCard';
 import { captureRef, claimPendingRef } from './lib/referrals';
+import { SETUP_SINCE } from './lib/signupAnswers';
 import styles from './App.module.css';
 
 function getSemesterKey(): string | null {
@@ -462,8 +463,6 @@ export function applyTheme(theme: 'dark' | 'light') {
 }
 
 // ── Root component ────────────────────────────────────────────────────────
-/** Accounts made since then finish setup before the dashboard, whenever they come back to it. */
-const SETUP_SINCE = Date.parse('2026-11-01T00:00:00Z');
 
 export default function App() {
   const [user, setUser]             = useState<User | null>(null);

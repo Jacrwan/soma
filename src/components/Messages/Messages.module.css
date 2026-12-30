@@ -15,25 +15,30 @@
 .none { display: grid; gap: 14px; place-content: center; justify-items: center; margin: 0; padding: 24px; text-align: center; color: var(--text-secondary); }
 .none p { margin: 0; max-width: 40ch; }
 .with { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; }
-.with header { display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 8px 20px; border-bottom: 1px solid var(--border); }
+.with header { display: flex; align-items: center; gap: 10px; min-height: 60px; box-sizing: border-box; padding: 8px 20px; border-bottom: 1px solid var(--border); }
 .with header b { font-weight: 600; }
 .back { display: none; }
 
 .talk { position: relative; display: grid; grid-template-rows: minmax(0, 1fr) auto; min-width: 0; min-height: 0; height: 100%; }
-.list { overflow-y: auto; overscroll-behavior: contain; padding: 12px 8px; font-size: var(--text-md); line-height: 1.5; }
+.list { overflow-y: auto; overscroll-behavior: contain; padding: 14px 8px 18px; font-size: var(--text-md); line-height: 1.5; }
 /* Drawn over the messages: a row under the pointer would cut through it. */
 .list:focus-visible { outline: 0; }
 .talk:has(> .list:focus-visible)::after { content: ''; position: absolute; grid-area: 1 / 1 / 2 / 2; inset: 4px; border-radius: var(--r-md); outline: 2px solid var(--accent); pointer-events: none; }
 .list > button { display: flex; margin: 0 auto 8px; }
 .list .empty { margin: 0; padding: 8px 12px; color: var(--text-secondary); }
-.list .day { margin: 20px 12px 4px; font-size: var(--text-sm); font-weight: 600; color: var(--text-secondary); }
-.list > .day:first-child { margin-top: 0; }
+/* The day in the middle of a line across, well clear of what's above and below it. */
+.list .day { display: flex; align-items: center; gap: 14px; margin: 26px 12px 16px; font-size: var(--text-sm); font-weight: 600; color: var(--text-secondary); }
+.list .day::before, .list .day::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+.list > .day:first-child { margin-top: 4px; }
 
-/* A row keeps its button inside itself: 21px of text, 3 above and below, a 24px button. */
-.one { position: relative; display: flex; gap: 10px; padding: 3px 44px 3px 56px; border-radius: var(--r-md); }
-.one[data-starts] { margin-top: 10px; padding-left: 12px; }
+/* The circle has as much around it above and below as on its left: two lines of 21px, a 34px circle in the middle of them, 12 all round.
+   A row that follows keeps its button inside itself: 21px of text, 3 above and below, a 24px button. */
+.one { position: relative; display: flex; gap: 12px; padding: 3px 48px 3px 58px; border-radius: var(--r-md); }
+.one[data-starts] { margin-top: 6px; padding: 8px 48px 8px 12px; }
+.one[data-starts] > :first-child { margin-top: 4px; }
 .day + .one[data-starts] { margin-top: 0; }
-.one:hover, .one:focus-within, .one[data-open] { background: color-mix(in srgb, var(--bg-tertiary) 55%, transparent); }
+.one:hover, .one:focus-within { background: color-mix(in srgb, var(--bg-tertiary) 55%, transparent); }
+.one:is(:hover, :focus-within) > :first-child[aria-hidden], .pick:is(:hover, [aria-current]) > :first-child { background: var(--bg); }
 .said { flex: 1; min-width: 0; }
 .said p { margin: 0; }
 .by { display: flex; align-items: baseline; gap: 8px; }
@@ -42,14 +47,11 @@
 .text { max-width: 68ch; color: var(--text-primary); white-space: pre-wrap; overflow-wrap: anywhere; }
 .text a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
 .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.dots { position: absolute; right: 6px; top: 1.5px; width: 30px; height: 24px; border-radius: var(--r-sm); opacity: 0; }
+.dots { position: absolute; right: 8px; top: 1.5px; width: 30px; height: 24px; border-radius: var(--r-sm); opacity: 0; }
+.one[data-starts] .dots { top: 6px; }
 .one:hover .dots, .dots:focus-visible, .dots[aria-expanded='true'] { opacity: 1; }
-.acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0 12px; }
-.acts > p { flex: 1 0 100%; font-size: var(--text-base); color: var(--text-secondary); }
-.acts > div { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 0 100%; }
-.danger { color: var(--danger); }
 
-.unsent { padding: 3px 12px 3px 56px; color: var(--text-secondary); }
+.unsent { padding: 3px 12px 3px 58px; color: var(--text-secondary); }
 .unsent p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .unsent small { font-size: var(--text-sm); }
 .unsent small[role] { color: var(--danger); }
@@ -75,8 +77,6 @@
   .with header { padding: 6px 8px; }
   .list { padding-inline: 4px; }
   .talk:has(> .list:focus-visible)::after { inset: 1px; }
-  .one, .unsent { padding-left: 54px; }
-  .one[data-starts] { padding-left: 10px; }
   /* A thumb needs more than the row's height: the button reaches past it, invisibly. */
   .dots { width: 36px; height: 24px; }
   .dots::before { content: ''; position: absolute; inset: -8px -4px; }

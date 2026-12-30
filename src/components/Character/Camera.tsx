@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { VideoOff } from 'lucide-react';
+import type { Doing } from './pose';
 import type { Points, Status, track } from './three/tracker';
 import styles from './Character.module.css';
 
@@ -13,9 +14,9 @@ const SAYS: Record<Status | 'off', string> = {
   failed: 'The camera didn’t start. Close other apps that use it, then try again.',
 };
 
-/** Your camera. Off until you turn it on, and off again when you leave the page. */
-export function useCamera() {
-  const [status, setStatus] = useState<Status | 'off'>('off');
+/** Your camera. Off until you turn it on, and off again when you leave the page. `desk`: in a room, where it also sees what you do. */
+export function useCamera(desk = false) {
+  const [status, setStatus] = useState<Status | 'off'>('off'), [doing, setDoing] = useState<Doing | null>(null);
   const video = useRef<HTMLVideoElement>(null), dots = useRef<HTMLCanvasElement>(null);
   const run = useRef<ReturnType<typeof track> | null>(null), turn = useRef(0);
   const stop = useCallback(() => { turn.current++; run.current?.stop(); run.current = null; }, []);
@@ -34,11 +35,11 @@ export function useCamera() {
     };
     try {
       const t = await import('./three/tracker');
-      if (mine === turn.current && video.current) run.current = t.track(video.current, setStatus, points);
+      if (mine === turn.current && video.current) run.current = t.track(video.current, setStatus, points, desk ? setDoing : undefined);
     } catch { if (mine === turn.current) setStatus('failed'); }
-  }, [stop]);
+  }, [stop, desk]);
   useEffect(() => stop, [stop]);
-  return { status, live: status === 'on' || status === 'lost', busy: status === 'asking' || status === 'loading', on, off, center: () => run.current?.center(), video, dots };
+  return { status, doing, live: status === 'on' || status === 'lost', busy: status === 'asking' || status === 'loading', on, off, center: () => run.current?.center(), video, dots };
 }
 export type Camera = ReturnType<typeof useCamera>;
 

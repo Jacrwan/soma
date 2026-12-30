@@ -148,14 +148,18 @@ test('the migration: 800 GB in 31 days, tables and server functions out of reach
   expect([...sql.matchAll(/GRANT EXECUTE ON FUNCTION public\.(\w+)\([^)]*\) TO authenticated/g)].map(m => m[1])).toEqual(['room_beat']);
 });
 
-test('a face travels as 16 small numbers and nothing else', () => {
-  const face = { ...REST, turn: -.8, mouth: .5, smile: 9, cry: 1 }, sent = pack(face, 300);
-  expect(sent.byteLength).toBe(16);
+test('a face travels as 17 small numbers and nothing else, the last for what they’re doing', () => {
+  const face = { ...REST, turn: -.8, mouth: .5, smile: 9, cry: 1 }, sent = pack(face, 300, 'phone');
+  expect(sent.byteLength).toBe(17);
   const got = unpack(sent.buffer)!;
   expect(got.n).toBe(300 & 255);
   expect(got.face.turn).toBeCloseTo(-.8, 1);
   expect(got.face.mouth).toBeCloseTo(.5, 1);
   expect(got.face.smile).toBe(1.5);
+  expect(got.doing).toBe('phone');
+  expect(unpack(pack(face, 1).buffer)!.doing).toBeNull();
+  // Anything unknown is no telling, never a guess.
+  const odd = pack(face, 1); odd[16] = 90; expect(unpack(odd.buffer)!.doing).toBeNull();
   expect(unpack(new ArrayBuffer(1))).toBeNull();
   expect(unpack(new ArrayBuffer(5000))).toBeNull();
 });
@@ -254,7 +258,7 @@ test('the others: who is talking, and the sound off', async ({ page }) => {
   await page.getByRole('button', { name: 'Sound off' }).click();
 });
 
-test('only a face you make goes out: nothing by itself, 16 bytes when you pull one', async ({ page }) => {
+test('only a face you make goes out: nothing by itself, 17 bytes when you pull one', async ({ page }) => {
   await enter(page);
   await expect(mic(page)).toBeEnabled();
   await expect.poll(() => lab(page, l => l.sent.length)).toBeGreaterThan(0);
@@ -265,7 +269,7 @@ test('only a face you make goes out: nothing by itself, 16 bytes when you pull o
   expect(await lab(page, l => l.sent.length)).toBe(1);
   await page.getByRole('button', { name: 'You', exact: true }).click();
   await page.getByRole('button', { name: 'Smile' }).click();
-  await expect.poll(() => lab(page, l => l.sent.filter((s: number[]) => s[0] === 2 && s.length === 17).length)).toBeGreaterThan(0);
+  await expect.poll(() => lab(page, l => l.sent.filter((s: number[]) => s[0] === 2 && s.length === 18).length)).toBeGreaterThan(0);
 });
 
 test('someone new is connected to at once, and someone who left is let go of', async ({ page }) => {

@@ -1,0 +1,10 @@
+/* The study room in the iPhone app: only the picture and the names. Buttons and sheets around it are the app's own. */
+@font-face { font-family: 'DM Sans'; src: url('/DMSans.ttf') format('truetype'); font-weight: 100 1000; }
+html, body, #root { height: 100%; margin: 0; overflow: hidden; background: #5b4636; }
+body { font-family: 'DM Sans', system-ui, sans-serif; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+/* What your camera sees, small, over the room. The face is read from it, so it stays, out of sight, when it isn't shown. */
+.eye { position: absolute; right: 10px; top: 10px; z-index: 3; width: 92px; aspect-ratio: 3 / 4; border-radius: 14px; overflow: hidden; background: #1d1f27; box-shadow: 0 0 0 2px rgb(255 255 255 / .9); }
+.eye[data-hidden] { width: 2px; height: 2px; opacity: .01; box-shadow: none; }
+.eye video, .eye canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+/* The picture is short while a sheet is open: smaller names, so the ones at the sides stay on the screen. */
+@media (orientation: landscape) { [class*='desks'] > p { padding: 3px 8px !important; font-size: 11px !important; } [class*='desks'] > p * { font-size: 11px !important; } }

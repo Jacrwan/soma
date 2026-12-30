@@ -6,22 +6,22 @@ export const REST: Face = { turn: 0, nod: .05, roll: 0, left: 1, right: 1, mouth
 const ASLEEP: Face = { ...REST, nod: .75, roll: .5, left: 0, right: 0, smile: .3 };
 const lim = (n: number, k = 1) => Math.max(-k, Math.min(k, n)), c01 = (n: number) => Math.max(0, Math.min(1, n)), ramp = (a: number, b: number, n: number) => c01((n - a) / (b - a));
 
-/** Everyone else in your room, by username: the last face they sent, when, and how loud they are right now (roomLine.ts). */
-export const others = new Map<string, { face: Face | null; at: number; loud: () => number }>();
+/** Everyone else in your room, by username: the last face they sent, what they're doing, when, and how loud they are right now (roomLine.ts). */
+export const others = new Map<string, { face: Face | null; doing: Doing | null; at: number; loud: () => number }>();
 /** Real cameras on show in your room, by username, 'me' included (roomLine.ts). */
 export const cams = new Map<string, HTMLVideoElement>();
 /** You. A real camera (tracker.ts) wins; without one the pointer turns your head, the buttons pull faces, and left alone you study. */
-export const me = { loud: () => 0, on: true, seen: null as Face | null, face: { ...REST }, held: -1e9, turn: 0, nod: 0, act: '' as Act | '', until: 0 };
+export const me = { loud: () => 0, on: true, seen: null as Face | null, /** What the camera sees you doing at your desk, while it can tell (doing.ts). */ doing: null as Doing | null, face: { ...REST }, held: -1e9, turn: 0, nod: 0, act: '' as Act | '', until: 0 };
 export type Act = 'talk' | 'smile' | 'wink' | 'gasp' | 'yawn' | 'sad' | 'cry' | 'mad';
 export const act = (a: Act) => { me.act = a; me.until = performance.now() + (({ talk: 2600, yawn: 2200, cry: 5000, sad: 2600, mad: 2200 } as Partial<Record<Act, number>>)[a] ?? 1600); };
 
-/** What someone left alone at their desk is busy with, and what their hands need to know: how far along the line, which row, whether the pencil is off the page, how far a page has turned (0 while none does), and whether the right hand is on the trackpad. */
-export type Doing = 'type' | 'read' | 'write';
+/** What someone is busy with at their desk, and what their hands need to know: how far along the line, which row, whether the pencil is off the page, how far a page has turned (0 while none does), and whether the right hand is on the trackpad. On a phone, `line` is how far the thumb has pushed. */
+export type Doing = 'type' | 'read' | 'write' | 'phone';
 export type Hands = { what: Doing; busy: number; up: number; line: number; row: number; lift: number; flip: number; pad: number };
 /** How the upper body sits, in radians: leaning over the desk, to one side, turned; and shoulders raised, 0 to 1. */
 export type Posture = { lean: number; side: number; twist: number; shrug: number };
 const DOING: Doing[] = ['type', 'read', 'write'], SPELL = 4 * 60_000;
-/** A few minutes of one, then the next. Worked out from their name and the clock, so everyone in the room sees the same. */
+/** With no camera on: a few minutes of one, then the next. Never the phone; that's only ever real. Worked out from their name and the clock, so everyone in the room sees the same. */
 export function doing(name: string, at = Date.now()): Doing { let h = 7; for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0; return DOING[(h + Math.floor((at + h % SPELL) / SPELL)) % 3]; }
 /** Always the same number for the same moment, 0 to 1, but no pattern anyone would notice. */
 const chance = (n: number, seed: number) => { const x = Math.sin(n * 12.9898 + seed * 78.233 + 4.1) * 43758.5453; return x - Math.floor(x); };
@@ -38,6 +38,9 @@ export function pace(t: number, seed: number, what: Doing): Hands {
     const p = s % PAGE, l = p / (PAGE - TURN) * LINES; h.flip = p > PAGE - TURN ? (p - PAGE + TURN) / TURN : 0;
     // Eyes hop along a line and rest between hops; they don't slide.
     h.line = h.flip ? h.flip : Math.floor(l % 1 * 6) / 5; h.row = h.flip ? 1 - glide(h.flip) : Math.floor(l) / LINES;
+  } else if (what === 'phone') {
+    // A push of the thumb, then a while to look at what came.
+    const n = Math.floor(s / 2.3), q = s / 2.3 - n; h.busy = chance(n, seed) > .25 ? 1 : 0; h.line = h.busy * (glide(ramp(.1, .28, q)) - glide(ramp(.4, .8, q)));
   } else {
     const n = s / 4.6, l = n % 1, back = glide(ramp(.86, 1, l)), rows = 7, row = Math.floor(n) % rows, word = l < .86 ? (l / .86 * 5) % 1 : 0;
     h.line = l < .86 ? l / .86 : 1 - back; h.row = (row + back * (row === rows - 1 ? 1 - rows : 1)) / rows; h.lift = Math.max(Math.sin(back * Math.PI), Math.sin(ramp(.8, 1, word) * Math.PI) * .3);
@@ -56,7 +59,7 @@ function work(t: number, seed: number, h: Hands): Face {
 function settled(t: number, seed: number) { const s = t / 1000 / 9 + seed * .37, n = Math.floor(s), k = glide((s - n) / .16), at = (i: number) => chance(i, seed + 3) * 2 - 1; return at(n - 1) + (at(n) - at(n - 1)) * k; }
 /** The upper body for a face and what the hands do. It also carries feelings: shoulders drop when sad, and pull back at a fright. */
 function sit(t: number, seed: number, f: Face, h: Hands | null, still: boolean): Posture {
-  const on = h ? 1 - h.up : 0, over = h ? { type: .1, read: .09, write: .2 }[h.what] * on - h.up * .04 : 0, sway = still ? 0 : settled(t, seed);
+  const on = h ? 1 - h.up : 0, over = h ? { type: .1, read: .09, write: .2, phone: .06 }[h.what] * on - h.up * .04 : 0, sway = still ? 0 : settled(t, seed);
   return { lean: over + (h ? 0 : f.nod * .1) + f.sad * .07 + f.mad * .06 - f.wow * .1 + (still ? 0 : settled(t, seed + 11) * .02), side: -f.roll * .05 + sway * .035, twist: f.turn * .2 + (h?.what === 'write' ? .07 * on : 0) + (h ? -h.pad * .05 : 0) + sway * .03, shrug: c01(f.wow * .5 + (h ? h.busy * (h.what === 'type' ? .12 : 0) : 0) + (still ? 0 : f.cry * Math.max(0, Math.sin(t / 150)) * .4)) - f.sad * .35 };
 }
 /** Someone reading: eyes down, along a line and back, now and then a look up. */
@@ -138,13 +141,14 @@ export function puppet(who: 'me' | 'asleep' | number, desk = false) {
     const dt = Math.min(60, t - last || 16) / 16.7; last = t;
     // A face that stopped coming a moment ago isn't theirs any more: their camera is off, or they're in another tab. They go back to reading.
     const them = typeof is === 'number' ? others.get(name) : undefined, sent = them?.face && t - them.at < 1500 ? them.face : null;
-    // With a camera on, only the face is known: the hands rest at the laptop.
-    if (desk) hands = is === 'asleep' || sent || (is === 'me' && me.seen) ? rest('type') : still ? rest(doing(name)) : pace(t, is === 'me' ? 0 : is, doing(name));
+    // With a camera on, they do what it sees. When it can't tell, the hands rest at the laptop.
+    const live = sent ? them!.doing ?? null : is === 'me' && me.seen ? me.doing : undefined, real = is === 'asleep' ? null : live, what = real ?? doing(name), seed = typeof is === 'number' ? is : 0;
+    if (desk) hands = real === null ? rest('type') : still ? rest(what) : pace(t, seed, what);
     if (is === 'me') me.face = mine(t, still, desk ? hands : undefined);
     const want = is === 'me' ? me.face : is === 'asleep' ? ASLEEP : still ? REST : sent ?? speak(desk ? work(t, is, hands) : study(t, is), them?.loud() ?? 0, t), seen = is === 'me' && !!me.seen, quick = seen ? .45 : sent ? .3 : .11;
     for (const k of KEYS) now[k] += (want[k] - now[k]) * Math.min(1, (k === 'left' || k === 'right' || k === 'mouth' || k === 'oh' ? .75 : k === 'gx' || k === 'gy' ? Math.max(.42, quick) : quick) * dt);
     // Eyes go first, the head follows, and the body last and least.
-    const to = sit(t, typeof is === 'number' ? is : 0, now, desk && !sent && !seen && is !== 'asleep' ? hands : null, still || is === 'asleep'); for (const k of ['lean', 'side', 'twist', 'shrug'] as const) posture[k] += (to[k] - posture[k]) * Math.min(1, (sent || seen ? .12 : .055) * dt);
+    const to = sit(t, seed, now, desk && real !== null ? hands : null, still || is === 'asleep'); for (const k of ['lean', 'side', 'twist', 'shrug'] as const) posture[k] += (to[k] - posture[k]) * Math.min(1, (sent || seen ? .12 : .055) * dt);
     well(want, dt); v = (v + (now.turn - lag) * .09 * dt) * .84 ** dt; lag += v * dt;
   } };
 }
@@ -161,11 +165,11 @@ export function usePointerFace(stage: RefObject<HTMLElement | null>, on = true) 
   }, [stage, on]);
 }
 
-/** A face as 16 bytes, to send. The first only counts up, so an older one that arrives late is dropped. */
-const SENT = Object.keys(REST) as (keyof Face)[], STEP = 80;
-export const pack = (f: Face, n: number) => new Int8Array([n, ...SENT.map(k => Math.round(lim(f[k], 1.5) * STEP))]);
-export function unpack(b: ArrayBuffer): { n: number; face: Face } | null {
-  if (b.byteLength !== SENT.length + 1) return null;
+/** A face as 17 bytes, to send. The first only counts up, so an older one that arrives late is dropped. The last says what they're doing at their desk, 0 when there's no telling. */
+const SENT = Object.keys(REST) as (keyof Face)[], STEP = 80, BUSY: (Doing | null)[] = [null, 'type', 'read', 'write', 'phone'];
+export const pack = (f: Face, n: number, doing: Doing | null = null) => new Int8Array([n, ...SENT.map(k => Math.round(lim(f[k], 1.5) * STEP)), BUSY.indexOf(doing)]);
+export function unpack(b: ArrayBuffer): { n: number; face: Face; doing: Doing | null } | null {
+  if (b.byteLength !== SENT.length + 2) return null;
   const v = new Int8Array(b);
-  return { n: v[0] & 255, face: Object.fromEntries(SENT.map((k, i) => [k, lim(v[i + 1] / STEP, 1.5)])) as Face };
+  return { n: v[0] & 255, face: Object.fromEntries(SENT.map((k, i) => [k, lim(v[i + 1] / STEP, 1.5)])) as Face, doing: BUSY[v[SENT.length + 1]] ?? null };
 }

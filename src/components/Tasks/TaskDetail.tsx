@@ -1,14 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { ChevronRight, GripVertical, Plus, X } from 'lucide-react';
 import { storage } from '../../lib/storage';
-import { supabase } from '../../lib/supabase';
 import { carriedFrom, chainOf } from '../../lib/carryOver';
-import { clearFutureSittings } from '../../lib/taskSchedule';
-import { raiseTask, rescheduleTasks } from '../../lib/reschedule';
+import { saveTaskDetails } from '../../lib/taskSave';
 import { autoPriority, dueMoment, priorityWhy, type Priority } from '../../lib/taskScheduler';
 import { parseLength, type TaskStep } from '../../lib/taskDetails';
-import { kindOf } from '../../lib/planIt';
-import { asTodoKind, type Todo, type TodoSession } from '../../types';
+import type { Todo, TodoSession } from '../../types';
 import styles from './TaskDetail.module.css';
 import panelStyles from '../DashboardV2/DashboardV2.module.css';
 
@@ -171,45 +168,10 @@ export default function TaskDetail({ userId, target, subjects, sessions, guess, 
     if (why) { setError(why); if (/“|step/.test(why)) setMore(true); return; }
     setBusy(true); setError('');
     try {
-      const due = `${dueDay}T${dueTime || '23:59'}`;
-      const assignmentId = todo?.assignmentId ?? seed?.assignmentId;
-      const base: Todo = todo ?? {
-        id: crypto.randomUUID(), text: title.trim(), status: 'nothing', date: today,
-        ...(assignmentId ? { assignmentId, kind: asTodoKind(kindOf(title)) ?? 'homework' } : { kind: asTodoKind(kindOf(title)) }),
-      };
-      const cleanSteps = ownSteps.map(s => ({ id: s.id, title: s.title.trim(), minutes: s.minutes, ...(s.done ? { done: true } : {}) }));
-      // Every step checked off: the task is done. One unchecked again: it isn't.
-      const status: Todo['status'] = cleanSteps.length && cleanSteps.every(s => s.done) ? 'done' : cleanSteps.length && base.status === 'done' ? 'in_progress' : base.status;
-      const next: Todo = {
-        ...base,
-        status,
-        text: imported ? base.text : title.trim(),
-        subjectId: subjectId || undefined,
-        // Imported work keeps its posted date; a different one is yours.
-        dueDate: imported && posted ? posted : due,
-        myDue: imported && moved ? due : null,
-        estimatedMinutes: cleanSteps.length ? stepTotal : minutes,
-        sittingCount: cleanSteps.length ? null : count || null,
-        workFrom: from || null,
-        workUntil: until || null,
-        steps: cleanSteps.length ? cleanSteps : null,
-        autoSchedule: true,
-        // Sent only when there's one to set or clear.
-        ...(priority || todo?.priority ? { priority } : {}),
-        ...(priority !== (todo?.priority ?? null) && todo?.rank != null ? { rank: null } : {}),
-      };
-      // Parts that became steps keep their sittings: each sitting is now its step's.
-      for (const p of parts) {
-        if (auto || !cleanSteps.some(s => s.id === p.id)) continue;
-        for (const id of p.sessions) {
-          const { error: e } = await supabase.from('todo_sessions').update({ step_id: p.id }).eq('id', id).eq('user_id', userId);
-          if (e) throw new Error(/step_id/.test(e.message) ? 'Run task_details_migration.sql in Supabase to save steps.' : e.message);
-        }
-      }
-      await storage.saveTodo(next);
-      if (status === 'done' && base.status !== 'done') await clearFutureSittings(userId, sessions.filter(x => x.todoId === next.id));
-      if (priority === 'high' && todo?.priority !== 'high') await raiseTask(userId, next.id);
-      else await rescheduleTasks(userId, 'task-details');
+      await saveTaskDetails(userId, {
+        todo, assignmentId: todo?.assignmentId ?? seed?.assignmentId, title, subjectId, due: `${dueDay}T${dueTime || '23:59'}`,
+        imported, posted, moved, minutes, count: count || null, from, until, steps: ownSteps, parts: auto ? [] : parts, priority, sessions,
+      });
       window.dispatchEvent(new Event('soma_todos_changed'));
       close(true);
     } catch (e) { setError(plain(e, 'Could not save. Please retry.')); }

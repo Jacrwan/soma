@@ -32,11 +32,12 @@ import PageHeader from '../shared/PageHeader';
 import frame from '../shared/PageHeader.module.css';
 import styles from './SettingsTab.module.css';
 import InviteFriends from './InviteFriends';
+import Social from './Social';
 import ColorsRow from './ColorsRow';
 import HoursChangePrompt from './HoursChangePrompt';
 import { MONTHLY_PRICE, TRIAL_DAYS } from '../../lib/pricing';
 
-type Section = 'profile' | 'subscription' | 'appearance' | 'scheduling' | 'memory' | 'integrations' | 'courses' | 'legal';
+type Section = 'profile' | 'social' | 'subscription' | 'appearance' | 'scheduling' | 'memory' | 'integrations' | 'courses' | 'legal';
 
 // Moved here from the app-wide footer (2026-10-29). The landing footer, the
 // sign-up consent line and the Pricing page still link these publicly.
@@ -71,6 +72,7 @@ export default function SettingsTab({ user }: { user: User | null }) {
   const [activeSection, setActiveSection] = useState<Section>(() => {
     const q = new URLSearchParams(window.location.search);
     if (q.get('section') === 'invite') return 'subscription';
+    if (q.get('section') === 'social') return 'social';
     if (q.get('section') === 'integrations' || q.has('gcal_connected') || q.has('gcal_error')) return 'integrations';
     return 'profile';
   });
@@ -527,6 +529,7 @@ export default function SettingsTab({ user }: { user: User | null }) {
 
   const navItems: [Section, string][] = [
     ['profile',       'Profile'],
+    ['social',        'Social'],
     ['subscription',  'Subscription'],
     ['appearance',    'Appearance'],
     ['scheduling',    'Scheduling'],
@@ -796,6 +799,8 @@ export default function SettingsTab({ user }: { user: User | null }) {
             </div>
           </section>
         )}
+
+        {activeSection === 'social' && user && <Social userId={user.id} />}
 
         {activeSection === 'subscription' && (
           <section className={styles.section}>
