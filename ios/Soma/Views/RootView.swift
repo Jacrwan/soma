@@ -40,6 +40,7 @@ struct RootView: View {
             }
         }
         .sheet(isPresented: $model.showYou) { YouView().environment(\.colorScheme, look).preferredColorScheme(look) }
+        .fullScreenCover(isPresented: Binding(get: { model.room.showing }, set: { if !$0 { model.room.showing = false } })) { RoomScreen().environment(\.colorScheme, look).preferredColorScheme(palette.headerIsDark ? .dark : look) }
         .sheet(isPresented: $model.showCanvas) { CanvasLinkSheet().preferredColorScheme(look) }
         .environment(\.palette, palette)
         .foregroundStyle(Color(palette.text))
@@ -89,6 +90,19 @@ private struct RunningTimerBar: ViewModifier {
         content.safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
             if let toast = model.toast { ToastView(toast: toast) { withAnimation(.easeOut(duration: 0.2)) { model.toast = nil } }.transition(.move(edge: .bottom).combined(with: .opacity)) }
+            if model.room.here, !model.room.showing {
+                Button { model.room.back() } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "person.2.fill").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color(palette.accent))
+                        VStack(alignment: .leading, spacing: 0) { Text(model.room.name).font(.dm(15, .semibold)).lineLimit(1); Text("\((model.room.now?.people.count ?? 0) + 1) here, mic and camera off").font(.dm(12)).monospacedDigit().foregroundStyle(Color(palette.secondary)) }
+                        Spacer(minLength: 8)
+                        if model.room.unread > 0 { Badge(count: model.room.unread) }
+                        Text("Back").font(.dm(15, .semibold)).foregroundStyle(Color(palette.accent))
+                    }
+                    .padding(.horizontal, 16).frame(minHeight: 50).background(Color(palette.card), in: .rect(cornerRadius: 14)).overlay(RoundedRectangle(cornerRadius: 14).stroke(Color(palette.border))).contentShape(.rect)
+                }
+                .buttonStyle(.plain).padding(.horizontal, 12).padding(.bottom, 8).accessibilityLabel("Back to \(model.room.name)")
+            }
             if let s = timer.session {
                 HStack(spacing: 12) {
                     Button { model.tab = .focus } label: {

@@ -17,6 +17,7 @@ struct RoomsPage: View {
             VStack(alignment: .leading, spacing: 24) {
                 if let problem { Problem(words: problem, action: ("Close", { self.problem = nil })) }
                 ShelfView(shelf: together.rooms, loading: "Loading the rooms", closed: "Study rooms aren’t open yet.", again: { await together.loadRooms() }) { r in
+                    if let mine = r.room { seat(mine) }
                     ForEach(r.removed, id: \.self) { Problem(words: "You were removed from \($0) by its leader.") }
                     if r.school == nil {
                         Nothing(icon: "door.left.hand.open", title: r.invites.first.map { "\($0.from) invited you to \($0.name)" } ?? "Which school are you at?", words: "Everyone in a room has a school email that was checked with a code. Join your school’s team to get in.", action: ("Join your school’s team", join))
@@ -32,6 +33,18 @@ struct RoomsPage: View {
         #if DEBUG
         .onAppear { if model.place2 == "character" { model.place2 = nil; dressing = true } }
         #endif
+    }
+
+    /// They have a seat: back to it, or give it up.
+    private func seat(_ mine: Rooms.Mine) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) { Text("You’re in \(mine.name)").font(.dm(18, .semibold)); Text("Your seat is still yours.").font(.dm(14)).foregroundStyle(Color(palette.secondary)) }
+            HStack(spacing: 8) {
+                Button("Back to the room") { if model.room.here { model.room.back() } else { Task { await model.room.enter(id: mine.id, name: mine.name, open: true) } } }.buttonStyle(SolidButton())
+                Button("Leave") { Task { if model.room.here { await model.room.leave() } else { problem = await model.together.room("roomLeave") } } }.buttonStyle(SoftButton())
+            }
+        }
+        .padding(16).frame(maxWidth: .infinity, alignment: .leading).background(Color(palette.now), in: .rect(cornerRadius: 16))
     }
 
     @ViewBuilder private func lobby(_ r: Rooms) -> some View {

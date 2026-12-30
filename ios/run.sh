@@ -9,6 +9,8 @@ cd "$(dirname "$0")/.."
 npx vite build -c ios/core/vite.config.ts --logLevel warn
 npx vite build -c ios/core/vite.config.ts --mode demo --logLevel warn
 npx vite build -c ios/core/studio.config.ts --logLevel warn
+npx vite build -c ios/core/room.config.ts --logLevel error
+npx vite build -c ios/core/room.config.ts --mode demo --logLevel error
 env=.env.local; [ -f "$env" ] || env="$(git worktree list --porcelain | sed -n '1s/^worktree //p')/.env.local"
 if [ -f "$env" ]; then
   value() { sed -n "s/^$1=//p" "$env" | tr -d "\"'\r" | head -1; }

@@ -20,6 +20,9 @@ import SwiftUI
     /// The conversation to open next, by username.
     var talkTo: Person?
     @ObservationIgnored let core: SomaCore
+    /// They sat down in a room, or chose a new look.
+    @ObservationIgnored var entered: (Rooms.Mine, Bool) -> Void = { _, _ in }
+    @ObservationIgnored var dressed: (String) -> Void = { _ in }
     @ObservationIgnored private var chosen = false
 
     init(core: SomaCore) { self.core = core }
@@ -89,6 +92,7 @@ import SwiftUI
     @ObservationIgnored private var wanted: String?
     /// Shown at once and saved to the account as it changes: one save at a time, and only the latest look.
     func dress(_ look: Look) {
+        dressed(look.text)
         wardrobe?.look = look.text; wanted = look.text
         guard !dressing else { return }
         dressing = true; dressProblem = nil
@@ -108,6 +112,7 @@ import SwiftUI
             let next: Rooms?
             switch arguments.count { case 0: next = try await core.ask(what); case 1: next = try await core.ask(what, arguments[0]); default: next = try await core.ask(what, arguments[0], arguments[1]) }
             rooms = next.map { .on($0) } ?? .closed
+            if what != "roomLeave", let r = next?.room { entered(r, arguments.count > 1 && (arguments[1] as? Bool ?? true)) }
             return nil
         } catch { return Self.words(error) }
     }

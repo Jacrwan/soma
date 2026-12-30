@@ -64,6 +64,7 @@ enum Stamp {
     @ObservationIgnored private let core: SomaCore
     @ObservationIgnored private var mark: String?
     @ObservationIgnored private var older = false
+    @ObservationIgnored var sent: () -> Void = {}
     init(_ who: String?, core: SomaCore) { self.who = who; self.core = core }
 
     private func take(_ c: Chat) {
@@ -86,7 +87,7 @@ enum Stamp {
     func again(_ s: Sending) { guard let i = sending.firstIndex(where: { $0.id == s.id }) else { return }; sending[i].failed = false; Task { await send(s) } }
     func drop(_ s: Sending) { sending.removeAll { $0.id == s.id } }
     private func send(_ s: Sending) async {
-        do { let c: Chat = try await core.ask("chatSay", who, s.text, s.id); sending.removeAll { $0.id == s.id }; take(c) }
+        do { let c: Chat = try await core.ask("chatSay", who, s.text, s.id); sending.removeAll { $0.id == s.id }; take(c); sent() }
         catch { if let i = sending.firstIndex(where: { $0.id == s.id }) { sending[i].failed = true }; problem = TogetherModel.words(error) }
     }
     func unsay(_ m: Chat.Message) async { do { try await core.tell("chatUnsay", place, m.id); messages.removeAll { $0.id == m.id } } catch { problem = TogetherModel.words(error) } }

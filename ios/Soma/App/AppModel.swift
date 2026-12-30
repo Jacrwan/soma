@@ -33,6 +33,7 @@ import SwiftUI
     let work: WorkModel
     let talk: TalkModel
     let together: TogetherModel
+    let room: RoomModel
     /// Check-offs on their way: a plan read before one is saved would undo it on screen.
     @ObservationIgnored private var saving = 0
     @ObservationIgnored private var lastRefresh = Date.distantPast
@@ -55,7 +56,7 @@ import SwiftUI
     private init(account: AccountClient?, vault: KeychainVault = KeychainVault(), disk: UserDefaults = .standard) {
         self.account = account
         core = SomaCore(account: account)
-        work = WorkModel(core: core); talk = TalkModel(core: core); together = TogetherModel(core: core)
+        work = WorkModel(core: core); talk = TalkModel(core: core); together = TogetherModel(core: core); room = RoomModel(core: core, account: account)
         appearance = Appearance(rawValue: UserDefaults.standard.string(forKey: "appearance") ?? "") ?? .system
         let signedIn = account == nil ? nil : vault.read()
         phase = account == nil || signedIn != nil ? .ready : .signedOut
@@ -68,6 +69,10 @@ import SwiftUI
         work.changed = { [weak self] in Task { await self?.load() } }
         work.say = { [weak self] in self?.toast = $0 }
         talk.changed = { [weak self] in Task { await self?.load() } }
+        room.look = { [weak self] in self?.look ?? "" }
+        together.entered = { [weak self] r, open in Task { await self?.room.enter(id: r.id, name: r.name, open: open) } }
+        together.dressed = { [weak self] in self?.room.wear($0) }
+        room.over = { [weak self] words in if let words { self?.toast = Toast(words: words) }; Task { await self?.together.loadRooms() } }
         core.onNews = { [weak self] what, json in self?.news(what, json) }
         #if DEBUG
         if account == nil, ProcessInfo.processInfo.arguments.contains("-signedout") { phase = .signedOut }
@@ -82,6 +87,7 @@ import SwiftUI
         switch way.first {
         case "work": tab = .work; work.page = way.last == "deadlines" ? .deadlines : way.last == "grades" ? .grades : .tasks
         case "focus": tab = .focus
+        case "room": tab = .together; together.start(at: "rooms"); Task { while together.rooms.value == nil { try? await Task.sleep(for: .milliseconds(200)) }; _ = await together.room("roomJoin", "r1") }
         case "together": tab = .together; if way.count > 1 { together.start(at: way[1]) }
         case "soma": tab = .soma; if way.count > 1 { question = way[1] }
         case "you": showYou = true
@@ -116,6 +122,7 @@ import SwiftUI
     private func signInEnded() async { await leave(); problem = SomaError.signedOut.errorDescription }
 
     private func leave() async {
+        room.end(nil)
         await core.close()
         work.forget(); talk.forget(); together.forget(); showYou = false; toast = nil
         plan = nil; settings = AccountSettings(); problem = nil; locked = nil; lastRefresh = .distantPast; email = ""; tab = .today; phase = .signedOut
