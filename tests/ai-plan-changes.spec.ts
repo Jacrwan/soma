@@ -360,6 +360,8 @@ test('past days: the arrows step back a day at a time and show its blocks, witho
   await setup(page, { reply: 'ok', blocks: [] }, db => {
     db.todos.push({ id: 't-old', user_id: account.id, text: 'Old lab writeup', subject_id: 'phys', status: 'nothing', date: past });
     db.todo_sessions.push({ id: 's-old', user_id: account.id, todo_id: 't-old', date: past, start_time: at(-3, '14:00'), end_time: at(-3, '15:00') });
+    // Worked on that day, so it's that day's record. Missed work doesn't stay: it goes back on the plan (2026-12-03).
+    db.timer_sessions.push({ id: 'f-old', user_id: account.id, subject_id: 'phys', subject_name: 'Physics 5A', task_text: 'Old lab writeup', date: past, start_time: at(-3, '14:00'), end_time: at(-3, '14:50'), duration_seconds: 3000 });
   });
   // Setup picked tomorrow; start from today.
   await page.getByLabel('Next seven days').getByRole('button').first().click();

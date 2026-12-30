@@ -131,7 +131,8 @@ test('stuck blocks are loose ends, one at a time, with a real choice', async ({ 
   await expect(page.getByRole('button', { name: 'Leave it' })).toHaveCount(1);
   await page.getByRole('button', { name: 'Shorten to 45 min' }).click();
   await expect.poll(() => state.tables.todo_sessions.find(s => s.id === S)!.end_time).toBe(at(0, '17:45'));
-  expect(state.tables.block_moves.find(m => m.id === 'n1')!.status).toBe('undone');
+  // Saved right after the block, in a request of its own.
+  await expect.poll(() => state.tables.block_moves.find(m => m.id === 'n1')!.status).toBe('undone');
   // Then the next one, which nothing overlaps: no length to offer.
   await expect(page.getByRole('button', { name: 'Change time' })).toBeVisible();
   await page.getByRole('button', { name: 'Leave it' }).click();
