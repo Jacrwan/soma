@@ -35,8 +35,8 @@
 /* Nothing scrolls here, so no strip is kept free for a scrollbar. */
 :global(main):has(.room) { scrollbar-gutter: auto; }
 .stage { position: relative; min-width: 0; overflow: hidden; touch-action: pan-y; }
-.name, .clock, .notes > p { border-radius: var(--r-md); background: var(--bg); color: var(--text-primary); }
-/* Over the picture. The timer goes under the name where they don't fit side by side. */
+.name, .notes > p { border-radius: var(--r-md); background: var(--bg); color: var(--text-primary); }
+/* Over the picture. */
 .top { position: absolute; inset: 0; display: flex; flex-wrap: wrap; align-items: flex-start; align-content: flex-start; justify-content: space-between; gap: 8px 12px; padding: 16px; pointer-events: none; }
 .top > * { pointer-events: auto; }
 .name { display: flex; align-items: flex-start; gap: 6px; max-width: 100%; box-sizing: border-box; padding: 8px 6px 9px 14px; }
@@ -44,28 +44,30 @@
 .name h1 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-lg); font-weight: 600; line-height: 1.3; }
 .name p { margin: 1px 0 0; font-size: var(--text-sm); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .name button { margin: -3px 0; }
-.clock { padding: 6px; }
-.clock:empty { display: none; }
-.clock b { font-size: var(--text-lg); }
 .notes { flex: 1 0 100%; display: grid; justify-items: end; gap: 8px; }
 .notes > p { max-width: 400px; margin: 0; padding: 6px 10px; font-size: var(--text-sm); line-height: 1.4; }
 .notes > p:empty { display: none; }
 .notes p button { margin-left: 8px; }
 
-.bar { grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; gap: 4px; padding: 6px 12px; border-top: 1px solid var(--border); background: var(--bg); }
-.bar > div { display: flex; gap: 4px; }
-.bar > div + div { padding-left: 13px; margin-left: 8px; border-left: 1px solid var(--border); }
-.bar > button { margin-left: 21px; }
+/* Three parts over the whole width: the timer in the exact middle, the rest out to both ends. */
+.bar { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr); align-items: center; gap: 8px 16px; padding: 6px 12px; border-top: 1px solid var(--border); background: var(--bg); }
+.mine, .shared { display: flex; gap: 4px; }
+.shared { grid-column: 3; justify-self: end; }
+.bar .timer { grid-column: 2; gap: 10px; }
+.bar .timer select { width: auto; min-width: 0; max-width: 190px; text-overflow: ellipsis; }
+.bar .timer small { max-width: 150px; }
+.bar .timer p { position: absolute; left: 50%; bottom: calc(100% + 14px); translate: -50%; width: max-content; max-width: min(360px, 90vw); padding: 6px 10px; border-radius: var(--r-md); background: var(--bg); font-size: var(--text-sm); }
 .tool { position: relative; display: grid; justify-items: center; align-content: center; gap: 3px; min-width: 78px; height: 52px; padding: 0 8px; border: 0; border-radius: var(--r-md); background: none; color: var(--text-primary); font: inherit; font-size: var(--text-xs); font-weight: 500; white-space: nowrap; transition: background 120ms; }
 .tool:hover:not(:disabled) { background: var(--bg-tertiary); }
 .tool[aria-pressed='true'] { background: var(--bg-tertiary); }
 /* Mic and camera stand out while they're on. */
 .tool[data-lit], .tool[data-lit]:hover:not(:disabled) { background: var(--accent-fill); color: var(--on-accent); }
 .tool:disabled { color: var(--text-muted); cursor: not-allowed; }
-.tool:last-child:not(div > *) { color: var(--danger); }
+.tool[data-leave] { margin-left: 12px; color: var(--danger); }
 .tool b { position: absolute; left: calc(50% + 4px); top: 3px; min-width: 16px; box-sizing: border-box; padding: 0 4px; border-radius: var(--r-full); background: var(--accent-fill); color: var(--on-accent); font-size: var(--text-xs); font-weight: 600; line-height: 16px; }
 
-.pop { position: absolute; left: clamp(8px, calc(var(--x) - 180px), calc(100% - 368px)); bottom: 76px; z-index: 5; display: grid; align-content: start; gap: 20px; box-sizing: border-box; width: 360px; max-height: calc(100% - 92px); padding: 18px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--border); border-radius: var(--r-lg); outline: 0; background: var(--bg); box-shadow: 0 10px 34px oklch(15% 0.01 265 / 0.22); font-size: var(--text-md); }
+/* Measured from the picture's own row, so it sits above the bar however tall that is. */
+.pop { position: absolute; grid-area: 1 / 1 / 2 / -1; left: clamp(8px, calc(var(--x) - 180px), calc(100% - 368px)); bottom: 12px; z-index: 5; display: grid; align-content: start; gap: 20px; box-sizing: border-box; width: 360px; max-height: calc(100% - 24px); padding: 18px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--border); border-radius: var(--r-lg); outline: 0; background: var(--bg); box-shadow: 0 10px 34px oklch(15% 0.01 265 / 0.22); font-size: var(--text-md); }
 .pop[data-up] { left: 16px; top: 82px; bottom: auto; }
 .pop section { display: grid; gap: 12px; min-width: 0; }
 .pop h2 { margin: 0; font-size: var(--text-md); }
@@ -150,36 +152,37 @@
 
 @media (max-width: 1080px) {
   .lobby { grid-template-columns: minmax(0, 1fr); gap: 36px; }
-  .tool { min-width: 60px; padding: 0 5px; }
-  .bar { padding: 6px; }
-  .bar > div + div { padding-left: 5px; margin-left: 4px; }
-  .bar > button { margin-left: 9px; }
 }
+@container room (max-width: 1120px) { .tool { min-width: 60px; padding: 0 5px; } .mine, .shared { gap: 2px; } }
 /* Pictures only where the words don't fit. The word is still there to be read out. */
-@container room (max-width: 660px) {
+@container room (max-width: 960px) {
   .tool { min-width: 0; width: 44px; height: 46px; padding: 0; }
   .tool span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .bar .timer select, .bar .timer small { max-width: 120px; }
+}
+/* And then the timer gets a row of its own. */
+@container room (max-width: 800px) {
+  .bar { grid-template-columns: 1fr auto; padding: 8px; }
+  .bar .timer { grid-area: 1 / 1 / 2 / -1; justify-self: center; }
+  .bar .timer select, .bar .timer small { max-width: 190px; }
+  .mine { grid-area: 2 / 1; }
+  .shared { grid-area: 2 / 2; }
 }
 @media (max-width: 780px) {
   .row { gap: 12px; }
   .window { width: 104px; height: 72px; }
   .window > div canvas { width: 54px; margin: 0 -10px; }
-  /* All in reach of a thumb. */
-  .bar { justify-content: space-between; gap: 0; }
-  .bar > div { gap: 0; }
-  .bar > div + div { padding-left: 0; margin-left: 0; border-left: 0; }
-  .bar > .tool { position: absolute; right: 8px; top: 8px; margin: 0; z-index: 1; background: var(--bg); }
+  /* All in reach of a thumb, except the way out. */
+  .tool[data-leave] { position: absolute; right: 8px; top: 8px; margin: 0; z-index: 1; background: var(--bg); }
   .top { padding: 8px; gap: 6px; }
   .name { max-width: calc(100% - 52px); }
-  .clock { margin-right: 52px; }
   /* Over your own shoulders rather than someone's face. */
   .notes { position: absolute; left: 8px; right: 8px; bottom: 12px; justify-items: center; }
-  .pop { left: 8px; right: 8px; bottom: 66px; width: auto; max-height: calc(100% - 78px); }
-  .pop[data-up] { left: 8px; top: auto; bottom: 66px; }
-  .side { position: absolute; inset: 0 0 59px; z-index: 4; width: auto; border-left: 0; }
+  .pop, .pop[data-up] { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-height: calc(100% - 16px); }
+  .side { position: absolute; grid-area: 1 / 1 / 2 / -1; inset: 0; z-index: 4; width: auto; border-left: 0; }
   .edge { display: none; }
   .desks > p { max-width: 44%; padding: 3px 8px; font-size: var(--text-sm); }
   .desks small { font-size: var(--text-xs); }
-  /* Your head fills the bottom of the picture here, and your timer is above. */
+  /* Your head fills the bottom of the picture here, and your timer is right under it. */
   .desks:not([data-flat]) > [data-me] { display: none; }
 }

@@ -12,8 +12,8 @@ const mina = { username: 'mina', name: 'Mina', school: 'berkeley.edu', character
 type Row = Record<string, unknown>;
 const task = (id: string, text: string, due: string | null, extra: Row = {}): Row => ({ id, user_id: account.id, text, subject_id: 'hist', status: 'nothing', date: day(0), due_date: due, estimated_minutes: 60, auto_schedule: !!due, assignment_id: null, ...extra });
 
-async function enter(page: Page, opts: { settings?: Row; todos?: Row[] } = {}) {
-  const state = { saved: [] as Row[], settings: { onboardingCompleted: true, walkthroughCompleted: true, theme: 'light', roomExplained: true, ...opts.settings } as Row, tables: { subjects: [{ id: 'hist', user_id: account.id, name: 'HIST 10', color: '#ab47bc', archived: false }], todos: opts.todos ?? [] } as Record<string, Row[]> };
+async function enter(page: Page, opts: { settings?: Row; todos?: Row[]; subject?: string } = {}) {
+  const state = { saved: [] as Row[], settings: { onboardingCompleted: true, walkthroughCompleted: true, theme: 'light', roomExplained: true, ...opts.settings } as Row, tables: { subjects: [{ id: 'hist', user_id: account.id, name: opts.subject ?? 'HIST 10', color: '#ab47bc', archived: false }], todos: opts.todos ?? [] } as Record<string, Row[]> };
   await page.clock.setFixedTime(now);
   await page.addInitScript(([user, s]) => localStorage.setItem('sb-soma-regression-auth-token', JSON.stringify({ access_token: 't', refresh_token: 'r', token_type: 'bearer', expires_at: Number(s), expires_in: 36000, user })), [account, Math.floor(now.getTime() / 1000) + 36_000] as const);
   await page.route('https://soma-regression.supabase.co/**', route => {
@@ -125,13 +125,30 @@ test('the line beside the room drags and moves with the arrow keys, and stays wh
   expect(await wide()).toBe(280);
 });
 
-for (const width of [1024, 800]) test(`at ${width} wide the name, the timer and the bar have room`, async ({ page }) => {
+for (const width of [1440, 1280, 1024, 800]) test(`at ${width} wide the timer is in the middle of the bar, and the rest reaches both ends`, async ({ page }) => {
   await page.setViewportSize({ width, height: 720 });
-  await enter(page);
-  const a = await box(page.locator('header', { has: page.getByRole('heading', { name: 'CS 61A midterm' }) })), b = await box(page.getByRole('button', { name: 'Start timer' }));
-  expect(b.x > a.x + a.width || b.y > a.y + a.height).toBe(true);
-  await expect(tool(page, 'Leave')).toBeInViewport({ ratio: 1 });
+  await enter(page, { subject: 'Introduction to Organic Chemistry Laboratory' });
+  const middle = async (l: ReturnType<typeof region>) => { const b = await box(l); return b.x + b.width / 2; };
+  const all = await box(bar(page)), subject = bar(page).getByRole('combobox', { name: 'Subject' }), start = tool(page, 'Start timer'), a = await box(subject), b = await box(start);
+  expect(Math.abs((a.x + b.x + b.width) / 2 - (all.x + all.width / 2))).toBeLessThan(2);
+  expect((await box(tool(page, 'Mic off'))).x - all.x).toBeLessThan(16);
+  const leave = await box(tool(page, 'Leave'));
+  expect(all.x + all.width - leave.x - leave.width).toBeLessThan(16);
+  // Nothing on top of anything else.
+  const rows = await Promise.all((await bar(page).locator('button, select').all()).map(async l => (await l.boundingBox())!));
+  for (const [i, x] of rows.entries()) for (const y of rows.slice(i + 1)) expect(x.x + x.width <= y.x + .5 || y.x + y.width <= x.x + .5 || x.y + x.height <= y.y + .5 || y.y + y.height <= x.y + .5).toBe(true);
+  await start.click();
+  await expect(bar(page).getByRole('group', { name: 'Focus timer' })).toBeVisible();
+  expect(Math.abs(await middle(bar(page).getByRole('group', { name: 'Focus timer' })) - (all.x + all.width / 2))).toBeLessThan(2);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+});
+
+test('a double click on Start only starts', async ({ page }) => {
+  await enter(page);
+  await tool(page, 'Start timer').dblclick();
+  await expect(bar(page).getByRole('group', { name: 'Focus timer' })).toBeVisible();
+  await expect(tool(page, 'Finish')).toBeDisabled(); // The clock stands still in this test.
+  await expect(tool(page, 'Pause timer')).toBeVisible();
 });
 
 test('on a phone: the room first, then one thing over it at a time', async ({ page }) => {

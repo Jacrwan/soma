@@ -96,7 +96,6 @@ export default function RoomView({ userId, room, at, who, top }: { userId: strin
           <div><h1>{room.name}</h1><p>{room.open ? `Open to everyone at ${schoolName(room.school)}` : 'Only people invited'}. {n} of {ROOM_SIZE} here.</p></div>
           <button type="button" className={ui.icon} data-bar aria-expanded={on === 'sees'} aria-label="What others see" title="What others see" onClick={() => setPop(p => p?.on === 'sees' ? null : { on: 'sees', from: null })}><Info size={16} aria-hidden="true" /></button>
         </header>
-        <div className={styles.clock}><RoomTimer start /></div>
         <div className={styles.notes}>
           {error && <p role="alert">{error}</p>}
           {late && <p role="status">Couldn’t reach Soma for a moment. Others may see you as away until it’s back.</p>}
@@ -111,22 +110,22 @@ export default function RoomView({ userId, room, at, who, top }: { userId: strin
         {side.work && <section aria-label="Your tasks"><SideHead title="Tasks" onClose={side.flipWork} /><div className={styles.work}><Work userId={userId} /></div></section>}
         {side.chat && <section aria-label="Chat"><SideHead title="Chat" onClose={side.flipChat} /><Talk talk={talk} place="room" label="Room chat" empty="Nothing here yet. Everyone in the room can read this, also people who join later. It goes away with the room." onBlocked={lookAgain} /></section>}
       </aside>}
+      {/* What you send on the left, your time in the middle, the room on the right with what opens beside it. */}
       <div className={styles.bar} data-bar role="group" aria-label="Room controls">
-        <div>
+        <div className={styles.mine}>
           <Tool icon={mic ? Mic : MicOff} name={mic ? 'Mic on' : 'Mic off'} lit={mic} aria-pressed={mic} disabled={line.state !== 'on' || line.mic === 'asking'} onClick={() => line.setMic(!mic)} />
           <Tool icon={cam.live ? Video : VideoOff} name={cam.live ? 'Camera on' : 'Camera off'} lit={cam.live} aria-pressed={cam.live} disabled={cam.busy} onClick={e => { if (cam.live) cam.off(); else { setDressing(false); setPop({ on: 'you', from: e.currentTarget }); void cam.on(); } }} />
           <Tool icon={line.quiet ? VolumeX : Volume2} name={line.quiet ? 'Sound off' : 'Sound on'} aria-pressed={!line.quiet} disabled={line.state !== 'on'} onClick={() => line.setQuiet(!line.quiet)} />
-        </div>
-        <div>
           <Tool icon={UserRound} name="You" aria-pressed={on === 'you'} onClick={show('you')} />
+        </div>
+        <RoomTimer start />
+        <div className={styles.shared}>
           <Tool icon={Users} name="People" aria-pressed={on === 'people'} onClick={show('people')} />
           <Tool icon={Image} name="Background" aria-pressed={on === 'place'} onClick={show('place')} />
-        </div>
-        <div>
           <Tool icon={ListTodo} name="Tasks" aria-pressed={side.work} onClick={beside(side.flipWork)} />
           {talk.state !== 'closed' && <Tool icon={MessageSquare} name="Chat" aria-pressed={side.chat} aria-label={unread ? `Chat, ${unread} new` : undefined} count={unread} onClick={beside(side.flipChat)} />}
+          <Tool icon={LogOut} name="Leave" data-leave="" disabled={!!doing} onClick={() => void run('leave', leaveRoom)} />
         </div>
-        <Tool icon={LogOut} name="Leave" disabled={!!doing} onClick={() => void run('leave', leaveRoom)} />
       </div>
       {on === 'sees' && <Pop label="What others see" up {...above('sees')}><Sees userId={userId} real={real.on} /><button type="button" className={ui.primary} onClick={close}>Got it</button></Pop>}
       {on === 'people' && <Pop label="People" {...above('people')}><People userId={userId} room={room} left={left} note={m => note(m, at)} full={n >= ROOM_SIZE} tell={line.tell} /></Pop>}
@@ -170,7 +169,7 @@ function Dress({ who, done }: { who: ReturnType<typeof useCharacter>; done: () =
 
 type Popped = 'sees' | 'you' | 'people' | 'place';
 /** One button in the bar: its picture, its word under it, and lit while it sends something. */
-function Tool({ icon: Icon, name, lit, count = 0, ...rest }: { icon: LucideIcon; name: string; lit?: boolean; count?: number } & ButtonHTMLAttributes<HTMLButtonElement>) {
+function Tool({ icon: Icon, name, lit, count = 0, ...rest }: { icon: LucideIcon; name: string; lit?: boolean; count?: number; 'data-leave'?: string } & ButtonHTMLAttributes<HTMLButtonElement>) {
   return <button type="button" className={styles.tool} data-lit={lit || undefined} title={name} {...rest}><Icon size={20} strokeWidth={1.75} aria-hidden="true" /><span>{name}</span>{count > 0 && <b aria-hidden="true">{count > 99 ? '99+' : count}</b>}</button>;
 }
 const SAYS_MS = 8000;
