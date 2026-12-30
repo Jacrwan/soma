@@ -341,3 +341,17 @@ export function useTalking(): string {
   }, []);
   return who;
 }
+
+/** Who is on their phone right now, "me" included. Only a camera can tell. */
+export function useOnPhone(): string {
+  const [who, setWho] = useState('');
+  useEffect(() => {
+    const t = window.setInterval(() => {
+      const now = performance.now(), on = [...others].filter(([, o]) => o.face && o.doing === 'phone' && now - o.at < 1500).map(([name]) => name);
+      if (me.seen && me.doing === 'phone') on.push('me');
+      setWho(on.sort().join());
+    }, 400);
+    return () => clearInterval(t);
+  }, []);
+  return who;
+}

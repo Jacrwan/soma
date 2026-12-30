@@ -85,7 +85,7 @@ async function setup(page: Page) {
   });
   await page.route('**/api/stripe', r => r.fulfill({ json: { status: 'active' } }));
   await page.route('**/api/google-calendar-events', r => r.fulfill({ json: { events: [], incomplete: false } }));
-  await page.route('**/Character/three/view.ts*', r => r.fulfill({ contentType: 'text/javascript', body: 'export const able = () => true, live = () => () => {}, photo = async () => null, wall = () => {}, room = () => ({ sit() {}, at() {}, stop() {} });' }));
+  await page.route('**/Character/three/view.ts*', r => r.fulfill({ contentType: 'text/javascript', body: 'export const able = () => true, live = () => () => {}, photo = async () => null, wall = () => {}, room = (c, label) => { label([1, 2, 3, 4, 5, 6].map(n => ({ x: n / 7, y: .5 }))); return { sit() {}, at() {}, stop() {} }; };' }));
   await page.route('**/@mediapipe_tasks-vision.js*', r => r.fulfill({ contentType: 'text/javascript', body: `
     const none = { detectForVideo: () => ({ facialTransformationMatrixes: [], faceBlendshapes: [], faceLandmarks: [], landmarks: [] }) };
     export const FaceLandmarker = { createFromOptions: async () => none }, PoseLandmarker = { createFromOptions: async () => none };` }));
@@ -103,9 +103,11 @@ test('in a room, the camera panel says up front that a phone shows, and what the
   await page.getByRole('button', { name: 'Turn camera on' }).click();
   const now = page.getByRole('status').filter({ hasText: 'The room sees you' });
   await expect(now).toHaveText('The room sees you on your phone.', { timeout: 10_000 });
+  await expect(page.locator('[data-me] small'), 'the same under your name, where the others read it').toHaveText('On your phone');
   await expect(now, 'put away').toHaveCount(0, { timeout: 12_000 });
+  await expect(page.locator('[data-me] small')).toHaveText('Timer off');
   await page.getByRole('button', { name: 'What others see' }).click();
-  await expect(page.getByText('your character does what you do: your face, and whether you’re on your laptop, a book or your phone.')).toBeVisible();
+  await expect(page.getByText('your character does what you do: your face, and whether you’re on your laptop, a book or your phone. A red alert shows while you’re on your phone.')).toBeVisible();
 });
 
 test('turning the camera off stops the finder, and Your character never starts it', async ({ page }) => {

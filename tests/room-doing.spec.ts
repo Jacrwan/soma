@@ -1,7 +1,9 @@
 import { test, expect } from '@playwright/test';
-import { Bone, Matrix4, Quaternion, Vector3 } from 'three';
+import { Bone, Box3, Matrix4, Object3D, PerspectiveCamera, Quaternion, Vector3 } from 'three';
+import { alert } from '../src/components/Character/three/alert';
 import { ELBOW, FORE, SHOULDER, UPPER, WRIST, bend, onArm } from '../src/components/Character/three/body';
-import { doing, glide, me, others, pace, puppet, REST } from '../src/components/Character/pose';
+import { doing, glide, me, others, pace, puppet, REST, type Doing } from '../src/components/Character/pose';
+import { work } from '../src/components/Character/three/work';
 
 /**
  * What characters do at their desk while no camera shows it (2026-12-29): type,
@@ -109,4 +111,85 @@ test('off a desk nothing changes: the character on its own page has no hands to 
   const p = puppet('me');
   for (let t = 1000; t < 9000; t += 50) p.step(t, false);
   expect(p.hands).toMatchObject({ busy: 0, flip: 0, lift: 0 });
+});
+
+// ── Taking things and putting them away (2026-12-30) ─────────────────────────
+const ALL: Doing[] = ['type', 'read', 'write', 'phone'];
+/** A desk with nobody drawing it. The paper's lines need a canvas; here they're left out. */
+function atDesk() {
+  const pen = new Proxy({}, { get: () => () => {}, set: () => true }), g = globalThis as { document?: unknown };
+  g.document ??= { createElement: () => ({ getContext: () => pen }) };
+  const own = work(3.1, 1), find = (n: string) => own.root.getObjectByName(n)!, laptop = find('laptop'), book = find('book'), pad = find('pad');
+  const parts: Record<string, Object3D> = { lid: laptop.children.find(c => c.type === 'Group')!, book, cover: book.children.filter(c => c.type === 'Group')[1], pad, leaf: pad.children.find(c => c.type === 'Group')!, pencil: find('pencil'), phone: find('phone') };
+  const hands = [new Vector3(), new Vector3()], still = pace(0, 1, 'type'); let t = 100_000;
+  /** One frame on. The work itself is held still, so all that moves is what gets moved. */
+  const step = (what: Doing, quiet = false) => { t += 16; own.step(t, { ...still, what, busy: 0, up: 0, lift: 0, flip: 0, pad: 0, line: 0, row: 0 }, (side, at) => { hands[side > 0 ? 0 : 1].copy(at); }, quiet); own.root.updateMatrixWorld(true); };
+  /** Where a part is: its middle, and how it's turned. */
+  const where = (n: string) => { const box = new Box3().setFromObject(parts[n]); return { box, at: box.getCenter(new Vector3()) }; };
+  return { own, parts, hands, step, where };
+}
+
+test('nothing on the desk moves without a hand on it, from anything to anything', () => {
+  for (const from of ALL) for (const to of ALL) {
+    if (from === to) continue;
+    const d = atDesk(), names = Object.keys(d.parts); for (let i = 0; i < 400; i++) d.step(from);
+    let last = names.map(d.where), moved = 0, lastMove = 0;
+    for (let i = 0; i < 400; i++) {
+      d.step(to);
+      const now = names.map(d.where);
+      now.forEach(({ box, at }, n) => {
+        const far = at.distanceTo(last[n].at); if (far < .003) return;
+        moved++; lastMove = i;
+        // The cover goes where the book goes. Lying on the pile, the top one gives way when the lower one is pulled out.
+        const near = Math.min(...d.hands.map(h => box.distanceToPoint(h)));
+        expect(near, `${from} to ${to}: ${names[n]} at ${i * 16} ms`).toBeLessThan(.5);
+        expect(far, `${from} to ${to}: ${names[n]} never jumps`).toBeLessThan(.12);
+      });
+      last = now;
+    }
+    expect(moved).toBeGreaterThan(10);
+    expect(lastMove * 16, `${from} to ${to} is done`).toBeLessThan(5000);
+  }
+});
+
+test('everything ends up in use or put away, also when they change their mind halfway', () => {
+  const settled = (what: Doing) => { const d = atDesk(); for (let i = 0; i < 5; i++) d.step(what, true); return d; };
+  for (const to of ALL) for (const after of [0, 20, 60, 110]) {
+    const d = atDesk(), want = settled(to); for (let i = 0; i < 300; i++) d.step('type');
+    let last = Object.keys(d.parts).map(n => d.where(n).at), jump = 0;
+    const go = (what: Doing) => { d.step(what); const now = Object.keys(d.parts).map(n => d.where(n).at); jump = Math.max(jump, ...now.map((at, n) => at.distanceTo(last[n]))); last = now; };
+    for (let i = 0; i < after; i++) go('read'); for (let i = 0; i < after; i++) go('write'); for (let i = 0; i < 20; i++) go(to); if (after) for (let i = 0; i < 5; i++) go('read'); for (let i = 0; i < 450; i++) go(to);
+    expect(jump, `${to} after ${after}`).toBeLessThan(.12);
+    for (const n of Object.keys(d.parts)) {
+      // Which of the two lies on top depends on what they did before; the laptop stays as it was when they take their phone.
+      if ((n === 'lid' && to === 'phone')) continue;
+      const off = d.where(n).at.sub(want.where(n).at); expect(Math.hypot(off.x, off.z), `${n} for ${to} after ${after}`).toBeLessThan(.06); expect(Math.abs(off.y)).toBeLessThan(.25);
+    }
+  }
+});
+
+test('a phone is held in both hands, and only while they’re on it', () => {
+  const d = atDesk(); for (let i = 0; i < 300; i++) d.step('type');
+  expect(d.own.phone).toBe(0); const apart = () => d.hands.map(h => d.where('phone').box.distanceToPoint(h));
+  expect(Math.min(...apart())).toBeGreaterThan(.5);
+  for (let i = 0; i < 200; i++) d.step('phone');
+  expect(d.own.phone).toBe(1); expect(Math.max(...apart())).toBeLessThan(.4);
+  expect(d.hands[0].x).toBeGreaterThan(0); expect(d.hands[1].x).toBeLessThan(0);
+  d.step('type'); expect(d.own.phone, 'over the moment they put it away').toBe(0);
+});
+
+test('the exclamation mark shows over someone on their phone, inside the picture, and goes after', () => {
+  const cam = new PerspectiveCamera(27, 1.6, .1, 80); cam.position.set(0, 5.2, 19.5); cam.lookAt(0, .35, 0); cam.updateMatrixWorld();
+  for (const [y, z, top] of [[-.62, 3.2, 1.6], [3.1, -5.2, 1.6], [3.1, -5.2, 2.9]]) {
+    const mark = alert(), seat = new Object3D(); seat.position.set(0, y, z); seat.add(mark.root); seat.updateMatrixWorld(true);
+    mark.step(1000, false, top, cam, false, false); expect(mark.root.visible).toBe(false);
+    for (let t = 1000; t < 3000; t += 16) mark.step(t, true, top, cam, false, false);
+    expect(mark.root.visible).toBe(true); expect(mark.root.scale.x).toBeGreaterThan(.5);
+    const high = seat.localToWorld(mark.root.position.clone().add(new Vector3(0, .33, 0))).project(cam).y; expect(high, `top of the mark, seat at ${y}, hat ${top}`).toBeLessThan(1);
+    for (let t = 3000; t < 4000; t += 16) mark.step(t, false, top, cam, false, false);
+    expect(mark.root.visible).toBe(false);
+  }
+  // Asked for less motion: there at once, and it doesn't move.
+  const mark = alert(), seat = new Object3D(); seat.add(mark.root); mark.step(1000, true, 1.6, cam, false, true); const at = mark.root.position.clone(); mark.step(5000, true, 1.6, cam, false, true);
+  expect(mark.root.visible).toBe(true); expect(mark.root.position.distanceTo(at)).toBe(0);
 });

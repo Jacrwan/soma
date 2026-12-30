@@ -18,8 +18,11 @@ still needed.
 - **What is sent:** one more byte with the face, so 17 in place of 16. A page still open from before the update doesn't see moving faces until it's reloaded.
 - With the camera off, characters still make up what they do, and never a phone.
 - Everyone has a phone on their desk now. Picking it up leaves the laptop open behind it.
+- **Hands do everything** (asked for by the owner after trying it: the phone and the book seemed to float back into place). In `three/work.ts` nothing on the desk moves except in a hand: the right hand folds the book and the notebook shut or open, works the laptop's lid and handles the pencil and the phone; the left hand carries the book and the notebook to and from the pile, and pulls the lower one out from under the other. They lean in for what's far. A change takes one to four seconds. If someone changes over halfway, what's in the hand gets put down first, then they go on.
+- **The phone is held in two hands**, thumbs taking turns.
+- **A red exclamation mark over whoever is on their phone** (`three/alert.ts`), so the room can call them back to work, with "On their phone" under their name in place of the subject and time. It comes when the phone is up and goes the moment they stop. It gives a small shake every four seconds; for people who asked for less motion it holds still. It sits at the corner of the head on a phone screen, and where it would be cut off at the top. Everyone in the room sees it, the person too. Someone showing their real camera has only the words.
 - Tried in Chrome with ten free photos from Wikimedia Commons (not in the repo) played as a camera, also against the built site with the live security headers. Six were played in the room: two phones, two books and a laptop came out right, and a man looking down with his phone out of the picture came out as writing. Tried one by one, it missed a book and was unsure of a phone where the person sat far away. Lite2 was picked over Lite0: surer about books (about .6 against .4).
-- Changed on purpose in tests/room-voice.spec.ts: a face is 17 bytes, not 16. Guard: tests/camera-doing.spec.ts.
+- Changed on purpose in tests/room-voice.spec.ts: a face is 17 bytes, not 16. Guard: tests/camera-doing.spec.ts; tests/room-doing.spec.ts (nothing moves without a hand on it, between any two things; changing over halfway; two hands on the phone; the mark stays in the picture).
 - Setup: none. No database change.
 
 ## 2026-12-29 — Characters have real bodies, and do something at their desk (branch room-doing)

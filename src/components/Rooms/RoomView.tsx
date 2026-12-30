@@ -5,7 +5,7 @@ import { FIRST, KINDS, SCENES, readSelf, write, type Self } from '../../lib/char
 import { studyTime, useFriends } from '../../lib/friends';
 import type { useCharacter } from '../../lib/useCharacter';
 import { useTalk, type Talk as Said } from '../../lib/messages';
-import { useLine, useTalking, type LineState, type MicState } from '../../lib/roomLine';
+import { useLine, useOnPhone, useTalking, type LineState, type MicState } from '../../lib/roomLine';
 import { ROOM_SIZE, leaveRoom, lookAgain, seatUp, setScene, useBeat, type Mate, type Room } from '../../lib/rooms';
 import { schoolName } from '../../lib/schoolTeam';
 import { storage } from '../../lib/storage';
@@ -49,7 +49,7 @@ const DOING: Record<Doing, string> = { type: 'on your laptop', read: 'reading', 
 export default function RoomView({ userId, room, at, who, top }: { userId: string; room: Room; at: number; who: ReturnType<typeof useCharacter>; top: string }) {
   const { self } = who, stage = useRef<HTMLDivElement>(null), cam = useCamera(true), timer = useTimerContext();
   const [late, setLate] = useState(false), [own, setOwn] = useState(self.scene), { doing, error, run } = useDoing();
-  const [may, setMay] = useState(true), line = useLine(room.id, room.people, may, cam.live), talking = useTalking().split(','), real = useReal(cam, line), { setCam } = line;
+  const [may, setMay] = useState(true), line = useLine(room.id, room.people, may, cam.live), talking = useTalking().split(','), phones = useOnPhone().split(','), real = useReal(cam, line), { setCam } = line;
   // The others see a new look once you've stopped trying things on.
   const look = write(self), [worn, setWorn] = useState(look), shown = useRef(worn), { tell } = line;
   useEffect(() => { const t = window.setTimeout(() => setWorn(look), 500); return () => clearTimeout(t); }, [look]);
@@ -85,7 +85,7 @@ export default function RoomView({ userId, room, at, who, top }: { userId: strin
   const left = met.filter(m => !room.people.some(p => p.username === m.username));
   const running = timer.activeSession && timer.isRunning && !timer.isPaused;
   const says = MIC[line.mic] ?? LINE[line.state], mic = line.mic === 'on';
-  const me: Label = { who: 'me', name: 'You', leads: led(room) && !!room.mine, mic, cam: real.on, talking: talking.includes('me'), note: running ? `${timer.activeSession!.subject.name}, ${studyTime(timer.elapsed)}` : 'Timer off' };
+  const me: Label = { who: 'me', name: 'You', leads: led(room) && !!room.mine, mic, cam: real.on, talking: talking.includes('me'), phone: phones.includes('me'), note: running ? `${timer.activeSession!.subject.name}, ${studyTime(timer.elapsed)}` : 'Timer off' };
 
   const close = () => setPop(null), beside = (flip: () => void) => () => { close(); flip(); }, above = (what: Popped) => ({ from: pop?.on === what ? pop.from : null, onClose: close });
 
@@ -94,7 +94,7 @@ export default function RoomView({ userId, room, at, who, top }: { userId: strin
       <div className={styles.stage} ref={stage}>
         <Desks place={place} kind={KINDS[self.kind]}
           seats={[{ key: 'me', self, top, who: 'me', cam: real.on }, ...people.map((p, i): Seat | null => p && { key: p.username, self: readSelf(p.character) ?? FIRST, top: schoolTop(p.school), who: p.away ? 'asleep' : i + 1, cam: !!p.cam && !p.away && line.state === 'on' })]}
-          labels={[me, ...people.map(p => p && { who: p.username, name: p.name, leads: p.username === room.leader, note: note(p, at), cam: !!p.cam && !p.away && line.state === 'on', says: wrote[p.username], mic: !!p.mic && line.state === 'on', talking: talking.includes(p.username) })]} />
+          labels={[me, ...people.map(p => p && { who: p.username, name: p.name, leads: p.username === room.leader, note: note(p, at), cam: !!p.cam && !p.away && line.state === 'on', says: wrote[p.username], mic: !!p.mic && line.state === 'on', talking: talking.includes(p.username), phone: phones.includes(p.username) })]} />
         <div className={styles.top}>
         <header className={styles.name}>
           <div><h1>{room.name}</h1><p>{room.open ? `Open to everyone at ${schoolName(room.school)}` : 'Only people invited'}. {n} of {ROOM_SIZE} here.</p></div>
@@ -224,7 +224,7 @@ function useNews({ messages, state }: Said, open: boolean) {
   return { unread: read === null || open ? 0 : messages.filter(m => m.id > read && !m.mine).length, says };
 }
 
-type Label = { who: string; leads: boolean; cam: boolean; name: string; note: string; says?: string; mic: boolean; talking: boolean };
+type Label = { who: string; leads: boolean; cam: boolean; name: string; note: string; says?: string; mic: boolean; talking: boolean; phone: boolean };
 /** One 3D room with everyone in it. Names are real text, put under each desk. */
 function Desks({ seats, labels, place, kind }: { seats: (Seat | null)[]; labels: (Label | null)[]; place: Self['scene']; kind: string }) {
   const canvas = useRef<HTMLCanvasElement>(null), [made, setMade] = useState<ReturnType<typeof draw> | null>(null);
@@ -245,7 +245,7 @@ function Desks({ seats, labels, place, kind }: { seats: (Seat | null)[]; labels:
   return (
     <div className={styles.desks} data-flat={flat || undefined}>
       <canvas ref={canvas} data-of={place} role="img" aria-label={`A study room with your ${kind.toLowerCase()} and ${others === 1 ? '1 other person' : `${others} other people`}`} />
-      {labels.map((l, i) => l && (spots[i] || flat) && <p key={i} data-me={!i || undefined} data-talking={l.talking || undefined} style={flat ? undefined : { left: `${spots[i].x * 100}%`, top: `${Math.min(.95, spots[i].y) * 100}%` }}>{flat && l.cam && <Picture who={l.who} />}<b>{l.name}{l.leads && <Crown size={13} role="img" aria-label="Leads the room" />}{l.cam && <Video size={13} role="img" aria-label="Real camera on" />}{l.mic && <Mic size={13} role="img" aria-label="Mic on" />}</b><small data-says={l.says ? '' : undefined}>{l.says ?? l.note}</small></p>)}
+      {labels.map((l, i) => l && (spots[i] || flat) && <p key={i} data-me={!i || undefined} data-talking={l.talking || undefined} style={flat ? undefined : { left: `${spots[i].x * 100}%`, top: `${Math.min(.95, spots[i].y) * 100}%` }}>{flat && l.cam && <Picture who={l.who} />}<b>{l.name}{l.leads && <Crown size={13} role="img" aria-label="Leads the room" />}{l.cam && <Video size={13} role="img" aria-label="Real camera on" />}{l.mic && <Mic size={13} role="img" aria-label="Mic on" />}</b><small data-says={l.says ? '' : undefined} data-phone={(!l.says && l.phone) || undefined}>{l.says ?? (l.phone ? <><Smartphone size={13} aria-hidden="true" />{i ? 'On their phone' : 'On your phone'}</> : l.note)}</small></p>)}
       {flat && <p>This browser can’t show the room in 3D. It may help to turn on hardware acceleration in its settings.</p>}
     </div>
   );
@@ -267,7 +267,7 @@ function Sees({ userId, real }: { userId: string; real: boolean }) {
     <div className={styles.sees}>
       <h2>In this room</h2>
       <p><Eye size={17} aria-hidden="true" /><span><b>They can see</b> {real && 'you, through your real camera, and '}your name, username, school and character{sharing ? ', and your subject and time while your timer runs.' : '. Your subject and time are hidden, as you chose in Friends.'}</span></p>
-      <p><Smartphone size={17} aria-hidden="true" /><span><b>With your camera on,</b> your character does what you do: your face, and whether you’re on your laptop, a book or your phone. {!real && 'The picture stays on your device.'}</span></p>
+      <p><Smartphone size={17} aria-hidden="true" /><span><b>With your camera on,</b> your character does what you do: your face, and whether you’re on your laptop, a book or your phone. A red alert shows while you’re on your phone. {!real && 'The picture stays on your device.'}</span></p>
       <p><Mic size={17} aria-hidden="true" /><span><b>They can hear</b> you only while your mic is on. It starts off, and nothing is recorded.</span></p>
       <p><EyeOff size={17} aria-hidden="true" /><span><b>They can’t see</b> {!real && 'your face or your room, '}your tasks, your grades or your email.</span></p>
     </div>
