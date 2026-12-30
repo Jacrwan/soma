@@ -1,2 +1,4 @@
+// The app's name to Apple. `npm run ios -- phone` uses a test one, so a free Apple ID never claims the real one.
+SOMA_APP_ID = app.somastudy.Soma
 // The website's own public address and key, written by `npm run ios` from .env.local. Not in git.
 #include? "Local.xcconfig"

@@ -9,6 +9,14 @@ still needed.
 
 ---
 
+## 2026-12-30 — iPhone app: put it on your own phone with a free Apple ID (branch phone-install)
+
+- Why: the owner wants to test on their iPhone before paying for an Apple Developer account.
+- `npm run ios -- phone` builds the app (the fast, final kind, on the real account), signs it with the Apple ID Xcode is signed in with, and installs it on the plugged-in iPhone. Apple makes free signing last 7 days: run it again then. Nothing is lost in between; everything is in the account.
+- It installs under a test name (`app.somastudy.Soma.trial`), so the free account never claims the real one. The name now comes from `SOMA_APP_ID` in `ios/Config/Soma.xcconfig`; the app, its Lock Screen part and its tests follow it. The normal name is unchanged.
+- The Apple team is read from this Mac, not kept in the project.
+- Setup: none for email and password. Google sign-in still needs `somastudy://signed-in` in Supabase's Redirect URLs.
+
 ## 2026-12-30 — "More of this now" no longer adds a leftover 15 minutes (branch leftover-block)
 
 - Why: three website tests failed on this Mac, on master too. Two had found a real bug, one was out of date.
