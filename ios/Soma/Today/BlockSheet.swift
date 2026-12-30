@@ -99,10 +99,10 @@ struct BlockSheet: View {
                         HStack(spacing: 8) { ForEach(0..<7, id: \.self) { n in let d = Calendar.current.date(byAdding: .day, value: n, to: Date())!; Chip(name: n == 0 ? "Today" : n == 1 ? "Tomorrow" : d.formatted(.dateTime.weekday(.wide)), on: Calendar.current.isDate(d, inSameDayAs: start)) { set(d) } } }
                     }
                     .scrollIndicators(.hidden).scrollClipDisabled()
-                    HStack(spacing: 10) {
+                    // Side by side, or one under the other when the text is large.
+                    Flow(space: 10) {
                         DatePicker("Day", selection: $start, displayedComponents: .date).labelsHidden()
                         if timed { DatePicker("Time", selection: $start, displayedComponents: .hourAndMinute).labelsHidden() }
-                        Spacer(minLength: 0)
                         if !isEvent { Button(timed ? "Any time" : "Set a time") { withAnimation(.snappy(duration: 0.2)) { timed.toggle() } }.buttonStyle(TextButton()) }
                     }
                     .frame(minHeight: 44)

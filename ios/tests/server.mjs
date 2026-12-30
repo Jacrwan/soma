@@ -1,5 +1,6 @@
 // A pretend Soma for the iPhone app's tests: the parts of Supabase and of somastudy.app it talks to,
 // with one made-up student in memory. `npm run ios -- test` starts it. Nothing here reaches the real one.
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 
 const user = { id: '11111111-1111-4111-8111-111111111111', email: 'student@example.com' };
@@ -7,8 +8,10 @@ const day = new Date(), pad = n => String(n).padStart(2, '0');
 const date = `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
 const at = hour => new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour).toISOString();
 let state;
+// A new account: nothing in it, made just now, so it starts with the setup.
+const empty = () => ({ settings: [], subjects: [], todos: [], todo_sessions: [], timer_sessions: [], active_timer: [] });
 const reset = () => { state = {
-  token: 0, live: new Set(), status: 'active', failing: false, expiresIn: 3600, log: [],
+  token: 0, live: new Set(), created: '2026-01-01T00:00:00Z', email: user.email, password: 'correct horse', secrets: {}, status: 'active', failing: false, expiresIn: 3600, log: [],
   tables: {
     settings: [{ user_id: user.id, data: { onboardingCompleted: true, theme: 'light', timeFormat: '24h', university: { name: 'University of California, Berkeley', country: 'US' }, canvasIcalUrl: 'https://private.example/feed' } }],
     subjects: [{ id: 'biology', user_id: user.id, name: 'Biology', color: '#66bb6a', archived: false }],
@@ -25,7 +28,8 @@ const reset = () => { state = {
 }; };
 reset();
 
-const session = () => { const t = `token-${++state.token}`; state.live.add(t); return { access_token: t, refresh_token: `refresh-${state.token}`, token_type: 'bearer', expires_in: state.expiresIn, user }; };
+const session = () => { const t = `token-${++state.token}`; state.live.add(t); return { access_token: t, refresh_token: `refresh-${state.token}`, token_type: 'bearer', expires_in: state.expiresIn, user: me() }; };
+const me = () => ({ ...user, email: state.email, created_at: state.created, identities: [{ provider: 'email' }], app_metadata: { providers: ['email'] }, user_metadata: {} });
 const matches = (row, params) => [...params].every(([k, v]) => {
   const [, not, op, arg] = v.match(/^(not\.)?(eq|gte|lte|gt|lt|in|is)\.(.*)$/s) ?? [];
   if (!op || !(k in row)) return true;
@@ -48,16 +52,28 @@ createServer((req, res) => {
     if (url.pathname === '/auth/v1/token') {
       const kind = url.searchParams.get('grant_type');
       state.log.push(`auth ${kind}`);
-      if (kind === 'password') return body.email === user.email && body.password === 'correct horse' ? send(200, session()) : send(400, { error_code: 'invalid_credentials' });
+      if (kind === 'password') return body.email === state.email && body.password === state.password ? send(200, session()) : send(400, { error_code: 'invalid_credentials' });
       // A refresh token works once, like Supabase's.
       if (kind === 'refresh_token' && body.refresh_token === `refresh-${state.token}`) return send(200, session());
+      // The code in an emailed link works once, and only with the secret whose fingerprint came with the request for it.
+      if (kind === 'pkce' && createHash('sha256').update(body.code_verifier).digest('base64url') === state.secrets[body.auth_code]) { delete state.secrets[body.auth_code]; return send(200, session()); }
       return send(400, { error_code: 'refresh_token_not_found' });
     }
+    if (url.pathname === '/auth/v1/signup') {
+      state.log.push('signup');
+      if (body.email === state.email) return send(200, { ...me(), identities: [] });
+      Object.assign(state, { email: body.email, password: body.password, created: new Date().toISOString(), tables: empty() });
+      state.secrets['from-signup'] = body.code_challenge;
+      return send(200, me());
+    }
+    if (url.pathname === '/auth/v1/recover') { state.log.push('recover'); state.secrets['from-recover'] = body.code_challenge; return send(200, {}); }
     if (url.pathname === '/auth/v1/logout') { state.log.push('logout'); return send(204); }
     if (!state.live.has((req.headers.authorization ?? '').replace('Bearer ', ''))) return send(401, { message: 'JWT' });
+    if (url.pathname === '/auth/v1/user') { if (req.method === 'PUT') { state.log.push('new password'); state.password = body.password ?? state.password; } return send(200, me()); }
     if (url.pathname === '/api/stripe') return send(200, { status: state.status });
     if (url.pathname === '/api/google-calendar-events') return send(200, { events: [], incomplete: false });
-    if (!url.pathname.startsWith('/rest/v1/')) return send(404, {});
+    // Friends, rooms and the race aren't switched on here.
+    if (!url.pathname.startsWith('/rest/v1/') || url.pathname.startsWith('/rest/v1/rpc/')) return send(404, { code: 'PGRST202', message: 'not here' });
 
     const table = url.pathname.split('/').pop(), rows = state.tables[table] ?? [];
     if (req.method !== 'GET') state.log.push(`${req.method} ${table}`);

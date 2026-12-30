@@ -171,7 +171,7 @@ private struct YouInRoom: View {
                     Text(now?.real == .on ? "Leaving the room or turning the camera off stops it too." : "Your character does what you do. The room sees when you pick up a phone. The picture never leaves this iPhone.").font(.dm(14)).foregroundStyle(Color(palette.secondary)).fixedSize(horizontal: false, vertical: true)
                     if cam.live, now?.real != .on, let doing = now?.doing { Text("The room sees you \(Text(doing.words).fontWeight(.semibold)).").font(.dm(14)) }
                     if cam.live { real(room, now) }
-                    if !cam.live { Labeled(title: "Or pull a face") { LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 8)], spacing: 4) { ForEach(faces, id: \.0) { f in Button { room.face(f.0); Tap.light() } label: { Text(f.1).frame(maxWidth: .infinity) }.buttonStyle(SoftButton(small: true)) } } } }
+                    if !cam.live { Labeled(title: "Or pull a face") { LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 8)], spacing: 4) { ForEach(faces, id: \.0) { f in Button { room.face(f.0); Tap.light() } label: { Text(f.1).lineLimit(1).minimumScaleFactor(0.6).frame(maxWidth: .infinity) }.buttonStyle(SoftButton(small: true)) } } } }
                     Button { dressing = true } label: { Row(title: "Change your character", lead: { Face(name: model.name, look: model.look, top: model.together.top, size: 36) }, tail: { Chevron() }) }.buttonStyle(RowPress()).modifier(Surface())
                 }
                 .padding(20)

@@ -129,7 +129,9 @@ public actor AccountClient {
         guard let token else { return }
         // This phone only: the website stays signed in.
         var r = request("auth/v1/logout?scope=local"); r.httpMethod = "POST"; r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        _ = try? await transport.send(r)
+        // Not waited for: with no connection it would hold up signing out, or a new sign-in.
+        let transport = transport
+        Task { _ = try? await transport.send(r) }
     }
 
     // MARK: Database

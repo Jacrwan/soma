@@ -69,6 +69,23 @@ struct AccountTests {
         await #expect(throws: (any Error).self) { try await a.finish(web, callback: URL(string: "other://signed-in?code=abc")!) }
     }
 
+    /// The link in the email is no use on another phone, and it still works after the app was closed.
+    @Test func theEmailedLinkNeedsThisPhonesSecret() async throws {
+        let net = Fake { r in r.url!.path().hasSuffix("signup") ? (200, #"{"id":"u","identities":[{}]}"#) : (200, good) }, a = AccountClient(server: server, transport: net, vault: Vault())
+        guard case .confirm(let p) = try await a.signUp(email: " a@b.c ", password: "123456") else { Issue.record("no confirmation asked"); return }
+        let asked = String(data: net.requests[0].httpBody!, encoding: .utf8)!
+        #expect(asked.contains("code_challenge") && !asked.contains(p.verifier) && net.requests[0].url!.absoluteString.contains("redirect_to=somastudy%3A%2F%2Fsigned%2Din"))
+        let kept = try JSONDecoder().decode(AccountClient.Pending.self, from: JSONEncoder().encode(p))
+        #expect(try await AccountClient(server: server, transport: net, vault: Vault()).finish(kept, link: URL(string: "somastudy://signed-in?code=abc")!).accessToken == "new")
+        #expect(String(data: net.requests[1].httpBody!, encoding: .utf8)!.contains(p.verifier))
+        await #expect(throws: SignInError.oldLink) { try await a.finish(p, link: URL(string: "somastudy://signed-in?error=access_denied")!) }
+    }
+    @Test func anAddressWithAnAccount() async {
+        for body in [#"{"id":"u","identities":[]}"#, #"{"user":{"identities":[]}}"#] {
+            await #expect(throws: SignInError.taken) { try await AccountClient(server: server, transport: Fake { _ in (200, body) }, vault: Vault()).signUp(email: "a@b.c", password: "123456") }
+        }
+    }
+
     @Test func theTimerWritesTheWebsitesRows() async throws {
         let net = Fake { _ in (200, "[]") }, a = AccountClient(server: server, transport: net, vault: Vault(session(expiresIn: 900))), store = AccountTimerStore(account: a)
         let s = FocusSession(course: Course(id: "c", name: "CS 61B", color: "#42a5f5"), task: "Project 2", at: Moment.parse("2027-02-05T18:00:00Z")!)

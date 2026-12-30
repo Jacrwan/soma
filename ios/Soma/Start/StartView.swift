@@ -37,20 +37,21 @@ struct StartView: View {
                     Button { page = .logIn } label: { Text("I have an account").frame(maxWidth: .infinity) }.buttonStyle(TextButton()).disabled(busy)
                 }
                 .padding(.horizontal, 24)
-                HStack(spacing: 4) { Text("By going on you agree to the"); Button("Terms") { law = model.legal("terms") }; Text("and"); Button("Privacy") { law = model.legal("privacy") } }
-                    .font(.dm(12)).foregroundStyle(Color(palette.muted)).tint(Color(palette.secondary)).lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, 24).padding(.bottom, 8).frame(minHeight: 32)
+                HStack(spacing: 4) { Text("By going on you agree to the"); Button { law = model.legal("terms") } label: { Text("Terms").frame(minHeight: 44).contentShape(.rect) }; Text("and"); Button { law = model.legal("privacy") } label: { Text("Privacy").frame(minHeight: 44).contentShape(.rect) } }
+                    .font(.dm(12)).foregroundStyle(Color(palette.muted)).tint(Color(palette.secondary)).lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, 24)
             }
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .background(Color(palette.background).ignoresSafeArea())
-        .sheet(item: $page) { p in EmailSheet(page: p).preferredColorScheme(scheme) }
+        .sheet(item: $page, onDismiss: { resumed = false }) { p in EmailSheet(page: p, waiting: resumed).preferredColorScheme(scheme) }
         .sheet(isPresented: Binding(get: { law != nil }, set: { if !$0 { law = nil } })) { if let law { SafariPage(url: law).ignoresSafeArea() } }
         // A link from an email they asked for earlier: back to where they were waiting for it.
-        .onAppear { if let p = model.pending { page = p.kind == .signUp ? .signUp : .logIn } }
+        .onAppear { if let p = model.pending { resumed = true; page = p.kind == .signUp ? .signUp : .logIn } }
         #if DEBUG
         .onAppear { if let p = model.place2.flatMap(Page.init) { model.place2 = nil; page = p } }
         #endif
     }
+    @State private var resumed = false
     @State private var law: URL?
 
     private func google() {
@@ -74,6 +75,9 @@ private struct EmailSheet: View {
     @Environment(\.palette) private var palette
     @Environment(\.scenePhase) private var scene
     @State var page: StartView.Page
+    /// The page that waits for the link. Closing the sheet leaves it, and the link still works.
+    @State var waiting = false
+    private var pending: AccountClient.Pending? { waiting ? model.pending : nil }
     @State private var forgot = false
     @State private var email = ""
     @State private var password = ""
@@ -85,21 +89,21 @@ private struct EmailSheet: View {
     private enum Field { case email, password }
 
     var body: some View {
-        SheetFrame(title: model.pending != nil ? "Check your email" : forgot ? "New password" : page == .signUp ? "Create your account" : "Log in") {
+        SheetFrame(title: pending != nil ? "Check your email" : forgot ? "New password" : page == .signUp ? "Create your account" : "Log in") {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     if let words = problem ?? model.problem { Problem(words: words) }
-                    if let p = model.pending { waiting(p) } else { form }
+                    if let p = pending { wait(p) } else { form }
                 }
                 .padding(20)
             }
             .scrollDismissesKeyboard(.interactively)
         }
         .interactiveDismissDisabled(busy)
-        .onAppear { if model.pending == nil { field = .email } }
+        .onAppear { if pending == nil { field = .email } }
         // Back from their mail: if the address is confirmed by now, their password works.
-        .onChange(of: scene) { if scene == .active, let p = model.pending, p.kind == .signUp, !password.isEmpty { Task { await tryAgain(quiet: true) } } }
-        .onDisappear { if model.phase == .signedOut { model.pending = nil }; model.dismissProblem() }
+        .onChange(of: scene) { if scene == .active, let p = pending, p.kind == .signUp, !password.isEmpty { Task { await tryAgain(quiet: true) } } }
+        .onDisappear { model.dismissProblem() }
     }
 
     @ViewBuilder private var form: some View {
@@ -126,7 +130,7 @@ private struct EmailSheet: View {
     }
     private var ready: Bool { email.contains("@") && email.contains(".") && (forgot || (page == .signUp ? password.count >= 6 : !password.isEmpty)) }
 
-    private func waiting(_ p: AccountClient.Pending) -> some View {
+    private func wait(_ p: AccountClient.Pending) -> some View {
         VStack(alignment: .leading, spacing: 18) {
             Image(systemName: "envelope.badge").font(.system(size: 40, weight: .medium)).foregroundStyle(Color(palette.accent)).accessibilityHidden(true)
             Text("We sent a link to \(p.email)").font(.dm(24, .semibold, relativeTo: .title2)).tracking(-0.4).fixedSize(horizontal: false, vertical: true)
@@ -137,7 +141,7 @@ private struct EmailSheet: View {
             HStack {
                 Button("Send it again") { run { a in if p.kind == .signUp { try await a.resend(p) } else { model.pending = try await a.forgot(p.email) }; note = "Sent again" } }.buttonStyle(TextButton()).disabled(busy)
                 Spacer()
-                Button("Use another email") { model.pending = nil; note = nil; problem = nil; field = .email }.buttonStyle(TextButton())
+                Button("Use another email") { model.pending = nil; waiting = false; note = nil; problem = nil; field = .email }.buttonStyle(TextButton())
             }
         }
     }
@@ -146,13 +150,13 @@ private struct EmailSheet: View {
         guard ready else { return }
         field = nil
         run { account in
-            if forgot { model.pending = try await account.forgot(email) }
+            if forgot { model.pending = try await account.forgot(email); waiting = true }
             else if page == .logIn { let s = try await account.signIn(email: email, password: password); password = ""; await model.signedIn(s) }
-            else { switch try await account.signUp(email: email, password: password) { case .now(let s): password = ""; await model.signedIn(s); case .confirm(let p): model.pending = p } }
+            else { switch try await account.signUp(email: email, password: password) { case .now(let s): password = ""; await model.signedIn(s); case .confirm(let p): model.pending = p; waiting = true } }
         }
     }
     private func tryAgain(quiet: Bool) async {
-        guard let account = model.account, let p = model.pending, !busy else { return }
+        guard let account = model.account, let p = pending, !busy else { return }
         busy = true; defer { busy = false }
         do { let s = try await account.signIn(email: p.email, password: password); password = ""; await model.signedIn(s) }
         catch { if !quiet { problem = AppModel.words(error) } }

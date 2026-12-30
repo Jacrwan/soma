@@ -131,6 +131,7 @@ import SwiftUI
     // MARK: Signing in and out
 
     func signedIn(_ session: Session) async {
+        visit += 1
         timer.claim(session.userId)
         email = session.email; pending = nil; problem = nil; phase = .ready
         await open()
@@ -139,14 +140,21 @@ import SwiftUI
     func signOut() async { timer.clear(); await leave() }
 
     /// Their sign-in stopped working (a new password, say). Focus time not saved yet waits on the phone for them.
-    private func signInEnded() async { await leave(); problem = SomaError.signedOut.errorDescription }
+    private func signInEnded() async { guard !leaving else { return }; await leave(); problem = SomaError.signedOut.errorDescription }
+
+    /// Which sign-in this is, so an answer meant for the last one can't end or fill this one.
+    @ObservationIgnored private var visit = 0
+    @ObservationIgnored private var leaving = false
 
     private func leave() async {
+        guard !leaving else { return }
+        leaving = true; defer { leaving = false }
+        // First of all, so that nothing here can reach the next sign-in.
+        await account?.signOut()
         room.end(nil); reminders.clear()
         await core.close()
         work.forget(); today2.forget(); talk.forget(); together.forget(); showYou = false; toast = nil
         plan = nil; settings = AccountSettings(); problem = nil; locked = nil; lastRefresh = .distantPast; email = ""; tab = .today; phase = .signedOut
-        await account?.signOut()
     }
 
     /// An email with a link is on its way: kept, because the link may come back after the app was closed.
@@ -180,7 +188,7 @@ import SwiftUI
         locked = (try? await core.locked()) ?? nil
         guard locked == nil else { return }
         lastRefresh = Date()
-        if (try? await core.refresh()) == true { await load() }
+        if (try? await core.refresh()) == true { await load(around: true) } else { await today2.loadChanges() }
         await today2.load(); await work.loadDeadlines()
         await together.load(); await together.loadRace()
         try? await core.tell("keepCurrent")
@@ -195,21 +203,27 @@ import SwiftUI
 
     func checkAgain() async { lastRefresh = .distantPast; await open() }
 
-    func load() async {
+    /// `around`: also what Soma moved and what it needs, which sit above the plan.
+    func load(around: Bool = false) async {
         guard phase == .ready, saving == 0 else { return }
+        let visit = visit
         do {
             var s = try await core.open()
             if let demoColors { s.colors = demoColors }
             if demoSetup { s.setupDone = false }
             if s != settings { settings = s }
             Say.clock24 = s.timeFormat == "24h"
-            let next = try await core.plan(from: 0, days: 14)
-            guard saving == 0, phase == .ready else { return }
+            let too = around || plan == nil
+            async let above = too ? today2.readChanges() : nil
+            let next = try await core.plan(from: 0, days: 14), changes = await above
+            guard saving == 0, phase == .ready, visit == self.visit else { return }
             if next.day(day) == nil || plan?.today != next.today { day = next.today }
-            plan = next; problem = nil
+            // The first picture just appears; a later one slides to its place.
+            withAnimation(plan == nil ? nil : .snappy(duration: 0.3)) { today2.show(changes); plan = next }
+            problem = nil
             reminders.plan(next)
-        } catch SomaError.signedOut { await signInEnded() }
-        catch { problem = (error as? SomaError ?? .failed("")).errorDescription }
+        } catch SomaError.signedOut { if visit == self.visit { await signInEnded() } }
+        catch { if visit == self.visit, phase == .ready { problem = (error as? SomaError ?? .failed("")).errorDescription } }
     }
 
     /// Shown at once, then saved. If it can't be, it goes back and says so.

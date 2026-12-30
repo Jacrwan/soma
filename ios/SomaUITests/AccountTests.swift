@@ -12,7 +12,7 @@ import XCTest
         struct Todo: Decodable { var id: String, status: String }
         struct Active: Decodable { var is_paused: Bool, subject_id: String }
         struct Session: Decodable { var id: String, subject_id: String, task_text: String?, duration_seconds: Int }
-        struct Settings: Decodable { struct Saved: Decodable { var colors: String?, canvasIcalUrl: String? }; var data: Saved }
+        struct Settings: Decodable { struct Saved: Decodable { var colors: String?, canvasIcalUrl: String?, birthYear: Int?, educationLevel: String?, onboardingCompleted: Bool? }; var data: Saved }
         struct Tables: Decodable { var todos: [Todo], active_timer: [Active], timer_sessions: [Session], settings: [Settings] }
         var tables: Tables, log: [String], tokens: Int
         func status(_ id: String) -> String? { tables.todos.first { $0.id == id }?.status }
@@ -38,9 +38,20 @@ import XCTest
     }
     private func signIn(password: String = "correct horse") {
         guard app.staticTexts["127.0.0.1"].waitForExistence(timeout: 15) else { fatalError("The app is not on the tests' server") }
-        app.textFields["Email"].tap(); app.textFields["Email"].typeText("student@example.com")
-        app.secureTextFields["Password"].tap(); app.secureTextFields["Password"].typeText(password)
+        app.buttons["I have an account"].tap()
+        fill("student@example.com", password)
         app.buttons["Log in"].tap()
+    }
+    private func fill(_ email: String, _ password: String, shown: Bool = false) {
+        XCTAssert(app.textFields["Email"].waitForExistence(timeout: 10))
+        app.textFields["Email"].tap(); app.textFields["Email"].typeText(email)
+        if shown { app.buttons["Show password"].tap() }
+        let field = shown ? app.textFields["Password"] : app.secureTextFields["Password"]
+        field.tap(); field.typeText(password)
+    }
+    private func openYou(_ row: String? = nil) {
+        app.buttons["You"].firstMatch.tap()
+        if let row { let r = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", row)).firstMatch; XCTAssert(r.waitForExistence(timeout: 5)); r.tap() }
     }
     private func shot(_ name: String) { let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a) }
 
@@ -157,7 +168,8 @@ import XCTest
     func testColorsAreSavedAndNothingElseIsLost() async throws {
         launch(); signIn()
         XCTAssert(app.buttons["Mark Cell review done"].waitForExistence(timeout: 30))
-        app.tabBars.buttons["You"].tap()
+        openYou("Colors and appearance")
+        XCTAssert(app.buttons["Berkeley"].waitForExistence(timeout: 5))
         XCTAssert(app.buttons["Berkeley"].isSelected, "Their own school's, unpicked")
         app.buttons["Soma blue"].tap()
         try await eventually("colors saved") { $0.tables.settings[0].data.colors == "soma" }
@@ -178,12 +190,83 @@ import XCTest
     func testLogOut() async throws {
         launch(); signIn()
         XCTAssert(app.buttons["Mark Cell review done"].waitForExistence(timeout: 30))
-        app.tabBars.buttons["You"].tap()
-        app.buttons["Log out"].tap()
-        try XCTUnwrap(app.buttons.matching(identifier: "Log out").allElementsBoundByIndex.first { $0.isHittable }).tap()
-        XCTAssert(app.textFields["Email"].waitForExistence(timeout: 10))
+        openYou()
+        let out = app.buttons["Log out"].firstMatch
+        XCTAssert(out.waitForExistence(timeout: 5))
+        app.swipeUp()
+        out.tap()
+        XCTAssert(app.staticTexts["Log out of Soma on this phone?"].waitForExistence(timeout: 5))
+        try XCTUnwrap(app.buttons.matching(identifier: "Log out").allElementsBoundByIndex.last { $0.isHittable }).tap()
+        XCTAssert(app.buttons["I have an account"].waitForExistence(timeout: 10))
         try await eventually("this phone's sign-in ended") { $0.log.contains("logout") }
         app.terminate(); launch(fresh: false)
-        XCTAssert(app.textFields["Email"].waitForExistence(timeout: 10))
+        XCTAssert(app.buttons["I have an account"].waitForExistence(timeout: 10))
+    }
+
+    /// From nothing to the plan without leaving the app: sign up, the emailed link, the first answers.
+    func testSignUpAndSetup() async throws {
+        launch()
+        app.buttons["Sign up with email"].tap()
+        // Shown while typing: iOS offers its own strong password over a hidden one, and eats the letters.
+        fill("new@example.com", "a new horse", shown: true)
+        app.buttons["Create account"].tap()
+        XCTAssert(app.staticTexts["We sent a link to new@example.com"].waitForExistence(timeout: 10))
+        shot("check-your-email")
+        app.open(URL(string: "somastudy://signed-in?code=from-signup")!)
+
+        XCTAssert(app.staticTexts["When were you born?"].waitForExistence(timeout: 30))
+        XCTAssertFalse(app.buttons["Continue"].isEnabled, "Never a birthday they didn't pick")
+        let year = app.pickerWheels.element(boundBy: 2), now = Calendar.current.component(.year, from: Date())
+        year.adjust(toPickerWheelValue: "\(now - 10)")
+        app.buttons["Continue"].tap()
+        XCTAssert(app.staticTexts["Soma isn’t available for anyone under 13."].waitForExistence(timeout: 5))
+        year.adjust(toPickerWheelValue: "\(now - 20)")
+        app.buttons["Continue"].tap()
+        XCTAssert(app.staticTexts["What best describes you?"].waitForExistence(timeout: 10))
+        app.buttons["High school"].tap(); app.buttons["Continue"].tap()
+        XCTAssert(app.staticTexts["How did you hear about Soma?"].waitForExistence(timeout: 10))
+        try await eventually("answers kept as they go") { $0.tables.settings.first?.data.birthYear == now - 20 && $0.tables.settings.first?.data.educationLevel == "high" }
+
+        // Closed halfway: it goes on from there.
+        app.terminate(); launch(fresh: false)
+        XCTAssert(app.staticTexts["How did you hear about Soma?"].waitForExistence(timeout: 30))
+        app.buttons["A friend"].tap(); app.buttons["Continue"].tap()
+        XCTAssert(app.staticTexts["Bring in Canvas"].waitForExistence(timeout: 10))
+        app.buttons["Skip for now"].tap()
+        XCTAssert(app.staticTexts["Add your calendar"].waitForExistence(timeout: 10))
+        app.buttons["Skip for now"].tap()
+        XCTAssert(app.buttons["Start using Soma"].waitForExistence(timeout: 10))
+        app.buttons["Start using Soma"].tap()
+        XCTAssert(app.tabBars.buttons["Today"].waitForExistence(timeout: 20))
+        try await eventually("set up") { $0.tables.settings.first?.data.onboardingCompleted == true }
+        shot("new-account-today")
+    }
+
+    func testAnAddressThatHasAnAccount() async throws {
+        launch()
+        app.buttons["Sign up with email"].tap()
+        fill("student@example.com", "a new horse", shown: true)
+        app.buttons["Create account"].tap()
+        XCTAssert(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'already'")).firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["We sent a link to student@example.com"].exists)
+    }
+
+    /// The link opens the app from nothing: iOS may have closed it while they read their mail.
+    func testForgottenPassword() async throws {
+        launch()
+        app.buttons["I have an account"].tap()
+        app.buttons["Forgot your password?"].tap()
+        app.textFields["Email"].tap(); app.textFields["Email"].typeText("student@example.com")
+        app.buttons["Send the link"].tap()
+        XCTAssert(app.staticTexts["We sent a link to student@example.com"].waitForExistence(timeout: 10))
+        app.terminate(); launch(fresh: false)
+        XCTAssert(app.staticTexts["We sent a link to student@example.com"].waitForExistence(timeout: 10), "Still waiting for it")
+        app.open(URL(string: "somastudy://signed-in?code=from-recover")!)
+        let new = app.secureTextFields["New password"]
+        XCTAssert(new.waitForExistence(timeout: 20))
+        new.tap(); new.typeText("another horse")
+        app.buttons["Save"].tap()
+        try await eventually("the new password") { $0.log.contains("new password") }
+        XCTAssert(app.buttons["Mark Cell review done"].waitForExistence(timeout: 30))
     }
 }

@@ -56,7 +56,9 @@ import WebKit
     func forgetSettings() { settings = nil }
 
     /// Another account, or signed out: nothing of the last one stays.
+    private var owner = 0
     func close() async {
+        owner += 1
         starting?.cancel(); starting = nil
         let store = web?.configuration.websiteDataStore
         web = nil; settings = nil
@@ -93,10 +95,16 @@ import WebKit
     private func page() async throws -> WKWebView {
         if let web { return web }
         if let starting { return try await starting.value }
+        // A page started with nobody signed in would answer "signed out" to the next person too.
+        if let account, await account.session == nil { throw SomaError.signedOut }
+        if let web { return web }
+        if let starting { return try await starting.value }
+        let mine = owner
         let task = Task { try await start() }
         starting = task
-        defer { starting = nil }
+        defer { if mine == owner { starting = nil } }
         let ready = try await task.value
+        guard mine == owner else { throw SomaError.signedOut }
         web = ready
         return ready
     }

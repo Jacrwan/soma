@@ -27,7 +27,7 @@ test.beforeAll(() => {
 
 async function app(page: Page, settings: Row = {}) {
   const state = {
-    token: 'fresh' as string | null, sent: [] as string[], status: 'active', settingsStatus: 200,
+    token: 'fresh' as string | null, sent: [] as string[], status: 'active', settingsStatus: 200, created: new Date().toISOString(),
     tables: {
       settings: [{ user_id: user.id, data: { onboardingCompleted: true, canvasIcalUrl: 'https://private.example/feed', ...settings } }],
       subjects: [{ id: 'biology', user_id: user.id, name: 'Biology', color: '#66bb6a', archived: false }],
@@ -42,9 +42,11 @@ async function app(page: Page, settings: Row = {}) {
   await page.route('https://db.example/**', route => {
     const req = route.request(), url = new URL(req.url()), table = url.pathname.split('/').pop()!;
     state.sent.push(req.headers().authorization ?? 'none');
+    if (url.pathname === '/auth/v1/user') return route.fulfill({ json: { ...user, created_at: state.created } });
     if (table === 'settings' && state.settingsStatus !== 200) return route.fulfill({ status: state.settingsStatus, json: { message: 'down' } });
     const one = req.headers().accept?.includes('vnd.pgrst.object');
     if (req.method() === 'GET') { const rows = state.tables[table] ?? []; return route.fulfill({ json: one ? rows[0] ?? null : rows }); }
+    if (req.method() === 'DELETE') { const id = url.searchParams.get('id')?.replace('eq.', ''), gone = (state.tables[table] ?? []).filter(r => r.id === id); state.tables[table] = (state.tables[table] ?? []).filter(r => !gone.includes(r)); return route.fulfill({ json: gone }); }
     if (req.method() === 'POST') for (const item of [req.postDataJSON()].flat() as Row[]) {
       const key = table === 'settings' ? 'user_id' : 'id', rows = state.tables[table] ??= [], old = rows.find(r => r[key] === item[key]);
       if (old) Object.assign(old, item); else rows.push(item);
@@ -117,4 +119,35 @@ test('closed to the same subscriptions as the website', async ({ page }) => {
   // Billing couldn't be checked: that may be someone who pays.
   await page.route('https://app.example/api/stripe', r => r.fulfill({ status: 500 }));
   expect(await ask('locked')).toEqual({ ok: null });
+});
+
+test('a block moved on the phone moves on the website, and removing it keeps the task', async ({ page }) => {
+  const { state, ask } = await app(page);
+  await ask('open');
+  const block = ((await ask('plan', 0, 1)).ok as Plan).days[0].blocks[0];
+  expect(await ask('blockSave', { id: block.id, was: date, title: 'Cell review', courseId: 'biology', day: date, start: '14:30', minutes: 60 })).toEqual({ ok: null });
+  expect(state.tables.todo_sessions[0]).toMatchObject({ todo_id: 'review', start_time: iso('14:30'), end_time: iso('15:30') });
+  // Words for the student come back as themselves, and nothing is saved.
+  expect(await ask('blockSave', { id: null, title: '  ', day: date, start: null, minutes: 30 })).toEqual({ error: 'say:Give it a name.' });
+  expect(await ask('blockSave', { id: 'gone', title: 'x', day: date, start: null, minutes: 30 })).toEqual({ error: 'changed_elsewhere' });
+  expect(state.tables.todos).toHaveLength(1);
+  expect(await ask('blockRemove', block.id, date, false)).toEqual({ ok: null });
+  expect(state.tables.todo_sessions).toEqual([]);
+  expect(state.tables.todos).toHaveLength(1);
+});
+
+test('setup saves as it goes, and an account from before it never sees it', async ({ page }) => {
+  const { state, ask } = await app(page, { onboardingCompleted: undefined });
+  expect((await ask('setup')).ok).toMatchObject({ done: false, step: 1, birthYear: null });
+  expect(await ask('setupStep', 2, 2007, null, null)).toEqual({ ok: null });
+  // A university only counts for a college or grad student.
+  expect(await ask('setupStep', 7, null, 'high', { name: 'Stanford University', country: 'US' })).toEqual({ ok: null });
+  expect(state.tables.settings[0].data).toMatchObject({ setupStep: 7, birthYear: 2007, educationLevel: 'high', canvasIcalUrl: 'https://private.example/feed' });
+  expect((state.tables.settings[0].data as Row).university).toBeUndefined();
+  expect((await ask('setup')).ok).toMatchObject({ done: false, step: 7, education: 'high' });
+  expect(await ask('setupDone')).toEqual({ ok: null });
+  expect((await ask('setup')).ok).toMatchObject({ done: true });
+
+  state.tables.settings = []; state.created = '2026-03-01T00:00:00Z';
+  expect((await ask('setup')).ok).toMatchObject({ done: true });
 });

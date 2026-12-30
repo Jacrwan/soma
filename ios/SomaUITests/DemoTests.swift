@@ -11,10 +11,11 @@ import XCTest
     }
     private func open(_ arguments: [String]) {
         app = XCUIApplication()
-        app.launchArguments = arguments
+        // As a list, however the last test left it.
+        app.launchArguments = arguments + ["-todayTimeline", "NO"]
         app.launch()
         // Xcode's first launch on a simulator sometimes loses the arguments, which shows as the sign-in screen.
-        if !arguments.contains("-signedout"), app.buttons["Log in"].waitForExistence(timeout: 1) { app.terminate(); app.launch() }
+        if !arguments.contains("-signedout"), app.buttons["I have an account"].waitForExistence(timeout: 1) { app.terminate(); app.launch() }
     }
     private func shot(_ name: String) {
         let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a)
@@ -25,6 +26,8 @@ import XCTest
     func testCheckOffAndBack() {
         launch(); waitForPlan()
         XCTAssert(firstOpen.waitForExistence(timeout: 30))
+        // Soma has looked for missed work by now, and moved it: the list holds still from here.
+        _ = app.buttons["Leave it"].waitForExistence(timeout: 6); sleep(1)
         let title = String(firstOpen.label.dropFirst(5).dropLast(5))
         firstOpen.tap()
         // Done work may fold into Earlier, which opens with a tap.
@@ -46,7 +49,7 @@ import XCTest
         XCTAssert(today.isSelected)
         let tomorrow = Date().addingTimeInterval(86_400).formatted(.dateTime.weekday(.wide).month(.wide).day())
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", tomorrow)).firstMatch.tap()
-        XCTAssert(app.staticTexts[tomorrow].waitForExistence(timeout: 3))
+        XCTAssert(app.staticTexts["Tomorrow"].waitForExistence(timeout: 3))
         XCTAssertFalse(today.isSelected)
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Start focus'")).count, 0, "Only today's work can be started")
         shot("tomorrow")
@@ -102,7 +105,9 @@ import XCTest
 
     func testColors() {
         launch(); waitForPlan()
-        app.tabBars.buttons["You"].tap()
+        app.buttons["You"].firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Colors and appearance'")).firstMatch.tap()
+        XCTAssert(app.buttons["Berkeley"].waitForExistence(timeout: 5))
         for name in ["Berkeley", "Stanford", "Soma blue"] {
             app.buttons[name].tap()
             XCTAssert(app.buttons[name].isSelected)
@@ -139,21 +144,42 @@ import XCTest
         // Contrast is worked out from the colors themselves in SomaKit's tests: Apple's check reads pixels,
         // and fails near-black on white where the tab bar's glass passes over it.
         let checks: XCUIAccessibilityAuditType = [.sufficientElementDescription, .hitRegion, .trait]
-        try app.performAccessibilityAudit(for: checks)
-        app.tabBars.buttons["You"].tap(); sleep(1)
-        try app.performAccessibilityAudit(for: checks)
+// A row that's only read, half under the tab bar, isn't something to press.
+        func audit() throws { try app.performAccessibilityAudit(for: checks) { $0.auditType == .hitRegion && $0.element?.elementType == .other } }
+        try audit()
+        for tab in ["Work", "Together", "Ask Soma"] { app.tabBars.buttons[tab].tap(); sleep(2); try audit() }
+        app.buttons["You"].firstMatch.tap(); sleep(1)
+        try audit()
+        app.buttons["Done"].firstMatch.tap(); sleep(1)
         app.tabBars.buttons["Focus"].tap(); sleep(1)
-        try app.performAccessibilityAudit(for: checks)
+        try audit()
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Start focus'")).firstMatch.tap(); sleep(1)
-        try app.performAccessibilityAudit(for: checks)
+        try audit()
         app.buttons["Finish"].tap(); sleep(1)
-        try app.performAccessibilityAudit(for: checks)
+        try audit()
         app.terminate(); launch("-signedout"); sleep(1)
-        try app.performAccessibilityAudit(for: checks)
+        try audit()
+    }
+
+    /// Every page answers: a page whose data the app can't read shows a problem with "Try again" instead.
+    func testEveryPageOpens() {
+        let pages: [(at: String, shows: String)] = [
+            ("today/moves", "What changed"), ("today/habits", "Habits"), ("today/block", "On your plan"), ("work/deadlines", "Deadlines"), ("work/grades", "Organic Chemistry"),
+            ("together/race", "Berkeley leads"), ("together/rooms", "Orgo midterm"), ("together/friends", "Jordan"), ("together/messages", "Jordan"), ("together/map", "The map"), ("together/chat", "Jordan"),
+            ("room/chat", "Orgo midterm"), ("room/work", "Orgo midterm"),
+            ("you/insights", "By course"), ("you/friends", "Friends and privacy"), ("you/invites", "Invite friends"), ("you/courses", "Calculus III"), ("you/hours", "Study hours"), ("you/reminders", "Reminders"),
+            ("you/canvas", "Canvas"), ("you/calendars", "Fall 2026 Classes"), ("you/memory", "What Soma remembers"), ("you/plan", "Your plan"), ("you/looks", "Stanford"), ("you/account", "Account"), ("you/help", "Help"),
+        ]
+        for p in pages {
+            app?.terminate(); open(["-demo", "-appearance", "light", "-open", p.at])
+            XCTAssert(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", p.shows)).firstMatch.waitForExistence(timeout: 20), p.at)
+            XCTAssertFalse(app.buttons["Try again"].exists, p.at)
+        }
     }
 
     func testSignIn() {
         launch("-signedout")
+        app.buttons["I have an account"].tap()
         XCTAssert(app.textFields["Email"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["Log in"].isEnabled)
         app.textFields["Email"].tap(); app.textFields["Email"].typeText("student@example.com")

@@ -9,6 +9,24 @@ still needed.
 
 ---
 
+## 2026-12-30 — iPhone app: everything Soma does, in the app (branch ios-app)
+
+- Asked for by the owner: on a phone the app is the main way to use Soma, so nothing in it sends a student to the website. The first part had today's plan and the timer; now it has the rest. Terms and Privacy open as pages inside the app.
+- **Five tabs:** Today, Work, Focus, Together, Ask Soma. Your character at the top right opens **You** (Insights and all of Settings).
+- **Today:** as a list or by the hour. Open a block to rename it, move it, change its length, keep it there, take it off, or start Focus; hold and drag it by the hour (iOS 18 and up; on 17 change the time in the block). Add study or an event, skip a class, see what Soma moved and why with Undo, answer loose ends, habits and the brain dump.
+- **Work:** tasks with priority, steps, deadline and notes; deadlines with Canvas; grades.
+- **Ask Soma:** the same chats as the website, with one-tap Accept and dictation.
+- **Together:** the race and its map, rooms, friends, messages, team, your character. **Study rooms** with your character following your face, voice, the real camera, chat and Up next. What `ROOMS=on` and `SCHOOL_RACE=on` hide on the website is hidden here too, and appears by itself (the app reads `/open.json`).
+- **Sign up, confirm an email, a forgotten password, and the first setup** all happen in the app, with the website's step numbers, so setup started in one place goes on in the other. The free trial step is left out: Apple decides how an app may take payment, and that's not settled.
+- **Reminders** before study blocks are set on the phone from the plan. Nothing is sent from a server.
+- **Still one brain.** `src/native/` (core, day, work, talk, together, you) answers the app with the website's own code; `room.tsx` and `studio.ts` are the website's 3D. Swift draws and asks. Words meant for the student start with `say:`; anything else shows the app's own line, so a database error never reaches the screen.
+- Moved so both can use it, with nothing changed for the website: saving a task (`lib/taskSave.ts`), study-hour changes (`lib/hoursMove.ts`), `SETUP_SINCE` (`lib/signupAnswers.ts`). `api/_googleCallback.ts` sends a calendar connection that began in the app back to the app; the state is checked the same way. `/open.json` also carries the public Google client id.
+- **Fixed:** signing back in right after a sign-in ended could sign the student out again. Two things did it: a page of the shared code started while nobody was signed in was kept for the next person, and two sign-outs could overlap (`SomaCore.page`, `AppModel.leave`; guard: AccountTests.testTimeSurvivesAnEndedSignIn).
+- Known: a Canvas item marked done in the app doesn't show as done on the website, because the website keeps that in the browser.
+- The app is about 45 MB larger, for the face and object finders. They run on the phone, and no picture leaves it.
+- Tests changed on purpose: signing in is behind "I have an account", You is a button and not a tab, tomorrow is called Tomorrow. What they guard is the same. New: every page opens with its data, sign-up to plan, a forgotten password, an address that has an account, the accessibility check on every tab (ios/SomaUITests); links that only work on the phone that asked, age, overlaps, shades (ios/SomaKit/Tests); moving and removing a block, setup (tests/iphone-core.spec.ts).
+- Setup: `somastudy://signed-in` in Supabase → Authentication → URL Configuration → Redirect URLs. Without it Google sign-in, confirming an email and resetting a password can't come back to the app. No migration of its own; it contains rooms work from `room-feedback`, whose `username_changes_migration.sql` is still to run.
+
 ## 2026-12-30 — Owner's review: one panel in a room, Focus in the middle, Friends without jumping, Settings > Social (branch room-feedback)
 
 - Asked for by the owner after trying the rooms, Friends, Messages and the leaderboard.

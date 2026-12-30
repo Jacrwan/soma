@@ -21,11 +21,13 @@ import SomaKit
     static func words(_ e: Error) -> String { (e as? SomaError ?? .failed("")).errorDescription ?? "" }
 
     func load() async {
-        changes = (try? await core.ask("changes")) ?? changes
         habits = (try? await core.ask("habits")) ?? habits
         dump = (try? await core.ask("dump")) ?? dump
     }
-    func loadChanges() async { changes = (try? await core.ask("changes")) ?? changes }
+    func loadChanges() async { show(await readChanges()) }
+    /// Read apart from shown, so what sits above the plan appears with it and doesn't push it down later.
+    func readChanges() async -> Changes? { try? await core.ask("changes") }
+    func show(_ c: Changes?) { if let c, c != changes { changes = c } }
 
     // MARK: Blocks
 
