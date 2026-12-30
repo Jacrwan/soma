@@ -220,6 +220,15 @@ import XCTest
         XCTAssertGreaterThan(app.keyboards.firstMatch.frame.minY, box.frame.maxY)
         XCTAssertLessThan(app.keyboards.firstMatch.frame.minY - box.frame.maxY, 90, "No gap where the bar was")
         shot("chat-typing")
+        app.terminate(); launch(); waitForPlan()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Start focus'")).firstMatch.tap()
+        XCTAssert(app.buttons["Pause"].waitForExistence(timeout: 5)); sleep(1)
+        shot("focus-button")
+        soma.tap()
+        let ask = app.descendants(matching: .any).matching(NSPredicate(format: "placeholderValue == 'Message Soma'")).firstMatch
+        XCTAssert(ask.waitForExistence(timeout: 8)); sleep(1)
+        XCTAssertLessThan(ask.frame.maxY, app.buttons.matching(identifier: "Pause").allElementsBoundByIndex.map(\.frame.minY).max() ?? 0)
+        shot("ask-with-timer")
     }
 
     /// The longest list there is, all the way down.

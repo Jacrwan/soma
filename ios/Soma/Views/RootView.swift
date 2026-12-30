@@ -47,10 +47,11 @@ struct RootView: View {
                 }
             }
         }
+        .overlay { EdgeGlow(on: model.talking, level: model.voice.level) }
         .sheet(isPresented: $model.showYou) { YouView().environment(\.colorScheme, look).preferredColorScheme(look) }
         .fullScreenCover(isPresented: Binding(get: { model.room.showing }, set: { if !$0 { model.room.showing = false } })) { RoomScreen().environment(\.colorScheme, look).preferredColorScheme(palette.headerIsDark ? .dark : look) }
         .fullScreenCover(isPresented: Binding(get: { model.showSoma && model.phase == .ready && model.locked == nil }, set: { if !$0 { model.showSoma = false } }), onDismiss: { let next = model.afterSoma; model.afterSoma = nil; next?() }) {
-            SomaView().safeAreaInset(edge: .bottom, spacing: 0) { RunningBars() }.environment(\.colorScheme, look).preferredColorScheme(palette.headerIsDark ? .dark : look)
+            SomaView().environment(\.colorScheme, look).preferredColorScheme(palette.headerIsDark ? .dark : look)
         }
         .sheet(isPresented: $model.newPassword) { NewPasswordSheet().preferredColorScheme(look) }
         .onOpenURL { url in Task { await model.opened(url) } }
@@ -103,7 +104,7 @@ private struct BottomRoom: UIViewControllerRepresentable {
 }
 
 /// The running timer stays in sight on the other tabs, just above the tab bar. What just happened shows there on every one.
-private struct RunningBars: View {
+struct RunningBars: View {
     @Environment(AppModel.self) private var model
     @Environment(FocusTimer.self) private var timer
     @Environment(\.palette) private var palette

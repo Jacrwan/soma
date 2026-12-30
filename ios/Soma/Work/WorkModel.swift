@@ -16,6 +16,7 @@ import SomaKit
     private(set) var busy = 0
     @ObservationIgnored private let core: SomaCore
     @ObservationIgnored var changed: () -> Void = {}
+    @ObservationIgnored var cheer: () -> Void = {}
     @ObservationIgnored var say: (Toast) -> Void = { _ in }
 
     init(core: SomaCore) { self.core = core }
@@ -49,7 +50,7 @@ import SomaKit
         } catch { busy -= 1; tasks = before; problem = (error as? SomaError ?? .failed("")).errorDescription }
     }
     func done(_ t: WorkTask) async {
-        Tap.done()
+        Tap.done(); cheer()
         await act(Act(do: "done", id: t.id), undo: Toast(words: "Done: \(t.title)", undo: ("Undo", { [weak self] in Task { await self?.act(Act(do: "undo", id: t.id), saying: "Back on your list") } }))) { w in w.dated.removeAll { $0.id == t.id }; w.undated.removeAll { $0.id == t.id } }
     }
     func set(_ priority: Priority?, for t: WorkTask) async { await act(Act(do: "priority", id: t.id, priority: priority), saying: priority.map { "\($0.name) priority" } ?? "Soma decides the priority") { w in
@@ -87,7 +88,7 @@ import SomaKit
     func set(_ status: Deadlines.Item.Status, for item: Deadlines.Item) async {
         let before = deadlines
         if let i = deadlines?.items.firstIndex(where: { $0.key == item.key }) { deadlines?.items[i].status = status }
-        if status == .done { Tap.done() }
+        if status == .done { Tap.done(); cheer() }
         busy += 1
         do {
             let next: Deadlines = try await core.ask("deadlineStatus", item.key, status)

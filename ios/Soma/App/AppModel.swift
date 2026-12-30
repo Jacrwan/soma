@@ -24,6 +24,11 @@ import SwiftUI
     var showYou = false
     /// Ask Soma, over whatever tab is open.
     var showSoma = false
+    /// Holding the Soma button: it listens, and the edge of the screen glows.
+    let voice = Dictation()
+    var talking = false
+    /// How many things they've finished since the app opened. Soma is happy about each.
+    var cheers = 0
     /// What to open once it's closed: two full screens can't be up at once.
     @ObservationIgnored var afterSoma: (() -> Void)?
     func leaveSoma(_ then: @escaping () -> Void) { if showSoma { afterSoma = then; showSoma = false } else { then() } }
@@ -78,6 +83,7 @@ import SwiftUI
         timer.onSaved = { [weak self] in Task { await self?.load() } }
         work.changed = { [weak self] in Task { await self?.load() } }
         work.say = { [weak self] in self?.toast = $0 }
+        work.cheer = { [weak self] in self?.cheers += 1 }
         today2.changed = { [weak self] in await self?.load(); if self?.work.tasks != nil { await self?.work.loadTasks() } }
         today2.say = { [weak self] in self?.toast = $0 }
         talk.changed = { [weak self] in Task { await self?.load() } }
@@ -236,6 +242,7 @@ import SwiftUI
     func check(_ block: PlanBlock, done: Bool) async {
         guard block.canCheck, set(block, done) else { return }
         UIImpactFeedbackGenerator(style: done ? .medium : .light).impactOccurred()
+        if done { cheers += 1 }
         saving += 1
         var failure: String?
         do { try await core.check(block, done: done) }

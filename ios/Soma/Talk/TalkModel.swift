@@ -134,7 +134,7 @@ import Speech
         #if DEBUG
         if let says = Self.says {
             listening = true
-            Task { for w in says.split(separator: " ") { try? await Task.sleep(for: .milliseconds(120)); guard listening else { break }; words += (words.isEmpty ? "" : " ") + w; level = .random(in: 0.2...0.9) } }
+            Task { for w in says.split(separator: " ") { try? await Task.sleep(for: .milliseconds(120)); guard listening else { break }; words += (words.isEmpty ? "" : " ") + w; level = .random(in: 0.1...0.8) }; while listening { level = .random(in: 0...0.8); try? await Task.sleep(for: .milliseconds(140)) } }
             return
         }
         #endif

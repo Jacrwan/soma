@@ -5,21 +5,22 @@ import SwiftUI
 /// without Premium it adds a task, and holding it says what Premium would do.
 struct SomaTabBar: View {
     /// The bar, the button in it, and how much of the button stands above the bar: a third.
-    static let height: CGFloat = 52, button: CGFloat = 60, rise: CGFloat = 20
+    static let height: CGFloat = 52, button: CGFloat = 54, rise: CGFloat = 18
     /// What a page keeps free at the bottom, so its last row can always come out from under the button.
     static let room = height + rise + 4
 
     @Environment(AppModel.self) private var model
     @Environment(FocusTimer.self) private var timer
     @Environment(\.palette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var still
-    @State private var voice = Dictation()
+    @Environment(\.scenePhase) private var scene
     @State private var state = Listening.off
     @State private var starting: Task<Void, Never>?
     @State private var pressed = false
+    @State private var pokes = 0
     @State private var adding = false
     @State private var offering = false
 
+    private var voice: Dictation { model.voice }
     private enum Listening { case off, on, sending }
 
     /// The running timer takes the whole screen in the school's color, and the bar with it.
@@ -39,12 +40,15 @@ struct SomaTabBar: View {
             Color(onTimer ? palette.onFill : palette.border).opacity(onTimer ? 0.16 : 1).frame(height: 1)
         }
         .overlay(alignment: .top) { soma.offset(y: -Self.rise) }
+        // Apart from the drawing: the character moves, the place to press doesn't.
+        .overlay(alignment: .top) { press.frame(width: Self.button, height: Self.button).offset(y: -Self.rise) }
         .overlay(alignment: .top) { if state != .off { hearing.frame(height: 0, alignment: .bottom).offset(y: -Self.rise - 24).transition(.opacity) } }
         .accessibilityElement(children: .contain).accessibilityIdentifier("tabs")
         .animation(.easeOut(duration: 0.18), value: state)
         .sheet(isPresented: $adding) { TaskSheet(task: nil, quick: true) }
         .sheet(isPresented: $offering) { VoiceOffer() }
-        .onDisappear { voice.stop(); state = .off }
+        .onChange(of: state) { model.talking = state != .off }
+        .onDisappear { voice.stop(); state = .off; model.talking = false }
     }
 
     // MARK: Tabs
@@ -69,23 +73,26 @@ struct SomaTabBar: View {
     // MARK: Soma
 
     private var soma: some View {
+        SomaCharacter(size: Self.button, mood: state == .on ? .listening : state == .sending ? .thinking : .resting, level: voice.level, pressed: pressed,
+                      awake: scene == .active && !model.showSoma, bright: onTimer && model.school != .stanford,
+                      pokes: pokes, cheers: model.cheers, toward: [.today: -1, .work: -0.7, .focus: 0.7, .together: 1][model.tab] ?? 0)
+            .shadow(color: .black.opacity(0.22), radius: 6, y: 3)
+    }
+
+    private var press: some View {
         let premium = model.talk.premium, live = state == .on
-        return Image("SomaIcon").resizable().frame(width: Self.button, height: Self.button).clipShape(.circle)
-            .overlay { Circle().strokeBorder(Color(live ? palette.accent : palette.border), lineWidth: live ? 3 : 1) }
-            .background { if live { Circle().fill(Color(palette.accent)).opacity(0.28).scaleEffect(still ? 1.22 : 1.1 + voice.level * 0.4).animation(still ? nil : .easeOut(duration: 0.12), value: voice.level) } }
-            .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
-            .scaleEffect(pressed && !live ? 0.94 : 1).animation(.easeOut(duration: 0.12), value: pressed)
-            .overlay { HoldPad(pressed: $pressed, tap: tap, hold: hold, release: release, cancel: cancel) }
-            .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton).accessibilitySortPriority(3)
+        return HoldPad(pressed: $pressed, tap: tap, hold: hold, release: release, cancel: cancel)
+            .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
             .accessibilityLabel(live ? "Send to Soma" : premium ? "Ask Soma" : "Add a task")
             .accessibilityHint(live ? "" : premium ? "Hold to talk" : "")
             .accessibilityAction { live ? release() : tap() }
             .accessibilityAction(named: "Talk to Soma") { hold() }
+            .accessibilitySortPriority(3)
     }
 
     private func tap() {
         guard state == .off else { return }
-        Tap.light()
+        Tap.light(); pokes += 1
         if model.talk.premium { model.showSoma = true } else { adding = true }
     }
 
@@ -144,7 +151,7 @@ private struct VoiceOffer: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Image("SomaIcon").resizable().frame(width: 56, height: 56).clipShape(.rect(cornerRadius: 14)).overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color(palette.border))).accessibilityHidden(true)
+                SomaCharacter(size: 56).padding(.leading, 2)
                 Text("Talk to Soma with Premium").font(.dm(26, .semibold, relativeTo: .title)).tracking(-0.5).padding(.top, 4).accessibilityAddTraits(.isHeader)
                 Text("Hold the button and say what’s going on, like “move my reading to Friday.” Soma works out the change, and you accept it.").font(.dm(16)).foregroundStyle(Color(palette.secondary))
                 Button("See your plan") { dismiss(); model.youPage = .plan; Task { try? await Task.sleep(for: .milliseconds(450)); model.showYou = true } }.buttonStyle(FillButton()).padding(.top, 12)
@@ -153,7 +160,7 @@ private struct VoiceOffer: View {
             .fixedSize(horizontal: false, vertical: true).padding(24).padding(.top, 8)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .foregroundStyle(Color(palette.text)).presentationBackground(Color(palette.background)).presentationDragIndicator(.visible).presentationDetents([.height(390), .large])
+        .foregroundStyle(Color(palette.text)).presentationBackground(Color(palette.background)).presentationDragIndicator(.visible).presentationDetents([.height(396), .large])
     }
 }
 
@@ -170,7 +177,7 @@ private struct HoldPad: UIViewRepresentable {
         private var wait: Task<Void, Never>?
         private var held = false
 
-        override func point(inside p: CGPoint, with event: UIEvent?) -> Bool { hypot(p.x - bounds.midX, p.y - bounds.midY) <= bounds.width / 2 + 4 }
+        override func point(inside p: CGPoint, with event: UIEvent?) -> Bool { bounds.insetBy(dx: -6, dy: -4).contains(p) }
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
             held = false; on?.pressed = true
             wait = Task { [weak self] in try? await Task.sleep(for: .milliseconds(400)); guard !Task.isCancelled, let self else { return }; self.held = true; self.on?.hold() }
