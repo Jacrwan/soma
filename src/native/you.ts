@@ -18,7 +18,7 @@ import { moveInside } from '../lib/hoursMove';
 import { pinnedKeys } from '../lib/pinnedBlocks';
 import { FRIENDS_NEEDED, inviteLink, loadReferralStatus, ReferralsNotSetUpError } from '../lib/referrals';
 import { rescheduleTasks } from '../lib/reschedule';
-import { HEARD_FROM, saveHeardFrom } from '../lib/signupAnswers';
+import { HEARD_FROM, saveHeardFrom, SETUP_SINCE } from '../lib/signupAnswers';
 import { nextUnusedColor, SUBJECT_COLORS } from '../lib/subjectColors';
 import { getGoogleCalendarLimit, type SubscriptionStatus } from '../lib/subscription';
 import { loadThread, markRead, sendAsStudent, unreadReplies } from '../lib/support';
@@ -38,7 +38,7 @@ async function stripe<T>(body: Record<string, unknown>): Promise<T | null> {
 }
 
 // ── Who you are ─────────────────────────────────────────────────────────────
-type AuthUser = { email?: string; app_metadata?: { provider?: string }; user_metadata?: Record<string, unknown>; identities?: { provider: string }[] | null };
+type AuthUser = { email?: string; created_at?: string; app_metadata?: { provider?: string }; user_metadata?: Record<string, unknown>; identities?: { provider: string }[] | null };
 /** The account as the sign-in service has it. The app holds only a session, so this asks. */
 async function authUser(method: 'GET' | 'PUT' = 'GET', body?: unknown): Promise<AuthUser> {
   if (demo) return { email: 'maya.chen@berkeley.edu', app_metadata: { provider: 'google' }, user_metadata: { full_name: 'Maya Chen' }, identities: [{ provider: 'google' }] };
@@ -221,6 +221,8 @@ async function setup() {
   const userId = await account(), { data, error } = await supabase.from('settings').select('data').eq('user_id', userId).maybeSingle();
   if (error) throw say(OFFLINE);
   const s = (data?.data ?? {}) as Partial<Awaited<ReturnType<typeof storage.getSettings>>>;
+  // From before setup was tracked: done, silently, as on the website.
+  if (!s.onboardingCompleted && !s.setupStep && Date.parse((await authUser()).created_at ?? '') < SETUP_SINCE) { await saveBoth({ onboardingCompleted: true }); s.onboardingCompleted = true; }
   return { done: !!s.onboardingCompleted, step: s.setupStep ?? 1, birthYear: s.birthYear ?? null, education: s.educationLevel ?? null, university: s.university ? { ...s.university, place: countryName(s.university.country) } : null, heard: HEARD_FROM.map(h => ({ value: h.value, name: h.label })) };
 }
 /** Saved as each step is reached, so setup picks up where it was on any device. The website's step numbers. */

@@ -32,12 +32,17 @@ public struct Network: Transport {
 public protocol SessionVault: Sendable { func read() -> Session?; func write(_ session: Session?) }
 
 public enum SignInError: Error, Equatable, LocalizedError {
-    case wrong, unconfirmed, tooMany
+    case wrong, unconfirmed, tooMany, taken, weak, badEmail, tooManyEmails, oldLink
     public var errorDescription: String? {
         switch self {
         case .wrong: "That email and password don’t match. Try again, or reset your password."
         case .unconfirmed: "Confirm your email first: open the link we sent you."
         case .tooMany: "Too many tries. Wait a minute, then try again."
+        case .taken: "That email already has an account. Log in instead, with Google if that’s how you made it, or reset your password."
+        case .weak: "Please choose a stronger password (at least 6 characters)."
+        case .badEmail: "That email address can’t receive mail. Please check it."
+        case .tooManyEmails: "Too many emails were sent just now. Wait a few minutes and try again, or continue with Google."
+        case .oldLink: "That link has expired or was used already. Ask for a new one."
         }
     }
 }
@@ -64,7 +69,7 @@ public actor AccountClient {
     public struct WebSignIn: Sendable { public let url: URL; let verifier: String }
     public static let callbackScheme = "somastudy"
     public nonisolated func googleSignIn() -> WebSignIn {
-        let verifier = Self.random(), challenge = Self.urlSafe(Data(SHA256.hash(data: Data(verifier.utf8))))
+        let verifier = Self.random(), challenge = Self.challenge(verifier)
         var c = URLComponents(url: server.supabase.appending(path: "auth/v1/authorize"), resolvingAgainstBaseURL: false)!
         c.queryItems = [.init(name: "provider", value: "google"), .init(name: "redirect_to", value: "\(Self.callbackScheme)://signed-in"),
                         .init(name: "code_challenge", value: challenge), .init(name: "code_challenge_method", value: "s256")]
@@ -74,6 +79,34 @@ public actor AccountClient {
         guard callback.scheme == Self.callbackScheme, let code = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "code" })?.value
         else { throw SomaError.failed("no code") }
         return try await keep(auth("token?grant_type=pkce", ["auth_code": code, "code_verifier": web.verifier]))
+    }
+
+    // MARK: By email. The link in it opens the app with a code, and only this phone holds what makes the code work.
+
+    /// Kept until the link comes back, which can be much later and after the app was closed.
+    public struct Pending: Codable, Equatable, Sendable { public enum Kind: String, Codable, Sendable { case signUp, password }; public var kind: Kind, email: String, verifier: String }
+    public enum SignedUp: Sendable { case now(Session), confirm(Pending) }
+
+    public func signUp(email: String, password: String) async throws -> SignedUp {
+        let p = pending(.signUp, email)
+        let data = try await mail("signup", p, ["email": p.email, "password": password])
+        if let s = try? session(from: data) { return .now(keep(s)) }
+        // An address that has an account already comes back as someone with no identities, and no email is sent.
+        struct Answer: Decodable { struct User: Decodable { var identities: [Identity]? }; struct Identity: Decodable {}; var identities: [Identity]?; var user: User? }
+        let a = try? JSONDecoder().decode(Answer.self, from: data)
+        if (a?.identities ?? a?.user?.identities)?.isEmpty == true { throw SignInError.taken }
+        return .confirm(p)
+    }
+    /// Another copy of the confirmation. It keeps the first one's secret.
+    public func resend(_ p: Pending) async throws { _ = try await mail("resend", p, ["email": p.email, "type": "signup"]) }
+    public func forgot(_ email: String) async throws -> Pending { let p = pending(.password, email); _ = try await mail("recover", p, ["email": p.email]); return p }
+    public func finish(_ p: Pending, link: URL) async throws -> Session {
+        do { return try await finish(WebSignIn(url: link, verifier: p.verifier), callback: link) } catch SomaError.offline { throw SomaError.offline } catch { throw SignInError.oldLink }
+    }
+    private func pending(_ kind: Pending.Kind, _ email: String) -> Pending { Pending(kind: kind, email: email.trimmingCharacters(in: .whitespacesAndNewlines), verifier: Self.random()) }
+    private func mail(_ path: String, _ p: Pending, _ body: [String: String]) async throws -> Data {
+        let back = "\(Self.callbackScheme)://signed-in".addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
+        return try await post("\(path)?redirect_to=\(back)", body.merging(["code_challenge": Self.challenge(p.verifier), "code_challenge_method": "s256"]) { $1 })
     }
 
     /// The token to send. Refreshed a minute early, once however many ask at the same time:
@@ -123,20 +156,34 @@ public actor AccountClient {
         return r
     }
 
-    private func auth(_ path: String, _ body: [String: String]) async throws -> Session {
-        struct Answer: Decodable { struct User: Decodable { var id: String; var email: String? }; var access_token: String; var refresh_token: String; var expires_in: Double; var user: User }
+    private func auth(_ path: String, _ body: [String: String]) async throws -> Session { try session(from: await post(path, body)) }
+
+    private func post(_ path: String, _ body: [String: String]) async throws -> Data {
         struct Problem: Decodable { var error_code: String?; var code: String? }
         var r = request("auth/v1/\(path)"); r.httpMethod = "POST"; r.httpBody = try JSONEncoder().encode(body)
         let (data, http) = try await transport.send(r)
-        guard http.statusCode == 200 else {
+        guard (200..<300).contains(http.statusCode) else {
+            let code = (try? JSONDecoder().decode(Problem.self, from: data))?.error_code
+            if code == "over_email_send_rate_limit" { throw SignInError.tooManyEmails }
             if http.statusCode == 429 { throw SignInError.tooMany }
             guard (400..<500).contains(http.statusCode) else { throw SomaError.offline }
-            throw (try? JSONDecoder().decode(Problem.self, from: data))?.error_code == "email_not_confirmed" ? SignInError.unconfirmed : SignInError.wrong
+            switch code {
+            case "email_not_confirmed": throw SignInError.unconfirmed
+            case "user_already_exists", "email_exists": throw SignInError.taken
+            case "weak_password": throw SignInError.weak
+            case "email_address_invalid", "validation_failed": throw SignInError.badEmail
+            default: throw SignInError.wrong
+            }
         }
+        return data
+    }
+    private func session(from data: Data) throws -> Session {
+        struct Answer: Decodable { struct User: Decodable { var id: String; var email: String? }; var access_token: String; var refresh_token: String; var expires_in: Double; var user: User }
         guard let a = try? JSONDecoder().decode(Answer.self, from: data) else { throw SomaError.failed("sign-in answer") }
         return Session(accessToken: a.access_token, refreshToken: a.refresh_token, expiresAt: Date(timeIntervalSinceNow: a.expires_in), userId: a.user.id, email: a.user.email ?? "")
     }
 
+    private static func challenge(_ verifier: String) -> String { urlSafe(Data(SHA256.hash(data: Data(verifier.utf8)))) }
     private static func random() -> String { urlSafe(Data((0..<48).map { _ in UInt8.random(in: .min ... .max) })) }
     private static func urlSafe(_ d: Data) -> String { d.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "") }
 }

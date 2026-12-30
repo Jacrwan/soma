@@ -98,6 +98,7 @@ import SwiftUI
         case "room": tab = .together; together.start(at: "rooms"); Task { while together.rooms.value == nil { try? await Task.sleep(for: .milliseconds(200)) }; _ = await together.room("roomJoin", "r1") }
         case "together": tab = .together; if way.count > 1 { together.start(at: way[1]) }
         case "soma": tab = .soma; if way.count > 1 { question = way[1] }
+        case "setup": demoSetup = true; settings.setupDone = false
         case "you": youPage = way.count > 1 ? YouView.Page(rawValue: way[1]) : nil; showYou = true
         default: break
         }
@@ -117,6 +118,7 @@ import SwiftUI
     /// The page behind a tab that `-open` asked for.
     @ObservationIgnored var place2: String?
     @ObservationIgnored private var demoColors: String?
+    @ObservationIgnored private(set) var demoSetup = false
 
     var school: ColorSchool? { ColorSchool.showing(picked: settings.colors, university: settings.university) }
     var ownSchool: ColorSchool? { ColorSchool.own(settings.university) }
@@ -130,7 +132,7 @@ import SwiftUI
 
     func signedIn(_ session: Session) async {
         timer.claim(session.userId)
-        email = session.email; phase = .ready
+        email = session.email; pending = nil; problem = nil; phase = .ready
         await open()
     }
     /// They asked to: nothing of theirs stays on the phone.
@@ -146,6 +148,24 @@ import SwiftUI
         plan = nil; settings = AccountSettings(); problem = nil; locked = nil; lastRefresh = .distantPast; email = ""; tab = .today; phase = .signedOut
         await account?.signOut()
     }
+
+    /// An email with a link is on its way: kept, because the link may come back after the app was closed.
+    var pending: AccountClient.Pending? = UserDefaults.standard.data(forKey: "email.pending").flatMap { try? JSONDecoder().decode(AccountClient.Pending.self, from: $0) } {
+        didSet { UserDefaults.standard.set(pending.flatMap { try? JSONEncoder().encode($0) }, forKey: "email.pending") }
+    }
+    /// They came in from "forgot your password" and still have to pick the new one.
+    var newPassword = false
+    /// The link in one of those emails opened the app.
+    func opened(_ url: URL) async {
+        guard url.scheme == AccountClient.callbackScheme, url.host() == "signed-in", phase == .signedOut, let account else { return }
+        guard let p = pending else { problem = SignInError.oldLink.errorDescription; return }
+        do { let s = try await account.finish(p, link: url); pending = nil; newPassword = p.kind == .password; await signedIn(s) }
+        catch { problem = Self.words(error) }
+    }
+    static func words(_ e: Error) -> String { (e as? SignInError)?.errorDescription ?? (e as? SomaError ?? .failed("")).errorDescription ?? "" }
+
+    /// The first answers are in: on to the plan.
+    func finishSetup() async { core.forgetSettings(); demoSetup = false; settings.setupDone = true; lastRefresh = .distantPast; tab = .today; await open() }
 
     // MARK: The plan
 
@@ -180,6 +200,7 @@ import SwiftUI
         do {
             var s = try await core.open()
             if let demoColors { s.colors = demoColors }
+            if demoSetup { s.setupDone = false }
             if s != settings { settings = s }
             Say.clock24 = s.timeFormat == "24h"
             let next = try await core.plan(from: 0, days: 14)

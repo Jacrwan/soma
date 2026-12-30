@@ -57,18 +57,18 @@ private struct Choose: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
-                Text("Focus").font(.dm(28, .semibold, relativeTo: .largeTitle)).tracking(-0.5).accessibilityAddTraits(.isHeader)
                 if let done = timer.finished { Finished(done: done) }
                 if let words = timer.problem { Problem(words: words) }
                 let now = Date(), open = (model.today?.work ?? []).filter { !$0.done && $0.subjectId != nil }, next = model.today?.next(at: now)
                 if !open.isEmpty { section("On today’s plan") { ForEach(open) { b in row(b.title, [b.start.map(model.clock), b.detail].compactMap { $0 }.joined(separator: " · "), b.color, isNext: b.id == next?.id) { start(b) } } } }
                 if let courses = model.plan?.courses, !courses.isEmpty { section(open.isEmpty ? "Pick a course" : "Or just a course") { ForEach(courses) { c in row(c.name, "", c.color, isNext: false) { Task { await timer.start(c, task: "") } } } } }
                 else if model.plan == nil { ProgressView().frame(maxWidth: .infinity) }
-                else { Text("Add a course on somastudy.app to start timing.").font(.dm(15)).foregroundStyle(Color(palette.secondary)) }
+                else { Nothing(icon: "timer", title: "Time what you study", words: "Add a course and start the timer. Your hours go to Insights and to your school.", action: ("Add a course", { model.youPage = .courses; model.showYou = true })) }
             }
-            .padding(.horizontal, 20).padding(.vertical, 16)
+            .padding(.horizontal, 16).padding(.vertical, 18)
         }
         .background(Color(palette.background).ignoresSafeArea())
+        .tabTop("Focus") { TopButton(name: "Insights", icon: "chart.bar") { model.youPage = .insights; model.showYou = true } }
     }
 
     private func start(_ b: PlanBlock) {

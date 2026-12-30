@@ -13,7 +13,9 @@ struct RootView: View {
     private var palette: Palette { Palette(school: model.phase == .ready ? model.school : nil, dark: look == .dark) }
     /// Behind the clock and battery: light marks on a school's color or the running timer.
     private var barIsDark: Bool {
-        guard model.phase == .ready, model.inner == 0 || model.showYou || model.tab == .focus else { return look == .dark }
+        // The bookshelf behind the characters runs under the clock.
+        if model.phase == .signedOut { return true }
+        guard model.phase == .ready, model.settings.setupDone, model.locked == nil, model.inner == 0 || model.showYou || model.tab == .focus else { return look == .dark }
         switch model.tab {
         case .focus: return timer.session != nil || palette.headerIsDark
         default: return palette.headerIsDark
@@ -28,7 +30,7 @@ struct RootView: View {
     var body: some View {
         @Bindable var model = model
         Group {
-            if model.phase == .signedOut { SignInView() } else if let why = model.locked { Locked(why: why) } else {
+            if model.phase == .signedOut { StartView().environment(\.colorScheme, look) } else if let why = model.locked { Locked(why: why) } else if !model.settings.setupDone { SetupView() } else {
                 TabView(selection: $model.tab) {
                     page(TodayView(), .today, "Today", "checklist")
                     page(WorkView(), .work, "Work", "tray.full")
@@ -41,6 +43,8 @@ struct RootView: View {
         }
         .sheet(isPresented: $model.showYou) { YouView().environment(\.colorScheme, look).preferredColorScheme(look) }
         .fullScreenCover(isPresented: Binding(get: { model.room.showing }, set: { if !$0 { model.room.showing = false } })) { RoomScreen().environment(\.colorScheme, look).preferredColorScheme(palette.headerIsDark ? .dark : look) }
+        .sheet(isPresented: $model.newPassword) { NewPasswordSheet().preferredColorScheme(look) }
+        .onOpenURL { url in Task { await model.opened(url) } }
         .sheet(isPresented: $model.showCanvas) { CanvasLinkSheet().preferredColorScheme(look) }
         .environment(\.palette, palette)
         .foregroundStyle(Color(palette.text))
