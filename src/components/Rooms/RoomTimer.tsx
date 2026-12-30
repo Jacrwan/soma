@@ -14,14 +14,15 @@ export default function RoomTimer({ start = false }: { start?: boolean }) {
   if (!on) return !start || !subjects.length ? null : (
     <form className={styles.timer} onSubmit={e => { e.preventDefault(); const s = subjects.find(x => x.id === pick); if (s) t.startSession(s, '', 0); }}>
       <select className={ui.select} aria-label="Subject" value={pick} onChange={e => setPick(e.target.value)}>{subjects.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
-      <button className={ui.btn}><Play size={15} aria-hidden="true" />Start timer</button>
+      <button className={ui.primary}><Play size={15} aria-hidden="true" />Start timer</button>
     </form>
   );
   return (
     <div className={styles.timer} role="group" aria-label="Focus timer">
       <button type="button" className={ui.icon} disabled={t.saving || t.savePending} onClick={running ? t.pauseSession : t.resumeSession} aria-label={running ? 'Pause timer' : 'Resume timer'}>{running ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}</button>
       <span><b>{clock(t.elapsed)}</b><small><i style={{ background: on.subject.color }} aria-hidden="true" />{on.subject.name}</small></span>
-      <button type="button" className={ui.btn} disabled={t.saving} onClick={() => void t.stopSession()}><Check size={15} aria-hidden="true" />Finish</button>
+      {/* It appears where Start was: a double click there must not finish what just began. */}
+      <button type="button" className={ui.btn} disabled={t.saving || t.elapsed < 1} onClick={() => void t.stopSession()}><Check size={15} aria-hidden="true" />Finish</button>
       {t.error && <p role="alert">{t.error}</p>}
     </div>
   );
