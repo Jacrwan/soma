@@ -73,6 +73,7 @@ function One({ who, friend, at, me, back }: { who: string; friend?: Friend; at: 
     <section className={styles.with} aria-label={name}>
       <header>
         <button type="button" className={`${ui.icon} ${styles.back}`} onClick={back} aria-label="Back to your messages"><ArrowLeft size={18} aria-hidden="true" /></button>
+        <span className={face.face} data-on={!!friend?.studying || undefined} aria-hidden="true">{[...name][0]?.toUpperCase()}</span>
         <span className={face.who}><b>{name}</b><small>{[`@${who}`, school && schoolName(school), friend?.studying && studyLine(friend, at)].filter(Boolean).join(', ')}</small></span>
       </header>
       <Talk talk={talk} me={me} place="direct" label={`Messages with ${name}`} empty={`Say hi to ${name}. It stays between you two, unless one of you reports a message.`}

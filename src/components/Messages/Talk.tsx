@@ -1,9 +1,10 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { ArrowDown, MoreHorizontal, SendHorizontal } from 'lucide-react';
+import { ArrowDown, Ban, Flag, SendHorizontal, Trash2 } from 'lucide-react';
 import { act } from '../../lib/friends';
 import { MESSAGE_MAX, REASONS, linked, reportMessage, type Message, type Place, type Reason, type Talk as Said } from '../../lib/messages';
 import { useDoing } from '../Friends/FriendsPage';
 import face from '../Friends/Friends.module.css';
+import Menu, { Ask, type Item } from '../shared/Menu';
 import ui from '../shared/ui.module.css';
 import Waiting from '../shared/Waiting';
 import styles from './Messages.module.css';
@@ -18,7 +19,7 @@ const Words = ({ text }: { text: string }) => <>{linked(text).map((p, i) => p.hr
 /** A conversation and the box to write in: with a friend, or with everyone in a room. */
 export default function Talk({ talk, place, label, empty, me, cannot, onBlocked }: { talk: Said; place: Place; label: string; empty: string; /** Your own name, for your letter. In a room each message has it. */ me?: string; cannot?: string; onBlocked?: () => void }) {
   const list = useRef<HTMLDivElement>(null), end = useRef(true), [behind, setBehind] = useState(false);
-  const [menu, setMenu] = useState<number | null>(null), [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(false);
   const { messages, unsent } = talk, last = messages[messages.length - 1]?.id, first = messages[0]?.id;
 
   // Stays at the newest message, unless they scrolled up to read. Then older ones coming in above don't move the page.
@@ -45,9 +46,8 @@ export default function Talk({ talk, place, label, empty, me, cannot, onBlocked 
           const at = new Date(m.at), prev = messages[i - 1], before = prev && new Date(prev.at), fresh = !before || day(before) !== day(at);
           const starts = fresh || prev.mine !== m.mine || prev.username !== m.username || +at - +before > 5 * 60_000;
           return <Fragment key={m.id}>
-            {fresh && (place === 'direct' || i > 0) && <p className={styles.day}>{day(at)}</p>}
-            <One m={m} name={m.mine ? 'You' : m.name ?? talk.person?.name ?? ''} letter={m.mine ? m.name ?? me ?? 'You' : m.name ?? talk.person?.name ?? ''} who={m.username ?? talk.person?.username ?? ''} at={at} starts={starts} place={place}
-              open={menu === m.id} setOpen={o => setMenu(o ? m.id : null)} unsay={() => talk.unsay(m.id)} onBlocked={onBlocked} />
+            {fresh && (place === 'direct' || i > 0) && <p className={styles.day}><span>{day(at)}</span></p>}
+            <One m={m} name={m.mine ? 'You' : m.name ?? talk.person?.name ?? ''} letter={m.mine ? m.name ?? me ?? 'You' : m.name ?? talk.person?.name ?? ''} who={m.username ?? talk.person?.username ?? ''} at={at} starts={starts} place={place} unsay={() => talk.unsay(m.id)} onBlocked={onBlocked} />
           </Fragment>;
         })}
         {unsent.map(u => (
@@ -63,33 +63,25 @@ export default function Talk({ talk, place, label, empty, me, cannot, onBlocked 
   );
 }
 
-function One({ m, name, letter, who, at, starts, place, open, setOpen, unsay, onBlocked }: { m: Message; name: string; letter: string; who: string; at: Date; starts: boolean; place: Place; open: boolean; setOpen: (o: boolean) => void; unsay: () => Promise<void>; onBlocked?: () => void }) {
-  const { doing, error, run } = useDoing(), [reported, setReported] = useState(false), row = useRef<HTMLDivElement>(null);
-  // The choices open under the message, which may be the last one on screen.
-  useEffect(() => { if (open) row.current?.scrollIntoView({ block: 'nearest' }); }, [open, reported]);
-  const report = (why: Reason) => void run('report', async () => { await reportMessage(place, m.id, why); setReported(true); });
+function One({ m, name, letter, who, at, starts, place, unsay, onBlocked }: { m: Message; name: string; letter: string; who: string; at: Date; starts: boolean; place: Place; unsay: () => Promise<void>; onBlocked?: () => void }) {
+  const [open, setOpen] = useState<'delete' | 'report' | 'reported' | 'block' | null>(null), { doing, error, run, setError } = useDoing(), busy = !!doing;
+  const close = () => { setOpen(null); setError(''); }, ask = (what: typeof open) => () => { setError(''); setOpen(what); };
+  const items: Item[] = m.mine ? [{ name: 'Delete', icon: Trash2, danger: true, onPick: ask('delete') }] : [{ name: 'Report message', icon: Flag, onPick: ask('report') }, { name: `Block ${name}`, icon: Ban, danger: true, onPick: ask('block') }];
   return (
-    <div className={styles.one} ref={row} data-starts={starts || undefined} data-open={open || undefined}>
+    <div className={styles.one} data-starts={starts || undefined}>
       {starts && <span className={face.face} aria-hidden="true">{[...letter][0]?.toUpperCase()}</span>}
       <div className={styles.said}>
         {starts ? <p className={styles.by}><b>{name}</b><time dateTime={m.at}>{clock(at)}</time></p> : <span className={styles.hidden}>{name}, {clock(at)}</span>}
         <p className={styles.text} dir="auto"><Words text={m.text} /></p>
-        {open && (m.mine
-          ? <div className={styles.acts}>
-              <button type="button" className={`${ui.btn} ${face.danger}`} disabled={!!doing} onClick={() => void run('delete', unsay)}>Delete for everyone</button>
-              <button type="button" className={ui.textBtn} onClick={() => setOpen(false)}>Cancel</button>
-            </div>
-          : <div className={styles.acts}>
-              {reported ? <p role="status">Reported. We read every report. {name} isn’t told.</p> : <>
-                <p id={`why-${m.id}`}>Report this message? Soma gets a copy of it. {name} isn’t told.</p>
-                <div role="group" aria-labelledby={`why-${m.id}`}>{(Object.keys(REASONS) as Reason[]).map(r => <button key={r} type="button" className={ui.btn} disabled={!!doing} onClick={() => report(r)}>{REASONS[r]}</button>)}</div>
-              </>}
-              <button type="button" className={`${ui.btn} ${styles.danger}`} disabled={!!doing} onClick={() => void run('block', async () => { await act('block', who); onBlocked?.(); })}>Block {name}</button>
-              <button type="button" className={ui.textBtn} onClick={() => setOpen(false)}>{reported ? 'Close' : 'Cancel'}</button>
-            </div>)}
-        {error && <p role="alert" className={face.error}>{error}</p>}
       </div>
-      <button type="button" className={`${ui.icon} ${styles.dots}`} aria-expanded={open} aria-label={m.mine ? `Delete “${m.text.slice(0, 40)}”` : `Report or block ${name}`} onClick={() => setOpen(!open)}><MoreHorizontal size={16} aria-hidden="true" /></button>
+      <Menu className={styles.dots} label={m.mine ? `Delete “${m.text.slice(0, 40)}”` : `Report or block ${name}`} items={items} />
+      {open === 'delete' && <Ask title="Delete this message?" yes="Delete for everyone" danger busy={busy} error={error} onClose={close} onYes={() => void run('delete', unsay)}><p>It goes away for everyone who could read it.</p></Ask>}
+      {open === 'report' && <Ask title="Report this message?" error={error} onClose={close}>
+        <p id={`why-${m.id}`}>Soma gets a copy of it. {name} isn’t told. Pick a reason to send it.</p>
+        <div role="group" aria-labelledby={`why-${m.id}`}>{(Object.keys(REASONS) as Reason[]).map(r => <button key={r} type="button" className={ui.btn} disabled={busy} onClick={() => void run('report', async () => { await reportMessage(place, m.id, r); setOpen('reported'); })}>{REASONS[r]}</button>)}</div>
+      </Ask>}
+      {open === 'reported' && <Ask title="Thanks for telling us" onClose={close}><p role="status">Reported. We read every report. {name} isn’t told.</p><div role="group" aria-label="What else you can do"><button type="button" className={ui.btn} onClick={ask('block')}>Block {name}</button></div></Ask>}
+      {open === 'block' && <Ask title={`Block ${name}?`} yes="Block" danger busy={busy} error={error} onClose={close} onYes={() => void run('block', async () => { await act('block', who); close(); onBlocked?.(); })}><p>Neither of you can find, see or write to the other. {name} isn’t told. You can undo it in Settings, Social.</p></Ask>}
     </div>
   );
 }

@@ -25,6 +25,8 @@ import RealCamera, { useReal } from './RealCamera';
 import RoomTimer from './RoomTimer';
 import { Edge, SideHead, useSide } from './Side';
 import { schoolTop } from './top';
+import FocusPick from './FocusPick';
+import { useWork, type Row } from './useWork';
 import Work from './Work';
 import styles from './Rooms.module.css';
 
@@ -58,7 +60,7 @@ export default function RoomView({ userId, room, at, who, top }: { userId: strin
   const talk = useTalk(null, line.tell), side = useSide(talk.state !== 'closed'), { unread, says: wrote } = useNews(talk, side.chat);
   const { place, pick, picks, leads } = useLead(room, own, setOwn, doing, run, tell);
   // One thing at a time floats above the bar.
-  const [pop, setPop] = useState<{ on: Popped; from: HTMLElement | null } | null>(null), on = pop?.on;
+  const [pop, setPop] = useState<{ on: Popped; from: HTMLElement | null; task?: Row } | null>(null), on = pop?.on, work = useWork(userId);
   const show = (what: Popped) => (e: MouseEvent<HTMLElement>) => { const from = e.currentTarget; setPop(p => p?.on === what ? null : { on: what, from }); };
   if (on === 'place' && !picks) setPop(null);
   const [dressing, setDressing] = useState(false), you = on === 'you' && !dressing;
@@ -87,6 +89,8 @@ export default function RoomView({ userId, room, at, who, top }: { userId: strin
   const says = MIC[line.mic] ?? LINE[line.state], mic = line.mic === 'on';
   const me: Label = { who: 'me', name: 'You', leads: led(room) && !!room.mine, mic, cam: real.on, talking: talking.includes('me'), phone: phones.includes('me'), note: running ? `${timer.activeSession!.subject.name}, ${studyTime(timer.elapsed)}` : 'Timer off' };
 
+  // Time counts for a subject: a task without one asks for it first.
+  const focus = (r: Row) => { const s = storage.getSubjects().find(s => s.id === r.subjectId); if (s) timer.startSession(s, r.text, 0); else setPop({ on: 'focus', from: document.querySelector<HTMLElement>('[data-focus]'), task: r }); };
   const close = () => setPop(null), beside = (flip: () => void) => () => { close(); flip(); }, above = (what: Popped) => ({ from: pop?.on === what ? pop.from : null, onClose: close });
 
   return (
@@ -100,6 +104,7 @@ export default function RoomView({ userId, room, at, who, top }: { userId: strin
           <div><h1>{room.name}</h1><p>{room.open ? `Open to everyone at ${schoolName(room.school)}` : 'Only people invited'}. {n} of {ROOM_SIZE} here.</p></div>
           <button type="button" className={ui.icon} data-bar aria-expanded={on === 'sees'} aria-label="What others see" title="What others see" onClick={() => setPop(p => p?.on === 'sees' ? null : { on: 'sees', from: null })}><Info size={16} aria-hidden="true" /></button>
         </header>
+        <button type="button" className={styles.leave} disabled={!!doing} onClick={() => void run('leave', leaveRoom)}><LogOut size={16} aria-hidden="true" />Leave</button>
         <div className={styles.notes}>
           {error && <p role="alert">{error}</p>}
           {leads && <p role="status">You lead this room now. You pick the background, and can remove people.</p>}
@@ -112,27 +117,27 @@ export default function RoomView({ userId, room, at, who, top }: { userId: strin
       </div>
       {(side.chat || side.work) && <aside className={styles.side} aria-label="Beside the room">
         <Edge width={side.width} resize={side.resize} />
-        {side.work && <section aria-label="Your tasks"><SideHead title="Tasks" onClose={side.flipWork} /><div className={styles.work}><Work userId={userId} /></div></section>}
+        {side.work && <section aria-label="Your tasks"><SideHead title="Tasks" onClose={side.flipWork} /><div className={styles.work}><Work work={work} onFocus={focus} /></div></section>}
         {side.chat && <section aria-label="Chat"><SideHead title="Chat" onClose={side.flipChat} /><Talk talk={talk} place="room" label="Room chat" empty="Nothing here yet. Everyone in the room can read this, also people who join later. It goes away with the room." onBlocked={lookAgain} /></section>}
       </aside>}
-      {/* What you send on the left, your time in the middle, the room on the right with what opens beside it. */}
-      <div className={styles.bar} data-bar role="group" aria-label="Room controls">
+      {/* Four and four around Focus, which sits right under your own desk. What you send on the left, the room on the right. */}
+      <div className={styles.under}><div className={styles.bar} data-bar role="group" aria-label="Room controls">
         <div className={styles.mine}>
           <Tool icon={mic ? Mic : MicOff} name={mic ? 'Mic on' : 'Mic off'} lit={mic} aria-pressed={mic} disabled={line.state !== 'on' || line.mic === 'asking'} onClick={() => line.setMic(!mic)} />
           <Tool icon={cam.live ? Video : VideoOff} name={cam.live ? 'Camera on' : 'Camera off'} lit={cam.live} aria-pressed={cam.live} disabled={cam.busy} onClick={e => { if (cam.live) cam.off(); else { setDressing(false); setPop({ on: 'you', from: e.currentTarget }); void cam.on(); } }} />
           <Tool icon={line.quiet ? VolumeX : Volume2} name={line.quiet ? 'Sound off' : 'Sound on'} aria-pressed={!line.quiet} disabled={line.state !== 'on'} onClick={() => line.setQuiet(!line.quiet)} />
           <Tool icon={UserRound} name="You" aria-pressed={on === 'you'} onClick={show('you')} />
         </div>
-        <RoomTimer start />
+        <RoomTimer onStart={show('focus')} open={on === 'focus'} />
         <div className={styles.shared}>
           <Tool icon={Users} name="People" aria-pressed={on === 'people'} onClick={show('people')} />
           {picks && <Tool icon={Image} name="Background" aria-pressed={on === 'place'} onClick={show('place')} />}
           <Tool icon={ListTodo} name="Tasks" aria-pressed={side.work} onClick={beside(side.flipWork)} />
           {talk.state !== 'closed' && <Tool icon={MessageSquare} name="Chat" aria-pressed={side.chat} aria-label={unread ? `Chat, ${unread} new` : undefined} count={unread} onClick={beside(side.flipChat)} />}
-          <Tool icon={LogOut} name="Leave" data-leave="" disabled={!!doing} onClick={() => void run('leave', leaveRoom)} />
         </div>
-      </div>
+      </div></div>
       {on === 'sees' && <Pop label="What others see" up {...above('sees')}><Sees userId={userId} real={real.on} /><button type="button" className={ui.primary} onClick={close}>Got it</button></Pop>}
+      {on === 'focus' && !timer.activeSession && <Pop label="Focus" key={pop?.task?.key} {...above('focus')}><FocusPick work={work} task={pop?.task} done={close} /></Pop>}
       {on === 'people' && <Pop label="People" {...above('people')}><People userId={userId} room={room} left={left} note={m => note(m, at)} full={n >= ROOM_SIZE} tell={line.tell} /></Pop>}
       {on === 'place' && picks && <Pop label="Background" {...above('place')}><h2>{led(room) ? 'Background for everyone' : 'Background'}</h2><div className={styles.places} role="group" aria-label="Where the room is">{(Object.keys(SCENES) as Self['scene'][]).map(id => <button key={id} type="button" aria-pressed={place === id} onClick={() => pick(id)}><span><Scene of={id} /></span>{SCENES[id]}</button>)}</div></Pop>}
       {/* The face is read from this picture, so it stays, out of sight, when this is closed. */}
@@ -199,9 +204,9 @@ function useLead(room: Room, own: Self['scene'], setOwn: (to: Self['scene']) => 
   return { place: trying ?? shared ?? own, pick, picks: mine || !led(room), leads: leads && led(room) };
 }
 
-type Popped = 'sees' | 'you' | 'people' | 'place';
+type Popped = 'focus' | 'sees' | 'you' | 'people' | 'place';
 /** One button in the bar: its picture, its word under it, and lit while it sends something. */
-function Tool({ icon: Icon, name, lit, count = 0, ...rest }: { icon: LucideIcon; name: string; lit?: boolean; count?: number; 'data-leave'?: string } & ButtonHTMLAttributes<HTMLButtonElement>) {
+function Tool({ icon: Icon, name, lit, count = 0, ...rest }: { icon: LucideIcon; name: string; lit?: boolean; count?: number } & ButtonHTMLAttributes<HTMLButtonElement>) {
   return <button type="button" className={styles.tool} data-lit={lit || undefined} title={name} {...rest}><Icon size={20} strokeWidth={1.75} aria-hidden="true" /><span>{name}</span>{count > 0 && <b aria-hidden="true">{count > 99 ? '99+' : count}</b>}</button>;
 }
 const SAYS_MS = 8000;
@@ -266,7 +271,7 @@ function Sees({ userId, real }: { userId: string; real: boolean }) {
   return (
     <div className={styles.sees}>
       <h2>In this room</h2>
-      <p><Eye size={17} aria-hidden="true" /><span><b>They can see</b> {real && 'you, through your real camera, and '}your name, username, school and character{sharing ? ', and your subject and time while your timer runs.' : '. Your subject and time are hidden, as you chose in Friends.'}</span></p>
+      <p><Eye size={17} aria-hidden="true" /><span><b>They can see</b> {real && 'you, through your real camera, and '}your name, username, school and character{sharing ? ', and your subject and time while your timer runs.' : '. Your subject and time are hidden, as you chose in Settings.'}</span></p>
       <p><Smartphone size={17} aria-hidden="true" /><span><b>With your camera on,</b> your character does what you do: your face, and whether you’re on your laptop, a book or your phone. A red exclamation mark shows over your head when you’re on your phone. {!real && 'The picture stays on your device.'}</span></p>
       <p><Mic size={17} aria-hidden="true" /><span><b>They can hear</b> you only while your mic is on. It starts off, and nothing is recorded.</span></p>
       <p><EyeOff size={17} aria-hidden="true" /><span><b>They can’t see</b> {!real && 'your face or your room, '}your tasks, your grades or your email.</span></p>

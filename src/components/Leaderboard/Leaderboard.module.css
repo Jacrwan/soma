@@ -7,7 +7,8 @@
 .pullTop span:first-child { color: var(--home); }
 .pullTop span:last-child { color: var(--away); text-align: right; }
 .pullTop b { display: block; font-size: var(--text-2xl); letter-spacing: -.03em; line-height: 1.05; font-variant-numeric: tabular-nums; color: var(--text-primary); }
-.pullBar { position: relative; display: flex; gap: 3px; height: 12px; }
+/* The even split sits in the middle of the gap: each side gives up half of it. */
+.pullBar { position: relative; display: flex; gap: 6px; height: 12px; }
 .pullBar i { min-width: 0; border-radius: 3px; background: var(--away); }
 .pullBar i:first-child { background: var(--home); transition: width 500ms cubic-bezier(.16, 1, .3, 1); }
 .pullBar i:last-child { flex: 1; }

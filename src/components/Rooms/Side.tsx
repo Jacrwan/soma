@@ -6,12 +6,12 @@ import styles from './Rooms.module.css';
 const KEY = 'soma_room_side', LEAST = 280, MOST = 620, phone = () => matchMedia('(max-width: 780px)').matches;
 const fit = (w: number) => Math.round(Math.max(LEAST, Math.min(MOST, innerWidth * .5, w)));
 
-/** What's open beside the room, and how wide. On a phone it covers the room, so nothing is open at first, and then one at a time. */
+/** What's open beside the room, your tasks or the chat, one at a time, and how wide. On a phone it covers the room, so nothing is open at first. */
 export function useSide(chats: boolean) {
-  const [open, setOpen] = useState(() => ({ work: !phone(), chat: !phone() })), [width, setWidth] = useState(() => fit(Number(localStorage.getItem(KEY)) || Math.min(340, innerWidth * .3)));
-  const flip = (what: 'work' | 'chat') => () => setOpen(o => ({ ...(phone() ? { work: false, chat: false } : o), [what]: !o[what] }));
+  const [open, setOpen] = useState<'work' | 'chat' | null>(() => phone() ? null : 'work'), [width, setWidth] = useState(() => fit(Number(localStorage.getItem(KEY)) || Math.min(340, innerWidth * .3)));
+  const flip = (what: 'work' | 'chat') => () => setOpen(o => o === what ? null : what);
   const resize = (w: number) => { const to = fit(w); setWidth(to); try { localStorage.setItem(KEY, String(to)); } catch { /* it's only a width */ } };
-  return { work: open.work, chat: open.chat && chats, flipWork: flip('work'), flipChat: flip('chat'), width, resize };
+  return { work: open === 'work', chat: open === 'chat' && chats, flipWork: flip('work'), flipChat: flip('chat'), width, resize };
 }
 
 /** The line between the room and what's beside it. Drag it, or use the arrow keys. */

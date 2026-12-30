@@ -106,6 +106,9 @@ test('before the start, on a break, over, and with too few people', async ({ pag
   await expect(page.getByText('You’re on the Berkeley team. Your timer counts from Jan 19.')).toBeVisible();
   await expect(page.getByText('Berkeley’s hours show once 4 more people join. Stanford’s hours show once 5 more people join.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'This week' })).toHaveCount(0);
+  // The line for an even split touches neither color (it sat against Berkeley's side until 2026-12-30).
+  const [gap, line] = await page.locator('[class*="pullBar"]').first().evaluate(el => { const [a, b] = [...el.children].map(c => c.getBoundingClientRect()), bar = el.getBoundingClientRect(), s = getComputedStyle(el, '::after'); return [[a.right - bar.left, b.left - bar.left], [parseFloat(s.left), parseFloat(s.left) + parseFloat(s.width)]]; });
+  expect(line[0] - gap[0]).toBeGreaterThan(1); expect(Math.abs((line[0] - gap[0]) - (gap[1] - line[1]))).toBeLessThan(.6);
   const show = async (next: Race) => { now = next; await page.reload(); };
   await show(race({ today: '2027-03-22', next_day: '2027-03-29' }));
   await expect(page.getByRole('heading', { name: 'Berkeley leads by 3 hours this season. On break until Mar 29.' })).toBeVisible();

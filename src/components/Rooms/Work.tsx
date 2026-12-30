@@ -1,74 +1,56 @@
-import { useCallback, useEffect, useState } from 'react';
-import { dueItems, dateAt, localDate, readPlan, setTaskStatus, type DueItem, type Snapshot } from '../DashboardV2/liveData';
-import { dueLabel, place } from '../Tasks/TasksTab';
-import { CANVAS_CHANGED } from '../../lib/canvasExtension';
-import { RESCHEDULED, RESCHEDULED_ELSEWHERE, rescheduleTasks } from '../../lib/reschedule';
-import { storage } from '../../lib/storage';
-import { deadlineOf } from '../../lib/taskDetails';
-import { undatedRows } from '../../lib/taskList';
+import { useState } from 'react';
+import { Check, Play } from 'lucide-react';
+import { useTimerContext } from '../../contexts/TimerContext';
+import { dueLabel } from '../Tasks/TasksTab';
 import { dueMoment } from '../../lib/taskScheduler';
-import { clearFutureSittings, tasksFrom } from '../../lib/taskSchedule';
-import { useTimeFormat } from '../../lib/timeFormat';
-import type { Todo } from '../../types';
+import { formatClock, useTimeFormat } from '../../lib/timeFormat';
 import form from '../Friends/Friends.module.css';
 import ui from '../shared/ui.module.css';
 import Waiting from '../shared/Waiting';
+import type { Row, Work as State } from './useWork';
 import styles from './Rooms.module.css';
 
-type Row = { key: string; text: string; subject: string; color?: string; due?: string; todo?: Todo; canvas?: DueItem };
+const FEW = 5, hm = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+
+/** Where a task belongs and when it's planned or due. */
+function Line({ row: r }: { row: Row }) {
+  const format = useTimeFormat(), late = r.due && +dueMoment(r.due) < Date.now();
+  return <small data-late={late || undefined}><i style={{ background: r.color ?? 'var(--text-muted)' }} aria-hidden="true" />{r.subject}{r.at ? <em>{formatClock(hm(r.at[0]), format)} to {formatClock(hm(r.at[1]), format)}</em> : r.due && <em>{dueLabel(r.due, format)}</em>}</small>;
+}
 
 /**
- * Your own work beside the room: the open tasks Tasks lists, and Canvas work
- * that has no task yet, soonest due first. Only you see it.
+ * Your own work beside the room, like Up next on the dashboard: the next thing
+ * to do, to focus on or check off, and what comes after it.
  */
-export default function Work({ userId }: { userId: string }) {
-  const format = useTimeFormat(), [plan, setPlan] = useState<Snapshot | null>(null), [error, setError] = useState(''), [busy, setBusy] = useState(false), [did, setDid] = useState<Row | null>(null);
-  const load = useCallback(async () => { try { setPlan(await readPlan(userId, dateAt(new Date(), 0), 0, 1)); setError(''); } catch (e) { setError(e instanceof Error ? e.message : 'Couldn’t load your tasks.'); } }, [userId]);
-  useEffect(() => {
-    const look = () => void load(), all = [RESCHEDULED, RESCHEDULED_ELSEWHERE, CANVAS_CHANGED, 'soma_todos_changed'];
-    look(); for (const e of all) window.addEventListener(e, look);
-    return () => { for (const e of all) window.removeEventListener(e, look); };
-  }, [load]);
-  if (!plan) return error ? <p role="alert" className={form.error}>{error} <button type="button" className={ui.textBtn} onClick={() => void load()}>Try again</button></p> : <Waiting label="Loading your tasks…" rows={3} />;
-
-  const today = localDate(new Date()), of = (t: Todo) => plan.subjects.find(s => s.id === t.subjectId);
-  const row = (t: Todo): Row => ({ key: t.id, text: t.text, subject: of(t)?.name ?? 'Personal', color: of(t)?.color, due: deadlineOf(t), todo: t });
-  const dated: Row[] = [
-    ...tasksFrom(plan, userId).filter(t => t.managed || t.todo.dueDate!.slice(0, 10) >= today).map(t => row(t.todo)),
-    ...dueItems(dateAt(new Date(), 0)).filter(x => x.day >= 0 && !plan.todos.some(t => t.assignmentId === x.id)).map(x => ({ key: `canvas ${x.id}`, text: x.title, subject: x.subject, color: plan.subjects.find(s => s.id === x.subjectId)?.color, due: x.dueAt, canvas: x })),
-  ].sort((a, b) => +dueMoment(a.due!) - +dueMoment(b.due!));
-  const undated = undatedRows(plan).map(r => r.todo).sort((a, b) => place(a) - place(b)).map(row);
-
-  /** The same as checking it off on Tasks or the dashboard. */
-  const finish = async (r: Row, done: boolean) => {
-    if (busy) return;
-    setBusy(true); setError('');
-    try {
-      if (r.canvas) {
-        const marks = { ...storage.getAssignmentStatus() };
-        if (done) marks[r.canvas.id] = 'done'; else delete marks[r.canvas.id];
-        storage.setAssignmentStatus(marks); window.dispatchEvent(new Event(CANVAS_CHANGED));
-      } else if (r.todo) {
-        await setTaskStatus(userId, plan, r.todo, done ? 'done' : r.todo.status);
-        if (done) await clearFutureSittings(userId, plan.sessions.filter(s => s.todoId === r.todo!.id));
-        await storage.fetchAllTodos(); await load();
-        void rescheduleTasks(userId, 'room').catch(() => {});
-      }
-      setDid(done ? r : null);
-    } catch (e) { setError(e instanceof Error ? e.message : 'Couldn’t save that. Please try again.'); }
-    setBusy(false);
-  };
-  const list = (rows: Row[]) => <ul>{rows.map(r => (
-    <li key={r.key}><label className={styles.task}>
-      <input type="checkbox" checked={false} disabled={busy} onChange={() => void finish(r, true)} />
-      <span><b>{r.text}</b><small data-late={(r.due && +dueMoment(r.due) < Date.now()) || undefined}><i style={{ background: r.color ?? 'var(--text-muted)' }} aria-hidden="true" />{r.subject}{r.due && <em>{dueLabel(r.due, format)}</em>}</small></span>
-    </label></li>
-  ))}</ul>;
+export default function Work({ work, onFocus }: { work: State; onFocus: (r: Row) => void }) {
+  const { rows, error, busy, did, load, finish } = work, on = useTimerContext().activeSession, [all, setAll] = useState(false);
+  if (!rows) return error ? <p role="alert" className={form.error}>{error} <button type="button" className={ui.textBtn} onClick={() => void load()}>Try again</button></p> : <Waiting label="Loading your tasks…" rows={3} />;
+  // What the timer is on comes first, whatever the plan says.
+  const mine = on && rows.find(r => r.subjectId === on.subject.id && r.text === on.task), [next, ...rest] = mine ? [mine, ...rows.filter(r => r !== mine)] : rows, shown = all ? rest : rest.slice(0, FEW);
   return <>
     <div role="status">{did && <p className={styles.did}><span>Done: {did.text}</span><button type="button" className={ui.textBtn} disabled={busy} onClick={() => void finish(did, false)}>Undo</button></p>}</div>
     {error && <p role="alert" className={form.error}>{error}</p>}
-    {!dated.length && !undated.length && <p className={form.note}>Nothing to do right now.</p>}
-    {dated.length > 0 && <section aria-label="Due"><h3>Due</h3>{list(dated)}</section>}
-    {undated.length > 0 && <section aria-label="No due date"><h3>No due date</h3>{list(undated)}</section>}
+    {!next && <p className={form.note}>Nothing to do right now.</p>}
+    {next && <section aria-label={mine ? 'Focusing on' : 'Up next'}>
+      <h3>{mine ? 'Focusing on' : 'Up next'}</h3>
+      <div className={styles.next}>
+        <b>{next.text}</b><Line row={next} />
+        <div>
+          {!on && <button type="button" className={ui.primary} onClick={() => onFocus(next)} aria-label={`Focus: ${next.text}`}><Play size={15} aria-hidden="true" />Focus</button>}
+          <button type="button" className={ui.btn} disabled={busy} onClick={() => void finish(next, true)} aria-label={`Done: ${next.text}`}><Check size={15} aria-hidden="true" />Done</button>
+        </div>
+      </div>
+    </section>}
+    {rest.length > 0 && <section aria-label="After that">
+      <h3>After that</h3>
+      <ul>{shown.map(r => (
+        <li key={r.key} className={styles.task}>
+          <span><b>{r.text}</b><Line row={r} /></span>
+          {!on && <button type="button" className={ui.icon} onClick={() => onFocus(r)} aria-label={`Focus: ${r.text}`} title="Focus"><Play size={15} aria-hidden="true" /></button>}
+          <button type="button" className={ui.icon} disabled={busy} onClick={() => void finish(r, true)} aria-label={`Done: ${r.text}`} title="Done"><Check size={16} aria-hidden="true" /></button>
+        </li>
+      ))}</ul>
+      {rest.length > FEW && <button type="button" className={ui.textBtn} onClick={() => setAll(!all)}>{all ? 'Show less' : `Show all ${rest.length}`}</button>}
+    </section>}
   </>;
 }

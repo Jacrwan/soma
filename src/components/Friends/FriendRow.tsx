@@ -5,11 +5,11 @@ import type { Person } from '../../lib/friends';
 import styles from './Friends.module.css';
 
 /** One person: their initial, name, a line about them, and what can be done. */
-export default function FriendRow({ person, line, on = false, children }: { person: Person; line: ReactNode; on?: boolean; children?: ReactNode }) {
+export default function FriendRow({ person, school, line, on = false, children }: { person: Person; /** Their team, beside their name. */ school?: string | null; line: ReactNode; on?: boolean; children?: ReactNode }) {
   return (
     <div className={styles.row}>
       <span className={styles.face} data-on={on || undefined} aria-hidden="true">{[...person.name][0]?.toUpperCase()}</span>
-      <span className={styles.who}><b>{person.name}</b><small>{line}</small></span>
+      <span className={styles.who}><span><b>{person.name}</b><School school={school ?? null} /></span><small>{line}</small></span>
       {children}
     </div>
   );

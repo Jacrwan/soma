@@ -1,12 +1,25 @@
 /* Friends: the page, and the rows it shares with the dashboard widget. */
-.cols { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 56px; align-items: start; margin-top: 8px; font-size: var(--text-md); }
-.cols h2, .setup h2, .inbox h2 { margin: 0 0 12px; font-size: var(--text-lg); font-weight: 600; color: var(--text-primary); }
-.cols ul, .online { list-style: none; margin: 0; padding: 0; }
-.cols p, .setup p, .inbox p { margin: 0; max-width: 60ch; line-height: 1.5; }
-.cols .next { margin-top: 32px; }
-.cols > :only-child { max-width: 720px; }
-.addHead { display: flex; align-items: flex-start; justify-content: space-between; }
-.addHead > button { margin: -5px -8px 0 0; }
+.setup h2, .inbox h2 { margin: 0 0 12px; font-size: var(--text-lg); font-weight: 600; color: var(--text-primary); }
+.setup p, .inbox p { margin: 0; max-width: 60ch; line-height: 1.5; }
+.lists ul, .online, .way ul { list-style: none; margin: 0; padding: 0; }
+.lists { display: grid; gap: 28px; margin-top: 26px; font-size: var(--text-md); }
+.lists .inbox { margin: 0; }
+.lists p { margin: 0; line-height: 1.5; }
+.lists > section:not(.inbox) > h2 { display: flex; align-items: center; gap: 7px; margin: 0 0 4px; font-size: var(--text-sm); font-weight: 600; color: var(--text-secondary); }
+.lists h2 span { font-weight: 500; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+/* The highlight goes a little past the words on both sides, the same on each. */
+.lists > section:not(.inbox) .row { min-height: 56px; margin: 0 -12px; padding: 0 12px; border-radius: var(--r-md); transition: background 120ms; }
+.lists > section:not(.inbox) .row:is(:hover, :focus-within) { background: var(--bg-tertiary); }
+/* The circle still shows on the highlight. */
+.lists .row:is(:hover, :focus-within) .face { background: var(--bg); }
+/* One line under the field is always taken, so what it answers moves nothing. */
+.add { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-top: 8px; font-size: var(--text-md); }
+.add > button { height: 44px; padding: 0 18px; }
+.add .field { height: 44px; }
+.add p { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; min-height: 22px; margin: 0; font-size: var(--text-base); color: var(--text-secondary); }
+.add p b { font-weight: 600; color: var(--text-primary); }
+.add p[data-ok] { font-weight: 500; color: var(--success); }
+.add p[data-wrong] { color: var(--danger); }
 .note { font-size: var(--text-base); color: var(--text-secondary); }
 .note b { font-weight: 600; color: var(--text-primary); }
 /* A button inside a sentence sits on its line. */
@@ -19,16 +32,16 @@
 .face[data-on] { color: var(--text-primary); }
 .face[data-on]::after { content: ''; position: absolute; right: -1px; bottom: -1px; width: 11px; height: 11px; border: 2px solid var(--bg); border-radius: var(--r-full); background: var(--success); }
 .who { flex: 1; min-width: 0; display: grid; line-height: 1.35; }
-.who b { font-size: var(--text-md); font-weight: 500; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who > span { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.who b { min-width: 0; font-size: var(--text-md); font-weight: 500; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .who small { font-size: var(--text-sm); color: var(--text-secondary); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.school { font-size: var(--text-sm); font-weight: 600; color: var(--ink, var(--text-secondary)); }
+.school { flex: none; font-size: var(--text-sm); font-weight: 600; color: var(--ink, var(--text-secondary)); }
 :global([data-theme='dark']) .school { color: var(--ink-dark, var(--text-secondary)); }
 .sent { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-base); font-weight: 600; color: var(--success); }
 
-.way { display: grid; gap: 12px; align-content: start; justify-items: start; margin-top: 14px; }
+.way { display: grid; gap: 12px; align-content: start; justify-items: start; }
 .way > ul, .way > div, .way > form { width: 100%; }
 .way a { color: var(--text-primary); text-decoration: none; }
-.way + p, .cols ul + .note { margin-top: 14px; }
 /* The last button in a row lines up with the edge above it by its icon or word, not its padding. */
 .row > :is([class*='icon'], [class*='textBtn']):last-child { margin-right: -8px; }
 
@@ -44,7 +57,6 @@
 .setup h2 { margin: 0; }
 .form { display: grid; gap: 14px; margin: 8px 0; }
 .form label { display: grid; gap: 6px; font-size: var(--text-base); font-weight: 500; color: var(--text-primary); }
-.edit { max-width: 440px; }
 .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 
 .inbox { margin-bottom: 28px; padding: 14px 16px; border-radius: var(--r-lg); background: var(--now, color-mix(in srgb, var(--accent-wash) 10%, transparent)); }
@@ -53,20 +65,11 @@
 .inbox .buttons { margin-top: 12px; }
 .inbox .face { background: var(--bg); }
 
-.more { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 0 14px 44px; }
-.more p { flex: 1 0 100%; font-size: var(--text-base); color: var(--text-secondary); }
-.more .danger { color: var(--danger); }
-.share { display: flex; align-items: center; gap: 8px; min-height: 32px; margin-top: 16px; font-weight: 500; }
-.share input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent-fill); }
 
 /* In the widget: rows fill the card and scroll inside it. */
 .online { margin-top: 6px; }
 .online .row { min-height: 44px; }
 
-@media (max-width: 900px) { .cols { grid-template-columns: minmax(0, 1fr); gap: 36px; }
-  /* They just asked for it: above the list. */
-  .cols > :nth-child(2) { order: -1; }
-}
 /* 16px in a box: smaller, and an iPhone zooms the page in. */
-@media (max-width: 780px) { .share { min-height: 44px; } .field, .find > button { height: 44px; } .field input, .field i { font-size: var(--text-lg); } }
-@media (max-width: 480px) { .row { gap: 8px; } }
+@media (max-width: 780px) { .field, .find > button { height: 44px; } .field input, .field i { font-size: var(--text-lg); } }
+@media (max-width: 480px) { .row { gap: 8px; } .add { grid-template-columns: minmax(0, 1fr); } }

@@ -157,7 +157,7 @@ test('the room keeps up with who comes and goes, and says when your seat was fre
 test('your timer runs in the room, and is the only timer on the page', async ({ page }) => {
   await setup(page, { ...empty, room: room([]) });
   await page.goto('/rooms');
-  await button(page, 'Start timer').click();
+  await button(page, 'Focus').click(); await page.getByRole('region', { name: 'Focus' }).getByRole('button', { name: 'Math 54' }).click();
   const timer = page.getByRole('group', { name: 'Focus timer' });
   await expect(timer).toContainText('Math 54');
   await expect(page.getByRole('complementary', { name: 'Focus timer' })).toHaveCount(0);
@@ -181,10 +181,10 @@ test('rooms need a checked school email, then a name', async ({ page }) => {
   expect(state.calls).toEqual([]);
 });
 
-test('what others can see follows the choice made in Friends', async ({ page }) => {
+test('what others can see follows the choice made in Settings', async ({ page }) => {
   await setup(page, { ...empty, room: room([]) }, { friends: { ...friendsHome, me: { ...friendsHome.me, sharing: false } } });
   await page.goto('/rooms');
-  await expect(page.getByText('Your subject and time are hidden, as you chose in Friends.')).toBeVisible();
+  await expect(page.getByText('Your subject and time are hidden, as you chose in Settings.')).toBeVisible();
 });
 
 test('before the database is set up, and when it can’t be reached', async ({ page }) => {

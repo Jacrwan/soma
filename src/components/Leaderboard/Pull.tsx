@@ -16,7 +16,7 @@ export default function Pull({ race, score, big = false }: { race: Race; score: 
       </div>
       <div className={styles.pullBar} data-empty={!total || undefined} role="img"
         aria-label={score ? `${home} ${hoursLabel(score[0])} hours, ${away} ${hoursLabel(score[1])} hours` : `${home} against ${away}, no hours yet`}>
-        <i style={{ width: `${share}%` }} /><i />
+        <i style={{ width: `calc(${share}% - 3px)` }} /><i />
       </div>
     </div>
   );
