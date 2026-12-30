@@ -136,9 +136,11 @@ struct SomaTabBar: View {
             Text(voice.words.isEmpty ? "Listening" : voice.words).font(.dm(17, .medium)).multilineTextAlignment(.center).lineLimit(5).truncationMode(.head)
             Text(state == .sending ? "Sending" : "Let go to send").font(.dm(13)).foregroundStyle(Color(palette.secondary))
         }
-        .foregroundStyle(Color(palette.text)).padding(.horizontal, 20).padding(.vertical, 14).frame(minWidth: 180, maxWidth: 320)
+        .foregroundStyle(Color(palette.text)).padding(.horizontal, 20).padding(.vertical, 14).frame(minWidth: 180, maxWidth: onTimer ? .infinity : 320)
         .background(Color(palette.card), in: .rect(cornerRadius: 18)).overlay(RoundedRectangle(cornerRadius: 18).stroke(Color(palette.border)))
-        .shadow(color: .black.opacity(0.14), radius: 14, y: 4).padding(.horizontal, 24)
+        .shadow(color: .black.opacity(0.14), radius: 14, y: 4)
+        // On the timer it covers Pause and Finish whole, instead of leaving their edges out.
+        .padding(.horizontal, onTimer ? 14 : 24)
         .dynamicTypeSize(...DynamicTypeSize.accessibility2).fixedSize(horizontal: false, vertical: true).allowsHitTesting(false).accessibilityElement(children: .combine)
     }
 }
