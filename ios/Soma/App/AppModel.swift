@@ -32,8 +32,13 @@ import SwiftUI
     @ObservationIgnored let core: SomaCore
     let work: WorkModel
     let talk: TalkModel
+    /// Today, besides the plan.
+    let today2: DayModel
     let together: TogetherModel
     let room: RoomModel
+    let reminders: Reminders
+    /// Which of your pages to open You on.
+    @ObservationIgnored var youPage: YouView.Page?
     /// Check-offs on their way: a plan read before one is saved would undo it on screen.
     @ObservationIgnored private var saving = 0
     @ObservationIgnored private var lastRefresh = Date.distantPast
@@ -56,7 +61,7 @@ import SwiftUI
     private init(account: AccountClient?, vault: KeychainVault = KeychainVault(), disk: UserDefaults = .standard) {
         self.account = account
         core = SomaCore(account: account)
-        work = WorkModel(core: core); talk = TalkModel(core: core); together = TogetherModel(core: core); room = RoomModel(core: core, account: account)
+        work = WorkModel(core: core); today2 = DayModel(core: core); talk = TalkModel(core: core); together = TogetherModel(core: core); room = RoomModel(core: core, account: account); reminders = Reminders(real: account != nil)
         appearance = Appearance(rawValue: UserDefaults.standard.string(forKey: "appearance") ?? "") ?? .system
         let signedIn = account == nil ? nil : vault.read()
         phase = account == nil || signedIn != nil ? .ready : .signedOut
@@ -68,6 +73,8 @@ import SwiftUI
         timer.onSaved = { [weak self] in Task { await self?.load() } }
         work.changed = { [weak self] in Task { await self?.load() } }
         work.say = { [weak self] in self?.toast = $0 }
+        today2.changed = { [weak self] in await self?.load(); if self?.work.tasks != nil { await self?.work.loadTasks() } }
+        today2.say = { [weak self] in self?.toast = $0 }
         talk.changed = { [weak self] in Task { await self?.load() } }
         room.look = { [weak self] in self?.look ?? "" }
         together.entered = { [weak self] r, open in Task { await self?.room.enter(id: r.id, name: r.name, open: open) } }
@@ -86,14 +93,25 @@ import SwiftUI
         let way = place.split(separator: "/").map(String.init)
         switch way.first {
         case "work": tab = .work; work.page = way.last == "deadlines" ? .deadlines : way.last == "grades" ? .grades : .tasks
+        case "today": tab = .today
         case "focus": tab = .focus
         case "room": tab = .together; together.start(at: "rooms"); Task { while together.rooms.value == nil { try? await Task.sleep(for: .milliseconds(200)) }; _ = await together.room("roomJoin", "r1") }
         case "together": tab = .together; if way.count > 1 { together.start(at: way[1]) }
         case "soma": tab = .soma; if way.count > 1 { question = way[1] }
-        case "you": showYou = true
+        case "you": youPage = way.count > 1 ? YouView.Page(rawValue: way[1]) : nil; showYou = true
         default: break
         }
-        place2 = way.count > 1 ? way[1] : nil
+        place2 = way.count > 1 && way[0] != "you" ? way[1] : nil
+        // And how far down it, for what's below the first screenful.
+        if let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-down"), let y = Double(ProcessInfo.processInfo.arguments[i + 1]) {
+            Task {
+                try? await Task.sleep(for: .seconds(5))
+                func find(_ v: UIView) -> [UIScrollView] { ((v as? UIScrollView).map { [$0] } ?? []) + v.subviews.flatMap(find) }
+                let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+                var top = window?.rootViewController; while let next = top?.presentedViewController { top = next }
+                if let list = top.map({ find($0.view) })?.filter({ $0.window != nil && $0.bounds.height > 300 && $0.contentSize.height > $0.bounds.height }).last { list.setContentOffset(CGPoint(x: 0, y: min(y, list.contentSize.height - list.bounds.height + list.adjustedContentInset.bottom)), animated: false) }
+            }
+        }
     }
     #endif
     /// The page behind a tab that `-open` asked for.
@@ -122,9 +140,9 @@ import SwiftUI
     private func signInEnded() async { await leave(); problem = SomaError.signedOut.errorDescription }
 
     private func leave() async {
-        room.end(nil)
+        room.end(nil); reminders.clear()
         await core.close()
-        work.forget(); talk.forget(); together.forget(); showYou = false; toast = nil
+        work.forget(); today2.forget(); talk.forget(); together.forget(); showYou = false; toast = nil
         plan = nil; settings = AccountSettings(); problem = nil; locked = nil; lastRefresh = .distantPast; email = ""; tab = .today; phase = .signedOut
         await account?.signOut()
     }
@@ -143,7 +161,9 @@ import SwiftUI
         guard locked == nil else { return }
         lastRefresh = Date()
         if (try? await core.refresh()) == true { await load() }
-        await together.load()
+        await today2.load(); await work.loadDeadlines()
+        await together.load(); await together.loadRace()
+        try? await core.tell("keepCurrent")
     }
 
     /// Every few seconds on screen.
@@ -162,10 +182,11 @@ import SwiftUI
             if let demoColors { s.colors = demoColors }
             if s != settings { settings = s }
             Say.clock24 = s.timeFormat == "24h"
-            let next = try await core.plan(from: 0, days: 7)
+            let next = try await core.plan(from: 0, days: 14)
             guard saving == 0, phase == .ready else { return }
             if next.day(day) == nil || plan?.today != next.today { day = next.today }
             plan = next; problem = nil
+            reminders.plan(next)
         } catch SomaError.signedOut { await signInEnded() }
         catch { problem = (error as? SomaError ?? .failed("")).errorDescription }
     }
@@ -181,7 +202,7 @@ import SwiftUI
         saving -= 1
         // One sitting done can take the next one off the plan.
         if failure == nil, saving == 0 { _ = try? await core.refresh() }
-        await load()
+        await load(); await today2.loadChanges()
         if let failure { problem = failure }
     }
     private func set(_ block: PlanBlock, _ done: Bool) -> Bool {
@@ -196,6 +217,12 @@ import SwiftUI
         do { try await core.save(colors: next) } catch { settings.colors = before; problem = (error as? SomaError ?? .failed("")).errorDescription }
     }
 
+    func pick(clock24: Bool) async {
+        let before = settings.timeFormat
+        settings.timeFormat = clock24 ? "24h" : "12h"; Say.clock24 = clock24
+        do { try await core.tell("saveClock", clock24); core.forgetSettings() } catch { settings.timeFormat = before; Say.clock24 = before == "24h"; problem = DayModel.words(error) }
+    }
+
     // MARK: Getting around
 
     func canFocus(_ t: WorkTask) -> Bool { t.courseId != nil }
@@ -204,10 +231,17 @@ import SwiftUI
         guard timer.session == nil, let id = t.courseId else { return }
         Task { await timer.start(Course(id: id, name: t.course, color: t.color ?? "#42a5f5"), task: t.title) }
     }
+    func focus(on b: PlanBlock) {
+        tab = .focus
+        guard timer.session == nil, let id = b.subjectId else { return }
+        Task { await timer.start(plan?.courses.first { $0.id == id } ?? Course(id: id, name: b.subject, color: b.color ?? "#42a5f5"), task: b.task) }
+    }
     /// The core has something to say by itself.
     private func news(_ what: String, _ json: Data) {
         switch what {
         case "reply", "talk": talk.news(what, json)
+        // Canvas, a course site or another open Soma changed something.
+        case "changed": Task { await load(); await today2.loadChanges(); await work.loadDeadlines(); if work.tasks != nil { await work.loadTasks() } }
         default: break
         }
     }
@@ -216,6 +250,9 @@ import SwiftUI
     /// What Ask Soma should start with.
     var question: String?
     func ask(_ words: String) { question = words; showYou = false; tab = .soma }
+
+    /// The words of the law, always the newest: "privacy" or "terms".
+    func legal(_ page: String) -> URL { (account?.server.site ?? URL(string: "https://somastudy.app")!).appending(path: page) }
 
     func dismissProblem() { problem = nil }
 

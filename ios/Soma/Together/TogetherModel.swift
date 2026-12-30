@@ -64,6 +64,8 @@ import SwiftUI
         if !pages.contains(where: { $0.value == page }) { page = .friends }
     }
     func loadPage() async { switch page { case .race: race = await read("race", race); case .rooms: await loadRooms(); case .friends: friends = await read("friends", friends); case .messages: chats = await read("chats", chats) } }
+    /// For the line on Today, when the race is on.
+    func loadRace() async { if home?.open?.race == true { race = await read("race", race) } }
     func loadChats() async { chats = await read("chats", chats) }
     func loadRooms() async { rooms = await read("rooms", rooms) }
 

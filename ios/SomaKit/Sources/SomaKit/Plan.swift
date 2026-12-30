@@ -50,6 +50,13 @@ public struct PlanBlock: Codable, Equatable, Identifiable, Sendable {
     public var started: Bool
     public var event: Bool
     public var canCheck: Bool
+    /// The task it belongs to; whether it stays at its time; whether they aren't going (events); whether it was added in Soma
+    /// rather than read from a calendar; and where it moved from today, and why.
+    public var taskId: String?
+    public var pinned: Bool?
+    public var skipped: Bool?
+    public var mine: Bool?
+    public var note: String?
 
     /// Its time is over and it was never checked off. Soma doesn't guess that it was done.
     public func isPast(at now: Date) -> Bool { !done && !event && (end.map { $0 <= now } ?? false) }

@@ -13,7 +13,7 @@ struct RootView: View {
     private var palette: Palette { Palette(school: model.phase == .ready ? model.school : nil, dark: look == .dark) }
     /// Behind the clock and battery: light marks on a school's color or the running timer.
     private var barIsDark: Bool {
-        guard model.phase == .ready, model.inner == 0 || model.tab == .focus else { return look == .dark }
+        guard model.phase == .ready, model.inner == 0 || model.showYou || model.tab == .focus else { return look == .dark }
         switch model.tab {
         case .focus: return timer.session != nil || palette.headerIsDark
         default: return palette.headerIsDark

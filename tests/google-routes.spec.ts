@@ -24,6 +24,12 @@ test('the function sends each route to its handler', async () => {
   let to = '';
   await google({ method: 'GET', headers: {}, query: { route: 'callback', code: 'c', state: 's' } }, { setHeader() {}, redirect: (u: string) => { to = u; }, status: () => ({ json() {} }) });
   expect(to).toBe('/settings#gcal_code=c&gcal_state=s');
+  // Begun in the iPhone app: the code goes back to the app, and so does Google's no.
+  const app = (query: Record<string, string>) => google({ method: 'GET', headers: {}, query: { route: 'callback', ...query } }, { setHeader() {}, redirect: (u: string) => { to = u; }, status: () => ({ json() {} }) });
+  await app({ code: 'c/1', state: 'app.s' });
+  expect(to).toBe('somastudy://calendar?code=c%2F1&state=app.s');
+  await app({ error: 'access_denied', state: 'app.s' });
+  expect(to).toBe('somastudy://calendar?error=access_denied');
   const statuses: number[] = [];
   const res = { setHeader() {}, status: (n: number) => { statuses.push(n); return { json() {}, end() {} }; } };
   await google({ method: 'GET', headers: {}, query: { route: 'events' } }, res);

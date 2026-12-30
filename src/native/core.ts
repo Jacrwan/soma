@@ -13,12 +13,19 @@ import { pullMarks } from '../lib/userMarks';
 import type { ColorPick } from '../lib/schoolColors';
 import { rescheduleTasks } from '../lib/reschedule';
 import { setSittingDone } from '../lib/taskSchedule';
+import { listMoves, type MoveEntry } from '../lib/moveLog';
+import { changesToday, moveOf, noteOf } from '../lib/planPreview';
+import { heldOn, pinnedKeys } from '../lib/pinnedBlocks';
+import { eventKey, skippedKeys } from '../lib/skippedEvents';
+import { formatClock } from '../lib/timeFormat';
 import { progressSegments } from '../components/DashboardV2/progress';
 import { dateAt, localDate, readPlan, setTaskStatus, type LiveBlock, type Snapshot } from '../components/DashboardV2/liveData';
 import { account, expose, today } from './bridge';
 import './work';
 import './talk';
 import './together';
+import './day';
+import './you';
 
 type Block = {
   id: string; day: string; title: string; detail: string; subject: string; subjectId: string | null;
@@ -26,7 +33,10 @@ type Block = {
   task: string;
   color: string | null; start: string | null; end: string | null; minutes: number; studiedSeconds: number;
   done: boolean; started: boolean; event: boolean; canCheck: boolean;
+  /** Stays at its time; not going to it; added in Soma rather than read from a calendar; and where it moved from today, and why. */
+  pinned: boolean; skipped: boolean; mine: boolean; note: string | null; taskId: string | null;
 };
+type Around = { pins: Set<string>; skips: Set<string>; changes: MoveEntry[]; now: Date };
 
 /** A block's clock range as moments, so the app never works out a date from "23:30–00:15". */
 function moments(block: LiveBlock, snapshot: Snapshot, origin: Date): [string | null, string | null] {
@@ -38,18 +48,22 @@ function moments(block: LiveBlock, snapshot: Snapshot, origin: Date): [string | 
   return [from.toISOString(), to.toISOString()];
 }
 
-function blockOf(block: LiveBlock, snapshot: Snapshot, origin: Date): Block {
+function blockOf(block: LiveBlock, snapshot: Snapshot, origin: Date, { pins, skips, changes, now }: Around): Block {
   const [start, end] = moments(block, snapshot, origin);
   const subject = snapshot.subjects.find(s => s.id === block.subjectId);
-  const event = !!block.external;
+  const event = !!block.external, date = localDate(dateAt(origin, block.day));
+  const move = !event && start && block.sessionId ? moveOf(changes, block.sessionId, new Date(start)) : undefined;
   return {
-    id: String(block.id), day: localDate(dateAt(origin, block.day)),
+    id: String(block.id), day: date,
     title: block.step ?? block.title, detail: event ? '' : block.step ? `${block.subject} · ${block.title}` : block.subject,
     task: block.title, subject: block.subject, subjectId: event ? null : block.subjectId ?? null,
     color: event ? null : subject?.color ?? null, start, end, minutes: block.minutes,
     studiedSeconds: event ? 0 : Math.round(block.actualSeconds ?? 0),
     done: block.state === 'Completed', started: block.state === 'Partially completed' || (block.focusedSeconds ?? 0) > 0,
     event, canCheck: !event && !!block.todoId,
+    pinned: !event && !!block.todoId && !!block.time && heldOn(pins, block.todoId, date, block.time.split('–')[0]),
+    skipped: event && skips.has(eventKey(block.id, date)), mine: !event || !!block.manual, taskId: event ? null : block.todoId ?? null,
+    note: move ? noteOf(move, now, formatClock) : null,
   };
 }
 
@@ -57,7 +71,9 @@ const order = (a: Block, b: Block) => (a.start ?? '~').localeCompare(b.start ?? 
 
 /** The plan for `days` days, `from` days from today. Unlike the website it never reschedules by itself; see `refresh`. */
 async function plan(from: number, days: number) {
-  const userId = await account(), origin = today(), snapshot = await readPlan(userId, origin, from, days);
+  const userId = await account(), origin = today(), now = new Date();
+  const [snapshot, moves] = await Promise.all([readPlan(userId, origin, from, days), listMoves(userId).catch(() => [])]);
+  const around = { pins: pinnedKeys(userId, snapshot.sessions), skips: skippedKeys(userId), changes: changesToday(moves, now), now };
   const mine = snapshot.blocks.filter(b => !b.legacyId);
   return {
     today: localDate(origin),
@@ -65,7 +81,7 @@ async function plan(from: number, days: number) {
       const day = from + i, blocks = mine.filter(b => b.day === day);
       const segments = progressSegments(blocks.filter(b => !b.external));
       return {
-        date: localDate(dateAt(origin, day)), blocks: blocks.map(b => blockOf(b, snapshot, origin)).sort(order),
+        date: localDate(dateAt(origin, day)), blocks: blocks.map(b => blockOf(b, snapshot, origin, around)).sort(order),
         plannedMinutes: blocks.filter(b => !b.external).reduce((n, b) => n + b.minutes, 0),
         studiedSeconds: snapshot.history.filter(h => h.date === localDate(dateAt(origin, day))).reduce((n, h) => n + Math.max(0, h.duration_seconds || 0), 0),
         bars: segments.map(s => ({ subject: s.subject, color: snapshot.subjects.find(x => x.name === s.subject)?.color ?? null, share: s.total ? s.weight / s.total : 0, fill: s.fill, minutes: s.planned })),

@@ -117,3 +117,11 @@ window.fetch = async (input, init) => {
 };
 
 void import('../lib/supabase').then(({ supabase }) => supabase.from('school_waitlist').insert({ user_id: '00000000-0000-4000-8000-00000000d3e0', school: B, email: 'maya@berkeley.edu', joined_at: ago(9000) }));
+
+// Habits kept this week and two things on their mind, so neither part of Today is empty.
+void Promise.all([import('../lib/supabase'), import('../lib/habits'), import('../lib/habitsStore')]).then(async ([{ supabase }, { weekDays }, { saveHabits }]) => {
+  const { data: { user } } = await supabase.auth.getUser(), week = weekDays(), days = week.filter(d => d <= day(0));
+  if (!user) return;
+  await saveHabits({ items: [{ id: 'gym', title: 'Gym', perWeek: 3 }, { id: 'sleep', title: 'In bed by midnight', perWeek: 5 }], done: { gym: days.slice(0, 1), sleep: days.slice(0, 2) } });
+  await supabase.from('brain_dump_items').insert([{ id: crypto.randomUUID(), user_id: user.id, text: 'Email Prof. Alvarez about the lab makeup', created_at: ago(400) }, { id: crypto.randomUUID(), user_id: user.id, text: 'Buy blue books for the midterm', created_at: ago(90) }]);
+});
