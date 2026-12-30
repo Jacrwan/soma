@@ -54,6 +54,15 @@ export function outfit(of: Self['outfit'], k: Tone, step: number, above: Sdf): S
   return { box, step: step * .72, near: above, sdf: puffer, color: (x, y, z) => { const s = Math.abs(Math.sin(quilt(x, y) * Math.PI / ROW)); return mix(mix(k.dark, k.base, .35 + .65 * smooth(.02, .3, s)), k.deep, smooth(.05, .02, Math.abs(x)) * smooth(0, .2, z)); } };
 }
 
+/** A forearm along y, elbow at 0 and wrist at 1, in the same cloth as the top. */
+export function sleeve(of: Self['outfit'], k: Tone, step: number): Shape {
+  const arm: Sdf = (x, y, z) => limb(x, y, z, [0, .06, 0], [0, .84, 0], .29, .21), cuff = (h: number, a: number, r: number): Sdf => (x, y, z) => Math.hypot(Math.hypot(x, z) - a, y - h) - r;
+  const bunch: Sdf = (x, y, z) => arm(x, y, z) - (Math.sin(y * 17 + noise(x * 3, y * 3, z * 3) * 5) * .013 + (noise(x * 4, y * 3, z * 4) - .5) * .04), hem = cuff(.9, .15, .062);
+  const box: Shape['box'] = [-.42, -.34, -.42, .42, 1.06, .42];
+  if (of === 'puffer') return { box, step, sdf: (x, y, z) => join(arm(x, y, z) - (Math.sqrt(Math.abs(Math.sin(y * Math.PI / .26))) - .55) * .1, hem(x, y, z), .03), color: (_x, y) => mix(k.dark, k.base, .35 + .65 * smooth(.02, .3, Math.abs(Math.sin(y * Math.PI / .26)))) };
+  return { box, step, sdf: (x, y, z) => join(bunch(x, y, z), hem(x, y, z), .04), color: of === 'stripes' ? (_x, y) => mix(k.base, CREAM, smooth(-.2, .2, Math.sin(y * 19))) : of === 'overalls' ? () => CREAM : () => k.base };
+}
+
 /** Soft shapes are sculpted. Anything with a hard edge is built from exact curves instead, so the edge is clean at any size. */
 export type Piece = { look: 'knit' | 'gloss' | 'metal' | 'soft' | 'wool' | 'cloth'; at?: RGB } & ({ shape: Shape; built?: undefined } | { built: () => BufferGeometry; shape?: undefined });
 type At = { at?: RGB; turn?: RGB; grow?: RGB };

@@ -15,6 +15,23 @@ export const me = { loud: () => 0, on: true, seen: null as Face | null, face: { 
 export type Act = 'talk' | 'smile' | 'wink' | 'gasp' | 'yawn' | 'sad' | 'cry' | 'mad';
 export const act = (a: Act) => { me.act = a; me.until = performance.now() + (({ talk: 2600, yawn: 2200, cry: 5000, sad: 2600, mad: 2200 } as Partial<Record<Act, number>>)[a] ?? 1600); };
 
+/** What someone left alone at their desk is busy with, and what their hands need to know: how far along the line, which row, whether the pencil is off the page, and how far a page has turned (0 while none does). */
+export type Doing = 'type' | 'read' | 'write';
+export type Hands = { what: Doing; busy: number; up: number; line: number; row: number; lift: number; flip: number };
+const DOING: Doing[] = ['type', 'read', 'write'], SPELL = 4 * 60_000;
+/** A few minutes of one, then the next. Worked out from their name and the clock, so everyone in the room sees the same. */
+export function doing(name: string, at = Date.now()): Doing { let h = 7; for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0; return DOING[(h + Math.floor((at + h % SPELL) / SPELL)) % 3]; }
+/** Where they are in it. */
+export function pace(t: number, seed: number, what: Doing): Hands {
+  const s = t / 1000 + seed * 7.3, up = ramp(.7, .84, Math.sin(s * .37 + seed)), n = s / (what === 'write' ? 3.8 : what === 'read' ? 2.2 : 2.6), l = n % 1, back = ramp(.86, 1, l), rows = 7;
+  return { what, busy: what === 'type' ? 1 - up * .6 : 1 - up, up, line: l < .86 ? l / .86 : 1 - back, row: (Math.floor(n) % rows + back * (Math.floor(n) % rows === rows - 1 ? 1 - rows : 1)) / rows, lift: Math.sin(back * Math.PI), flip: what === 'read' ? ramp(12.4, 14, s % 14) % 1 : 0 };
+}
+/** Someone at work: eyes on the screen, the page or the pencil, along a line and back, and now and then a look up. */
+function work(t: number, seed: number, h: Hands): Face {
+  const f = study(t, seed), s = t / 1000 + seed * 7.3, x = h.line - .5, keys = h.what === 'type' ? ramp(.55, .8, Math.sin(s * .61 + seed * 3)) : 0, yawning = f.mouth;
+  const [nod, turn, gy] = h.what === 'type' ? [.14 + keys * .24, x * .14, .3 + keys * .35] : h.what === 'read' ? [.26, x * .2, .5] : [.42, .08 + x * .22, .62], on = 1 - h.up;
+  return { ...f, turn: f.turn * h.up + (turn + Math.sin(h.flip * Math.PI) * .12) * on, nod: -.05 * h.up + (nod + Math.sin(s * .8) * .04) * on, roll: Math.sin(s * .5) * .2 + (h.what === 'write' ? .22 : 0) * on, gx: x * (h.what === 'write' ? .5 : .7) * on, gy: gy * on - .1 * h.up, brow: yawning * .6 + h.up * .3 - keys * .1 };
+}
 /** Someone reading: eyes down, along a line and back, now and then a look up. */
 function study(t: number, seed: number): Face {
   const s = t / 1000 + seed * 7.3, line = (s * .5) % 1, look = Math.sin(s * .37 + seed), up = look > .78, b = (s + seed) % (3.4 + seed % 3 * .7) < .14 ? 0 : 1;
@@ -26,10 +43,10 @@ function speak(f: Face, loud: number, t: number): Face {
   const open = c01(Math.sqrt(loud) * 2 - .2);
   return open ? { ...f, mouth: Math.max(f.mouth, open), oh: Math.max(0, Math.sin(t / 170)) * open * .6, nod: f.nod * .4, gy: f.gy * .3 } : f;
 }
-function mine(t: number, still: boolean): Face {
+function mine(t: number, still: boolean, hands?: Hands): Face {
   if (!me.on) return REST;
   if (me.seen) return me.seen;
-  const free = t - me.held > 3500, b = t % 3700 < 140 ? 0 : 1, f = free ? (still ? { ...REST } : study(t, 0)) : { ...REST, turn: me.turn * .8, nod: me.nod * .7, roll: me.turn * .2, left: b, right: b, gx: me.turn * .5, gy: me.nod * .4 };
+  const free = t - me.held > 3500, b = t % 3700 < 140 ? 0 : 1, f = free ? (still ? { ...REST } : hands ? work(t, 0, hands) : study(t, 0)) : { ...REST, turn: me.turn * .8, nod: me.nod * .7, roll: me.turn * .2, left: b, right: b, gx: me.turn * .5, gy: me.nod * .4 };
   if (t < me.until) {
     if (free) Object.assign(f, { nod: 0, mouth: 0, gy: 0, gx: 0 });
     if (me.act === 'talk') Object.assign(f, { mouth: .12 + Math.abs(Math.sin(t / 95) * Math.sin(t / 210)) * .75, oh: Math.max(0, Math.sin(t / 170)) * .8 });
@@ -83,17 +100,20 @@ export function read(shapes: Record<string, number>, m: ArrayLike<number>, level
 }
 
 const KEYS = (Object.keys(REST) as (keyof Face)[]).filter(k => k !== 'cry');
-/** Follows a face smoothly. Ears, gills and hats trail behind the head and swing past it: `swing`. */
-export function puppet(who: 'me' | 'asleep' | number) {
+/** Follows a face smoothly. Ears, gills and hats trail behind the head and swing past it: `swing`. `desk`: they sit at one, with their hands on something. */
+export function puppet(who: 'me' | 'asleep' | number, desk = false) {
+  const rest = (what: Doing): Hands => ({ what, busy: 0, up: 0, line: .5, row: 0, lift: 0, flip: 0 }); let hands = rest('type');
   const now: Face = { ...(who === 'asleep' ? ASLEEP : REST) }; let is = who, name = '', lag = 0, v = 0, last = 0, low = 0;
   // A camera can't see tears. Staying clearly sad for a moment brings them, and they dry when the face lets go.
   const well = (f: Face, dt: number) => { low = Math.max(0, Math.min(150, low + (f.sad > .55 ? dt : -dt * 2))); now.cry += (Math.max(f.cry, ramp(70, 130, low)) - now.cry) * Math.min(1, .05 * dt); };
-  return { now, be(w: typeof who, key = '') { is = w; name = key; }, get swing() { return now.turn - lag; }, step(t: number, still: boolean) {
+  return { now, be(w: typeof who, key = '') { is = w; name = key; }, get swing() { return now.turn - lag; }, get hands() { return hands; }, step(t: number, still: boolean) {
     const dt = Math.min(60, t - last || 16) / 16.7; last = t;
-    if (is === 'me') me.face = mine(t, still);
     // A face that stopped coming a moment ago isn't theirs any more: their camera is off, or they're in another tab. They go back to reading.
     const them = typeof is === 'number' ? others.get(name) : undefined, sent = them?.face && t - them.at < 1500 ? them.face : null;
-    const want = is === 'me' ? me.face : is === 'asleep' ? ASLEEP : still ? REST : sent ?? speak(study(t, is), them?.loud() ?? 0, t), quick = is === 'me' && me.seen ? .45 : sent ? .3 : .16;
+    // With a camera on, only the face is known: the hands rest at the laptop.
+    if (desk) hands = is === 'asleep' || sent || (is === 'me' && me.seen) ? rest('type') : still ? rest(doing(name)) : pace(t, is === 'me' ? 0 : is, doing(name));
+    if (is === 'me') me.face = mine(t, still, desk ? hands : undefined);
+    const want = is === 'me' ? me.face : is === 'asleep' ? ASLEEP : still ? REST : sent ?? speak(desk ? work(t, is, hands) : study(t, is), them?.loud() ?? 0, t), quick = is === 'me' && me.seen ? .45 : sent ? .3 : .16;
     for (const k of KEYS) now[k] += (want[k] - now[k]) * Math.min(1, (k === 'left' || k === 'right' || k === 'mouth' || k === 'oh' ? .75 : quick) * dt);
     well(want, dt); v = (v + (now.turn - lag) * .09 * dt) * .84 ** dt; lag += v * dt;
   } };

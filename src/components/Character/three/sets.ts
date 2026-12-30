@@ -14,7 +14,7 @@ function wood(tint: string, rough = .5) {
 }
 const put = (to: Object3D, geo: ConstructorParameters<typeof Mesh>[0], mat: Material, x: number, y: number, z: number) => { const m = new Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; to.add(m); return m; };
 /** A box with soft edges, so its rim catches the light. */
-const slab = (w: number, h: number, d: number, r = .05) => {
+export const slab = (w: number, h: number, d: number, r = .05) => {
   const s = new Shape(), a = w / 2 - r, b = h / 2 - r; s.absarc(a, b, r, 0, Math.PI / 2); s.absarc(-a, b, r, Math.PI / 2, Math.PI); s.absarc(-a, -b, r, Math.PI, Math.PI * 1.5); s.absarc(a, -b, r, Math.PI * 1.5, Math.PI * 2);
   const g = new ExtrudeGeometry(s, { depth: d - r, bevelSize: r / 2, bevelThickness: r / 2, bevelSegments: 3, curveSegments: 5 }); g.translate(0, 0, -(d - r) / 2); return g;
 };
@@ -61,7 +61,7 @@ export function backdrop(place: Place): { group: Group; lights: Group; env: numb
   const bend = new MeshStandardMaterial({ color: '#b9c3dc', roughness: 1 }); put(g, new PlaneGeometry(80, 40), bend, 0, 6, -9); sun('#fff2e0', 2.6, [-6, 8, 10]); const rim = new DirectionalLight('#bcd4ff', 2.4); rim.position.set(5, 5, -7); l.add(rim, new AmbientLight('#ffffff', .3)); return { group: g, lights: l, env: .6 };
 }
 
-/** An empty desk. The front edge hides where a bust ends. */
+/** An empty desk. The front edge hides where a bust ends. What goes on it is in work.ts. */
 export function desk(width: number) {
   const g = new Group(), top = wood('#b07a4b', .42);
   put(g, slab(width, .16, 1.9, .06), top, 0, 0, 0); put(g, slab(width - .2, 2.6, .12, .05), wood('#8f5d36', .5), 0, -1.38, .72);
@@ -78,13 +78,4 @@ export function steps(rows: number) {
     /** `at`: where each row of desks is, front to back. */
     lay(at: { y: number; z: number }[]) { all.forEach((m, i) => { const s = at[i]; m.visible = !!s; if (s) { const front = s.z + 2.5, top = s.y - 4.7; m.scale.set(1, top + 5.3, front + 8.4); m.position.set(0, (top - 5.3) / 2, (front - 8.4) / 2); } }); },
   };
-}
-
-const MUGS = ['#5b87b5', '#f5efe2', '#d9704f', '#e6b450', '#5f9e8c', '#8c74b4'];
-/** What someone sits down with: their computer and a mug, there from when they come until they go. */
-export function things(width: number, seat: number) {
-  const g = new Group(), n = new Group(), alu = new MeshPhysicalMaterial({ color: '#c4c8d0', metalness: .9, roughness: .32 });
-  n.position.set(0, .1, .3); g.add(n); put(n, slab(1.35, .05, .9, .02), alu, 0, 0, 0); put(n, slab(1.35, .86, .045, .03), alu, 0, .4, .48).rotation.x = .28;
-  const c = new MeshPhysicalMaterial({ color: MUGS[seat % MUGS.length], roughness: .25, clearcoat: .8 }), m = put(g, new CylinderGeometry(.16, .14, .34, 32), c, width / 2 - .5, .25, .38), h = new Mesh(new TorusGeometry(.1, .028, 10, 24), c); h.position.x = .18; m.add(h);
-  return g;
 }

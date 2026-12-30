@@ -9,6 +9,19 @@ still needed.
 
 ---
 
+## 2026-12-29 — In a study room, characters do something at their desk instead of only looking down (branch room-doing)
+
+- Asked for by the owner: keep the way characters move now, but have them look busy (reading, typing, writing).
+- **Characters at a desk have arms and hands**, in their own color and sleeves. They type on a laptop, read a book and turn its pages, or write in a notebook, about four minutes each. The laptop closes when it's not in use. Now and then they stop and look up.
+- **Everyone sees the same.** What someone does comes from their username and the clock (`doing` in `Character/pose.ts`), so nothing is sent and nothing is stored. It is made up, not what the person is really doing; the camera telling that is a later step.
+- With the camera on, the character follows your face as before and the hands rest on the laptop. They also rest while someone is away, and for people whose device asks for less motion.
+- A character's things appear together with the character. They used to be on the desk a moment earlier, which a book standing up by itself made obvious.
+- Your character page, the menus and the small pictures are unchanged: no arms there.
+- Where: `three/work.ts` (the things, and where hands go), `three/paw.ts` (hands), arms in `three/creature.ts`, sleeves in `three/wear.ts`.
+- Looked at in Chrome with a graphics chip, since the test browser has none: all four backgrounds, 1440 and 390 wide, light and dark, reduced motion, and people joining. Six characters on a large screen still draw at 60 frames a second.
+- Guard: tests/room-doing.spec.ts.
+- Setup: none. No database change.
+
 ## 2026-12-29 — Every study room has a leader, and one background for everyone (branch room-leader)
 
 - Asked for by the owner: one background for the whole room, that only the leader can change, and a way to hand the lead over.
