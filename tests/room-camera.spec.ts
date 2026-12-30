@@ -39,8 +39,17 @@ const paid = { status: 'active', stripe_subscription_id: 'sub' };
 test.describe('the server', () => {
   test.describe.configure({ mode: 'serial' });
 
-  test('a real camera needs a plan, and nothing reaches Cloudflare without one', async () => {
-    const line = await tag(), cam = (plan: object | 'broken' | null, more: object = {}) => server({ action: 'cam', line, sdp: sdp('video'), mid: '2' }, { plan, cloudflare: () => ({ sessionDescription: { type: 'answer', sdp: 'v=0 a' } }), ...more });
+  test('a real camera is free for everyone unless ROOM_CAMERA is "paid"', async () => {
+    const line = await tag(), cam = (env: object) => server({ action: 'cam', line, sdp: sdp('video'), mid: '2' }, { plan: null, env, cloudflare: () => ({ sessionDescription: { type: 'answer', sdp: 'v=0 a' } }) });
+    for (const env of [{}, { ROOM_CAMERA: 'free' }, { VERCEL_ENV: 'production', ROOMS: 'on' }]) {
+      const yes = await cam(env);
+      expect([yes.json, yes.db.at(-1).p_cam], JSON.stringify(env)).toEqual([{ result: 'done', sdp: 'v=0 a' }, true]);
+    }
+    expect((await cam({ ROOM_CAMERA: 'paid' })).json.result).toBe('plan');
+  });
+
+  test('set to paid, a real camera needs a plan, and nothing reaches Cloudflare without one', async () => {
+    const line = await tag(), cam = (plan: object | 'broken' | null, more: { email?: string; env?: object } = {}) => server({ action: 'cam', line, sdp: sdp('video'), mid: '2' }, { plan, cloudflare: () => ({ sessionDescription: { type: 'answer', sdp: 'v=0 a' } }), ...more, env: { ROOM_CAMERA: 'paid', ...more.env } });
     for (const plan of [null, { status: 'free' }, { status: 'canceled', stripe_subscription_id: 'sub' }, { status: 'trialing', trial_start: '2026-01-01T00:00:00Z' }]) {
       const no = await cam(plan);
       expect([no.json, no.asked.length, no.db.some(d => d.p_cam)], JSON.stringify(plan)).toEqual([{ result: 'plan' }, 0, false]);
@@ -55,7 +64,7 @@ test.describe('the server', () => {
     }
     expect((await cam(null, { email: 'Owner@example.com', env: { DEVELOPER_EMAIL: 'owner@example.com' } })).json.result).toBe('done');
     // Only asking changes nothing.
-    const asking = await server({ action: 'cam', line }, { plan: paid });
+    const asking = await server({ action: 'cam', line }, { plan: paid, env: { ROOM_CAMERA: 'paid' } });
     expect([asking.json, asking.asked.length, asking.db.some(d => d.p_cam)]).toEqual([{ result: 'done' }, 0, false]);
   });
 
@@ -210,27 +219,27 @@ test('turning the camera off or leaving stops the picture too', async ({ page })
   expect(await lab(page, l => [l.copies.length, l.copies.every((t: any) => t.readyState === 'ended')])).toEqual([2, true]);
 });
 
-test('without a plan it says what is free; the server has the last word', async ({ page }) => {
-  const state = await enter(page, { status: 'free' });
+test('someone on the free plan can show their real camera', async ({ page }) => {
+  await enter(page, { status: 'free' });
   await camera(page);
   await button(page, 'Show my real camera').click();
-  await expect(page.getByText('Your real camera is part of Soma Premium. Your character and your voice are free.')).toBeVisible();
-  await expect(button(page, 'Show my camera')).toHaveCount(0);
-  expect(state.asked.some(a => a.action === 'cam')).toBe(false);
-  await button(page, 'See plans').click();
-  await expect(page).toHaveURL(/pricing/);
+  await button(page, 'Show my camera').click();
+  await expect(page.getByText('Everyone here sees your real camera.')).toBeVisible();
+  await expect(page.getByText('Soma Premium')).toHaveCount(0);
 });
 
-test('refused by the server: the copy is let go of, the voices aren’t touched', async ({ page }) => {
-  const state = await enter(page, { server: 'plan' });
+test('when it needs a plan: it says what is free, the copy is let go of, the voices aren’t touched', async ({ page }) => {
+  const state = await enter(page, { status: 'free', server: 'plan' });
   await camera(page);
   const opens = state.asked.filter(a => a.action === 'open').length;
   await button(page, 'Show my real camera').click();
   await button(page, 'Show my camera').click();
-  await expect(page.getByText('Your real camera is part of Soma Premium.')).toBeVisible();
+  await expect(page.getByText('Your real camera is part of Soma Premium. Your character and your voice are free.')).toBeVisible();
   expect(await lab(page, l => [l.senders.length, l.copies.every((t: any) => t.readyState === 'ended')])).toEqual([0, true]);
   expect(state.asked.filter(a => a.action === 'open')).toHaveLength(opens);
   await expect(button(page, 'Mic off')).toBeEnabled();
+  await button(page, 'See plans').click();
+  await expect(page).toHaveURL(/pricing/);
 });
 
 test('at the cameras’ limit yours stops by itself and voice goes on', async ({ page }) => {

@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Video } from 'lucide-react';
 import type { CamState, useLine } from '../../lib/roomLine';
-import { hasAIAccess, useSubscription } from '../../lib/subscription';
 import type { Camera } from '../Character/Camera';
 import { cams } from '../Character/pose';
 import form from '../Friends/Friends.module.css';
@@ -34,16 +33,15 @@ const SAYS: Partial<Record<CamState, string>> = {
   failed: 'Your camera didn’t get through. Try again.',
 };
 
-/** Off, asked, on. Needs a plan; the server checks that too. */
+/** Off, asked, on. Free for now; if the server says it needs a plan (ROOM_CAMERA in api/room.ts), this says so. */
 export default function RealCamera({ real: { on, state, able, asking, ask, show, hide } }: { real: ReturnType<typeof useReal> }) {
-  const navigate = useNavigate(), { status } = useSubscription();
-  const free = state === 'plan' || (status !== 'loading' && status !== 'unavailable' && !hasAIAccess(status));
+  const navigate = useNavigate();
   if (on) return <button type="button" className={`${ui.btn} ${styles.alone}`} onClick={hide}>Back to my character</button>;
   if (!asking) return <>
     <button type="button" className={`${ui.btn} ${styles.alone}`} disabled={!able} onClick={ask}><Video size={15} aria-hidden="true" />Show my real camera</button>
     {SAYS[state] && <p role="status" className={form.note}>{SAYS[state]}</p>}
   </>;
-  return free
+  return state === 'plan'
     ? <div className={styles.ask} role="group" aria-label="Real camera">
         <p><b>Your real camera is part of Soma Premium.</b> Your character and your voice are free.</p>
         <div className={form.buttons}>

@@ -13,7 +13,7 @@ import { lookAgain, type Mate, type Report } from './rooms';
 
 export type LineState = 'off' | 'connecting' | 'on' | 'limit' | 'moved' | 'failed';
 export type MicState = 'off' | 'asking' | 'on' | 'denied' | 'none' | 'failed';
-/** plan: their plan doesn't have it. full: cameras have used their share of the month. */
+/** plan: it needs a plan they don't have. full: cameras have used their share of the month. */
 export type CamState = 'off' | 'starting' | 'on' | 'plan' | 'full' | 'failed';
 type Answer = { result?: string; line?: string; sdp?: string; again?: boolean; sweep?: boolean; face?: number; people?: { username: string; face?: number; voice?: string; video?: string }[] };
 type Tell = { state: (s: LineState) => void; mic: (m: MicState) => void; cam: (c: CamState) => void; tap: (needed: boolean) => void };

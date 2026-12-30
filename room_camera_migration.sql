@@ -5,8 +5,8 @@
 -- Needs room_voice_migration.sql and messages_migration.sql.
 --
 -- Real camera
---   · Off unless a student turns it on. Soma's server checks their plan first
---     (api/room.ts), so has_cam below is only ever true for a plan that has it.
+--   · Off unless a student turns it on. Soma's server decides first whether they
+--     may (api/room.ts), so has_cam below is only true for someone who may.
 --   · Counted high, like voice: 30,000 bytes a second for every real camera
 --     someone receives (it is sent at 25,000 at most).
 --   · Pictures use far more than voices, so they stop first: at 500 GB in the
@@ -292,7 +292,7 @@ END;
 $$;
 
 -- For Soma's server only (api/room.ts), as before. New: p_cam, their real camera
--- was allowed and added. The server checks the plan before it says so.
+-- was allowed and added.
 DROP FUNCTION IF EXISTS public.room_line(UUID, TEXT, BOOLEAN, BOOLEAN);
 CREATE OR REPLACE FUNCTION public.room_line(p_me UUID, p_open TEXT DEFAULT NULL, p_ready BOOLEAN DEFAULT FALSE, p_mic BOOLEAN DEFAULT FALSE, p_cam BOOLEAN DEFAULT FALSE)
 RETURNS JSONB

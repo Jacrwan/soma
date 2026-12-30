@@ -17,7 +17,7 @@ import { computeStatus } from './_trial';
  * sync    receive everyone who should be received, and nobody else
  * said    it has told the others it's here; give that right back (see sync)
  * mic     the browser added its microphone
- * cam     the browser added its real camera; only with a plan that has it
+ * cam     the browser added its real camera; free, or only with a plan (cameraPaid)
  * sweep   close the connections of people who aren't in their room any more
  */
 type Line = { may: 'yes' | 'closed' | 'limit'; mine: string | null; camera?: boolean; cam?: boolean; others: { username: string; session: string; mic: boolean; cam?: boolean }[]; apart: string[]; shut: string[] };
@@ -30,6 +30,8 @@ type Reply = { sessionId?: string; sessionDescription?: Sdp; tracks?: Track[]; d
 const LOOSE = { ordered: false, maxRetransmits: 0 };
 /** The same rule as config/rooms.ts, which this folder can't load once it's built. */
 const roomsOn = (env: Record<string, string | undefined>) => env.ROOMS === 'on' || (env.ROOMS !== 'off' && env.VERCEL_ENV !== 'production');
+/** Real cameras are free for everyone for now. Set ROOM_CAMERA to "paid" in Vercel and redeploy, and they need a plan. */
+const cameraPaid = (env: Record<string, string | undefined>) => env.ROOM_CAMERA === 'paid';
 const ACTIONS = ['open', 'answer', 'sync', 'said', 'mic', 'cam', 'sweep'];
 
 async function cloudflare(method: string, path: string, body?: unknown): Promise<{ status: number; data: Reply }> {
@@ -140,7 +142,7 @@ export default async function handler(req: any, res: any) {
     if (action === 'mic' || action === 'cam') {
       const cam = action === 'cam';
       if (cam && !now.camera) return res.json({ result: 'full' });
-      if (cam && !await paid(admin, user)) return res.json({ result: 'plan' });
+      if (cam && cameraPaid(process.env) && !await paid(admin, user)) return res.json({ result: 'plan' });
       if (cam && body.sdp === undefined) return res.json({ result: 'done' }); // Only asking whether it may.
       const sdp = sdpOf(body.sdp, 'offer', cam || now.cam === true), mid = String(body.mid ?? '');
       if (!sdp || !/^[\w-]{1,16}$/.test(mid)) return res.status(400).json({ error: 'bad sdp' });

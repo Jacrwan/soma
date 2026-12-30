@@ -531,7 +531,7 @@ function Terms() {
         <p>
           Soma has a free tier that includes the dashboard, Canvas sync, the calendar, documents,
           insights, tasks and automatic scheduling (which follows your settings and uses no AI),
-          and the focus timer. AI features, and showing your real camera in a study room, require <strong>Soma Premium</strong>,
+          and the focus timer. AI features require <strong>Soma Premium</strong>,
           available at <strong>{MONTHLY_PRICE} USD per month</strong> or{' '}
           <strong>{SEMESTER_PRICE} USD every 4 months</strong> ({SEMESTER_PER_MONTH}/mo).
           Soma Premium begins with a <strong>{TRIAL_DAYS}-day free trial</strong>. Starting the trial
@@ -542,6 +542,8 @@ function Terms() {
           date, and the trial includes a smaller amount; when it is used up, AI features pause
           until the reset, and subscribers can buy a one-time top-up ({TOPUP_PRICE} USD) that
           adds more until then. See our <Link to="/billing">Billing & Subscription</Link> page for full details.
+          Showing your real camera in a study room may be free or part of Soma Premium; Soma tells
+          you which before your camera is shown.
         </p>
       </div>
 
@@ -725,8 +727,9 @@ function Billing() {
           calendar, documents, insights, tasks and automatic scheduling (which follows your
           settings and uses no AI), and the focus timer.{' '}
           <strong>AI features</strong> (Ask Soma, AI planning, AI task generation, and importing
-          deadlines from a course site) and showing your real camera in a study room require{' '}
-          <strong>Soma Premium</strong>.
+          deadlines from a course site) require <strong>Soma Premium</strong>. Showing your real
+          camera in a study room may be free or part of Soma Premium; Soma tells you which before
+          your camera is shown.
         </p>
         <div className={styles.tableWrap}>
           <table className={styles.table}>
