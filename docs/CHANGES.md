@@ -9,6 +9,15 @@ still needed.
 
 ---
 
+## 2026-12-30 — "More of this now" no longer adds a leftover 15 minutes (branch leftover-block)
+
+- Why: three website tests failed on this Mac, on master too. Two had found a real bug, one was out of date.
+- Bug: say "doing more X now" while X's block is on. Ask Soma ends that block now and puts the new one there (2026-12-11). `carryPlan` then read the shortened block as started and unfinished, and planned "the rest" of it too: an extra 15 min after the new block. It came a moment after the accept, so on a slow computer the tests looked before it was there and passed.
+- Fix (`carryOver.ts carryPlan`): a block whose work goes straight on into another block of the same task (one that starts the minute it ends) gets no extra piece. A later sitting, another step or another task still does.
+- Test changed on purpose: `ai-plan-changes` "past days…" used a missed block from three days ago as its example. Since 2026-12-03 missed work goes back on the plan by itself, so from Dec 6 that block had moved to today and the past day was rightly empty. The example is now a block with Focus time on it, which stays on its day. Its checks are the same.
+- Guard: `carry-over.spec.ts` "work that went straight on…"; `ai-keep-logged-block.spec.ts` now waits for the plan to settle before counting blocks. All fail without the fix.
+- Setup: none.
+
 ## 2026-12-30 — The website's icon is Buddy (branch buddy-icon)
 
 - Asked for by the owner: Buddy in the browser tab (`favicon-32.png`, `favicon.ico`), on an iPhone's Home Screen (`apple-touch-icon.png`, 180), and in a new `site.webmanifest` (192 and 512) for Android. Drawn from the shape in the owner's SomaBuddyButton.tsx, because the PNG files didn't arrive. Privacy, Terms and the blog use it too.

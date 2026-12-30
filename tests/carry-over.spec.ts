@@ -32,6 +32,17 @@ test('made once; a scheduled task with more sittings ahead is left to the schedu
   expect(run({ sessions: [S('a', 10, 11, { stepId: '1' }), S('b', 15, 16, { stepId: '2' })], scheduled: new Set(['t']) }).add).toHaveLength(1);
 });
 
+test('work that went straight on into another block of the task gets no extra piece (2026-12-30)', () => {
+  // "More of this right now" ends the block at 10:30 and puts the new one there.
+  const cut = S('a', 10, 10.5);
+  expect(run({ sessions: [cut, S('b', 10.5, 13)] }).add).toEqual([]);
+  expect(run({ sessions: [{ ...cut, stepId: '1' }, S('b', 10.5, 13)] }).add).toEqual([]);
+  // A later sitting, another step or another task isn't the rest of it.
+  expect(run({ sessions: [cut, S('b', 13, 14)] }).add).toHaveLength(1);
+  expect(run({ sessions: [{ ...cut, stepId: '1' }, S('b', 10.5, 13, { stepId: '2' })] }).add).toHaveLength(1);
+  expect(run({ sessions: [cut, S('b', 10.5, 13, { todoId: 'u' })], todos: [T(), T({ id: 'u', text: 'Other' })] }).add).toHaveLength(1);
+});
+
 test('checked off late: untouched time comes off, time worked stays and is checked off with it, a running one is left', () => {
   const next = { ...S(carryId('a'), 14, 15), id: carryId('a') }, a = S('a', 10, 11, { doneAt: iso(13) });
   expect(run({ sessions: [a, next] }).remove.map(s => s.id)).toEqual([next.id]);

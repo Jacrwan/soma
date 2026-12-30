@@ -19,6 +19,10 @@ const moreNow = (ctx: Parameters<typeof idOf>[0]) => ({
   reply: "I'll add another Practice Final 1 block from now.",
   changes: [{ action: 'move', id: idOf(ctx, TITLE), date: TODAY, after: 'now', minutes: 60 }],
 });
+// The plan is put in order again after an accept; what the checks see must be
+// what's left once that's done, or a slow computer passes where a fast one
+// fails (it did until 2026-12-30: an extra 15 min was added a moment later).
+const settled = (page: import('@playwright/test').Page) => page.clock.runFor(4000);
 const patches = async (page: import('@playwright/test').Page, db: Record<string, Row[]>) => page.route('https://soma-regression.supabase.co/rest/v1/todo_sessions*', route => {
   const req = route.request();
   if (req.method() !== 'PATCH' && req.method() !== 'DELETE') return route.fallback();
@@ -53,6 +57,8 @@ test('a logged block still on now ends now, and the new block starts there', asy
   await expect(page.locator('[data-kind=suggestion]').first()).toContainText('that one ends at 9:00');
   await page.getByRole('button', { name: 'Accept all' }).click();
   await expect.poll(() => db.todo_sessions.filter(s => s.todo_id === 't-pf').length).toBe(2);
+  await settled(page);
+  expect(db.todo_sessions.filter(s => s.todo_id === 't-pf')).toHaveLength(2);
   const old = db.todo_sessions.find(s => s.id === 's-pf')!;
   expect(old.start_time).toBe(at('20:00'));
   await expect.poll(() => db.todo_sessions.find(s => s.id === 's-pf')!.end_time).toBe(at('21:00'));
@@ -74,6 +80,8 @@ test('sent as a new block of the same name, it is still another block of the log
   await expect(page.locator('article', { hasText: 'stays put with its 50 min logged' }).first()).toBeVisible();
   await page.getByRole('button', { name: /Accept all/ }).click();
   await expect.poll(() => db.todo_sessions.filter(s => s.todo_id === 't-pf').map(s => s.start_time).sort()).toEqual([at('20:00'), at('21:00')]);
+  await settled(page);
+  expect(db.todo_sessions.filter(s => s.todo_id === 't-pf')).toHaveLength(2);
   expect(db.todo_sessions.find(s => s.id === 's-pf')!.end_time).toBe(at('21:00'));
   expect(db.todos.filter(t => t.text === TITLE)).toHaveLength(1);
 });

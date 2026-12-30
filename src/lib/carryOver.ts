@@ -124,6 +124,8 @@ export function carryPlan({ sessions, todos, logs, now, since, live, scheduled }
       const end = ms(s.endTime!), worked = did.get(s.id) ?? 0;
       if (end > now || ms(s.startTime!) < since || running || worked <= 0 || over) continue;
       if (scheduled?.has(todo.id) && mine.some(x => x.id !== s.id && !x.doneAt && x.stepId === s.stepId && ms(x.endTime!) > now)) continue;
+      // The work went straight on into another block of it ("more of this now" ends this one there): that block is the rest.
+      if (mine.some(x => x.id !== s.id && ms(x.startTime!) === end && (!x.stepId || x.stepId === s.stepId))) continue;
       const planned = Math.round((end - ms(s.startTime!)) / 60000);
       plan.add.push({ id: carryId(s.id), from: s, todo, planned, did: Math.round(worked), minutes: restOf(planned, worked) });
     }
