@@ -29,6 +29,7 @@ import SwiftUI
     let account: AccountClient?
     @ObservationIgnored let core: SomaCore
     let work: WorkModel
+    let talk: TalkModel
     /// Check-offs on their way: a plan read before one is saved would undo it on screen.
     @ObservationIgnored private var saving = 0
     @ObservationIgnored private var lastRefresh = Date.distantPast
@@ -51,7 +52,7 @@ import SwiftUI
     private init(account: AccountClient?, vault: KeychainVault = KeychainVault(), disk: UserDefaults = .standard) {
         self.account = account
         core = SomaCore(account: account)
-        work = WorkModel(core: core)
+        work = WorkModel(core: core); talk = TalkModel(core: core)
         appearance = Appearance(rawValue: UserDefaults.standard.string(forKey: "appearance") ?? "") ?? .system
         let signedIn = account == nil ? nil : vault.read()
         phase = account == nil || signedIn != nil ? .ready : .signedOut
@@ -63,6 +64,8 @@ import SwiftUI
         timer.onSaved = { [weak self] in Task { await self?.load() } }
         work.changed = { [weak self] in Task { await self?.load() } }
         work.say = { [weak self] in self?.toast = $0 }
+        talk.changed = { [weak self] in Task { await self?.load() } }
+        core.onNews = { [weak self] what, json in self?.news(what, json) }
         #if DEBUG
         if account == nil, ProcessInfo.processInfo.arguments.contains("-signedout") { phase = .signedOut }
         if account == nil, let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-colors") { demoColors = ProcessInfo.processInfo.arguments[i + 1] }
@@ -77,7 +80,7 @@ import SwiftUI
         case "work": tab = .work; work.page = way.last == "deadlines" ? .deadlines : way.last == "grades" ? .grades : .tasks
         case "focus": tab = .focus
         case "together": tab = .together
-        case "soma": tab = .soma
+        case "soma": tab = .soma; if way.count > 1 { question = way[1] }
         case "you": showYou = true
         default: break
         }
@@ -111,7 +114,7 @@ import SwiftUI
 
     private func leave() async {
         await core.close()
-        work.forget(); showYou = false; toast = nil
+        work.forget(); talk.forget(); showYou = false; toast = nil
         plan = nil; settings = AccountSettings(); problem = nil; locked = nil; lastRefresh = .distantPast; email = ""; tab = .today; phase = .signedOut
         await account?.signOut()
     }
@@ -190,6 +193,15 @@ import SwiftUI
         guard timer.session == nil, let id = t.courseId else { return }
         Task { await timer.start(Course(id: id, name: t.course, color: t.color ?? "#42a5f5"), task: t.title) }
     }
+    /// The core has something to say by itself.
+    private func news(_ what: String, _ json: Data) {
+        switch what {
+        case "reply", "talk": talk.news(what, json)
+        default: break
+        }
+    }
+    /// Connecting Canvas, from anywhere.
+    var showCanvas = false
     /// What Ask Soma should start with.
     var question: String?
     func ask(_ words: String) { question = words; showYou = false; tab = .soma }

@@ -40,6 +40,7 @@ struct RootView: View {
             }
         }
         .sheet(isPresented: $model.showYou) { YouView().environment(\.colorScheme, look).preferredColorScheme(look) }
+        .sheet(isPresented: $model.showCanvas) { CanvasLinkSheet().preferredColorScheme(look) }
         .environment(\.palette, palette)
         .foregroundStyle(Color(palette.text))
         .preferredColorScheme(barIsDark ? .dark : .light)

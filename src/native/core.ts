@@ -17,6 +17,7 @@ import { progressSegments } from '../components/DashboardV2/progress';
 import { dateAt, localDate, readPlan, setTaskStatus, type LiveBlock, type Snapshot } from '../components/DashboardV2/liveData';
 import { account, expose, today } from './bridge';
 import './work';
+import './talk';
 
 type Block = {
   id: string; day: string; title: string; detail: string; subject: string; subjectId: string | null;
