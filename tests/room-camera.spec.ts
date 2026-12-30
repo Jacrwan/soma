@@ -310,7 +310,7 @@ test('someone else’s real camera shows, with a sign beside their name, until t
   await expect(desk.locator('video')).toHaveCount(0);
 });
 
-test('whoever opened the room can remove someone, and still report them after', async ({ page }) => {
+test('the leader can remove someone, and still report them after', async ({ page }) => {
   const state = await enter(page, { mine: true });
   await button(page, 'People').click();
   await button(page, 'Remove, report or block Mina').click();
@@ -329,7 +329,7 @@ test('whoever opened the room can remove someone, and still report them after', 
   expect(state.reports).toEqual([{ place: 'person', who: 'mina', reason: 'mean', said: 'Shouted at everyone' }]);
 });
 
-test('anyone can block or report; only whoever opened it can remove', async ({ page }) => {
+test('anyone can block or report; only the leader can remove', async ({ page }) => {
   const state = await enter(page);
   await button(page, 'People').click();
   await button(page, 'Report or block Mina').click();
@@ -346,7 +346,7 @@ test('removed from a room: you’re told, and not that you were away', async ({ 
   // Coming back to the tab asks for the list and checks in at once: either may answer first.
   state.out = true; state.removed = ['r1'];
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  await expect(page.getByText('You were removed from CS 61A midterm by the person who opened it.')).toBeVisible();
+  await expect(page.getByText('You were removed from CS 61A midterm by its leader.')).toBeVisible();
   await expect(page.getByText('You were away')).toHaveCount(0);
 });
 
