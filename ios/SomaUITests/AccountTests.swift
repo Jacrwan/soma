@@ -30,11 +30,13 @@ import XCTest
 
     private func launch(fresh: Bool = true) {
         app = XCUIApplication()
-        app.launchArguments = ["-server", server, "-appearance", "light"] + (fresh ? ["-forget"] : [])
+        app.launchArguments = ["-server", server, "-quick", "-appearance", "light"] + (fresh ? ["-forget"] : [])
         app.launch()
         // Xcode sometimes loses the arguments of a launch, and then this is the real app. Never carry on in that one.
-        if app.staticTexts["somastudy.app"].waitForExistence(timeout: 2) { app.terminate(); app.launch() }
-        if app.staticTexts["somastudy.app"].waitForExistence(timeout: 1) { fatalError("The app is not on the tests' server") }
+        // The real app also opens with the book, which these leave out.
+        let lost = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'launch' OR label == 'somastudy.app'")).firstMatch
+        if lost.waitForExistence(timeout: 2) { app.terminate(); app.launch() }
+        if lost.waitForExistence(timeout: 1) { fatalError("The app is not on the tests' server") }
     }
     private func signIn(password: String = "correct horse") {
         guard app.staticTexts["127.0.0.1"].waitForExistence(timeout: 15) else { fatalError("The app is not on the tests' server") }

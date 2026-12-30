@@ -12,6 +12,14 @@ import SwiftUI
     enum Tab: Hashable { case today, work, focus, together }
 
     private(set) var phase: Phase
+    /// Since the app was opened, until there's something to show. With Reduce Motion the page comes at once.
+    var launching = !UIAccessibility.isReduceMotionEnabled
+    /// The book has begun to open: the page behind it may be built now. Before that there is none, so VoiceOver can't wander into it either.
+    var unfolding = false
+    /// Who they are is known, and what's first on the page: the plan, the setup, or what went wrong.
+    var started: Bool { !slow && (phase == .signedOut || plan != nil || problem != nil || locked != nil || !settings.setupDone) }
+    /// A slow connection, for the test of what shows meanwhile.
+    private var slow = false
     private(set) var email = ""
     private(set) var plan: Plan?
     private(set) var settings = AccountSettings()
@@ -93,6 +101,9 @@ import SwiftUI
         room.over = { [weak self] words in if let words { self?.toast = Toast(words: words) }; Task { await self?.together.loadRooms() } }
         core.onNews = { [weak self] what, json in self?.news(what, json) }
         #if DEBUG
+        // The tests have one of their own for the way it opens; the others go straight in.
+        if ProcessInfo.processInfo.arguments.contains("-quick") { launching = false }
+        if ProcessInfo.processInfo.arguments.contains("-slow") { slow = true; Task { try? await Task.sleep(for: .seconds(8)); slow = false } }
         if account == nil, ProcessInfo.processInfo.arguments.contains("-signedout") { phase = .signedOut }
         if account == nil, let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-colors") { demoColors = ProcessInfo.processInfo.arguments[i + 1] }
         if account == nil, let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-open") { start(at: ProcessInfo.processInfo.arguments[i + 1]) }

@@ -13,6 +13,7 @@ struct RootView: View {
     private var palette: Palette { Palette(school: model.phase == .ready ? model.school : nil, dark: look == .dark) }
     /// Behind the clock and battery: light marks on a school's color or the running timer.
     private var barIsDark: Bool {
+        if model.launching { return phoneIsDark }
         // The bookshelf behind the characters runs under the clock.
         if model.phase == .signedOut { return true }
         guard model.phase == .ready, model.settings.setupDone, model.locked == nil, model.inner == 0 || model.showYou || model.tab == .focus else { return look == .dark }
@@ -21,6 +22,8 @@ struct RootView: View {
 
     /// How tall what sits over the bottom of every page is: the tab bar, and the running timer above it.
     @State private var bottom: CGFloat = 0
+    /// Whether the phone has a home indicator to stay clear of, or a button below the screen.
+    @State private var indicator = true
 
     private func page(_ view: some View, _ tab: AppModel.Tab) -> some View {
         view.background(BottomRoom(height: bottom)).environment(\.colorScheme, look).toolbar(.hidden, for: .tabBar).tag(tab)
@@ -29,7 +32,7 @@ struct RootView: View {
     var body: some View {
         @Bindable var model = model
         Group {
-            if model.phase == .signedOut { StartView().environment(\.colorScheme, look) } else if let why = model.locked { Locked(why: why) } else if !model.settings.setupDone { SetupView() } else {
+            if model.launching, !model.unfolding { Color.clear } else if model.phase == .signedOut { StartView().environment(\.colorScheme, look) } else if let why = model.locked { Locked(why: why) } else if !model.settings.setupDone { SetupView() } else {
                 ZStack {
                     TabView(selection: $model.tab) {
                         page(TodayView(), .today)
@@ -40,13 +43,15 @@ struct RootView: View {
                     .tint(Color(palette.accent))
                     VStack(spacing: 0) {
                         Spacer(minLength: 0)
-                        VStack(spacing: 0) { RunningBars(on: model.tab != .focus); SomaTabBar().padding(.top, SomaTabBar.room - SomaTabBar.height) }
+                        VStack(spacing: 0) { RunningBars(on: model.tab != .focus); SomaTabBar().padding(.top, SomaTabBar.above).padding(.bottom, indicator ? -8 : 10) }
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottom = $0 }
                     }
+                    .onGeometryChange(for: Bool.self) { $0.safeAreaInsets.bottom > 0 } action: { indicator = $0 }
                     .environment(\.colorScheme, look).ignoresSafeArea(.keyboard)
                 }
             }
         }
+        .overlay { if model.launching { LaunchView(ready: model.started, dark: phoneIsDark, opening: { model.unfolding = true }) { withAnimation(.easeOut(duration: 0.3)) { model.launching = false } }.transition(.opacity) } }
         .overlay { EdgeGlow(on: model.talking, level: model.voice.level, pale: model.tab == .focus && timer.session != nil && model.school != .stanford).environment(\.colorScheme, look) }
         .sheet(isPresented: $model.showYou) { YouView().environment(\.colorScheme, look).preferredColorScheme(look) }
         .fullScreenCover(isPresented: Binding(get: { model.room.showing }, set: { if !$0 { model.room.showing = false } })) { RoomScreen().environment(\.colorScheme, look).preferredColorScheme(palette.headerIsDark ? .dark : look) }

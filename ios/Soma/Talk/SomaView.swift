@@ -15,7 +15,7 @@ struct SomaView: View {
     @FocusState private var typing: Bool
     /// The edge of the screen lights up as it opens.
     @State private var opening = false
-    @State private var pokes = 0
+    @State private var happy = false
 
     var body: some View {
         @Bindable var talk = model.talk
@@ -65,7 +65,7 @@ struct SomaView: View {
 
     private var hello: some View {
         VStack(alignment: .leading, spacing: 18) {
-            SomaCharacter(size: 64, mood: dictation.listening ? .listening : .resting, level: dictation.level, pokes: pokes).padding(.bottom, 2).onTapGesture { Tap.light(); pokes += 1 }
+            Buddy(size: 56, open: dictation.listening, happy: happy).padding(.bottom, 4).onTapGesture { Tap.light(); happy = true; Task { try? await Task.sleep(for: .seconds(0.45)); happy = false } }
             Text("What do you need to get done?").font(.dm(28, .semibold, relativeTo: .title)).tracking(-0.6)
             Text("Plan, move, check off or ask about anything. Nothing changes until you accept it.").font(.dm(16)).foregroundStyle(Color(palette.secondary))
             VStack(spacing: 0) {
@@ -177,7 +177,8 @@ private struct Thinking: View {
         TimelineView(.periodic(from: began, by: 1)) { c in
             let t = c.date.timeIntervalSince(began)
             HStack(spacing: 12) {
-                SomaCharacter(size: 30, mood: .thinking)
+                // Reading the plan.
+                Buddy(size: 28, open: true)
                 Text(t < 6 ? "Looking at your plan" : t < 16 ? "Working it out" : "Still working, this is a big one").font(.dm(14)).foregroundStyle(Color(palette.secondary)).contentTransition(.opacity)
             }
         }

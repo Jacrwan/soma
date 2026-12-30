@@ -7,16 +7,17 @@ import XCTest
     override func setUp() async throws { continueAfterFailure = false }
 
     private func launch(_ more: String...) {
-        open(["-demo", "-appearance", "light"] + more)
+        open(["-demo", "-quick", "-appearance", "light"] + more)
     }
     private func open(_ arguments: [String]) {
         app = XCUIApplication()
         // As a list, however the last test left it.
         app.launchArguments = arguments + ["-todayTimeline", "NO"]
         app.launch()
-        // Xcode's first launch on a simulator sometimes loses the arguments, which shows as the sign-in screen.
-        if !arguments.contains("-signedout"), app.buttons["I have an account"].waitForExistence(timeout: 1) { app.terminate(); app.launch() }
+        // Xcode's first launch on a simulator sometimes loses the arguments, which shows as the way the app opens when nobody asks it to be quick.
+        if arguments.contains("-quick"), opening.waitForExistence(timeout: 1) { app.terminate(); app.launch() }
     }
+    private var opening: XCUIElement { app.descendants(matching: .any).matching(identifier: "launch").firstMatch }
     private func shot(_ name: String) {
         let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a)
     }
@@ -120,7 +121,7 @@ import XCTest
     private func everyLook(_ look: String) {
         for colors in ["soma", "berkeley.edu", "stanford.edu"] {
             app?.terminate()
-            open(["-demo", "-appearance", look, "-colors", colors]); waitForPlan(); sleep(1)
+            open(["-demo", "-quick", "-appearance", look, "-colors", colors]); waitForPlan(); sleep(1)
             shot("today-\(colors.prefix(8))-\(look)")
             app.somaTabs.buttons["Focus"].tap(); sleep(1); shot("choose-\(colors.prefix(8))-\(look)")
             app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Start focus'")).firstMatch.tap()
@@ -173,10 +174,28 @@ import XCTest
             ("you/canvas", "Canvas"), ("you/calendars", "Fall 2026 Classes"), ("you/memory", "What Soma remembers"), ("you/plan", "Your plan"), ("you/looks", "Stanford"), ("you/account", "Account"), ("you/help", "Help"),
         ]
         for p in pages {
-            app?.terminate(); open(["-demo", "-appearance", "light", "-open", p.at])
+            app?.terminate(); open(["-demo", "-quick", "-appearance", "light", "-open", p.at])
             XCTAssert(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", p.shows)).firstMatch.waitForExistence(timeout: 20), p.at)
             XCTAssertFalse(app.buttons["Try again"].exists, p.at)
         }
+    }
+
+    // MARK: Opening
+
+    /// The book, until the plan is there; then it opens and is gone, and the page behind it works.
+    func testOpening() {
+        open(["-demo", "-slow", "-appearance", "light"])
+        XCTAssert(opening.waitForExistence(timeout: 5))
+        XCTAssertEqual(opening.label, "Loading Soma")
+        XCTAssertFalse(app.somaTabs.exists, "Nothing behind it can be pressed yet")
+        shot("opening")
+        waitForPlan()
+        XCTAssert(opening.waitForNonExistence(timeout: 4))
+        app.somaTabs.buttons["Work"].tap()
+        XCTAssert(app.somaTabs.buttons["Work"].isSelected)
+        app.terminate(); open(["-demo", "-signedout"])
+        XCTAssert(app.buttons["I have an account"].waitForExistence(timeout: 8))
+        XCTAssert(app.buttons["I have an account"].isHittable)
     }
 
     // MARK: The Soma button
@@ -184,13 +203,15 @@ import XCTest
     private var soma: XCUIElement { app.somaTabs.buttons["Ask Soma"] }
     private var adds: XCUIElement { app.somaTabs.buttons["Add a task"] }
 
-    /// Same place and size on every tab, a third of it above the bar, and never over a page's last row.
+    /// Beside the pill and level with it, in the same place on every tab, and neither over a page's last row.
     func testSomaButtonStaysPut() {
         launch(); waitForPlan()
-        XCTAssertEqual(app.somaTabs.buttons.allElementsBoundByIndex.sorted { $0.frame.midX < $1.frame.midX }.map(\.label), ["Today", "Work", "Ask Soma", "Focus", "Together"])
+        XCTAssertEqual(app.somaTabs.buttons.allElementsBoundByIndex.sorted { $0.frame.midX < $1.frame.midX }.map(\.label), ["Today", "Work", "Focus", "Together", "Ask Soma"])
         let at = soma.frame, today = app.somaTabs.buttons["Today"].frame
-        XCTAssertEqual(at.midX, app.windows.firstMatch.frame.midX, accuracy: 1)
-        XCTAssertEqual((today.minY - at.minY) / at.height, 1.0 / 3, accuracy: 0.04)
+        XCTAssertEqual(at.midY, today.midY, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(at.minX, app.somaTabs.buttons["Together"].frame.maxX)
+        XCTAssertLessThanOrEqual(at.maxX, app.windows.firstMatch.frame.maxX)
+        XCTAssertGreaterThanOrEqual(min(at.width, at.height), 44, "Easy to press, small as he is")
         wait(for: [expectation(for: NSPredicate(format: "value == '4 new'"), evaluatedWith: app.somaTabs.buttons["Together"])], timeout: 10)
         for tab in ["Work", "Focus", "Together", "Today"] { app.somaTabs.buttons[tab].tap(); XCTAssertEqual(soma.frame, at, tab); XCTAssert(app.somaTabs.buttons[tab].isSelected) }
         let last = app.staticTexts["Buy blue books for the midterm"]
