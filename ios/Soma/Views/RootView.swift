@@ -47,7 +47,7 @@ struct RootView: View {
                 }
             }
         }
-        .overlay { EdgeGlow(on: model.talking, level: model.voice.level) }
+        .overlay { EdgeGlow(on: model.talking, level: model.voice.level, pale: model.tab == .focus && timer.session != nil && model.school != .stanford).environment(\.colorScheme, look) }
         .sheet(isPresented: $model.showYou) { YouView().environment(\.colorScheme, look).preferredColorScheme(look) }
         .fullScreenCover(isPresented: Binding(get: { model.room.showing }, set: { if !$0 { model.room.showing = false } })) { RoomScreen().environment(\.colorScheme, look).preferredColorScheme(palette.headerIsDark ? .dark : look) }
         .fullScreenCover(isPresented: Binding(get: { model.showSoma && model.phase == .ready && model.locked == nil }, set: { if !$0 { model.showSoma = false } }), onDismiss: { let next = model.afterSoma; model.afterSoma = nil; next?() }) {

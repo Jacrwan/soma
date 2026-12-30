@@ -1,12 +1,1 @@
-<!-- The app icon, redrawn from public/soma-tab-icon.png at full size. Rendered to Assets.xcassets by ios/design/icon.mjs. -->
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="82 52 244 244">
-  <defs>
-    <linearGradient id="a" gradientUnits="userSpaceOnUse" x1="192" y1="142" x2="270" y2="178"><stop offset="0" stop-color="#a9b4ff"/><stop offset=".42" stop-color="#7a6fe0"/><stop offset="1" stop-color="#b983ea"/></linearGradient>
-    <linearGradient id="c" gradientUnits="userSpaceOnUse" x1="283" y1="172" x2="194" y2="130"><stop offset="0" stop-color="#5b93ee"/><stop offset=".45" stop-color="#7f97ee"/><stop offset="1" stop-color="#b9b9ff"/></linearGradient>
-    <linearGradient id="t" gradientUnits="userSpaceOnUse" x1="204" y1="86" x2="204" y2="142"><stop offset="0" stop-color="#8a5fe0" stop-opacity=".95"/><stop offset="1" stop-color="#8a5fe0" stop-opacity="0"/></linearGradient>
-    <path id="s" d="M204 86C200 106 193 121 187.500 131C184 138 188 142.500 195 141.500C214 139.500 230 150 233.500 170C234.500 177 233 183 232.800 189C232.600 196 238 199 245 196.500C261 191 276 185 288 176C272 168.500 258 164.500 246 160C231 154 221 139 215 121C211 109 207 98 204 86Z"/>
-  </defs>
-  <rect x="82" y="52" width="244" height="244" fill="#030a16"/>
-  <use href="#s" fill="url(#a)"/><use href="#s" fill="url(#t)"/>
-  <use href="#s" transform="rotate(180 204 174)" fill="url(#c)"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024"><title>Soma app icon</title><rect width="1024" height="1024" fill="#F7F4EE"/><path fill="#2C46B8" d="M312.6 212.0 V812.0 H287.4 A75.4 108.0 0 0 1 212.0 704.0 V284.0 A60.4 72.0 0 0 1 272.4 212.0 Z"/><rect x="312.6" y="212.0" width="499.4" height="600" fill="#3B5BDB"/><rect x="454.5" y="419.0" width="70.8" height="150.0" rx="35.4" fill="#FFFFFF"/><rect x="599.3" y="419.0" width="70.8" height="150.0" rx="35.4" fill="#FFFFFF"/></svg>
