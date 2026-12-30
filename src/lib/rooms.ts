@@ -132,6 +132,13 @@ export const declineRoom = (id: string) => ask('room_act', { p_action: 'decline'
 /** What a connected page adds to "still here": is the mic on, the real camera, and how much has it received since it last said. */
 export type Report = { mic: boolean; cam: boolean; bytes: number };
 let again = async () => {};
+let last: Promise<unknown> = Promise.resolve();
+/**
+ * One check-in after the other, each saying how things are when it goes. Two at
+ * once can overtake each other, and then "mic off" from a moment ago is the last
+ * thing Soma hears. One that hangs holds up the next for three seconds at most.
+ */
+const inTurn = (beat: () => Promise<void>): Promise<void> => { const before = last, mine = Promise.race([before, new Promise(r => window.setTimeout(r, 3000))]).then(beat); last = mine.catch(() => {}); return mine; };
 /** Someone said something changed: look now, not at the next check-in. Done once Soma has heard from this page and answered. */
 export const lookAgain = (): Promise<void> => { nudged.forEach(look => look()); return again(); };
 /** Whether Soma still has them in this room. */
@@ -149,7 +156,8 @@ export function useBeat(character: string, onLate: (late: boolean) => void, repo
   useEffect(() => { worn = character; }, [character]);
   useEffect(() => {
     let live = true, missed = 0;
-    const beat = async () => {
+    const beat = () => inTurn(async () => {
+      if (!live) return;
       const began = changes, said = report();
       try {
         const { room, voice, camera, removed } = await ask('room_beat', { p_character: worn, p_mic: said?.mic ?? null, p_bytes: said?.bytes ?? 0, p_cam: said?.cam ?? null });
@@ -161,7 +169,7 @@ export function useBeat(character: string, onLate: (late: boolean) => void, repo
       onLate(missed > 1);
       // Two minutes without the count reaching Soma: don't go on using data nobody is counting.
       if (missed > 8) onVoice(false, false);
-    };
+    });
     void beat();
     again = beat;
     const timer = window.setInterval(() => void beat(), BEAT_MS);
@@ -183,13 +191,14 @@ export function keepSeat(room: string, report: () => Report | null, said: () => 
   let live = true;
   const stop = () => { live = false; window.clearInterval(timer); window.clearTimeout(end); listeners.delete(look); };
   const gone = () => { if (live) { stop(); over(); } }, look = () => { if (!inRoom(room)) gone(); };
-  const beat = async () => {
+  const beat = () => inTurn(async () => {
+    if (!live) return;
     const now = report();
     try {
       const { room: here, voice } = await ask('room_beat', { p_character: worn, p_mic: false, p_bytes: now?.bytes ?? 0, p_cam: false });
       if (voice !== true || (here as Room | null)?.id !== room) gone();
     } catch { /* The next one tries again, and it's over in two minutes anyway. */ }
-  };
+  });
   const timer = window.setInterval(() => void beat(), BEAT_MS), end = window.setTimeout(gone, HOLD_MS);
   listeners.add(look);
   void beat().then(() => { if (live) said(); });

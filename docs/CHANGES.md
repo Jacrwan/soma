@@ -15,9 +15,10 @@ still needed.
 - **Three parts.** Left: what you send (mic, camera, sound, you). Exact middle: your timer. Right: the room (people, background) and what opens beside it (tasks, chat), then Leave at the end, in red. The timer used to float over the picture.
 - Start timer is the blue button, as the main thing to do there. Finish waits one second before it can be pressed: it appears where Start was, and a double click ended what had just begun.
 - Where the row gets narrow: smaller buttons, then pictures only with the words read out, then the timer gets a row of its own above the buttons (phones, and small windows). Leave stays at the top right on a phone.
+- **Fixed: back in the room your mic could show as on while the others didn't hear you, for up to 15 seconds.** Two check-ins left within milliseconds, "mic off" and then "mic on", and the older one could reach Soma last. They go one after the other now, each saying how things are when it goes (`inTurn` in `rooms.ts`); one that hangs holds up the next for three seconds at most.
 - Pop-ups and the phone's chat are placed from the picture's own row, so the bar can be any height.
 - Changed test, on purpose: "at 1024/800 wide the name, the timer and the bar have room" in tests/room-layout.spec.ts checked the timer against the room's name on the picture. It checks the bar now, at four widths, with a long class name.
-- Guard: tests/room-layout.spec.ts.
+- Guard: tests/room-layout.spec.ts; tests/room-voice.spec.ts ("check-ins go one after the other").
 - Setup: none. No database change.
 
 ## 2026-12-29 — The room fills the window; the map zooms with the scroll wheel; less text on the map and Friends (branch room-layout)

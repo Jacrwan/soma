@@ -414,6 +414,19 @@ test('another page and back: still connected, nobody hears you there, and the mi
   expect([count(state, 'open'), count(state, 'mic'), await lab(page, l => l.mics.at(-1).readyState)]).toEqual([1, 1, 'live']);
 });
 
+test('check-ins go one after the other, so an old "mic off" never lands on top of "mic on"', async ({ page }) => {
+  const state = await enter(page);
+  await expect(mic(page)).toBeEnabled();
+  let now = 0, most = 0;
+  await page.route('**/rpc/room_beat', async r => { most = Math.max(most, ++now); await new Promise(done => setTimeout(done, 250)); now--; await r.fallback(); });
+  await page.evaluate(() => { for (let i = 0; i < 3; i++) document.dispatchEvent(new Event('visibilitychange')); });
+  await mic(page).click();
+  await expect(mic(page)).toHaveText('Mic on');
+  await expect.poll(() => state.beats.at(-1).p_mic).toBe(true);
+  await page.waitForTimeout(600);
+  expect([state.beats.at(-1).p_mic, most]).toEqual([true, 1]);
+});
+
 test('a mic that was off stays off when you come back', async ({ page }) => {
   await enter(page);
   await expect(mic(page)).toBeEnabled();
