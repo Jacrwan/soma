@@ -9,8 +9,7 @@ const put = (to: Object3D, geo: ConstructorParameters<typeof Mesh>[0], mat: Mate
 const mid = (a: number, b: number, t: number) => a + (b - a) * t, c01 = (n: number) => Math.max(0, Math.min(1, n));
 /** The desk's top. Whoever sits there is towards -z. */
 const TOP = -1.94;
-/** Laptops stand a little turned, so the hands on the keys can be seen. */
-const ANGLE = -.3, KEYS = .98;
+const KEYS = .98;
 
 let ruled: CanvasTexture | undefined;
 /** A page of notes. */
@@ -33,8 +32,8 @@ const AWAY = 1100, TAKE = 1300;
 
 export function work(width: number, seat: number) {
   const root = new Group(), alu = new MeshPhysicalMaterial({ color: '#c9ced6', metalness: .55, roughness: .42 }), paper = new MeshStandardMaterial({ color: '#f6f1e4', roughness: .9 });
-  const laptop = new Group(), lid = new Group(); laptop.position.set(0, TOP + .025, KEYS + .1); laptop.rotation.y = ANGLE; root.add(laptop); put(laptop, slab(1.2, .05, .8, .02), alu, 0, 0, 0); put(laptop, new BoxGeometry(1.02, .012, .36), new MeshStandardMaterial({ color: '#3a3d46', roughness: .7 }), 0, .027, .14); put(laptop, new BoxGeometry(.36, .008, .22), new MeshStandardMaterial({ color: '#aeb4be', roughness: .5 }), 0, .027, -.2);
-  lid.position.set(0, .03, .4); laptop.add(lid); put(lid, slab(1.2, .74, .04, .03), alu, 0, .37, 0); put(lid, slab(1.1, .64, .012, .02), new MeshStandardMaterial({ color: '#dfeaf8', emissive: '#bcd4f2', emissiveIntensity: .5, roughness: .4 }), 0, .38, -.022); const mark = put(lid, new CylinderGeometry(.065, .065, .01, 28), new MeshPhysicalMaterial({ color: COVERS[seat % COVERS.length], roughness: .35, clearcoat: .6 }), 0, .38, .021); mark.rotation.x = Math.PI / 2;
+  const laptop = new Group(), lid = new Group(); laptop.name = 'laptop'; laptop.position.set(0, TOP + .025, KEYS + .1); root.add(laptop); put(laptop, slab(1.2, .05, .8, .02), alu, 0, 0, 0); put(laptop, new BoxGeometry(1.02, .012, .36), new MeshStandardMaterial({ color: '#3a3d46', roughness: .7 }), 0, .027, .14); put(laptop, new BoxGeometry(.36, .008, .22), new MeshStandardMaterial({ color: '#aeb4be', roughness: .5 }), 0, .027, -.2);
+  lid.position.set(0, .03, .4); laptop.add(lid); put(lid, slab(1.2, .78, .04, .03), alu, 0, .39, 0); put(lid, slab(1.1, .68, .012, .02), new MeshStandardMaterial({ color: '#dfeaf8', emissive: '#bcd4f2', emissiveIntensity: .5, roughness: .4 }), 0, .4, -.022); const mark = put(lid, new CylinderGeometry(.065, .065, .01, 28), new MeshPhysicalMaterial({ color: COVERS[seat % COVERS.length], roughness: .35, clearcoat: .6 }), 0, .4, .021); mark.rotation.x = Math.PI / 2;
   const glaze = new MeshPhysicalMaterial({ color: MUGS[seat % MUGS.length], roughness: .25, clearcoat: .8 }), mug = put(root, new CylinderGeometry(.16, .14, .34, 32), glaze, width / 2 - .3, TOP + .17, 1.5), ear = new Mesh(new TorusGeometry(.1, .028, 10, 24), glaze); ear.position.x = .18; mug.add(ear);
 
   // The book: two covers on a spine, open towards the reader. Put away, it lies closed at the side of the desk.
@@ -96,7 +95,7 @@ export function work(width: number, seat: number) {
       // Whatever was out goes back first, then the next thing comes.
       const gone = c01((t - since) / AWAY), here = c01((t - since - AWAY * .75) / TAKE); for (const o of ['type', 'read', 'write'] as const) out[o] = o === doing ? Math.max(jump ? 1 : 0, here) : Math.min(out[o], 1 - gone);
       const open = glide(out.type), r = glide(out.read), n = glide(out.write);
-      lid.rotation.x = -Math.PI / 2 + open * (Math.PI / 2 + .42);
+      lid.rotation.x = -Math.PI / 2 + open * (Math.PI / 2 + .66);
       const side = -width / 2 + .52, arc = (k: number) => Math.sin(k * Math.PI) * .22;
       book.position.set(mid(side - .28, 0, r), TOP + mid(.09, .08, r) + arc(r), mid(1.5, .72, r)); book.rotation.set(mid(-Math.PI / 2, .34 - h.up * .1, r), 0, mid(-.06, 0, r)); halves.forEach((g, i) => { g.rotation.y = i ? .28 * r : -.28 * r + -Math.PI * (1 - r); if (!i) g.position.z = -.15 * (1 - r); });
       page.visible = h.flip > .24 && h.flip < .78; page.rotation.y = mid(.28, Math.PI - .28, glide((h.flip - .24) / .52));

@@ -1,57 +1,9 @@
-import { BoxGeometry, BufferAttribute, BufferGeometry, ExtrudeGeometry, LatheGeometry, Matrix4, Euler, Quaternion, Shape as Outline, SphereGeometry, TorusGeometry, Vector2, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, ExtrudeGeometry, LatheGeometry, Matrix4, Euler, Quaternion, Shape as Outline, SphereGeometry, TorusGeometry, Vector2, Vector3 } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { ball, brick, carve, clamp, egg, join, lch, limb, mix, noise, smooth, type RGB, type Sdf, type Shape } from './forge';
-import { cuff, onArm, torso } from './body';
+import { ball, carve, clamp, egg, join, lch, limb, mix, noise, smooth, type RGB, type Sdf, type Shape } from './forge';
 import type { Self } from '../../../lib/character';
-import type { Head, tone } from './heads';
-
-type Tone = ReturnType<typeof tone>;
-export type Cloth = 'fleece' | 'knit' | 'cotton' | 'puff';
-export const CLOTH: Record<Self['outfit'], Cloth> = { hoodie: 'fleece', knit: 'knit', stripes: 'cotton', overalls: 'cotton', puffer: 'puff' };
-const CREAM = lch(.93, .02, 85);
-
-const ring = (x: number, y: number, z: number, h: number, a: number, b: number, r: number, tip: number) => { const l = Math.hypot(x / a, z / b), s = (l - 1) * Math.min(a, b); return Math.hypot(s, y - h + z * tip) - r; };
-/** Cloth hangs in soft folds from the shoulders and bunches at the armpits. */
-const folds = (x: number, y: number, z: number) => { const a = Math.abs(x); return (Math.sin(y * 9 + a * 5 + noise(x * 2, y * 2, z * 2) * 5) * .026 * smooth(-1.4, -2, y) * smooth(.3, .85, a) + (noise(x * 2.6, y * 1.9, z * 2.6) - .5) * .13 * smooth(-1.25, -1.7, y) + Math.sin(a * 11 - y * 6 + noise(x * 3, y * 3, 2) * 4) * .014 * smooth(-1.5, -1.25, y) * smooth(-1, -1.15, y)); };
-
-const bib = (x: number, y: number) => Math.min(brick(x, y + 2.42, 0, .58, .58, 9, .1), brick(Math.abs(x) - .5 + (y + 1.8) * .16, y + 1.4, 0, .13, .62, 9, .05));
-const plain: Sdf = (x, y, z) => join(carve(torso(x, y, z), egg(x, y + .98, z - .04, .5, .3, .44), .06) - folds(x, y, z), cuff(x, y, z), .035);
-const denim: Sdf = (x, y, z) => join(plain(x, y, z), ring(x, y, z, -1.16, .56, .47, .07, .22), .03) - .045 * smooth(.03, -.03, bib(x, y));
-/** Where the front of a garment is, at this height. */
-const front = (d: Sdf, x: number, y: number) => { let a = -.2, b = 1.4; for (let i = 0; i < 18; i++) { const c = (a + b) / 2; if (d(x, y, c) < 0) a = c; else b = c; } return a; };
-/** Thread, sewn along the edge of the bib and straps. */
-export const stitches = (): BufferGeometry => {
-  const gold = lch(.8, .13, 75), parts: BufferGeometry[] = [], sew = (x0: number, y0: number, x1: number, y1: number) => { const l = Math.hypot(x1 - x0, y1 - y0), n = Math.round(l / .062); for (let i = 0; i < n; i++) for (const s of [1, -1]) { const t = (i + .5) / n, x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t, z = front(denim, x, y), dz = front(denim, x + (x1 - x0) / l * .02, y + (y1 - y0) / l * .02) - z; parts.push(put(new SphereGeometry(1, 10, 8), gold, { at: [s * x, y, z], turn: [Math.atan2(-dz, .02) * (y1 < y0 ? -1 : 0), 0, Math.atan2(y1 - y0, s * (x1 - x0))], grow: [.021, .008, .009] })); } };
-  sew(.0, -1.895, .47, -1.895); sew(.53, -1.95, .53, -2.72); for (const e of [-.08, .08]) sew(.5 + e, -1.8, .5 - .75 * .16 + e, -1.05); return mergeGeometries(parts);
-};
-
-/** A down jacket: rows of stuffed channels, pulled tight at each line of stitching, a stand-up collar and a zip. */
-const ROW = .27, quilt = (x: number, y: number, z: number) => { const { arm, down } = onArm(x, y, z), body = y + 1.13 + Math.sqrt(x * x + .03) * .16; return arm > .5 ? -down - .1 : body; };
-const puffer: Sdf = (x, y, z) => {
-  let d = join(torso(x, y, z), ring(x, y, z, -1.1, .66, .57, .2, .12), .12); d = carve(d, egg(x, y + .9, z, .52, .4, .44), .08);
-  const s = Math.abs(Math.sin(quilt(x, y, z) * Math.PI / ROW)), t = Math.atan2(x, z), tuck = Math.exp(-((s / .42) ** 2)), pucker = Math.sin(t * 46 + noise(x * 6, y * 9, z * 6) * 7) * .009 * tuck + (noise(x * 3.4 + 5, y * 5, z * 3.4) - .5) * .05 * s;
-  d = join(d, cuff(x, y, z), .03); return d - (Math.sqrt(s) - .55) * .1 * (Math.abs(x) > 1 ? .8 : 1) - pucker + .05 * smooth(.09, .0, Math.abs(x)) * smooth(0, .2, z);
-};
-/** Its zip, laid along the front of the jacket wherever the front turns out to be. */
-export const zip = (): BufferGeometry => {
-  const steel = lch(.78, .01, 260), parts: BufferGeometry[] = [], at = (y: number) => front(puffer, 0, y);
-  for (let y = -2.7, i = 0; y < -1.02; y += .034, i++) parts.push(put(new BoxGeometry(.034, .019, .022), steel, { at: [i % 2 ? .011 : -.011, y, at(y) + .004] }));
-  parts.push(put(new RoundedBoxGeometry(.075, .1, .05, 3, .015), steel, { at: [0, -1.12, at(-1.12) + .02] }), put(new RoundedBoxGeometry(.045, .17, .018, 3, .008), steel, { at: [0, -1.24, at(-1.24) + .05], turn: [.12, 0, .06] })); return mergeGeometries(parts);
-};
-
-export function outfit(of: Self['outfit'], k: Tone, step: number, above: Sdf): Shape {
-  const box: Shape['box'] = [-1.75, -3.1, -1.15, 1.75, -.6, 1.15], flat = (c: RGB) => () => c;
-  const roll = (x: number, y: number, z: number) => {
-    let d = join(torso(x, y, z), ring(x, y, z, -1.12, .66, .56, .2, .3), .1); d = join(d, egg(x, y + 1.28, z + .62, .74, .5, .36), .16);
-    return join(carve(d, egg(x, y + 1, z - .02, .5, .32, .4), .1) - folds(x, y, z), cuff(x, y, z), .035);
-  };
-  if (of === 'hoodie') return { box, step, near: above, sdf: (x, y, z) => { const d = roll(x, y, z); return join(d, brick(x, y + 2.5, z - .7, .56 + (y + 2.5) * -.25, .34, .13, .06), .02); }, color: (x, y, z) => mix(k.base, k.dark, smooth(.03, -.02, egg(x, y + 1, z - .02, .56, .36, .46)) * .8) };
-  if (of === 'knit') return { box, step, near: above, sdf: (x, y, z) => { let d = join(plain(x, y, z), ring(x, y, z, -1.08, .54, .46, .17, .1), .06); d = join(d, ring(x, y, z, -.92, .52, .44, .13, .08), .05); return d - Math.sin(Math.atan2(x, z) * 34) * .012 * smooth(-1.28, -1.16, y); }, color: flat(k.base) };
-  if (of === 'stripes') return { box, step: step * .55, near: above, sdf: (x, y, z) => join(plain(x, y, z), ring(x, y, z, -1.16, .56, .47, .07, .22), .03), color: (x, y, z) => { const { arm, down } = onArm(x, y, z), s = Math.sin((arm > .5 ? -down * 1.05 - .1 : y + z * .12 + Math.abs(x) * .22) * 19); return y > -1.24 - z * .22 && Math.hypot(x, z) < .68 ? k.base : mix(k.base, CREAM, smooth(-.2, .2, s)); } };
-  if (of === 'overalls') return { box, step: step * .62, near: above, sdf: denim, color: (x, y, z) => mix(k.base, CREAM, Math.max(onArm(x, y, z).arm > .5 ? 1 : 0, smooth(-.014, .014, bib(x, y)))) };
-  return { box, step: step * .72, near: above, sdf: puffer, color: (x, y, z) => { const s = Math.abs(Math.sin(quilt(x, y, z) * Math.PI / ROW)); return mix(mix(k.dark, k.base, .35 + .65 * smooth(.02, .3, s)), k.deep, smooth(.05, .02, Math.abs(x)) * smooth(0, .2, z)); } };
-}
+import type { Head } from './heads';
 
 /** Soft shapes are sculpted. Anything with a hard edge is built from exact curves instead, so the edge is clean at any size. */
 export type Piece = { look: 'knit' | 'gloss' | 'metal' | 'soft' | 'wool' | 'cloth'; at?: RGB } & ({ shape: Shape; built?: undefined } | { built: () => BufferGeometry; shape?: undefined });
@@ -113,5 +65,3 @@ export const headphones = (h: Head, step: number): Piece[] => {
     { look: 'gloss', shape: { step: step * .7, box: [-X - .32, Y - .3, -.3, X + .32, Y + .3, .3], sdf: (x, y, z) => Math.hypot(Math.max(0, Math.abs(Math.abs(x) - X - .185) - .01), Math.max(0, Math.hypot(y - Y, z) - .15)) - .035, color: () => lch(.7, .15, 38) } },
     { look: 'soft', shape: { step, box: [-X - .3, Y - .5, -.45, X + .3, Y + .5, .45], sdf: (x, y, z) => { const p = Math.abs(x) - X + .1; return Math.hypot(Math.hypot(y - Y, z) - .2, p * .9) - .11; }, color: () => lch(.3, .015, 270) } }];
 };
-export const strings = (step: number): Shape => ({ step: step * .7, box: [-.5, -2, .3, .5, -1, 1], sdf: (x, y, z) => { const a = Math.abs(x) - .02 * Math.sin(y * 8 + (x > 0 ? 1 : 0)); return join(limb(a, y, z, [.24, -1.16, .77], [.27, x > 0 ? -1.86 : -1.72, .765], .03, .028), limb(a, y, z, [.27, x > 0 ? -1.86 : -1.72, .765], [.272, x > 0 ? -1.95 : -1.81, .765], .036, .036), .01); }, color: () => CREAM });
-export const buttons = (step: number): Shape => ({ step: step * .7, box: [-.7, -2.2, .4, .7, -1.7, .95], sdf: (x, y, z) => Math.hypot(Math.max(0, Math.hypot(Math.abs(x) - .47, y + 1.93) - .07), z - .69 + clamp(Math.abs(x) - .4) * .3) - .025, color: () => lch(.8, .13, 82) });

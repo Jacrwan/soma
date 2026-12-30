@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { Bone, Matrix4, Quaternion, Vector3 } from 'three';
-import { ELBOW, FORE, SHOULDER, UPPER, bend } from '../src/components/Character/three/body';
+import { ELBOW, FORE, SHOULDER, UPPER, WRIST, bend, onArm } from '../src/components/Character/three/body';
 import { doing, glide, me, others, pace, puppet, REST } from '../src/components/Character/pose';
 
 /**
@@ -76,6 +76,22 @@ test('arms bend at the elbow and never stretch, wherever the hand has to go', ()
     // The bone turns the way the arm is drawn: its elbow lands on the next bone.
     const drawn = new Vector3(ELBOW[0] * side, ELBOW[1], ELBOW[2]).sub(shoulder).applyQuaternion(upper.quaternion).add(upper.position); expect(drawn.distanceTo(fore.position)).toBeLessThan(1e-5);
   }
+});
+
+test('the laptop faces whoever is typing on it, square, at every desk', async ({ page }) => {
+  await page.goto('/privacy');
+  const turned = await page.evaluate(async () => {
+    const { work } = await import('/src/components/Character/three/work.ts' as string);
+    return Array.from({ length: 6 }, (_, seat) => { const { root } = work(3.2, seat), l = root.getObjectByName('laptop'); return [l.rotation.x, l.rotation.y, l.rotation.z, l.position.x]; });
+  });
+  // They sit right behind the middle of their desk, so straight and in the middle is facing them.
+  expect(turned).toEqual(Array(6).fill([0, 0, 0, 0]));
+});
+
+test('nothing drawn down a sleeve breaks at the elbow', () => {
+  // Along the outside and the inside of the arm, a small step is always a small step further down.
+  const along = new Vector3(WRIST[0] - SHOULDER[0], WRIST[1] - SHOULDER[1], WRIST[2] - SHOULDER[2]).normalize(), out = new Vector3((SHOULDER[0] + WRIST[0]) / 2, (SHOULDER[1] + WRIST[1]) / 2, (SHOULDER[2] + WRIST[2]) / 2).sub(new Vector3(...ELBOW)).normalize().negate();
+  for (const off of [.2, .1, 0, -.1, -.2]) { let last = -1; for (let i = -40; i <= 40; i++) { const p = new Vector3(...ELBOW).addScaledVector(out, off).addScaledVector(along, i / 100), { down } = onArm(p.x, p.y, p.z); if (last >= 0) { expect(down - last).toBeGreaterThan(-.002); expect(down - last).toBeLessThan(.04); } last = down; } }
 });
 
 test('eyes go first, then the head, and the body last', () => {

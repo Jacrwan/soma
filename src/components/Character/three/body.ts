@@ -17,18 +17,22 @@ const unit = (a: RGB, b: RGB): RGB => { const l = Math.hypot(b[0] - a[0], b[1] -
 const UP = unit(SHOULDER, ELBOW), FO = unit(ELBOW, WRIST), dot = (x: number, y: number, z: number, o: RGB, d: RGB) => (x - o[0]) * d[0] + (y - o[1]) * d[1] + (z - o[2]) * d[2];
 const HALF = unit([0, 0, 0], [UP[0] + FO[0], UP[1] + FO[1], UP[2] + FO[2]]);
 
-const sleeve = (a: number, y: number, z: number) => join(limb(a, y, z, SHOULDER, ELBOW, .275, .235), limb(a, y, z, ELBOW, WRIST, .235, .195), .12);
+const sleeve = (a: number, y: number, z: number) => join(limb(a, y, z, SHOULDER, ELBOW, .265, .22), limb(a, y, z, ELBOW, WRIST, .22, .185), .12);
 const trunk = (a: number, y: number, z: number) => {
   const wide = .74 + .12 * smooth(-2.2, -1.5, y) + .1 * smooth(-2.4, -3, y), p = a / wide, q = (y + 2.3) / 1.35, s = z / .62, k = Math.sqrt(p * p + q * q + s * s), g = Math.hypot(p / wide, q / 1.35, s / .62), d = g < 1e-6 ? -.6 : k * (k - 1) / g;
   return join(d, limb(a, y, z, [.24, -1.33, -.02], [.68, -1.58, -.02], .33, .28), .3);
 };
 export const torso: Sdf = (x, y, z) => { const a = Math.abs(x); if (a < .2) return trunk(a, y, z); const u = dot(a, y, z, SHOULDER, UP); return join(trunk(a, y, z), sleeve(a, y, z), .03 + .25 * smooth(.42, .05, u)); };
-/** A thicker ring of cloth at the end of the sleeve. */
-export const cuff: Sdf = (x, y, z) => { const a = Math.abs(x); if (a < WRIST[0] - .5 || y > WRIST[1] + .5) return 9; const h = dot(a, y, z, WRIST, FO), r = Math.sqrt(Math.max(0, (a - WRIST[0]) ** 2 + (y - WRIST[1]) ** 2 + (z - WRIST[2]) ** 2 - h * h)); return Math.hypot(r - .165, (h + .02) * .7) - .062; };
+/** Finishes the sleeves: cut off straight at the wrist, with a thicker ring of cloth around the end. */
+export const cuffed = (d: number, x: number, y: number, z: number, thick = .06) => {
+  const a = Math.abs(x); if (a < WRIST[0] - .5 || y > WRIST[1] + .5) return d; const h = dot(a, y, z, WRIST, FO), r = Math.sqrt(Math.max(0, (a - WRIST[0]) ** 2 + (y - WRIST[1]) ** 2 + (z - WRIST[2]) ** 2 - h * h));
+  return join(Math.max(d, h - .01), Math.hypot(r - .155, (h + .05) * .62) - thick, .025);
+};
 /** Whether this point is on a sleeve (0 to 1), and how far down it. */
 export function onArm(x: number, y: number, z: number): { arm: number; down: number } {
-  const a = Math.abs(x); if (a < .4) return { arm: 0, down: 0 }; const u = dot(a, y, z, SHOULDER, UP), own = smooth(-.07, .07, trunk(a, y, z) - sleeve(a, y, z)), past = dot(a, y, z, ELBOW, HALF) > 0;
-  return { arm: smooth(-.16, .24, u) * own, down: past ? UPPER + dot(a, y, z, ELBOW, FO) : Math.min(UPPER, u) };
+  const a = Math.abs(x); if (a < .4) return { arm: 0, down: 0 }; const u = dot(a, y, z, SHOULDER, UP), own = smooth(-.07, .07, trunk(a, y, z) - sleeve(a, y, z)), h = dot(a, y, z, ELBOW, HALF), even = h * (UP[0] * HALF[0] + UP[1] * HALF[1] + UP[2] * HALF[2]);
+  // Around the elbow both ways of measuring are eased into one, so nothing drawn down the sleeve breaks there.
+  return { arm: smooth(-.4, .02, u) * own, down: UPPER + even + ((h > 0 ? dot(a, y, z, ELBOW, FO) : u - UPPER) - even) * smooth(0, .4, Math.abs(h)) };
 }
 
 /** Bones are all laid out flat and placed by hand: each only says where a stretch of skin goes. */
@@ -56,7 +60,7 @@ export const dress = (geo: BufferGeometry) => skin(geo, 6, (x, y, z, w) => {
   w[0] = (1 - arm) * (1 - chest); w[1] = (1 - arm) * chest; w[i] = arm * (1 - fore); w[i + 1] = arm * fore;
 });
 /** Gives sleeves their own weave, running down the arm, with a seam at the shoulder as in real clothes. `across` is how often the cloth repeats around the body. */
-export function weaveArms(geo: BufferGeometry, across: number) {
+export function weaveArms(geo: BufferGeometry, across: number, rise = (_x: number, y: number, _z: number) => y, run = (down: number) => -down) {
   const p = geo.getAttribute('position'), uv = geo.getAttribute('uv'), idx = geo.getIndex()!, span = Math.max(1, Math.round(across * .56)) / across, side = new Vector3(), over = new Vector3(), from = new Map<number, number>(), pull: number[] = [], UV: number[] = [], out: number[] = [];
   const on = Array.from({ length: p.count }, (_, i) => onArm(p.getX(i), p.getY(i), p.getZ(i)));
   const v = new Vector3(), tri = [0, 0, 0], turn = [0, 0, 0], fall = [0, 0, 0];
@@ -64,11 +68,11 @@ export function weaveArms(geo: BufferGeometry, across: number) {
     let arms = 0; for (let k = 0; k < 3; k++) { tri[k] = idx.getX(i + k); arms += on[tri[k]].arm; }
     const arm = arms > 1.5;
     for (let k = 0; k < 3; k++) {
-      const n = tri[k]; if (!arm) { turn[k] = uv.getX(n); fall[k] = uv.getY(n); continue; }
-      const x = Math.abs(p.getX(n)), y = p.getY(n), z = p.getZ(n), { down } = on[n], fore = down > UPPER, o = fore ? ELBOW : SHOULDER, d = fore ? FO : UP;
+      const n = tri[k]; if (!arm) { turn[k] = uv.getX(n); fall[k] = rise(p.getX(n), p.getY(n), p.getZ(n)); continue; }
+      const x = Math.abs(p.getX(n)), y = p.getY(n), z = p.getZ(n), { down } = on[n], past = smooth(-.25, .25, dot(x, y, z, ELBOW, HALF)), d = unit([0, 0, 0], [UP[0] + (FO[0] - UP[0]) * past, UP[1] + (FO[1] - UP[1]) * past, UP[2] + (FO[2] - UP[2]) * past]);
       // The seam runs along the inside of the arm.
-      side.set(-1, -.3, 0).addScaledVector(v.set(...d), d[0] + d[1] * .3).normalize(); over.crossVectors(v, side); v.set(x - o[0], y - o[1], z - o[2]);
-      turn[k] = Math.atan2(v.dot(over), -v.dot(side)) / Math.PI / 2 * span; fall[k] = -down;
+      side.set(-1, -.3, 0).addScaledVector(v.set(...d), d[0] + d[1] * .3).normalize(); over.crossVectors(v, side); v.set(x - ELBOW[0], y - ELBOW[1], z - ELBOW[2]);
+      turn[k] = Math.atan2(v.dot(over), -v.dot(side)) / Math.PI / 2 * span; fall[k] = run(down);
     }
     const gap = arm ? span : 2;
     for (let k = 1; k < 3; k++) turn[k] -= Math.round((turn[k] - turn[0]) / gap) * gap;
