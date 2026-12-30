@@ -1,25 +1,26 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Check, Eye, EyeOff, LogOut, Mic, MicOff, UserPlus, Video, VideoOff, Volume2, VolumeX } from 'lucide-react';
+import { Eye, EyeOff, LogOut, Mic, MicOff, Video, VideoOff, Volume2, VolumeX } from 'lucide-react';
 import { useTimerContext } from '../../contexts/TimerContext';
 import { FIRST, KINDS, SCENES, readSelf, write, type Self } from '../../lib/character';
 import { studyTime, useFriends } from '../../lib/friends';
 import { useTalk, type Talk as Said } from '../../lib/messages';
 import { useLine, useTalking, type LineState, type MicState } from '../../lib/roomLine';
-import { ROOM_SIZE, inviteTo, leaveRoom, lookAgain, seatUp, useBeat, type Mate, type Room } from '../../lib/rooms';
+import { ROOM_SIZE, leaveRoom, lookAgain, seatUp, useBeat, type Mate, type Room } from '../../lib/rooms';
 import { schoolName } from '../../lib/schoolTeam';
 import { view } from '../Character/Avatar';
 import { CameraView, useCamera } from '../Character/Camera';
 import Faces from '../Character/Faces';
-import { usePointerFace } from '../Character/pose';
+import { cams, usePointerFace } from '../Character/pose';
 import type { Seat, room as draw } from '../Character/three/view';
-import FriendRow from '../Friends/FriendRow';
 import { useDoing } from '../Friends/FriendsPage';
 import form from '../Friends/Friends.module.css';
 import Talk from '../Messages/Talk';
 import PageHeader from '../shared/PageHeader';
 import frame from '../shared/PageHeader.module.css';
 import ui from '../shared/ui.module.css';
+import People from './People';
+import RealCamera, { useReal } from './RealCamera';
 import RoomTimer from './RoomTimer';
 import { schoolTop } from './top';
 import styles from './Rooms.module.css';
@@ -43,8 +44,8 @@ const LINE: Partial<Record<LineState, string>> = {
 export default function RoomView({ userId, room, at, self, top }: { userId: string; room: Room; at: number; self: Self; top: string }) {
   const navigate = useNavigate(), stage = useRef<HTMLDivElement>(null), cam = useCamera(), timer = useTimerContext();
   const [late, setLate] = useState(false), [place, setPlace] = useState(self.scene), { doing, error, run } = useDoing();
-  const [may, setMay] = useState(true), line = useLine(room.people, may), talking = useTalking().split(',');
-  useBeat(write(self), setLate, line.report, setMay);
+  const [may, setMay] = useState(true), line = useLine(room.people, may), talking = useTalking().split(','), real = useReal(cam, line), { setCam } = line;
+  useBeat(write(self), setLate, line.report, useCallback((voice: boolean, camera: boolean) => { setMay(voice); if (!camera) setCam(null, 'full'); }, [setCam]));
   // Alone, you want to invite someone; with others here, to hear what they're saying.
   const talk = useTalk(null, line.tell), [tab, setTab] = useState<Tab>(room.people.length ? 'chat' : 'you'), on = talk.state === 'closed' && tab === 'chat' ? 'you' : tab;
   const { unread, says: wrote } = useNews(talk, on === 'chat');
@@ -53,9 +54,13 @@ export default function RoomView({ userId, room, at, self, top }: { userId: stri
   const [seats, setSeats] = useState<(string | null)[]>([]), next = seatUp(seats, room.people.map(p => p.username));
   if (next.join() !== seats.join()) setSeats(next);
   const people = next.map(u => room.people.find(p => p.username === u) ?? null), n = room.people.length + 1;
+  // Someone who left can still be reported or blocked while you're here.
+  const [met, setMet] = useState<Mate[]>([]), fresh = room.people.filter(p => !met.some(m => m.username === p.username));
+  if (fresh.length) setMet([...met, ...fresh]);
+  const left = met.filter(m => !room.people.some(p => p.username === m.username));
   const running = timer.activeSession && timer.isRunning && !timer.isPaused;
   const says = MIC[line.mic] ?? LINE[line.state], mic = line.mic === 'on';
-  const me: Label = { name: 'You', mic, talking: talking.includes('me'), note: running ? `${timer.activeSession!.subject.name}, ${studyTime(timer.elapsed)}` : 'Timer off' };
+  const me: Label = { who: 'me', name: 'You', mic, cam: real.on, talking: talking.includes('me'), note: running ? `${timer.activeSession!.subject.name}, ${studyTime(timer.elapsed)}` : 'Timer off' };
 
   return (
     <div className={frame.frame}>
@@ -68,8 +73,8 @@ export default function RoomView({ userId, room, at, self, top }: { userId: stri
       <div className={styles.room}>
         <div className={styles.stage} ref={stage}>
           <Desks place={place} kind={KINDS[self.kind]}
-            seats={[{ key: 'me', self, top, who: 'me' }, ...people.map((p, i): Seat | null => p && { key: p.username, self: readSelf(p.character) ?? FIRST, top: schoolTop(p.school), who: p.away ? 'asleep' : i + 1 })]}
-            labels={[me, ...people.map(p => p && { name: p.name, note: note(p, at), says: wrote[p.username], mic: !!p.mic && line.state === 'on', talking: talking.includes(p.username) })]} />
+            seats={[{ key: 'me', self, top, who: 'me', cam: real.on }, ...people.map((p, i): Seat | null => p && { key: p.username, self: readSelf(p.character) ?? FIRST, top: schoolTop(p.school), who: p.away ? 'asleep' : i + 1, cam: !!p.cam && !p.away && line.state === 'on' })]}
+            labels={[me, ...people.map(p => p && { who: p.username, name: p.name, note: note(p, at), cam: !!p.cam && !p.away && line.state === 'on', says: wrote[p.username], mic: !!p.mic && line.state === 'on', talking: talking.includes(p.username) })]} />
           <div className={`${form.seg} ${styles.where}`} role="group" aria-label="Where the room is">{(Object.keys(SCENES) as Self['scene'][]).map(id => <button key={id} type="button" aria-pressed={place === id} onClick={() => setPlace(id)}>{SCENES[id]}</button>)}</div>
           <div className={styles.voice}>
             <div>
@@ -78,6 +83,7 @@ export default function RoomView({ userId, room, at, self, top }: { userId: stri
               <button type="button" className={ui.btn} aria-pressed={!line.quiet} disabled={line.state !== 'on'} onClick={() => line.setQuiet(!line.quiet)}>{line.quiet ? <VolumeX size={16} aria-hidden="true" /> : <Volume2 size={16} aria-hidden="true" />}{line.quiet ? 'Sound off' : 'Sound on'}</button>
             </div>
             <p role="status">{says}{(line.state === 'moved' || line.state === 'failed') && <button type="button" className={ui.textBtn} onClick={line.again}>{line.state === 'moved' ? 'Use it here' : 'Try again'}</button>}</p>
+            {real.on && <><p>Everyone here sees your real camera.</p><button type="button" className={ui.primary} onClick={real.hide}>Back to my character</button></>}
             {line.tap && <button type="button" className={ui.primary} onClick={line.play}><Volume2 size={16} aria-hidden="true" />Hear the room</button>}
           </div>
         </div>
@@ -88,28 +94,29 @@ export default function RoomView({ userId, room, at, self, top }: { userId: stri
           {on === 'chat' && <div className={styles.chat}><Talk talk={talk} place="room" label="Room chat" empty="Nothing here yet. Everyone in the room can read this, also people who join later. It goes away with the room." onBlocked={lookAgain} /></div>}
           {/* The face is read from this picture, so it stays, out of sight, while you're in the chat. */}
           <section aria-label="Your camera" className={on === 'you' ? undefined : styles.behind} aria-hidden={on !== 'you' || undefined}>
-            {on === 'you' && <h2>Only you see this</h2>}
-            <CameraView cam={cam} />
-            {on === 'you' && <><div className={form.buttons}>
+            {on === 'you' && <h2>{real.on ? 'Everyone here sees this' : 'Only you see this'}</h2>}
+            <CameraView cam={cam} shown={real.on} />
+            {on === 'you' && (real.asking ? <RealCamera real={real} /> : <><div className={form.buttons}>
               {cam.live || cam.busy
                 ? <button type="button" className={ui.btn} onClick={cam.off}><VideoOff size={15} aria-hidden="true" />Turn camera off</button>
                 : <button type="button" className={ui.primary} onClick={() => void cam.on()}><Video size={15} aria-hidden="true" />Turn camera on</button>}
               {cam.live && <button type="button" className={ui.btn} onClick={cam.center}>Look straight, then recenter</button>}
               <button type="button" className={ui.btn} onClick={() => navigate('/character')}>Change your character</button>
             </div>
-            <p className={form.note}>{cam.live ? 'The room sees your character do what you do. The picture never leaves this device.' : 'Your character can do what your face does. The picture never leaves this device.'}</p></>}
+            {cam.live && <RealCamera real={real} />}
+            <p className={form.note}>{real.on ? 'Switch back any time. Leaving the room or turning the camera off stops it too.' : cam.live ? 'The room sees your character do what you do. The picture never leaves this device.' : 'Your character can do what your face does. The picture never leaves this device.'}</p></>)}
           </section>
           {on === 'you' && !cam.live && <section aria-label="Expressions"><h2>Or pull a face</h2><Faces skip="talk" /></section>}
-          {on === 'invite' && <Invite userId={userId} room={room} full={n >= ROOM_SIZE} />}
+          {on === 'people' && <People userId={userId} room={room} left={left} note={m => note(m, at)} full={n >= ROOM_SIZE} tell={line.tell} />}
         </aside>
       </div>
-      <Sees userId={userId} />
+      <Sees userId={userId} real={real.on} />
     </div>
   );
 }
 
-type Tab = 'chat' | 'you' | 'invite';
-const TABS: [Tab, string][] = [['chat', 'Chat'], ['you', 'You'], ['invite', 'Invite']];
+type Tab = 'chat' | 'you' | 'people';
+const TABS: [Tab, string][] = [['chat', 'Chat'], ['you', 'You'], ['people', 'People']];
 const SAYS_MS = 8000;
 
 /** How many messages came in while the chat wasn't on screen, and what each person just wrote. */
@@ -130,7 +137,7 @@ function useNews({ messages, state }: Said, open: boolean) {
   return { unread: read === null || open ? 0 : messages.filter(m => m.id > read && !m.mine).length, says };
 }
 
-type Label = { name: string; note: string; says?: string; mic: boolean; talking: boolean };
+type Label = { who: string; cam: boolean; name: string; note: string; says?: string; mic: boolean; talking: boolean };
 /** One 3D room with everyone in it. Names are real text, put under each desk. */
 function Desks({ seats, labels, place, kind }: { seats: (Seat | null)[]; labels: (Label | null)[]; place: Self['scene']; kind: string }) {
   const canvas = useRef<HTMLCanvasElement>(null), [made, setMade] = useState<ReturnType<typeof draw> | null>(null);
@@ -151,40 +158,29 @@ function Desks({ seats, labels, place, kind }: { seats: (Seat | null)[]; labels:
   return (
     <div className={styles.desks} data-flat={flat || undefined}>
       <canvas ref={canvas} data-of={place} role="img" aria-label={`A study room with your ${kind.toLowerCase()} and ${others === 1 ? '1 other person' : `${others} other people`}`} />
-      {labels.map((l, i) => l && (spots[i] || flat) && <p key={i} data-me={!i || undefined} data-talking={l.talking || undefined} style={flat ? undefined : { left: `${spots[i].x * 100}%`, top: `${Math.min(.95, spots[i].y) * 100}%` }}><b>{l.name}{l.mic && <Mic size={13} role="img" aria-label="Mic on" />}</b><small data-says={l.says ? '' : undefined}>{l.says ?? l.note}</small></p>)}
+      {labels.map((l, i) => l && (spots[i] || flat) && <p key={i} data-me={!i || undefined} data-talking={l.talking || undefined} style={flat ? undefined : { left: `${spots[i].x * 100}%`, top: `${Math.min(.95, spots[i].y) * 100}%` }}>{flat && l.cam && <Picture who={l.who} />}<b>{l.name}{l.cam && <Video size={13} role="img" aria-label="Real camera on" />}{l.mic && <Mic size={13} role="img" aria-label="Mic on" />}</b><small data-says={l.says ? '' : undefined}>{l.says ?? l.note}</small></p>)}
       {flat && <p>This browser can’t show the room in 3D. It may help to turn on hardware acceleration in its settings.</p>}
     </div>
   );
 }
 
-function Invite({ userId, room, full }: { userId: string; room: Room; full: boolean }) {
-  const navigate = useNavigate(), state = useFriends(userId), { doing, error, run } = useDoing();
-  if (typeof state !== 'object') return null;
-  const free = state.home.friends.filter(f => !room.people.some(p => p.username === f.username));
-  return (
-    <section aria-label="Invite friends">
-      <h2>Invite friends</h2>
-      {full ? <p className={form.note}>The room is full.</p>
-        : free.length ? <ul>{free.map(f => (
-          <li key={f.username}><FriendRow person={f} line={f.studying ? 'Studying now' : `@${f.username}`} on={!!f.studying}>
-            {room.invited.includes(f.username) ? <span className={form.sent}><Check size={15} aria-hidden="true" />Invited</span>
-              : <button type="button" className={ui.btn} disabled={!!doing} onClick={() => void run(f.username, () => inviteTo(f.username))} aria-label={`Invite ${f.name}`}>Invite</button>}
-          </FriendRow></li>
-        ))}</ul>
-        : <><p className={form.note}>{state.home.friends.length ? 'All your friends are here.' : 'Add friends to bring them in, from any school.'}</p>
-          <div className={form.buttons}><button type="button" className={ui.btn} onClick={() => navigate('/friends')}><UserPlus size={15} aria-hidden="true" />Add friends</button></div></>}
-      {error && <p role="alert" className={form.error}>{error}</p>}
-    </section>
-  );
+/** A real camera where the room can't be drawn in 3D. */
+function Picture({ who }: { who: string }) {
+  const el = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const look = () => { const from = cams.get(who)?.srcObject ?? null; if (el.current && el.current.srcObject !== from) { el.current.srcObject = from; void el.current.play().catch(() => {}); } };
+    look(); const t = window.setInterval(look, 500); return () => clearInterval(t);
+  }, [who]);
+  return <video ref={el} muted playsInline aria-hidden="true" data-me={who === 'me' || undefined} />;
 }
 
-function Sees({ userId }: { userId: string }) {
+function Sees({ userId, real }: { userId: string; real: boolean }) {
   const friends = useFriends(userId), sharing = typeof friends !== 'object' || friends.home.me?.sharing !== false;
   return (
     <div className={styles.sees}>
-      <p><Eye size={17} aria-hidden="true" /><span><b>They can see</b> your name, username, school and character{sharing ? ', how it moves while your camera is on, and your subject and time while your timer runs.' : ', and how it moves while your camera is on. Your subject and time are hidden, as you chose in Friends.'}</span></p>
+      <p><Eye size={17} aria-hidden="true" /><span><b>They can see</b> {real && 'you, through your real camera, and '}your name, username, school and character{sharing ? ', how it moves while your camera is on, and your subject and time while your timer runs.' : ', and how it moves while your camera is on. Your subject and time are hidden, as you chose in Friends.'}</span></p>
       <p><Mic size={17} aria-hidden="true" /><span><b>They can hear</b> you only while your mic is on. It starts off, and nothing is recorded.</span></p>
-      <p><EyeOff size={17} aria-hidden="true" /><span><b>They can’t see</b> your face or your room, your tasks, your grades or your email.</span></p>
+      <p><EyeOff size={17} aria-hidden="true" /><span><b>They can’t see</b> {!real && 'your face or your room, '}your tasks, your grades or your email.</span></p>
     </div>
   );
 }

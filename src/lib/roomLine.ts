@@ -1,23 +1,28 @@
 /**
- * Voice and moving characters in a study room (2026-12-29).
+ * Voice, moving characters and real cameras in a study room (2026-12-29).
  *
  * One connection to Cloudflare, set up by Soma's server (api/room.ts), which
- * decides who is on it. Two things go out: your voice, only while your
- * microphone is on, and 16 bytes saying what your face is doing, only while
- * your camera is on or you pull a face. The picture never does.
+ * decides who is on it. Your voice goes out only while your microphone is on,
+ * and 16 bytes saying what your face is doing only while your camera is on or
+ * you pull a face. The picture itself goes out only between "Show my camera"
+ * and going back to your character, small on purpose: it's what costs money.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { me, others, pack, unpack } from '../components/Character/pose';
+import { cams, me, others, pack, unpack } from '../components/Character/pose';
 import { lookAgain, type Mate, type Report } from './rooms';
 
 export type LineState = 'off' | 'connecting' | 'on' | 'limit' | 'moved' | 'failed';
 export type MicState = 'off' | 'asking' | 'on' | 'denied' | 'none' | 'failed';
-type Answer = { result?: string; line?: string; sdp?: string; again?: boolean; sweep?: boolean; face?: number; people?: { username: string; face?: number; voice?: string }[] };
-type Tell = { state: (s: LineState) => void; mic: (m: MicState) => void; tap: (needed: boolean) => void };
+/** plan: it needs a plan they don't have. full: cameras have used their share of the month. */
+export type CamState = 'off' | 'starting' | 'on' | 'plan' | 'full' | 'failed';
+type Answer = { result?: string; line?: string; sdp?: string; again?: boolean; sweep?: boolean; face?: number; people?: { username: string; face?: number; voice?: string; video?: string }[] };
+type Tell = { state: (s: LineState) => void; mic: (m: MicState) => void; cam: (c: CamState) => void; tap: (needed: boolean) => void };
 
 /** Same as the server gives each channel. */
 const LOOSE = { negotiated: true, ordered: false, maxRetransmits: 0 };
-const FACE_MS = 66, WAIT = [2, 5, 15, 30, 60], TOO_MUCH = 40_000;
+const FACE_MS = 66, WAIT = [2, 5, 15, 30, 60], TOO_MUCH = 40_000, TOO_MUCH_VIDEO = 60_000;
+/** 480 by 360, 15 pictures a second, 25 KB a second at most. The database counts 30. */
+const SMALL = { maxBitrate: 200_000, maxFramerate: 15 }, TALL = 360;
 const LOOK = new Uint8Array([1]);
 class Stopped extends Error { constructor(readonly why: LineState) { super(why); } }
 
@@ -38,7 +43,8 @@ function open(tell: Tell) {
   let pc: RTCPeerConnection | null = null, id = '', over = false, queue: Promise<unknown> = Promise.resolve();
   let sending: RTCDataChannel | null = null, n = 0, last = '', lastAt = 0, seen: unknown = null, tries = 0, received = 0, told = 0, quiet = false, retry = 0;
   let mic: MediaStreamTrack | null = null, wants = false, turn = 0, sender: RTCRtpSender | null = null, sound: AudioContext | null = null, silence: MediaStreamTrack | null = null;
-  const people = new Map<string, { chan?: RTCDataChannel; mid?: string; audio?: HTMLAudioElement }>();
+  let cam: MediaStreamTrack | null = null, camTurn = 0, camSender: RTCRtpSender | null = null;
+  const people = new Map<string, { chan?: RTCDataChannel; mid?: string; audio?: HTMLAudioElement; vmid?: string; video?: HTMLVideoElement }>();
 
   /** Cloudflare takes one change at a time. */
   const next = <T,>(work: () => Promise<T>): Promise<T> => { const p = queue.then(() => { if (over) throw new Stopped('off'); return work(); }); queue = p.catch(() => {}); return p; };
@@ -60,8 +66,10 @@ function open(tell: Tell) {
     await p.setLocalDescription(await p.createAnswer());
     await ask('answer', { sdp: await gathered(p) });
   };
-  const drop = (name: string) => { const x = people.get(name); x?.chan?.close(); if (x?.audio) { x.audio.pause(); x.audio.srcObject = null; } people.delete(name); others.delete(name); };
+  const drop = (name: string) => { const x = people.get(name); x?.chan?.close(); if (x?.audio) { x.audio.pause(); x.audio.srcObject = null; } if (x?.video) x.video.srcObject = null; people.delete(name); others.delete(name); cams.delete(name); };
   const say = () => { if (sending?.readyState === 'open') sending.send(LOOK); };
+  /** Something of yours changed. The others look once Soma knows, or they'd see the old way until their next check-in. */
+  const changed = () => void lookAgain().then(say);
 
   async function sync(tryAgain = 0): Promise<void> {
     const p = pc; if (!p) return; // Hung up while this waited its turn. Connecting again asks for everyone anyway.
@@ -89,11 +97,19 @@ function open(tell: Tell) {
           newest = got.n; them.face = got.face; them.at = now;
         };
       }
-      if (x.voice !== undefined && had.mid !== x.voice) had.mid = x.voice;
+      if (x.voice !== undefined) had.mid = x.voice;
+      had.vmid = x.video;
     }
     if (a.sdp) await take(p, a.sdp);
+    const from = (mid?: string) => mid === undefined ? undefined : p.getTransceivers().find(t => t.mid === mid)?.receiver;
     for (const [name, had] of people) {
-      const rx = had.mid === undefined ? undefined : p.getTransceivers().find(t => t.mid === had.mid)?.receiver;
+      const see = from(had.vmid)?.track;
+      if (!see) { if (had.video) had.video.srcObject = null; had.video = undefined; cams.delete(name); }
+      else if ((had.video?.srcObject as MediaStream | null)?.getTracks()[0] !== see) {
+        const el = had.video ??= document.createElement('video');
+        el.muted = el.playsInline = true; el.srcObject = new MediaStream([see]); void el.play().catch(() => {}); cams.set(name, el);
+      }
+      const rx = from(had.mid);
       if (!rx || (had.audio?.srcObject as MediaStream | null)?.getTracks()[0] === rx.track) continue;
       const el = had.audio ??= new Audio(), them = others.get(name)!;
       el.srcObject = new MediaStream([rx.track]); el.muted = quiet; play(el);
@@ -124,16 +140,17 @@ function open(tell: Tell) {
     });
     tell.state('on'); // The page then asks for everyone who's here (useLine).
     if (wants) await publish();
+    if (cam) await publishCam();
   }
   function hangUp() {
     for (const name of [...people.keys()]) drop(name);
-    sending?.close(); sending = null; sender = null; received = told = 0; pc?.close(); pc = null;
+    sending?.close(); sending = null; sender = camSender = null; received = told = 0; pc?.close(); pc = null;
   }
   function failed(e: unknown) {
     if (over || (e instanceof Stopped && e.why === 'off')) { if (!over) tell.state('off'); hangUp(); return; }
     hangUp(); clearTimeout(retry);
-    if (e instanceof Stopped) { micOff(); tell.state(e.why); return; }
-    if (tries >= WAIT.length) { micOff(); tell.state('failed'); return; }
+    if (e instanceof Stopped) { micOff(); camOff(); tell.state(e.why); return; }
+    if (tries >= WAIT.length) { micOff(); camOff(); tell.state('failed'); return; }
     tell.state('connecting');
     retry = window.setTimeout(() => { void connect().then(() => { window.setTimeout(() => { tries = 0; }, 60_000); }, failed); }, WAIT[tries++] * 1000);
   }
@@ -176,9 +193,43 @@ function open(tell: Tell) {
     silence ??= sound!.createMediaStreamDestination().stream.getAudioTracks()[0];
     mic = got; wants = true;
     // Unplugged, or stopped from the browser's own button.
-    mic.onended = () => { micOff(); say(); lookAgain(); };
+    mic.onended = () => { micOff(); changed(); };
     try { await publish(); } catch (e) { failed(e); }
-    if (mic === got) { tell.mic('on'); say(); lookAgain(); }
+    if (mic === got) { tell.mic('on'); changed(); }
+  }
+
+  // Your real camera. The track sent is a copy of the one your character follows, so ending it leaves that one on.
+  function camOff(to: CamState = 'off') {
+    camTurn++;
+    if (cam) { cam.onended = null; void camSender?.replaceTrack(null).catch(() => {}); cam.stop(); cam = null; }
+    tell.cam(to);
+  }
+  /** Asked before anything is set up, so a no leaves the voices as they are. */
+  async function allowed() {
+    const { result } = await ask('cam');
+    if (result !== 'done') camOff(result === 'plan' ? 'plan' : 'full');
+    return result === 'done';
+  }
+  async function publishCam() {
+    if (!cam || !pc) return;
+    if (camSender) return camSender.replaceTrack(cam);
+    await next(async () => {
+      if (!cam || !await allowed()) return;
+      const p = pc, track = cam; if (!p || !track || camSender) return;
+      const tx = p.addTransceiver(track, { direction: 'sendonly', sendEncodings: [{ ...SMALL, scaleResolutionDownBy: Math.max(1, Math.min(track.getSettings().height ?? TALL, track.getSettings().width ?? TALL) / TALL) }] });
+      await p.setLocalDescription(await p.createOffer());
+      const sdp = await gathered(p), a = await ask('cam', { sdp, mid: tx.mid });
+      if (a.result !== 'done') throw new Error('camera refused');
+      await p.setRemoteDescription({ type: 'answer', sdp: thrifty(a.sdp ?? '') });
+      camSender = tx.sender;
+      if (cam !== track) await camSender.replaceTrack(cam); // Changed their mind meanwhile.
+    });
+  }
+  async function camOn(from: MediaStreamTrack) {
+    camOff('starting');
+    const mine = camTurn, copy = cam = from.clone(); copy.onended = () => { camOff(); changed(); };
+    try { await publishCam(); } catch (e) { if (mine === camTurn) camOff('failed'); failed(e); return; }
+    if (cam === copy) { tell.cam('on'); changed(); }
   }
 
   const faces = window.setInterval(() => {
@@ -189,7 +240,7 @@ function open(tell: Tell) {
     if (same === last && now - lastAt < 700) return;
     last = same; lastAt = now; b[0] = n = (n + 1) & 255; sending.send(b);
   }, FACE_MS);
-  // What this page has received, for the monthly count. Far more than voices and faces can be isn't either of those, so it hangs up.
+  // What this page has received, for the monthly count. Far more than voices, faces and small pictures can be isn't any of those, so it hangs up.
   const meter = window.setInterval(() => {
     const p = pc; if (p?.connectionState !== 'connected') return;
     void p.getStats().then(all => {
@@ -197,20 +248,21 @@ function open(tell: Tell) {
       all.forEach((s: { type: string; bytesReceived?: number; headerBytesReceived?: number }) => { if (s.type === 'transport') line += s.bytesReceived ?? 0; if (s.type === 'inbound-rtp' || s.type === 'data-channel') parts += (s.bytesReceived ?? 0) + (s.headerBytesReceived ?? 0); });
       if (p !== pc) return;
       const now = Math.max(line, parts), more = now - received; received = now;
-      if (more > TOO_MUCH * 5 * Math.max(1, people.size)) { tries = WAIT.length; failed(new Error('too much')); }
+      if (more > 5 * (TOO_MUCH * Math.max(1, people.size) + TOO_MUCH_VIDEO * [...people.values()].filter(x => x.vmid !== undefined).length)) { tries = WAIT.length; failed(new Error('too much')); }
     });
   }, 5000);
 
   void connect().catch(failed);
   return {
     sync: () => { if (pc?.connectionState === 'connected') void next(() => sync()).catch(failed); },
-    mic: (on: boolean) => { if (on) void micOn(); else { micOff(); say(); lookAgain(); } },
+    mic: (on: boolean) => { if (on) void micOn(); else { micOff(); changed(); } },
+    cam: (from: MediaStreamTrack | null, why?: CamState) => { if (from) void camOn(from); else if (cam) { camOff(why); changed(); } else if (!why) tell.cam('off'); },
     quiet: (q: boolean) => { quiet = q; for (const { audio } of people.values()) if (audio) audio.muted = q; },
     tell: say,
     play: () => { void sound?.resume(); for (const { audio } of people.values()) if (audio) play(audio); },
-    report: (): Report | null => { if (!pc || !id) return null; const bytes = received - told; told = received; return { mic: !!mic, bytes: Math.max(0, bytes) }; },
+    report: (): Report | null => { if (!pc || !id) return null; const bytes = received - told; told = received; return { mic: !!mic, cam: !!cam && !!camSender, bytes: Math.max(0, bytes) }; },
     stop: () => {
-      if (over) return; say(); micOff(); over = true;
+      if (over) return; say(); micOff(); camOff(); over = true;
       clearInterval(faces); clearInterval(meter); clearTimeout(retry); void sound?.close();
       for (const name of [...people.keys()]) drop(name);
       const p = pc; pc = null; window.setTimeout(() => p?.close(), 200); // Long enough for "look again" to get out.
@@ -221,17 +273,19 @@ function open(tell: Tell) {
 
 /** Connects while `may`, and keeps up with who is in the room. */
 export function useLine(people: Mate[], may: boolean) {
-  const [state, setState] = useState<LineState>('off'), [mic, setMic] = useState<MicState>('off'), [quiet, setQuiet] = useState(false), [tap, setTap] = useState(false), [turn, setTurn] = useState(0);
+  const [state, setState] = useState<LineState>('off'), [mic, setMic] = useState<MicState>('off'), [cam, setCam] = useState<CamState>('off'), [quiet, setQuiet] = useState(false), [tap, setTap] = useState(false), [turn, setTurn] = useState(0);
   const line = useRef<ReturnType<typeof open> | null>(null), wires = people.map(p => `${p.username} ${p.wire ?? ''}`).sort().join();
   useEffect(() => {
     if (!may) { setState('limit'); return; }
-    const mine = line.current = open({ state: setState, mic: setMic, tap: setTap });
+    const mine = line.current = open({ state: setState, mic: setMic, cam: setCam, tap: setTap });
     return () => { mine.stop(); line.current = null; setState('off'); setTap(false); };
   }, [may, turn]);
   useEffect(() => { if (state === 'on') line.current?.sync(); }, [wires, state]);
   return {
-    state, mic, quiet, tap,
+    state, mic, cam, quiet, tap,
     setMic: (on: boolean) => line.current?.mic(on),
+    /** Sends a copy of this camera, or nothing. */
+    setCam: useCallback((from: MediaStreamTrack | null, why?: CamState) => line.current?.cam(from, why), []),
     setQuiet: (q: boolean) => { setQuiet(q); line.current?.quiet(q); },
     play: () => line.current?.play(),
     /** Tells the others' pages to look now: something was written. */

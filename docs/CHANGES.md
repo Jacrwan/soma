@@ -9,6 +9,22 @@ still needed.
 
 ---
 
+## 2026-12-29 — Study rooms: real camera, removing and reporting someone, and the legal text (branch room-camera)
+
+- Part D, the last part of the study rooms. **Still off on somastudy.app** until `ROOMS=on`.
+- **Your real camera**, free for everyone for now (the owner's decision, 2026-12-29; it was built for paid plans first). To make it part of Soma Premium: set `ROOM_CAMERA` to `paid` in Vercel and redeploy. Then it needs a plan that has AI, a trial counts while it lasts, and characters and voices stay free. The Terms and the billing page say it may be either, so they don't need to change. It's off until you press "Show my real camera" and say yes to a question that names what others will see. Your picture then sits at your desk, for you too, with "Everyone here sees your real camera" and "Back to my character" on the room itself. Switching back, turning the camera off, leaving the page and losing the connection for good all stop it. What's sent is a copy of the camera's picture that is ended each time, so the browser stops it, not just Soma.
+- **The server decides, not the page.** `api/room.ts` (`cam`) checks the monthly limit, and the plan when that's needed, before Cloudflare hears anything, and refuses a picture slipped in with the mic. Others are only told to receive a camera the server said yes to (`has_cam`). Asked before anything is set up, so a no doesn't disturb the voices.
+- **What it costs.** Sent at 480 by 360 at most, 15 pictures a second, 200 kb a second. With a lot of movement the browser makes it smaller by itself (240 by 180 in the test call). In a real call: 23 KB a second received with a voice, counted as 44. Cameras stop at **500 GB** of the 31 days, so voices and characters always have the other 300 before everything stops at 800. Four people who all show their camera use about 1 GB an hour.
+- A camera that stops sending doesn't leave a frozen face: after 4 seconds the character is back (`three/screen.ts`).
+- **The People tab** (it was Invite) lists who is here and who was here while you were. Anyone can report or block; whoever opened the room can remove. Someone removed can't come back to that room, unless the person who removed them invites them, and is told they were removed. Their connection is closed at Cloudflare, also when their page is changed to stay (cut off in 3 seconds).
+- Reports go through the server to the owner's inbox, like message reports. They say whether the mic and real camera were on, and what the reporter wrote. Discord hears only that there is one. The reported person isn't told.
+- Fixed on the way: turning your mic or camera on told the others to look before Soma knew, so they could go on seeing the old way for up to 15 seconds. They're told after now (`changed` in `roomLine.ts`).
+- Privacy, Terms and Data deletion now cover rooms, voice, the face reading that stays on the device, real cameras and Cloudflare, in the app and in `public/`.
+- Changed tests, on purpose: the Invite tab is called People (tests/rooms.spec.ts, tests/messages.spec.ts). What they check is the same. The camera test in tests/messages.spec.ts waits up to 20 seconds instead of 5: under load the page stood still for up to 10 while the face model loaded, also without this change.
+- Not here: blurred backgrounds, sharing a screen, choosing not to receive cameras, and the pricing page (it should mention the camera when rooms open).
+- Guard: tests/room-camera.spec.ts. Run outside the repo: 79 checks of who may send, see, remove and report on a throwaway database; on a real Postgres, 60 people removed at the moment they walked in, and 20 people doing everything at once for 40 rounds; two real browsers showing each other a camera through Cloudflare.
+- Setup: run room_camera_migration.sql **before** this is merged (run on production 2026-12-29).
+
 ## 2026-12-29 — Messages: write to a friend, and chat in a study room (branch room-chat)
 
 - Asked for by the owner: "a chat system, similar to discord where you can chat within study rooms and dm people".

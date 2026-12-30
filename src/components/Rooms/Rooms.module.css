@@ -45,6 +45,14 @@
 .side > [role='group'] b { margin-left: 6px; padding: 0 6px; border-radius: var(--r-full); background: var(--accent-fill); color: var(--on-accent); font-size: var(--text-xs); line-height: 18px; display: inline-block; }
 /* Not display: none. A browser may stop a video nobody can see. */
 .side .behind { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.side .alone { justify-self: start; }
+.ask { display: grid; gap: 12px; padding: 14px; border: 1px solid var(--border); border-radius: var(--r-md); }
+.ask p { line-height: 1.5; color: var(--text-secondary); }
+.ask b { font-weight: 600; color: var(--text-primary); }
+.side ul [class*='more'] { padding-left: 0; }
+.report label { flex: 1 0 100%; display: grid; gap: 6px; font-size: var(--text-base); color: var(--text-secondary); }
+.report textarea { padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg); color: var(--text-primary); font: inherit; font-size: var(--text-md); resize: vertical; }
+.report > [role='group'] { display: flex; flex-wrap: wrap; gap: 6px; }
 /* As tall as the room beside it, however much is said. */
 .chat { position: absolute; inset: 62px 0 0; border-top: 1px solid var(--border); }
 .side section { display: grid; gap: 12px; min-width: 0; }
@@ -70,6 +78,8 @@
 .desks[data-flat] { display: flex; flex-wrap: wrap; gap: 10px; place-content: center; padding: 64px 16px 16px; background: #5b4636; }
 .desks[data-flat] canvas { display: none; }
 .desks[data-flat] > p { position: static; translate: none; }
+.desks video { display: block; width: 180px; max-width: 100%; aspect-ratio: 4 / 3; object-fit: cover; margin: 4px 0 6px; border-radius: 6px; background: var(--bg-tertiary); }
+.desks video[data-me] { transform: scaleX(-1); }
 .desks[data-flat] > p:last-child { flex-basis: 100%; max-width: none; }
 
 .sees { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 40px; max-width: 1240px; margin-top: 20px; }

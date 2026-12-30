@@ -1,8 +1,9 @@
 import { Group, Mesh, PerspectiveCamera, PointLight, Scene, Vector3, type Material } from 'three';
 import { write, type Self } from '../../../lib/character';
-import { puppet } from '../pose';
+import { cams, puppet } from '../pose';
 import { creature, type Creature } from './creature';
 import { lch, type RGB } from './forge';
+import { screen } from './screen';
 import { backdrop, desk } from './sets';
 import { portrait, renderer } from './stage';
 
@@ -77,7 +78,7 @@ export function wall(canvas: HTMLCanvasElement, place: Self['scene']) {
 }
 
 /** Someone in a room. `key` stays the same while they're in it; `who` says what moves them (pose.ts). */
-export type Seat = { key: string; self: Self; top: string; who: 'me' | 'asleep' | number };
+export type Seat = { key: string; self: Self; top: string; who: 'me' | 'asleep' | number; /** They show their real camera, when it's there to show. */ cam?: boolean };
 type Spot = [x: number, y: number, z: number, turn: number];
 /** You at the front desk, five more on the steps behind. On a phone the steps go up instead of out. */
 const WIDE: Spot[] = [[0, -.62, 3.2, 0], [-5.35, .3, .2, .3], [5.35, .3, .2, -.3], [-3, 1.75, -1.9, .08], [3, 1.75, -1.9, -.08], [0, 3.2, -4.6, 0]];
@@ -91,7 +92,7 @@ export function room(canvas: HTMLCanvasElement, label: (at: { x: number; y: numb
   const seats = WIDE.map((_, i) => {
     const g = new Group(), d = desk(i ? 3.1 : 4.4, i + 3, !i); d.position.set(0, -2.02, 1.15); g.add(d); all.add(g);
     d.traverse(o => { if (o instanceof PointLight) lamps.push(o); });
-    return { g, p: puppet(i), c: null as Creature | null, look: '' };
+    return { g, p: puppet(i), c: null as Creature | null, look: '', cam: '', tv: null as ReturnType<typeof screen> | null };
   });
   const stop = show({ canvas, seen: true, every: 1, draw(t, w, h) {
     const tall = w / h < 1, now = `${w}x${h}`;
@@ -103,7 +104,13 @@ export function room(canvas: HTMLCanvasElement, label: (at: { x: number; y: numb
       cam.updateProjectionMatrix(); cam.updateMatrixWorld(); all.updateMatrixWorld(true);
       label(seats.map(({ g }) => { g.localToWorld(at.set(0, -2.5, 2.05)).project(cam); return { x: (at.x + 1) / 2, y: (1 - at.y) / 2 }; }));
     }
-    seats.forEach(({ c, p }, i) => { if (!c) return; p.step(t, still()); c.pose(p.now, p.swing, still() ? 0 : t / 1000 + i * 1.7); });
+    seats.forEach(s => {
+      const video = s.cam ? cams.get(s.cam) : undefined;
+      if (s.tv && s.tv.video !== video) { s.g.remove(s.tv.root); s.tv.dispose(); s.tv = null; }
+      if (video && !s.tv) s.g.add((s.tv = screen(video, s.cam === 'me')).root);
+      const real = !!s.tv?.on(t); if (s.tv) s.tv.root.visible = real; if (s.c) s.c.root.visible = !real;
+    });
+    seats.forEach(({ c, p }, i) => { if (!c?.root.visible) return; p.step(t, still()); c.pose(p.now, p.swing, still() ? 0 : t / 1000 + i * 1.7); });
     const { scene } = set(place); scene.add(all); aim(w, h); renderer()!.gl.render(scene, cam); scene.remove(all); copy(canvas, w, h);
   } });
   return {
@@ -112,6 +119,7 @@ export function room(canvas: HTMLCanvasElement, label: (at: { x: number; y: numb
       seats.forEach((s, i) => {
         const x = who[i], look = x ? [x.key, write(x.self), x.top].join() : '';
         if (x) s.p.be(x.who, x.key);
+        s.cam = x?.cam ? x.key : '';
         if (look === s.look) return;
         const same = s.look.split(',')[0] === x?.key; s.look = look;
         const clear = () => { if (s.c) { s.g.remove(s.c.root); s.c.dispose(); s.c = null; } };
@@ -121,7 +129,7 @@ export function room(canvas: HTMLCanvasElement, label: (at: { x: number; y: numb
     },
     at(to: Self['scene']) { place = to; for (const l of lamps) l.visible = to !== 'studio'; },
     stop() {
-      over = true; stop(); for (const s of seats) { if (s.c) { s.g.remove(s.c.root); s.c.dispose(); } }
+      over = true; stop(); for (const s of seats) { s.tv?.dispose(); if (s.c) { s.g.remove(s.c.root); s.c.dispose(); } }
       all.traverse(o => { if (o instanceof Mesh) { o.geometry.dispose(); for (const m of [o.material].flat() as Material[]) m.dispose(); } });
     },
   };

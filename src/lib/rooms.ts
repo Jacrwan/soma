@@ -14,12 +14,14 @@ export type Mate = {
   away: boolean;
   /** Their microphone is on. */
   mic?: boolean;
+  /** They show their real camera. */
+  cam?: boolean;
   /** Changes when there's something new of theirs to connect to. */
   wire?: string;
   /** While their timer runs and they share it. */
   studying: { subject: string; seconds: number } | null;
 };
-export type Room = { id: string; name: string; school: string; open: boolean; people: Mate[]; /** Usernames you invited. */ invited: string[] };
+export type Room = { id: string; name: string; school: string; open: boolean; /** You opened it, so you can remove people. */ mine?: boolean; people: Mate[]; /** Usernames you invited. */ invited: string[] };
 export type Listed = { id: string; name: string; count: number; friends: string[]; characters: string[] };
 export type Invite = { id: string; name: string; school: string; from: string; count: number };
 export type RoomsHome = {
@@ -28,11 +30,13 @@ export type RoomsHome = {
   /** Whether they've picked a username and name (friends.ts). */
   named: boolean;
   room: Room | null;
+  /** Rooms someone took them out of in the last hour. */
+  removed?: string[];
   invites: Invite[];
   rooms: Listed[];
 };
-/** `lost`: the room they dropped out of without leaving it. 'closed': the database isn't set up for it yet. */
-export type RoomsState = { home: RoomsHome; at: number; lost: string } | 'loading' | 'closed' | 'failed';
+/** `lost`: the room they dropped out of without leaving it; `removed` when someone took them out. 'closed': the database isn't set up for it yet. */
+export type RoomsState = { home: RoomsHome; at: number; lost: string; removed: boolean } | 'loading' | 'closed' | 'failed';
 
 const POLL_MS = 60_000, BEAT_MS = 15_000;
 const isHome = (v: unknown): v is RoomsHome => !!v && typeof v === 'object' && ['invites', 'rooms'].every(k => Array.isArray((v as Record<string, unknown>)[k]));
@@ -42,9 +46,10 @@ let owner = '', state: RoomsState = 'loading', changes = 0, busy = false;
 const listeners = new Set<() => void>();
 const set = (next: RoomsState) => { state = next; listeners.forEach(l => l()); };
 const got = (home: RoomsHome, left = false) => {
-  const was = typeof state === 'object' ? state : null;
+  const was = typeof state === 'object' ? state : null, now = was?.home.room;
   changes++;
-  set({ home, at: Date.now(), lost: home.room || left ? '' : was?.home.room?.name ?? was?.lost ?? '' });
+  const lost = home.room || left ? '' : now?.name ?? was?.lost ?? '';
+  set({ home, at: Date.now(), lost, removed: !!lost && (now ? !!home.removed?.includes(now.id) : !!was?.removed) });
 };
 
 async function client() { return (await import('./supabase')).supabase; }
@@ -92,6 +97,7 @@ const WORDS: Record<string, string> = {
   closed: 'That room isn’t open anymore. Try another one.',
   full: `That room is full. Rooms hold ${ROOM_SIZE} people.`,
   not_friends: 'You can only invite your friends.',
+  not_yours: 'Only the person who opened this room can remove people.',
 };
 const FAILED = 'Couldn’t reach Soma. Check your connection and try again.';
 
@@ -111,43 +117,45 @@ export const makeRoom = (name: string, open: boolean, character: string) => ask(
 export const joinRoom = (id: string, character: string) => ask('room_join', { p_room: id, p_character: character });
 export const leaveRoom = () => ask('room_act', { p_action: 'leave' }, true);
 export const inviteTo = (username: string) => ask('room_act', { p_action: 'invite', p_who: username });
+/** For whoever opened the room. They can't come back unless you invite them. */
+export const removeFrom = (username: string) => ask('room_act', { p_action: 'remove', p_who: username });
 export const declineRoom = (id: string) => ask('room_act', { p_action: 'decline', p_who: id });
 
-/** What a connected page adds to "still here": is the mic on, and how much has it received since it last said. */
-export type Report = { mic: boolean; bytes: number };
-let again = () => {};
-/** Someone said something changed: look now, not at the next check-in. */
-export const lookAgain = () => { again(); nudged.forEach(look => look()); };
+/** What a connected page adds to "still here": is the mic on, the real camera, and how much has it received since it last said. */
+export type Report = { mic: boolean; cam: boolean; bytes: number };
+let again = async () => {};
+/** Someone said something changed: look now, not at the next check-in. Done once Soma has heard from this page and answered. */
+export const lookAgain = (): Promise<void> => { nudged.forEach(look => look()); return again(); };
 /** Who else looks then: the room's chat (messages.ts). */
 export const nudged = new Set<() => void>();
 
 /**
  * While a room is on screen: says you're still there and brings back who else is.
  * `onLate` hears whether that's getting through, `onVoice` whether voice may still
- * be used this month. `report` is null while this page isn't connected.
+ * be used this month, and real cameras. `report` is null while this page isn't connected.
  */
-export function useBeat(character: string, onLate: (late: boolean) => void, report: () => Report | null, onVoice: (may: boolean) => void) {
+export function useBeat(character: string, onLate: (late: boolean) => void, report: () => Report | null, onVoice: (may: boolean, camera: boolean) => void) {
   useEffect(() => {
     let live = true, missed = 0;
     const beat = async () => {
       const began = changes, said = report();
       try {
-        const { room, voice } = await ask('room_beat', { p_character: character, p_mic: said?.mic ?? null, p_bytes: said?.bytes ?? 0 });
+        const { room, voice, camera, removed } = await ask('room_beat', { p_character: character, p_mic: said?.mic ?? null, p_bytes: said?.bytes ?? 0, p_cam: said?.cam ?? null });
         missed = 0;
-        if (live) onVoice(voice === true);
-        if (live && began === changes && typeof state === 'object') got({ ...state.home, room: (room as Room | null) ?? null });
+        if (live) onVoice(voice === true, camera === true);
+        if (live && began === changes && typeof state === 'object') got({ ...state.home, room: (room as Room | null) ?? null, removed: Array.isArray(removed) ? removed as string[] : [] });
       } catch { missed++; }
       if (!live) return;
       onLate(missed > 1);
       // Two minutes without the count reaching Soma: don't go on using data nobody is counting.
-      if (missed > 8) onVoice(false);
+      if (missed > 8) onVoice(false, false);
     };
     void beat();
-    again = () => void beat();
+    again = beat;
     const timer = window.setInterval(() => void beat(), BEAT_MS);
     const seen = () => { if (document.visibilityState === 'visible') void beat(); };
     document.addEventListener('visibilitychange', seen);
-    return () => { live = false; again = () => {}; window.clearInterval(timer); document.removeEventListener('visibilitychange', seen); };
+    return () => { live = false; again = async () => {}; window.clearInterval(timer); document.removeEventListener('visibilitychange', seen); };
   }, [character, onLate, report, onVoice]);
 }
 
