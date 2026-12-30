@@ -1,0 +1,5 @@
+.waiting { animation: appear 160ms 250ms backwards; }
+.row { display: flex; align-items: center; gap: 10px; min-height: 56px; }
+.row > span { display: grid; gap: 8px; }
+@keyframes appear { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .waiting { animation-duration: 1ms; } }

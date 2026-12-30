@@ -1,8 +1,8 @@
-import { PanelLeft, LayoutDashboard, CalendarClock, ListTodo, GraduationCap, FileText, Calendar, Sparkles, Lock, ChartColumn, Flag, Trophy, Settings as SettingsIcon, LogOut } from 'lucide-react';
+import { PanelLeft, LayoutDashboard, CalendarClock, ListTodo, GraduationCap, FileText, Calendar, Sparkles, Lock, ChartColumn, Flag, Trophy, Map as MapIcon, Users, Cat, DoorOpen, MessageSquare, Settings as SettingsIcon, LogOut } from 'lucide-react';
 import { useState, useEffect, useRef, Component, type ReactNode, type ErrorInfo } from 'react';
 import { Routes, Route, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import type { User } from '@supabase/supabase-js';
-import { supabase } from './lib/supabase';
+import { passwordLink, supabase } from './lib/supabase';
 import AuthScreen from './components/Auth/AuthScreen';
 import DayView from './components/DayView/DayView';
 import LiveDashboard from './components/DashboardV2/LiveDashboard';
@@ -17,7 +17,8 @@ import SettingsTab from './components/Settings/SettingsTab';
 import { storage, type SomaSettings } from './lib/storage';
 import { finishConnectFlow, hasLinkToFinish } from './lib/googleCalendarConnections';
 import { localDate } from './components/DashboardV2/liveData';
-import { useSubscription, refreshSubscription, hasAIAccess } from './lib/subscription';
+import { useSubscription, useShownSubscription, refreshSubscription, hasAIAccess } from './lib/subscription';
+import { forgetLastSeen } from './lib/lastSeen';
 import { TimerProvider } from './contexts/TimerContext';
 import { clearMirror } from './lib/activeTimerMirror';
 import { useSchoolColors } from './lib/useSchoolColors';
@@ -32,7 +33,15 @@ import PricingPage from './components/Pricing/PricingPage';
 import TeamPage from './components/Team/TeamPage';
 import LeaderboardPage from './components/Leaderboard/LeaderboardPage';
 import { features } from './lib/features';
-import { myTeam, schoolName, type Membership } from './lib/schoolTeam';
+import MapPage from './components/SchoolMap/MapPage';
+import FriendsPage from './components/Friends/FriendsPage';
+import MessagesPage from './components/Messages/MessagesPage';
+import CharacterPage from './components/Character/CharacterPage';
+import RoomsPage from './components/Rooms/RoomsPage';
+import { keepLink, useFriends } from './lib/friends';
+import { unreadIn, useChats } from './lib/messages';
+import { useRooms } from './lib/rooms';
+import { lastTeam, myTeam, schoolName, type Membership } from './lib/schoolTeam';
 import { SkeletonBlock } from './components/UI/Skeleton';
 import OnboardingFlow, { onboardingInProgress, type SetupSoFar } from './components/Onboarding/OnboardingFlow';
 import Walkthrough from './components/Onboarding/Walkthrough';
@@ -152,9 +161,9 @@ function AppShell({ user, sessionResolved, onLogout }: {
   useSchoolColors();
   const location = useLocation();
   const navigate = useNavigate();
-  const subscription = useSubscription();
+  const subscription = useSubscription(), plan = useShownSubscription();
   // Not when billing couldn't be checked: that may be someone who pays.
-  const aiLocked = subscription.status !== 'loading' && subscription.status !== 'unavailable' && !hasAIAccess(subscription.status);
+  const aiLocked = plan.status !== 'loading' && plan.status !== 'unavailable' && !hasAIAccess(plan.status);
   // Collapsed sidebar is a per-device preference, like the theme.
   const [navCollapsed, setNavCollapsed] = useState(() => {
     try { return localStorage.getItem('soma_nav_collapsed') === '1'; } catch { return false; }
@@ -175,8 +184,8 @@ function AppShell({ user, sessionResolved, onLogout }: {
   ) ? subscription.status as 'past_due' | 'unpaid' | 'canceled' : null;
 
   // Days left in an active trial (for the countdown banner).
-  const trialEndIso = subscription.status === 'trialing' ? subscription.trialEndsAt
-    : subscription.status === 'trial_extended' ? subscription.extensionEndsAt
+  const trialEndIso = plan.status === 'trialing' ? plan.trialEndsAt
+    : plan.status === 'trial_extended' ? plan.extensionEndsAt
     : null;
   const trialDaysLeft = trialEndIso
     ? Math.max(0, Math.ceil((new Date(trialEndIso).getTime() - Date.now()) / 86_400_000))
@@ -190,16 +199,28 @@ function AppShell({ user, sessionResolved, onLogout }: {
   }
 
   // The school-team waitlist: an invitation, then the team's name (schoolTeam.ts).
-  const [team, setTeam] = useState<Membership | null | undefined>(undefined);
+  const [team, setTeam] = useState<Membership | null | undefined>(lastTeam), [noTeams, setNoTeams] = useState(false);
   const teamUser = user?.id;
   useEffect(() => {
     if (!teamUser) return;
     let live = true;
-    void myTeam(teamUser).then(t => { if (live) setTeam(t); });
+    setTeam(lastTeam());
+    void myTeam(teamUser).then(t => { if (!live) return; if (t !== undefined) setTeam(t); setNoTeams(t === undefined && lastTeam() === undefined); });
     return () => { live = false; };
   }, [teamUser]);
 
-  const teamLabel = team ? `${schoolName(team.school)} team` : 'Join your school’s team';
+  // The number is what waits for an answer.
+  const friends = useFriends(teamUser ?? '');
+  const waiting = typeof friends === 'object' ? friends.home.asks.length + friends.home.invited.length : 0;
+
+  const chats = useChats(teamUser ?? ''), unread = unreadIn(chats);
+
+  // An invite to a study room shows in the sidebar, wherever they are in Soma.
+  const rooms = useRooms(features.rooms ? teamUser ?? '' : '');
+  const roomInvites = typeof rooms === 'object' ? rooms.home.invites.length : 0;
+
+  // Until it's known whether they joined, neither: the same item, so the list doesn't grow as the page loads.
+  const teamLabel = team ? `${schoolName(team.school)} team` : team === null ? 'Join your school’s team' : 'School team';
 
   const [showSemesterModal, setShowSemesterModal] = useState(false);
   useEffect(() => {
@@ -227,6 +248,11 @@ function AppShell({ user, sessionResolved, onLogout }: {
       '/calendar':  'Calendar | Soma',
       '/insights':  'Insights | Soma',
       '/leaderboard': 'Leaderboard | Soma',
+      '/map':       'School map | Soma',
+      '/friends':   'Friends | Soma',
+      '/messages':  'Messages | Soma',
+      '/character': 'Your character | Soma',
+      '/rooms':     'Study rooms | Soma',
       '/settings':  'Settings | Soma',
     };
     document.title = titles[p] ?? 'Soma';
@@ -254,7 +280,7 @@ function AppShell({ user, sessionResolved, onLogout }: {
   return (
     <TimerProvider key={user?.id} userId={user?.id ?? null}>
     <div className={styles.app}>
-      {p !== '/dashboard' && <TimerOverlay />}
+      {p !== '/dashboard' && <TimerOverlay pill={p !== '/rooms'} />}
       {showSemesterModal && (
         <SemesterEndModal
           onConfirm={() => {
@@ -331,18 +357,62 @@ function AppShell({ user, sessionResolved, onLogout }: {
             <span className={styles.navLabel}>Insights</span>
           </button>
 
-          {features.school_race && (
-            <button className={nav('/leaderboard')} onClick={() => navigate('/leaderboard')} title="Leaderboard">
-              <Trophy size={16} strokeWidth={1.75} aria-hidden="true" />
-              <span className={styles.navLabel}>Leaderboard</span>
-            </button>
-          )}
+          {/* The pages with other people in them, under their own heading. */}
+          {teamUser && (
+            <div className={styles.navGroup} role="group" aria-labelledby="nav-together">
+              <p id="nav-together">Together</p>
+              {features.school_race && (
+                <button className={nav('/leaderboard')} onClick={() => navigate('/leaderboard')} title="Leaderboard">
+                  <Trophy size={16} strokeWidth={1.75} aria-hidden="true" />
+                  <span className={styles.navLabel}>Leaderboard</span>
+                </button>
+              )}
 
-          {team !== undefined && (
-            <button className={styles.navItem} onClick={() => navigate('/team')} title={teamLabel}>
-              <Flag size={16} strokeWidth={1.75} aria-hidden="true" />
-              <span className={styles.navLabel}>{teamLabel}</span>
-            </button>
+              {features.school_race && (
+                <button className={nav('/map')} onClick={() => navigate('/map')} title="Map">
+                  <MapIcon size={16} strokeWidth={1.75} aria-hidden="true" />
+                  <span className={styles.navLabel}>Map</span>
+                </button>
+              )}
+
+              {friends !== 'closed' && (
+                <button className={nav('/friends')} onClick={() => navigate('/friends')} title="Friends" aria-label={waiting > 0 ? `Friends, ${waiting} waiting for you` : undefined}>
+                  <Users size={16} strokeWidth={1.75} aria-hidden="true" />
+                  <span className={styles.navLabel}>Friends</span>
+                  {waiting > 0 && <span className={styles.navCount} aria-label={`${waiting} waiting for you`}>{waiting}</span>}
+                </button>
+              )}
+
+              {chats !== 'closed' && (
+                <button className={nav('/messages')} onClick={() => navigate('/messages')} title="Messages" aria-label={unread > 0 ? `Messages, ${unread} new` : undefined}>
+                  <MessageSquare size={16} strokeWidth={1.75} aria-hidden="true" />
+                  <span className={styles.navLabel}>Messages</span>
+                  {unread > 0 && <span className={styles.navCount} aria-hidden="true">{unread > 99 ? '99+' : unread}</span>}
+                </button>
+              )}
+
+              {features.rooms && (
+                <button className={nav('/rooms')} onClick={() => navigate('/rooms')} title="Study rooms" aria-label={roomInvites > 0 ? `Study rooms, ${roomInvites} ${roomInvites === 1 ? 'invite' : 'invites'}` : undefined}>
+                  <DoorOpen size={16} strokeWidth={1.75} aria-hidden="true" />
+                  <span className={styles.navLabel}>Study rooms</span>
+                  {roomInvites > 0 && <span className={styles.navCount} aria-hidden="true">{roomInvites}</span>}
+                </button>
+              )}
+
+              {features.rooms && (
+                <button className={nav('/character')} onClick={() => navigate('/character')} title="Your character">
+                  <Cat size={16} strokeWidth={1.75} aria-hidden="true" />
+                  <span className={styles.navLabel}>Your character</span>
+                </button>
+              )}
+
+              {!noTeams && (
+                <button className={styles.navItem} onClick={() => navigate('/team')} title={teamLabel}>
+                  <Flag size={16} strokeWidth={1.75} aria-hidden="true" />
+                  <span className={styles.navLabel}>{teamLabel}</span>
+                </button>
+              )}
+            </div>
           )}
         </div>
 
@@ -474,12 +544,24 @@ export default function App() {
       const u = session?.user ?? null;
       // Before anything renders for this account: no other account's Canvas or Google cache.
       if (u) storage.claimLocalCache(u.id);
+      // Signed out: nothing of theirs is shown to whoever opens Soma here next.
+      else forgetLastSeen();
       // Another account in the same tab: its own calendar and course sites, not the last one's.
       if (u && lastUid.current && lastUid.current !== u.id) storage.loadTokens().catch(() => {});
       if (u) lastUid.current = u.id;
       setUser(u);
       // A new account counts for the friend whose invite link brought it here.
-      if (u && (event === 'INITIAL_SESSION' || event === 'SIGNED_IN')) setTimeout(() => { void claimPendingRef(session); }, 0);
+      if (u && (event === 'INITIAL_SESSION' || event === 'SIGNED_IN')) setTimeout(() => {
+        void claimPendingRef(session).then(code => {
+          // Someone who has an account already opened a friend's link: Friends asks if they want to add them.
+          if (!code || window.location.pathname.startsWith('/oauth/')) return;
+          keepLink(code);
+          navigate('/friends');
+        });
+      }, 0);
+
+      // From the emailed link: straight to the box for the new password.
+      if (u && passwordLink.opened) { passwordLink.opened = false; navigate('/settings?password', { replace: true }); }
 
       if (event === 'INITIAL_SESSION') {
         if (u) {
@@ -633,7 +715,12 @@ export default function App() {
         <Route path="/ai"       element={<AITab />} />
         <Route path="/insights" element={<InsightsTab userId={user?.id ?? null} />} />
         <Route path="/leaderboard" element={features.school_race && user ? <LeaderboardPage key={user.id} userId={user.id} /> : <Navigate to={user ? '/dashboard' : '/login'} replace />} />
-        <Route path="/settings" element={<SettingsTab />} />
+        <Route path="/map" element={features.school_race && user ? <MapPage key={user.id} userId={user.id} /> : <Navigate to={user ? '/dashboard' : '/login'} replace />} />
+        <Route path="/friends" element={user ? <FriendsPage key={user.id} userId={user.id} accountName={user.user_metadata?.full_name ?? user.user_metadata?.name ?? ''} /> : <Navigate to="/login" replace />} />
+        <Route path="/messages" element={user ? <MessagesPage key={user.id} userId={user.id} /> : <Navigate to="/login" replace />} />
+        <Route path="/rooms" element={features.rooms && user ? <RoomsPage key={user.id} userId={user.id} accountName={user.user_metadata?.full_name ?? user.user_metadata?.name ?? ''} /> : <Navigate to={user ? '/dashboard' : '/login'} replace />} />
+        <Route path="/character" element={features.rooms && user ? <CharacterPage key={user.id} /> : <Navigate to={user ? '/dashboard' : '/login'} replace />} />
+        <Route path="/settings" element={<SettingsTab user={user} />} />
         {/* Unknown app routes → dashboard */}
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Route>

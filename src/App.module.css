@@ -82,6 +82,10 @@
 .navItemActive { background: var(--bg-tertiary); color: var(--text-primary); font-weight: 600; }
 .navItem svg { flex-shrink: 0; }
 
+/* A few pages under a heading. The buttons stay part of the list around them. */
+.navGroup { display: contents; }
+.navGroup p { flex-shrink: 0; margin: 16px 0 4px; padding: 0 16px; font-size: var(--text-xs); line-height: 16px; color: var(--text-secondary); }
+
 .sidebarBottom {
   display: flex;
   flex-direction: column;
@@ -98,6 +102,21 @@
   flex-shrink: 0;
 }
 .navItemActive .navLock { color: var(--accent); opacity: 1; }
+
+/* How many people wait for an answer on Friends */
+.navCount {
+  margin-left: auto;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: var(--r-full);
+  background: var(--accent-fill);
+  color: var(--on-accent);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+}
+:global([data-colors]) .navCount { background: var(--nav-active); color: var(--nav-bg); }
 
 /* Trial countdown banner */
 .trialBanner {
@@ -198,6 +217,7 @@
     mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
   }
   .navItem { width: auto; height: 40px; padding: 0 12px; gap: 6px; }
+  .navGroup p { display: none; }
 
   .sidebarBottom {
     flex-direction: row;
@@ -291,8 +311,13 @@
     gap: 0;
   }
 
+  /* Keeps its height, so the icons under it stay put. */
+  .sidebarCollapsed .navGroup p { visibility: hidden; padding: 0; }
   .sidebarCollapsed .navLabel { display: none; }
   .sidebarCollapsed .navLock { display: none; }
+  /* On the icon's corner, so it doesn't push the icon aside. */
+  .sidebarCollapsed .navItem { position: relative; }
+  .sidebarCollapsed .navCount { position: absolute; top: 2px; right: 0; min-width: 14px; padding: 0 3px; line-height: 14px; }
 }
 
 

@@ -4,6 +4,7 @@ import { supabase } from './supabase';
 import { Subject, TimeBlock, TimerSession, CanvasAssignment, CanvasCourse, Todo, TodoSession, GoogleCalendarEvent, ChatMessage, ChatSession, asTodoKind } from '../types';
 import { clearFeed, feedAssignments, readLink, type FeedLink } from './canvasFeed';
 import { mergeDeepSync, clearLocalSnapshots, subjectForCourse } from './canvasDeepSync';
+import { forgetLastSeen } from './lastSeen';
 import { clearCachedGradeBooks } from './gradeBooks';
 
 const SOMA_TODOS_KEY = 'soma_todos';
@@ -36,6 +37,10 @@ export interface SomaSettings {
   theme: 'dark' | 'light';
   /** School colors or Soma's (lib/schoolColors.ts). Nothing here means the student's own school. */
   colors?: ColorPick;
+  /** Their character for study rooms; read through readSelf (lib/character.ts), never trusted as-is. */
+  character?: unknown;
+  /** They've read what others in a study room see and hear; it opens by itself until then. */
+  roomExplained?: boolean;
   /** Clock display preference. Stored times stay canonical 24-hour `HH:MM`. */
   timeFormat?: '12h' | '24h';
   /** The link from before 2026-10-27, when the calendar link was taken out. Not read: a student who wants it connects it again. */
@@ -500,8 +505,8 @@ export const storage = {
       return Promise.race([storage.getSettings(), timeout]);
     };
 
-    const colorsAt = () => { const { university, colors } = storage.getSomaSettings(); return JSON.stringify([university, colors]); };
-    const colorsBefore = colorsAt();
+    const looksAt = () => { const { university, colors, character } = storage.getSomaSettings(); return JSON.stringify([university, colors, character]); };
+    const looksBefore = looksAt();
 
     try {
       // A slow/cold Supabase connection can miss a short timeout; retry once
@@ -519,11 +524,11 @@ export const storage = {
       _courseSites = s.courseSites ?? [];
       _googleToken = s.googleToken ?? '';
       _googleRefreshToken = s.googleRefreshToken ?? '';
-      // The account's school and colors, on every device. Not after a failed
+      // The account's school, colors and character, on every device. Not after a failed
       // read (it answers with the defaults themselves), and not over a pick
       // made while this was loading.
-      if (s !== DEFAULT_SETTINGS && colorsAt() === colorsBefore && colorsBefore !== JSON.stringify([s.university, s.colors])) {
-        storage.setSomaSettings({ ...storage.getSomaSettings(), university: s.university, colors: s.colors });
+      if (s !== DEFAULT_SETTINGS && looksAt() === looksBefore && looksBefore !== JSON.stringify([s.university, s.colors, s.character])) {
+        storage.setSomaSettings({ ...storage.getSomaSettings(), university: s.university, colors: s.colors, character: s.character });
       }
       // One-time migration: move plaintext Google token out of localStorage
       const migrateKey = (key: string): string => {
@@ -1154,7 +1159,7 @@ export const storage = {
       localStorage.removeItem(KEYS.cacheTimestamp);
       localStorage.removeItem(KEYS.googleEvents);
       localStorage.removeItem(KEYS.googleCacheTimestamp);
-      clearLocalSnapshots(); clearFeed();
+      clearLocalSnapshots(); clearFeed(); forgetLastSeen();
       // Older features' copies, which carried no account (2026-12-03).
       for (const k of ['soma_brief_text', 'soma_brief_date', KEYS.timerSessions, SOMA_BLOCKS_KEY, KEYS.assignmentStatus, KEYS.clearedAssignments, 'soma_subjects', 'soma_todos', 'soma_chat_sessions', 'soma_chat_history', 'soma_google_token', 'soma_canvas_ical_url', 'soma_active_session_id', 'soma_ob_canvas', 'soma_team_school']) localStorage.removeItem(k);
       for (const k of Object.keys(localStorage)) if (k.startsWith('soma_elapsed_')) localStorage.removeItem(k);
@@ -1186,6 +1191,7 @@ export const storage = {
     clearLocalSnapshots();
     clearFeed();
     clearCachedGradeBooks();
+    forgetLastSeen();
     // Remove Canvas-sourced subjects — write-through syncs deletion to Supabase
     const manualOnly = _subjects.filter(s => s.source !== 'canvas');
     storage.setSubjects(manualOnly);

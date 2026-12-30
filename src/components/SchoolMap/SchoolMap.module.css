@@ -1,0 +1,67 @@
+/* The school map: the map fills the window, the score over its left side, the season's slider under it. */
+.page { display: flex; flex-direction: column; min-height: 100%; }
+.field { position: relative; flex: 1 0 auto; min-height: 480px; overflow: hidden; }
+/* Edge to edge: no strip kept free for a scrollbar. */
+:global(main):has(.field) { scrollbar-gutter: auto; }
+.map { position: absolute; inset: 0; }
+.map canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.map canvas:active { cursor: grabbing; }
+.map canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+
+.score { position: absolute; left: 20px; top: 20px; width: 292px; box-sizing: border-box; padding: 16px 18px; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg); color: var(--text-primary); }
+.score h1 { margin: 0 0 8px; font-size: var(--text-xl); font-weight: 600; letter-spacing: -.02em; text-wrap: balance; }
+.score p { display: grid; grid-template-columns: 10px 1fr auto; align-items: center; gap: 0 8px; margin: 0; padding: 5px 0; font-size: var(--text-md); }
+.score i { width: 10px; height: 10px; border-radius: 50%; background: var(--light); }
+:global([data-theme='dark']) .score i { background: var(--dark); }
+.score strong, .score span { font-weight: 600; }
+.score span, .score small { font-variant-numeric: tabular-nums; }
+.score small { grid-column: 2 / -1; font-size: var(--text-sm); color: var(--text-secondary); }
+.score .news { display: block; margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--border); font-size: var(--text-base); line-height: 1.45; color: var(--text-secondary); }
+.score .news + .news { border-top: 0; margin-top: 0; padding-top: 0; }
+.news b { font-weight: 600; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.score > button { margin: 4px 0 -4px -8px; }
+
+.field > .views { position: absolute; right: 20px; top: 20px; border: 1px solid var(--border); }
+.zoom { position: absolute; right: 20px; top: 66px; display: grid; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg); overflow: hidden; }
+.zoom button { display: grid; place-items: center; width: 36px; height: 36px; border: 0; background: none; color: var(--text-primary); }
+.zoom button + button { border-top: 1px solid var(--border); }
+.zoom button:hover { background: var(--bg-tertiary); }
+.zoom button:focus-visible { outline-offset: -3px; }
+
+.play { display: flex; align-items: center; gap: 10px; padding: 14px 20px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); background: var(--bg); }
+.play button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 40px; height: 40px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg); color: var(--text-primary); font: inherit; font-size: var(--text-md); font-weight: 600; white-space: nowrap; }
+.play button:hover { background: var(--bg-tertiary); }
+.play .go { padding: 0 16px; border-color: transparent; background: var(--accent-fill); color: var(--on-accent); }
+.play .go:hover { background: color-mix(in srgb, var(--accent-fill) 90%, var(--text-primary)); }
+.play input { flex: 1; min-width: 0; height: 32px; margin: 0 0 0 10px; appearance: none; background: linear-gradient(to right, var(--accent-fill) var(--at), var(--border-strong, var(--border)) var(--at)) center / 100% 6px no-repeat; cursor: pointer; }
+.play input::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; border: 2px solid var(--bg); border-radius: 50%; background: var(--accent-fill); }
+.play input::-moz-range-thumb { box-sizing: border-box; width: 18px; height: 18px; border: 2px solid var(--bg); border-radius: 50%; background: var(--accent-fill); }
+
+.rules { position: absolute; left: 326px; top: 20px; z-index: 1; box-sizing: border-box; width: min(460px, calc(100% - 346px)); max-height: calc(100% - 40px); overflow-y: auto; padding: 16px 18px; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg); font-size: var(--text-md); line-height: 1.5; color: var(--text-secondary); }
+.rules > button { float: right; margin: -6px -8px 0 8px; }
+.rules h2 { margin: 0 0 12px; outline: 0; font-size: var(--text-lg); font-weight: 600; color: var(--text-primary); }
+.rules ol { display: grid; gap: 7px; margin: 0; padding-left: 18px; }
+.rules li::marker { font-weight: 600; }
+.rules p { margin: 12px 0 0; }
+.rules a, .score a, .none button { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+
+.none { box-sizing: border-box; max-width: var(--page-max); margin: 0 auto; padding: var(--page-top) var(--page-x) 64px; }
+.none h1 { margin: 0 0 20px; font-size: var(--text-2xl); font-weight: 600; letter-spacing: -.02em; }
+.none p { margin: 0; font-size: var(--text-md); color: var(--text-secondary); }
+.none button { padding: 0; border: 0; background: none; font: inherit; }
+
+@media (max-width: 780px) {
+  .field { display: flex; flex-direction: column; min-height: 0; }
+  .map { position: relative; inset: auto; order: 1; flex: 1 0 380px; }
+  .rules { position: static; width: auto; max-height: none; border-width: 1px 0; border-radius: 0; }
+  .score { position: static; width: auto; padding: 14px 16px 10px; border: 0; border-radius: 0; }
+  .score .news { margin-top: 0; padding-top: 5px; border: 0; }
+  .field > .views { position: static; order: 2; margin: 10px 16px; }
+  .field > .views button { flex: 1; padding: 0 6px; }
+  .zoom { top: 12px; right: 12px; }
+  .zoom button { width: 44px; height: 44px; }
+  .play { flex-wrap: wrap; padding: 10px 16px; }
+  .play button { height: 44px; min-width: 44px; }
+  /* Clear of the message button in the corner. */
+  .play input { flex: 0 0 calc(100% - 44px); margin: 0; height: 44px; }
+}

@@ -1,7 +1,8 @@
-import { useSyncExternalStore } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 import type { Plan } from './pricing';
+import { lastSeen, remember } from './lastSeen';
 
 export type SubscriptionStatus =
   | 'loading'
@@ -120,6 +121,7 @@ async function loadSubscription(session: Session | null): Promise<void> {
         cancelAtPeriodEnd: data.cancelAtPeriodEnd ?? false,
         error: null,
       });
+      remember(session.user.id, 'plan', snapshot);
     } catch {
       if (requestRevision !== revision) return;
       publish({
@@ -177,6 +179,19 @@ function subscribe(listener: () => void) {
 
 export function useSubscription(): SubscriptionInfo {
   return useSyncExternalStore(subscribe, () => snapshot);
+}
+
+/**
+ * The plan to show: as it was last time until billing answers, so the trial
+ * line and Settings don't move the page a second later. For words on screen
+ * only. What someone may use, the paywall and every popup go by useSubscription.
+ */
+export function useShownSubscription(): SubscriptionInfo {
+  const now = useSubscription(), loading = now.status === 'loading';
+  const kept = useMemo(() => loading ? lastSeen<SubscriptionInfo>('plan')?.value : undefined, [loading]);
+  if (!kept || !loading) return now;
+  const ends = kept.status === 'trialing' ? kept.trialEndsAt : kept.status === 'trial_extended' ? kept.extensionEndsAt : null;
+  return ['trialing', 'trial_extended', 'active', 'free'].includes(kept.status) && !(ends && Date.parse(ends) < Date.now()) ? kept : now;
 }
 
 // ── New trial flow (card upfront via Stripe Elements) ─────────────────────────

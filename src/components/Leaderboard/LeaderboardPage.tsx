@@ -5,6 +5,8 @@ import { loadCounts, schoolName, type SchoolCount } from '../../lib/schoolTeam';
 import PageHeader from '../shared/PageHeader';
 import frame from '../shared/PageHeader.module.css';
 import Pull from './Pull';
+import ui from '../shared/ui.module.css';
+import Loading from '../shared/Waiting';
 import styles from './Leaderboard.module.css';
 
 /**
@@ -22,13 +24,13 @@ export default function LeaderboardPage({ userId }: { userId: string }) {
   return (
     <div className={frame.frame}>
       <PageHeader title="Leaderboard" description="Every hour on Soma’s timer counts for your school.">
-        {on && <div className={styles.seg} role="group" aria-label="Show">
+        {on && <div className={ui.seg} role="group" aria-label="Show">
           {([['week', 'This week'], ['season', 'Season']] as const).map(([id, name]) => <button key={id} type="button" aria-pressed={of === id} onClick={() => setPicked(id)}>{name}</button>)}
         </div>}
       </PageHeader>
       {race ? <Board race={race} of={of} />
         : state === 'failed' ? <p role="alert" className={styles.note}>Couldn’t load the leaderboard. <button type="button" className={styles.link} onClick={retry}>Try again</button></p>
-        : <p role="status" className={styles.note}>{state === 'loading' ? 'Loading the leaderboard…' : 'The race isn’t open yet. Come back soon.'}</p>}
+        : state === 'loading' ? <Loading label="Loading the leaderboard…" rows={2} /> : <p role="status" className={styles.note}>The race isn’t open yet. Come back soon.</p>}
     </div>
   );
 }
@@ -49,6 +51,7 @@ function Board({ race, of }: { race: Race; of: 'week' | 'season' }) {
         <Pull race={race} score={s} big />
         {waiting.length > 0 && <p>{waiting.join(' ')} Know someone there? They join at somastudy.app/team.</p>}
         {week && <p>A new week starts Monday at midnight, Pacific time.</p>}
+        <p><Link to="/map">See the land each school holds</Link></p>
       </section>
       <div className={styles.cols}>
         <Mine race={race} week={week} of={of} total={s?.[0]} />

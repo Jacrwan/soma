@@ -10,3 +10,14 @@ const MESSAGES = {
 export function friendlyError(context: keyof typeof MESSAGES): string {
   return MESSAGES[context];
 }
+
+/** What to tell the student when a password or an auth email is refused, by Supabase's code. */
+export function passwordError(code: string | undefined): string | null {
+  if (code === 'over_email_send_rate_limit') return 'Too many emails were sent just now. Please wait a few minutes and try again, or continue with Google.';
+  if (code === 'email_address_invalid') return 'That email address can’t receive mail. Please check it.';
+  if (code === 'weak_password') return 'Please choose a stronger password (at least 6 characters).';
+  if (code === 'same_password') return 'That’s the password you have already. Pick a different one.';
+  if (code === 'user_already_exists' || code === 'email_exists') return TAKEN;
+  return null;
+}
+export const TAKEN = 'That email already has an account. Log in instead, with Google if that’s how you made it, or reset your password.';

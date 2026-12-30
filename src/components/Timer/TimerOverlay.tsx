@@ -36,7 +36,8 @@ function parsePreElapsed(s: string): number {
   return 0;
 }
 
-export default function TimerOverlay() {
+/** `pill={false}` where the page has a timer of its own. */
+export default function TimerOverlay({ pill = true }: { pill?: boolean }) {
   const ctx = useTimerContext();
   const navigate = useNavigate();
   const [taskInput, setTaskInput] = useState('');
@@ -206,6 +207,7 @@ export default function TimerOverlay() {
     );
   }
 
+  if (!pill) return null;
   const { subject, task } = ctx.activeSession!;
   const running = ctx.isRunning && !ctx.isPaused;
   return (

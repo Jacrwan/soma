@@ -15,7 +15,7 @@ export type LegalType =
 
 // Per page, so an edit to one policy doesn't restamp the others. The static
 // /privacy.html and /terms.html carry the same dates.
-const UPDATED: Partial<Record<LegalType, string>> = { privacy: 'December 29, 2026', 'data-deletion': 'December 29, 2026', ai: 'November 15, 2026', terms: 'December 29, 2026' };
+const UPDATED: Partial<Record<LegalType, string>> = { privacy: 'December 30, 2026', 'data-deletion': 'December 29, 2026', ai: 'November 15, 2026', terms: 'December 29, 2026' };
 const UPDATED_DEFAULT = 'September 24, 2026';
 
 function Privacy() {
@@ -143,6 +143,36 @@ function Privacy() {
             your own time.
           </li>
           <li>
+            <strong>Friends</strong> — if you use it, the username and name you pick, your friends,
+            requests and anyone you blocked. Friends see your name, username, school team, and while your
+            timer runs, the subject and for how long. They never see your tasks, grades, calendar or
+            email, and you can stop sharing when you study at any time. Someone who types your whole
+            username, or has your invite link, sees your name. Contacts you pick to invite stay on your
+            device: Soma never receives them.
+          </li>
+          <li>
+            <strong>Messages</strong> — if you use them, what you write to a friend and when. Only the two
+            of you see it in Soma. Messages are stored on our servers and protected in transit and at rest,
+            but not end-to-end encrypted. We don't read them, use them for ads, or give them to the AI. The
+            exception is a message someone reports: we get a copy of it, with who wrote it and who reported it. Chat in a study room can be read by everyone who joins the room, and is
+            deleted after the room empties.
+          </li>
+          <li>
+            <strong>Study rooms</strong> — if you use them, people in the same room see your username,
+            name, school and character, and your subject and study time if you share them. Your voice is
+            sent only while your mic is on. If you turn your camera on, your face is read on your own
+            device to move your character, and Soma also looks there for a phone, a book or a laptop, so your
+            character does what you do. The room sees when you're on your phone. The picture and the
+            measurements of your face stay on your device: only a few numbers saying how the character
+            moves and which of those it is using are sent. The real picture is sent only if
+            you choose to show it, and stops when you switch back, turn the camera off or leave. On another
+            page of Soma, nobody in the room hears or sees you; if you come back to the room within two
+            minutes, your mic and camera are on again as you left them. We don't
+            record or keep voices, pictures or movements, but others in the room could record their own
+            screen. If someone reports a person in a room, we keep who, the room's name, the reason and
+            what was written, and we see who reported it.
+          </li>
+          <li>
             <strong>Email preference</strong> — whether you want study tips, new features and perks
             by email, and when you said yes or no. You choose during setup and can change it any time
             in Settings → Profile → Emails.
@@ -199,6 +229,11 @@ function Privacy() {
                 <td>Vercel</td>
                 <td>Hosting, API proxy, and page-view analytics</td>
                 <td>Request data routed through serverless functions; page paths, referrer, browser, device type, and country</td>
+              </tr>
+              <tr>
+                <td>Cloudflare</td>
+                <td>Carrying voice, what characters do, and real cameras in study rooms</td>
+                <td>Your voice, how your character moves and what it's using, and your camera picture, while you have them on, and your IP address. Not recorded.</td>
               </tr>
               <tr>
                 <td>Resend</td>
@@ -377,8 +412,15 @@ function Privacy() {
         <ul>
           <li>Account and server-side app data is retained until you delete your account.</li>
           <li>
+            Messages to friends are kept until you delete them or either of you deletes their account.
+            Deleting a message deletes it for both of you. We may keep the copy of a message that was reported,
+            and reports about people in study rooms.
+          </li>
+          <li>
             Data cached in your browser (Canvas assignments, calendar events, local preferences) is
-            kept until you clear your browser storage or use Settings → Clear local Soma data.
+            kept until you clear your browser storage or use Settings → Clear local Soma data. So pages
+            open at once, your browser also keeps what some of them showed last (your friends, team and
+            plan, and who you wrote with, not what was written). Signing out clears that.
           </li>
           <li>
             After account deletion, server-side data is removed within 30 days. Backups may
@@ -506,6 +548,8 @@ function Terms() {
           date, and the trial includes a smaller amount; when it is used up, AI features pause
           until the reset, and subscribers can buy a one-time top-up ({TOPUP_PRICE} USD) that
           adds more until then. See our <Link to="/billing">Billing & Subscription</Link> page for full details.
+          Showing your real camera in a study room may be free or part of Soma Premium; Soma tells
+          you which before your camera is shown.
         </p>
       </div>
 
@@ -546,7 +590,19 @@ function Terms() {
             Use automated means (scrapers, bots) to access or interact with Soma without
             permission.
           </li>
+          <li>
+            Bully, threaten or harass anyone, or send them sexual, hateful or illegal content, spam or
+            scams, in messages, study rooms (by voice and camera too) or your username.
+          </li>
+          <li>
+            Record or share other people's voice or camera from a study room without their permission.
+          </li>
         </ul>
+        <p>
+          You can report a message or block someone from the message itself. In a study room you can report
+          or block anyone from the People tab, and remove people from a room you opened. We may remove messages and
+          suspend accounts that break these rules.
+        </p>
       </div>
 
       <div className={styles.section}>
@@ -563,7 +619,7 @@ function Terms() {
         <h2>8. Third-party services</h2>
         <p>
           Soma integrates with Canvas (through your calendar link or the Soma for Canvas extension), Google (sign-in and Google Calendar),
-          Anthropic (AI), Supabase, Vercel, and Stripe. Use of those services is subject to their
+          Anthropic (AI), Supabase, Vercel, Cloudflare (study rooms), and Stripe. Use of those services is subject to their
           own terms. Soma is not responsible for the availability, accuracy, or actions of
           third-party services.
         </p>
@@ -677,7 +733,9 @@ function Billing() {
           calendar, documents, insights, tasks and automatic scheduling (which follows your
           settings and uses no AI), and the focus timer.{' '}
           <strong>AI features</strong> (Ask Soma, AI planning, AI task generation, and importing
-          deadlines from a course site) require <strong>Soma Premium</strong>.
+          deadlines from a course site) require <strong>Soma Premium</strong>. Showing your real
+          camera in a study room may be free or part of Soma Premium; Soma tells you which before
+          your camera is shown.
         </p>
         <div className={styles.tableWrap}>
           <table className={styles.table}>
@@ -919,6 +977,9 @@ function DataDeletion() {
           <li>Your invite link, the friends who joined with it, free weeks earned, and messages you sent the developer</li>
           <li>How you found Soma (your setup answer), the dates you first used Canvas, a plan and the timer, and your email preference</li>
           <li>Your place on the school-team waitlist, if you joined it</li>
+          <li>Your username, friends, friend requests and blocks</li>
+          <li>Your conversations with friends, for both of you, and what you wrote in study rooms</li>
+          <li>Which study room you are in, your room invites, rooms you were removed from, and reports about you</li>
         </ul>
         <p>
           If you have an active subscription or free trial, it is cancelled first, so you are not

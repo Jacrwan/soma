@@ -13,7 +13,7 @@
  * rises into any empty space above it, so the grid never has holes.
  */
 
-export type WidgetId = 'brief' | 'plan' | 'calendar' | 'focus' | 'ask' | 'dump' | 'due' | 'next' | 'stats' | 'habits' | 'rivalry';
+export type WidgetId = 'brief' | 'plan' | 'calendar' | 'focus' | 'ask' | 'dump' | 'due' | 'next' | 'stats' | 'habits' | 'rivalry' | 'friends';
 export type WidgetSize = 'small' | 'wide' | 'tall' | 'large' | 'xl' | 'full';
 export type WidgetPlacement = { id: WidgetId; size: WidgetSize; x: number; y: number; rows?: number };
 export type DashboardLayout = WidgetPlacement[];
@@ -48,6 +48,7 @@ export const WIDGETS: WidgetInfo[] = ([
   { id: 'stats', name: 'Last 7 days', description: 'Minutes of focus each day for the last seven days.', sizes: ['small', 'wide'], size: 'small', rows: [1, 2] },
   { id: 'habits', name: 'Habits', description: 'Habits you want to keep, like the gym or eating well: check off today and see your week.', sizes: ['small', 'tall', 'wide'], size: 'small', rows: [1, 4] },
   { id: 'rivalry', name: 'Rivalry week', description: 'Your school’s study hours against its rival’s this week, and what you added.', sizes: ['small', 'wide'], size: 'small', rows: [1, 2] },
+  { id: 'friends', name: 'Friends online', description: 'Which friends are studying right now, on what and for how long.', sizes: ['small', 'tall'], size: 'small', rows: [1, 4] },
 ] as WidgetInfo[]).filter(w => w.id !== 'rivalry' || RACE);
 
 export const widgetInfo = (id: WidgetId) => WIDGETS.find(w => w.id === id)!;

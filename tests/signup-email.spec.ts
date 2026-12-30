@@ -51,7 +51,7 @@ test('a sign-up with an email that already has an account says so instead of "ch
   await mockAuth(page, () => ({ json: { user: newUser([]) } }));
   await page.goto('/signup');
   await signUp(page);
-  await expect(page.getByRole('alert')).toHaveText('That email already has an account. Log in instead, or reset your password.');
+  await expect(page.getByRole('alert')).toHaveText('That email already has an account. Log in instead, with Google if that’s how you made it, or reset your password.');
   await expect(page.getByRole('button', { name: 'Resend confirmation email' })).toHaveCount(0);
 });
 

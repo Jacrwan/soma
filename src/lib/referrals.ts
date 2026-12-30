@@ -5,6 +5,7 @@
  * claim: only sign-ups count.
  */
 import type { Session } from '@supabase/supabase-js';
+import { account, lastSeen, remember } from './lastSeen';
 
 const KEY = 'soma_ref';
 const KEEP_MS = 30 * 86_400_000;
@@ -49,8 +50,12 @@ export function pendingCode(): string | null {
 }
 
 let claiming = false;
-/** Called on sign-in. Sends the kept code once, for a new account. */
-export async function claimPendingRef(session: Session | null): Promise<void> {
+/**
+ * Called on sign-in. Sends the kept code once, for a new account. Answers with
+ * the code when it can't count as a sign-up, because this account was here
+ * already: the friend who shared it can still be added (lib/friends.ts).
+ */
+export async function claimPendingRef(session: Session | null): Promise<string | null> {
   // The code kept on this browser, or the one saved on the account at sign-up
   // (a confirmation link opened on another device has no kept code).
   const meta = session?.user.user_metadata?.ref;
@@ -58,15 +63,15 @@ export async function claimPendingRef(session: Session | null): Promise<void> {
   let fromAccount = false;
   let code = pendingCode();
   if (!code && typeof meta === 'string' && /^[a-z0-9]{6,16}$/.test(meta)) {
-    try { if (localStorage.getItem(doneKey)) return; } catch { /* private mode */ }
+    try { if (localStorage.getItem(doneKey)) return null; } catch { /* private mode */ }
     code = meta;
     fromAccount = true;
   }
-  if (!code || !session || claiming) return;
+  if (!code || !session || claiming) return null;
   const created = Date.parse(session.user.created_at ?? '');
   if (!Number.isFinite(created) || Date.now() - created > NEW_ACCOUNT_MS) {
     try { localStorage.removeItem(KEY); } catch { /* ignore */ }
-    return;
+    return fromAccount ? null : code;
   }
   claiming = true;
   try {
@@ -81,10 +86,16 @@ export async function claimPendingRef(session: Session | null): Promise<void> {
       if (fromAccount) localStorage.setItem(doneKey, '1');
       else localStorage.removeItem(KEY);
     }
+    if (!fromAccount && (data.result === 'already' || data.result === 'not_new')) return code;
   } catch { /* try again next sign-in */ } finally { claiming = false; }
+  return null;
 }
 
+/** As it was last time, until loadReferralStatus answers. */
+export const lastReferralStatus = () => lastSeen<ReferralStatus>('referrals')?.value ?? null;
+
 export async function loadReferralStatus(): Promise<ReferralStatus> {
+  const who = account();
   const { supabase } = await import('./supabase');
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
@@ -97,5 +108,6 @@ export async function loadReferralStatus(): Promise<ReferralStatus> {
   const body = await res.json().catch(() => ({})) as Partial<ReferralStatus> & { error?: string };
   if (body.error === 'not_set_up') throw new ReferralsNotSetUpError();
   if (!res.ok || !body.code) throw new Error(body.error ?? 'Couldn’t load your invite link. Please retry.');
+  remember(who, 'referrals', body);
   return body as ReferralStatus;
 }

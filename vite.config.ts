@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react'
 import { dashboardV2Enabled } from './config/dashboardV2'
 import { blogPlugin } from './config/blog'
 import { schoolRaceEnabled } from './config/schoolRace'
+import { roomsEnabled } from './config/rooms'
 
 export default defineConfig(({ mode }) => ({
   define: {
@@ -14,8 +15,13 @@ export default defineConfig(({ mode }) => ({
       ...loadEnv(mode, process.cwd(), ''),
       ...process.env,
     })),
+    __ROOMS_ENABLED__: JSON.stringify(roomsEnabled({
+      ...loadEnv(mode, process.cwd(), ''),
+      ...process.env,
+    })),
   },
   plugins: [react(), blogPlugin()],
+  worker: { format: 'es' },
   server: {
     host: true,
     proxy: {

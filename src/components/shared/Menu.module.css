@@ -1,0 +1,28 @@
+/* A small list over the page, and a question in the middle of it. */
+.menu { position: fixed; inset: auto; margin: 0; min-width: 184px; max-width: calc(100vw - 16px); padding: 5px; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg); color: var(--text-primary); box-shadow: 0 10px 30px oklch(15% 0.01 265 / 0.2); font-size: var(--text-md); }
+.menu button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 0 12px 0 10px; border: 0; border-radius: var(--r-md); background: none; color: inherit; font: inherit; font-weight: 500; text-align: left; white-space: nowrap; }
+.menu button svg { flex: none; color: var(--text-secondary); }
+.menu button:hover, .menu button:focus-visible { outline: 0; background: var(--bg-tertiary); }
+.menu [data-danger], .menu [data-danger] svg { color: var(--danger); }
+
+.ask { width: 400px; max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px); margin: auto; padding: 0; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg); color: var(--text-primary); box-shadow: 0 16px 44px oklch(15% 0.01 265 / 0.26); font-size: var(--text-md); }
+.ask::backdrop { background: oklch(15% 0.01 265 / 0.4); }
+.ask > div { display: grid; gap: 14px; padding: 20px; }
+.ask header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.ask header button { margin: -5px -7px 0 0; }
+.ask h2 { margin: 0; font-size: var(--text-lg); font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.ask p { margin: 0; line-height: 1.5; color: var(--text-secondary); }
+.ask [data-wrong] { color: var(--danger); }
+.ask footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+.ask [data-danger] { background: var(--danger); color: var(--bg); }
+.ask [data-danger]:hover:not(:disabled) { background: color-mix(in oklch, var(--danger) 88%, black); }
+.ask label { display: grid; gap: 6px; font-size: var(--text-base); color: var(--text-secondary); }
+.ask textarea { padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg); color: var(--text-primary); font: inherit; font-size: var(--text-md); resize: vertical; }
+.ask [role='group'] { display: flex; flex-wrap: wrap; gap: 6px; }
+
+@media (max-width: 780px) { .menu button { min-height: 44px; } .ask footer > * { flex: 1; } .ask textarea { font-size: var(--text-lg); } }
+@media (prefers-reduced-motion: no-preference) {
+  .menu:popover-open { animation: in 110ms ease-out; }
+  .ask[open] { animation: in 140ms ease-out; }
+  @keyframes in { from { opacity: 0; transform: translateY(-3px); } }
+}

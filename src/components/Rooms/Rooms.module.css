@@ -1,0 +1,210 @@
+/* Study rooms: the list with "Make a room" beside it, then the room itself. */
+.lobby { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 56px; align-items: start; margin-top: 8px; font-size: var(--text-md); }
+.lobby h2, .pop h2 { margin: 0 0 12px; font-size: var(--text-lg); font-weight: 600; color: var(--text-primary); }
+.lobby ul, .pop ul, .work ul { list-style: none; margin: 0; padding: 0; }
+.lost { margin: 0 0 20px; font-size: var(--text-md); color: var(--text-primary); }
+
+.row { display: flex; align-items: center; gap: 16px; padding: 10px 0; }
+.window { position: relative; flex: none; width: 176px; height: 92px; border-radius: var(--r-md); overflow: hidden; }
+.window > div { position: absolute; inset: 0; display: flex; justify-content: center; align-items: end; }
+.window > div canvas { flex: none; width: 74px; margin: 0 -9px; }
+.what { flex: 1; min-width: 0; }
+.what h3 { margin: 0; font-size: var(--text-lg); font-weight: 600; line-height: 1.3; color: var(--text-primary); overflow-wrap: anywhere; }
+.what p { margin: 2px 0 0; font-size: var(--text-base); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.what b { font-weight: 600; color: var(--text-primary); }
+
+.you { position: relative; display: grid; place-items: end center; height: 190px; border-radius: var(--r-lg); overflow: hidden; }
+.you > canvas:last-of-type { position: relative; width: 178px; }
+.you button { position: absolute; right: 10px; top: 10px; }
+.make form { margin-top: 18px; }
+.make [class*='seg'] { justify-self: start; }
+.classes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: -6px; }
+.classes button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.classes [aria-pressed='true'] { border-color: var(--accent); font-weight: 600; }
+
+.timer { position: relative; display: flex; align-items: center; gap: 8px; }
+.timer b { display: block; min-width: 60px; font-size: var(--text-xl); font-weight: 600; line-height: 1.2; letter-spacing: -.02em; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+.timer small { display: flex; align-items: center; gap: 6px; max-width: 180px; font-size: var(--text-sm); color: var(--text-secondary); }
+.timer i { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.timer p { margin: 0; color: var(--danger); }
+
+/* The room fills the window: the picture with the bar under it, and beside them what you opened. */
+.room { position: relative; display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) auto; height: 100%; min-height: 460px; }
+/* Over the bar a phone's browser adds and takes away, not under it. */
+@media (max-width: 768px) { :global(#root) > div:has(> div > main > [data-room]) { height: 100dvh; } }
+/* Nothing scrolls here, so no strip is kept free for a scrollbar. */
+:global(main):has(.room) { scrollbar-gutter: auto; }
+.stage { position: relative; grid-area: 1 / 1; min-width: 0; overflow: hidden; touch-action: pan-y; }
+.name, .notes > p { border-radius: var(--r-md); background: var(--bg); color: var(--text-primary); }
+/* Over the picture. */
+.top { position: absolute; inset: 0; display: flex; flex-wrap: wrap; align-items: flex-start; align-content: flex-start; justify-content: space-between; gap: 8px 12px; padding: 16px; pointer-events: none; }
+.top > * { pointer-events: auto; }
+.name { display: flex; align-items: flex-start; gap: 6px; max-width: 100%; box-sizing: border-box; padding: 8px 6px 9px 14px; }
+.name div { min-width: 0; }
+.name h1 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-lg); font-weight: 600; line-height: 1.3; }
+.name p { margin: 1px 0 0; font-size: var(--text-sm); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.name button { margin: -3px 0; }
+.leave { display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 14px; border: 0; border-radius: var(--r-md); background: var(--bg); color: var(--danger); font: inherit; font-size: var(--text-base); font-weight: 600; transition: background 120ms; }
+.leave:hover:not(:disabled) { background: var(--bg-tertiary); }
+.leave:disabled { color: var(--text-muted); cursor: not-allowed; }
+.notes { flex: 1 0 100%; display: grid; justify-items: end; gap: 8px; }
+.notes > p { max-width: 400px; margin: 0; padding: 6px 10px; font-size: var(--text-sm); line-height: 1.4; }
+.notes > p:empty { display: none; }
+.notes p button { margin-left: 8px; }
+
+/* Under the picture only, so its middle is the middle of the picture: Focus sits right under your own desk, with as much on its left as on its right. */
+.under { grid-area: 2 / 1; container: room / inline-size; min-width: 0; }
+.bar { display: grid; grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr); align-items: center; gap: 8px 16px; padding: 8px 12px; border-top: 1px solid var(--border); background: var(--bg); }
+.mine, .shared { display: flex; gap: 4px; }
+.shared { grid-column: 3; justify-self: end; }
+.bar .timer { grid-column: 2; gap: 10px; min-height: 52px; }
+.bar .timer [data-focus] { height: 46px; padding: 0 30px 0 26px; gap: 8px; border-radius: var(--r-lg); font-size: var(--text-md); font-weight: 600; }
+.bar .timer small { max-width: 150px; }
+.timer u { min-width: 0; overflow: hidden; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+.bar .timer p { position: absolute; left: 50%; bottom: calc(100% + 14px); translate: -50%; width: max-content; max-width: min(360px, 90vw); padding: 6px 10px; border-radius: var(--r-md); background: var(--bg); font-size: var(--text-sm); }
+.tool { position: relative; display: grid; justify-items: center; align-content: center; gap: 3px; min-width: 78px; height: 52px; padding: 0 8px; border: 0; border-radius: var(--r-md); background: none; color: var(--text-primary); font: inherit; font-size: var(--text-xs); font-weight: 500; white-space: nowrap; transition: background 120ms; }
+.tool:hover:not(:disabled) { background: var(--bg-tertiary); }
+.tool[aria-pressed='true'] { background: var(--bg-tertiary); }
+/* Mic and camera stand out while they're on. */
+.tool[data-lit], .tool[data-lit]:hover:not(:disabled) { background: var(--accent-fill); color: var(--on-accent); }
+.tool:disabled { color: var(--text-muted); cursor: not-allowed; }
+.tool b { position: absolute; left: calc(50% + 4px); top: 3px; min-width: 16px; box-sizing: border-box; padding: 0 4px; border-radius: var(--r-full); background: var(--accent-fill); color: var(--on-accent); font-size: var(--text-xs); font-weight: 600; line-height: 16px; }
+
+/* Measured from the picture's own row, so it sits above the bar however tall that is. */
+.pop { position: absolute; grid-area: 1 / 1 / 2 / -1; left: clamp(8px, calc(var(--x) - 180px), calc(100% - 368px)); bottom: 12px; z-index: 5; display: grid; align-content: start; gap: 20px; box-sizing: border-box; width: 360px; max-height: calc(100% - 24px); padding: 18px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--border); border-radius: var(--r-lg); outline: 0; background: var(--bg); box-shadow: 0 10px 34px oklch(15% 0.01 265 / 0.22); font-size: var(--text-md); }
+.pop[data-up] { left: 16px; top: 82px; bottom: auto; }
+.pop section { display: grid; gap: 12px; min-width: 0; }
+.pop h2 { margin: 0; font-size: var(--text-md); }
+.pop p, .pop section > [role='group'] { margin: 0; }
+.pop > button, .pop .alone { justify-self: start; }
+/* Not display: none. A browser may stop a video nobody can see. */
+.room .behind { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.pop .behind { left: 0; top: 0; }
+.places { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: -8px; }
+.places button { padding: 5px 5px 7px; border: 2px solid transparent; border-radius: var(--r-md); background: var(--bg-tertiary); color: var(--text-primary); font: inherit; font-size: var(--text-sm); font-weight: 500; }
+.places button:hover { border-color: var(--text-muted); }
+.places [aria-pressed='true'] { border-color: var(--accent); background: var(--bg); font-weight: 600; }
+.places span { position: relative; display: block; aspect-ratio: 16 / 9; margin-bottom: 5px; border-radius: var(--r-sm); overflow: hidden; }
+
+.side { position: relative; grid-area: 1 / 2 / 3 / 3; display: flex; flex-direction: column; width: min(var(--side), 60vw); min-height: 0; border-left: 1px solid var(--border); background: var(--bg); }
+.side > section { flex: 1 1 0; display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
+.head { display: flex; align-items: center; justify-content: space-between; padding: 14px 12px 6px 20px; }
+.head h2, .work h3 { margin: 0; font-size: var(--text-lg); font-weight: 600; color: var(--text-primary); }
+.edge { position: absolute; left: -6px; top: 0; bottom: 0; z-index: 2; width: 11px; cursor: col-resize; touch-action: none; }
+.edge::after { content: ''; position: absolute; left: 4px; top: 0; bottom: 0; width: 3px; background: var(--accent); opacity: 0; transition: opacity 120ms; }
+.edge:hover::after, .edge:focus-visible::after, .edge:active::after { opacity: 1; }
+.edge:focus-visible { outline: 0; }
+.work { overflow-y: auto; overscroll-behavior: contain; padding: 4px 20px 20px; font-size: var(--text-md); }
+.work section + section { margin-top: 26px; }
+.work .head h3, .work h3 { font-size: var(--text-sm); color: var(--text-secondary); }
+/* The one thing to do now stands out; the rest is a plain list. */
+.next { display: grid; gap: 4px; margin-top: 8px; padding: 14px 16px 16px; border-radius: var(--r-lg); background: var(--bg-tertiary); }
+.next b { font-size: var(--text-lg); font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; color: var(--text-primary); }
+.next > div { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; margin-top: 12px; }
+.next small, .task small { font-size: var(--text-sm); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.next i, .task i, .picks i { flex: none; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; }
+.next em, .task em { font-style: normal; }
+.next em::before, .task em::before { content: ' · '; }
+[data-late] em { color: var(--danger); }
+.work ul { margin: 4px 0 6px; }
+.task { display: flex; align-items: center; gap: 2px; padding: 9px 0; }
+.task + .task { border-top: 1px solid var(--border); }
+.task > span { flex: 1; min-width: 0; padding-right: 8px; }
+.task b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; color: var(--text-primary); }
+.task small { display: block; margin-top: 2px; }
+.task > :last-child { margin-right: -8px; }
+.work section > [class*='textBtn'] { margin-left: -8px; }
+
+/* What to focus on: subjects, then tasks. */
+.pickHead { display: flex; align-items: center; gap: 4px; margin: -6px 0 -8px -8px; }
+.pop h2 { overflow-wrap: anywhere; }
+.pop .picks { margin: -10px -10px -8px; }
+.picks button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 42px; padding: 8px 10px; border: 0; border-radius: var(--r-md); background: none; color: var(--text-primary); font: inherit; font-size: var(--text-md); text-align: left; transition: background 120ms; }
+.picks button:hover { background: var(--bg-tertiary); }
+.picks span { flex: 1; min-width: 0; line-height: 1.35; overflow-wrap: anywhere; }
+.picks i { margin-right: 2px; }
+.picks small { flex: none; font-size: var(--text-sm); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.picks span small { display: block; }
+.picks svg { flex: none; color: var(--text-secondary); }
+.picks [data-apart] { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
+.did { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: var(--text-base); color: var(--text-secondary); }
+.did span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.ask { display: grid; gap: 12px; padding: 14px; border: 1px solid var(--border); border-radius: var(--r-md); }
+.ask p { line-height: 1.5; color: var(--text-secondary); }
+.ask b { font-weight: 600; color: var(--text-primary); }
+.pop .dress { gap: 14px; }
+/* The picks scroll, the way back stays. */
+.dress > :first-child { position: sticky; top: -18px; z-index: 1; display: flex; align-items: center; gap: 10px; margin: -18px -18px 0; padding: 12px 18px; background: var(--bg); }
+.dress h2 { flex: 1; outline: 0; }
+.dress > :first-child p { font-size: var(--text-sm); }
+.dress fieldset { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.dress .you { height: 160px; margin-bottom: 14px; }
+.dress .you > canvas:last-of-type { width: 156px; }
+
+.desks { position: absolute; inset: 0; }
+.desks canvas { display: block; width: 100%; height: 100%; background: #5b4636; }
+.desks canvas[data-of='night'] { background: #23253f; }
+.desks canvas[data-of='cafe'] { background: #cdb08a; }
+.desks canvas[data-of='studio'] { background: #b9c3dc; }
+.desks > p { position: absolute; margin: 0; padding: 4px 12px; max-width: 30%; translate: -50% -50%; border-radius: 6px; background: var(--bg); color: var(--text-primary); text-align: center; font-size: var(--text-md); line-height: 1.3; }
+.desks b, .desks small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.desks b { font-weight: 600; }
+.desks b svg { margin-left: 4px; vertical-align: -1px; }
+.desks > [data-talking] { outline: 3px solid var(--accent-fill); outline-offset: 2px; }
+.desks small { font-size: var(--text-sm); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.desks [data-phone] { font-weight: 600; color: var(--text-primary); }
+.desks [data-phone] svg { margin-right: 4px; vertical-align: -2px; }
+/* What someone just wrote, for a few seconds. */
+.desks [data-says] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; white-space: normal; overflow-wrap: anywhere; text-align: left; font-size: var(--text-base); color: var(--text-primary); }
+.desks > [data-me] { background: var(--accent-fill); color: var(--on-accent); }
+.desks > [data-me] small { color: inherit; }
+/* No 3D here: the names in a plain row. */
+.desks[data-flat] { display: flex; flex-wrap: wrap; gap: 10px; place-content: center; padding: 64px 16px 16px; background: #5b4636; }
+.desks[data-flat] canvas { display: none; }
+.desks[data-flat] > p { position: static; translate: none; }
+.desks video { display: block; width: 180px; max-width: 100%; aspect-ratio: 4 / 3; object-fit: cover; margin: 4px 0 6px; border-radius: 6px; background: var(--bg-tertiary); }
+.desks video[data-me] { transform: scaleX(-1); }
+.desks[data-flat] > p:last-child { flex-basis: 100%; max-width: none; }
+
+.sees { display: grid; gap: 12px; }
+.sees p { display: flex; gap: 10px; line-height: 1.5; color: var(--text-secondary); }
+.sees svg { flex: none; margin-top: 3px; }
+.sees b { font-weight: 600; color: var(--text-primary); }
+
+@media (max-width: 1080px) {
+  .lobby { grid-template-columns: minmax(0, 1fr); gap: 36px; }
+}
+@container room (max-width: 940px) { .tool { min-width: 64px; padding: 0 5px; } .mine, .shared { gap: 0; } }
+/* Pictures only where the words don't fit. The word is still there to be read out. */
+@container room (max-width: 800px) {
+  .tool { min-width: 0; width: 44px; height: 46px; padding: 0; }
+  .tool span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .mine, .shared { gap: 4px; }
+  .bar .timer small { max-width: 120px; }
+}
+/* And then the timer gets a row of its own. */
+@container room (max-width: 640px) {
+  .bar { grid-template-columns: 1fr 1fr; padding: 8px; }
+  .bar .timer { grid-area: 1 / 1 / 2 / -1; justify-self: center; }
+  .bar .timer small { max-width: 190px; }
+  .mine, .shared { grid-area: 2 / 1; justify-self: stretch; justify-content: space-around; gap: 0; }
+  .shared { grid-area: 2 / 2; }
+}
+@media (max-width: 780px) {
+  .row { gap: 12px; }
+  .window { width: 104px; height: 72px; }
+  .window > div canvas { width: 54px; margin: 0 -10px; }
+  .top { padding: 8px; gap: 6px; }
+  .name { max-width: calc(100% - 96px); }
+  .leave { height: 40px; padding: 0 11px; }
+  /* Over your own shoulders rather than someone's face. */
+  .notes { position: absolute; left: 8px; right: 8px; bottom: 12px; justify-items: center; }
+  .pop, .pop[data-up] { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-height: calc(100% - 16px); }
+  .side { position: absolute; grid-area: 1 / 1 / 2 / -1; inset: 0; z-index: 4; width: auto; border-left: 0; }
+  .edge { display: none; }
+  .desks > p { max-width: 44%; padding: 3px 8px; font-size: var(--text-sm); }
+  .desks small { font-size: var(--text-xs); }
+  /* Your head fills the bottom of the picture here, and your timer is right under it. */
+  .desks:not([data-flat]) > [data-me] { display: none; }
+}

@@ -36,7 +36,15 @@ export const USER_TABLES = [
   'activation_events',
   'email_preferences',
   'school_waitlist',
-  // referrals and support_messages cascade from auth.users (other key names).
+  'friend_profiles',
+  'friend_blocks',
+  'friend_tries',
+  'live_room_people',
+  'live_room_invites',
+  'live_room_messages',
+  'live_room_removed',
+  'direct_messages',
+  // friendships, direct_chats, message_reports, person_reports, referrals and support_messages cascade from auth.users (other key names).
   // Older tables that may no longer exist; a missing table is just logged.
   'schedule_blocks',
   'elapsed_time',

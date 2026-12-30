@@ -9,6 +9,240 @@ still needed.
 
 ---
 
+## 2026-12-30 — Owner's review: one panel in a room, Focus in the middle, Friends without jumping, Settings > Social (branch room-feedback)
+
+- Asked for by the owner after trying the rooms, Friends, Messages and the leaderboard.
+- **In a room, tasks or the chat, never both.** The panel beside the room takes the whole height, and the bar is only as wide as the picture.
+- **Focus is right under your own desk.** The timer was in the middle of the whole window while your character is in the middle of the picture, which looked off. The bar has as many buttons left of Focus as right of it; Leave moved to the top right of the picture, opposite the room's name (where it already was on a phone).
+- **One Focus button** in place of the subject list and Start timer. It opens your subjects; picking one shows its tasks, and picking a task starts the timer on it. A subject with no tasks starts right away, and "Just <subject>" does the same for one that has some. The bar shows the task you're on (`Rooms/FocusPick.tsx`).
+- **Your tasks look like Up next on the dashboard:** the next thing large, with Focus and Done, then what comes after with the same two as small buttons. What today's plan has comes first, by its time; then by due date; then the rest. While the timer runs, the task it's on is on top. A task of your own without a subject asks which one it's for, since time counts for a subject (`Rooms/Work.tsx`, `Rooms/useWork.ts`).
+- **Friends no longer moves.** Adding is a field that's always there above the list, one step: type a username, Send request, and the answer shows on the line under it. Before, it opened beside the list and pushed every row's buttons aside. Whoever is studying comes first, as games show who's playing. The school sits beside the name. Your invite link opens from the top right. Looked at for it: Discord, Fortnite and Brawl Stars.
+- **The three dots open a small menu over the page** (`shared/Menu.tsx`), and removing, blocking, reporting, deleting a message or handing over the lead asks in the middle of the page first. Nothing opens under a row anymore, also in rooms and messages.
+- **Settings has a Social tab** with your username, the name friends see, "Show friends when I'm studying" (moved off Friends) and who you blocked (moved too).
+- **Usernames stay.** Only a paying student can change theirs, once every 3 months; the name friends see can still be changed any time. `username_changes_migration.sql` makes the database hold it. Before it's run there's simply no way to change one in the app.
+- **Messages:** the circle sits in the middle of the highlight with the same space around it, stays visible on it, and the day has its own line with room above and below.
+- **Leaderboard:** the line for an even split is in the middle of the gap between the two colors. It touched Berkeley's side.
+- Changed on purpose in tests: room-layout, rooms, room-camera, room-leader, messages and friends specs follow the new buttons, menus and the one panel; what they guard is the same. New: Focus's subjects and tasks, today's plan first, adding a friend moves nothing, Settings > Social, who may change a username, the line and the circle in the middle. The migration was run against a throwaway Postgres (PGlite), not in the repo: 34 checks of who may change a username and when, that a refused try costs nothing, that names and sharing still change, who may call what, and running it twice.
+- Setup: run `username_changes_migration.sql` in the Supabase SQL editor.
+
+## 2026-12-30 — In a study room your character does what you do (branch camera-doing)
+
+- Asked for by the owner: with your camera on, your character uses what you use (laptop, book, notebook, phone), so friends keep each other at it. **There is no switch for it, on purpose** (owner, 2026-12-30): camera on means the room sees when you're on your phone. The way out is turning the camera off. The camera panel says so before and after you turn it on, and shows what the room sees you doing right now; What others see and the privacy policy say it too.
+- **How it sees.** `three/things.worker.ts` looks at one small picture about once a second with Google's EfficientDet-Lite2 (Apache 2.0, 7.5 MB, served by Soma, fetched only when a camera goes on in a room). It runs on the student's own computer, away from the page, so the room doesn't stutter. No picture is sent or kept. No new package: MediaPipe was already here for faces. Costs nothing.
+- **What it makes of it** (`Character/doing.ts`): phone or book only when it's sure, sees it twice, and it moved, so a phone lying there or books on a shelf don't count. Head down for a few seconds with nothing in view is writing; otherwise it's the laptop. When nobody is there, the hands rest.
+- **It never guesses a phone.** A phone held under the desk, out of the picture, shows as writing. A pencil can't be told apart, and a phone at the edge of a dark picture may be missed.
+- **What is sent:** one more byte with the face, so 17 in place of 16. A page still open from before the update doesn't see moving faces until it's reloaded.
+- With the camera off, characters still make up what they do, and never a phone.
+- Everyone has a phone on their desk now. Picking it up leaves the laptop open behind it.
+- **Hands do everything** (asked for by the owner after trying it: the phone and the book seemed to float back into place). In `three/work.ts` nothing on the desk moves except in a hand: the right hand folds the book and the notebook shut or open, works the laptop's lid and handles the pencil and the phone; the left hand carries the book and the notebook to and from the pile, and pulls the lower one out from under the other. They lean in for what's far. A change takes one to four seconds. If someone changes over halfway, what's in the hand gets put down first, then they go on.
+- **The phone is held in two hands**, thumbs taking turns.
+- **A red exclamation mark over whoever is on their phone** (`three/alert.ts`), so the room can call them back to work, with "On their phone" under their name in place of the subject and time. A plain 3D "!" with nothing around it (owner, 2026-12-30: no circle), hovering and turning slowly round its upright line. It goes when the phone is put down, or after a minute and a half; the words stay as long as they're on it. Picking the phone up again brings it back. For people who asked for less motion it holds still. It sits at the corner of the head on a phone screen, and where it would be cut off at the top. Everyone in the room sees it, the person too. Someone showing their real camera has only the words.
+- **A phone held low is found too** (owner, 2026-12-30: it only worked with the phone in front of the face). A phone in the lap is small and half out of the picture, so every other look now goes closer at the bottom of the picture, and then closer at the phone once it's found. The camera is asked for 960 by 720 instead of 640 by 480 for that. With the same photo framed like a laptop camera, a phone 60% out of view went from .37-.54 sure to .54-.78. With the head down a less sure sight counts as well, after three looks. When the phone dips below the picture while the head stays down, it still counts for 12 seconds; so someone who puts it away and starts writing at once shows as on their phone that long.
+- Tried in Chrome with ten free photos from Wikimedia Commons (not in the repo) played as a camera, also against the built site with the live security headers. Six were played in the room: two phones, two books and a laptop came out right, and a man looking down with his phone out of the picture came out as writing. Tried one by one, it missed a book and was unsure of a phone where the person sat far away. Lite2 was picked over Lite0: surer about books (about .6 against .4).
+- Changed on purpose in tests/room-voice.spec.ts: a face is 17 bytes, not 16. Guard: tests/camera-doing.spec.ts; tests/room-doing.spec.ts (nothing moves without a hand on it, between any two things; changing over halfway; two hands on the phone; the mark stays in the picture).
+- Setup: none. No database change.
+
+## 2026-12-29 — Characters have real bodies, and do something at their desk (branch room-doing)
+
+- Asked for by the owner: keep the way characters move now, but have them look busy (reading, typing, writing). Then, on seeing the first version: research 3D bodies and how they move, because they didn't look right.
+- **What was wrong.** Shoulders sat almost at desk height, so there was no room for an upper arm; the body was one wide bell with loose forearms stuck to the front, which stretched to reach; only the head moved.
+- **The body** (`three/body.ts`): one surface from collar to cuff with real shoulders, elbows and wrists. Shoulders are narrower than the head and slope; elbows hang at desk height and bend about 90 degrees, as ergonomics guides describe for typing. Arms never stretch: far away, the shoulder reaches a little first, and then the hand stops short. A short neck shows when someone looks up. Hands have bending fingers (`three/paw.ts`). The same body is used everywhere, so Your character and the small pictures have it too, with the hands in the lap.
+- **The movement.** Eyes go first, then the head, and the upper body last and least. Hands set off slowly, are fastest halfway and stop slowly (minimum jerk, as measured in people), and go around things, not through them. A breath starts low, widens the chest and lifts the shoulders last. Every so often someone shifts their weight. The upper body leans over writing, and shows a fright or sadness too.
+- **The clothes were cut again** (2026-12-30, asked for by the owner: better fit, more natural, above all the puffer; `three/clothes.ts`). Sleeves are set in at the shoulder with a seam and end in a real cuff. Arms are slimmer and the shoulder turns with the arm. Folds sit only where cloth folds: inside a bent elbow, above the cuff, out from the armpit. The puffer has fewer, fuller channels with gathered stitching, a standing collar and a proper zip. The hoodie has a hood lying behind the neck, with cords through eyelets. The knit has small V stitches and a folded collar. The striped top has sharp stripes, a neckband and cuffs in its own color. The overalls are separate denim pieces, with a pocket, straps, stitching and buttons, over a shirt.
+- **The laptop faces the person using it.** It stood turned a little sideways.
+- **At the desk** they type in bursts with pauses and now and then use the trackpad; read line by line and turn the page by its corner; or write word by word with the pencil on the paper. About four minutes each. In between they close the laptop, put one thing away and take the next.
+- **Everyone sees the same.** What someone does comes from their username and the clock (`doing` in `Character/pose.ts`), so nothing is sent and nothing is stored. It is made up, not what the person is really doing; the camera telling that is a later step.
+- With the camera on, the character follows your face as before and the hands rest on the laptop. They also rest while someone is away, and for people whose device asks for less motion.
+- **The room is seen from a little higher**, so what's on the desks shows. On a phone your own desk is in the picture now; it was cut off.
+- A character's things appear together with the character, not a moment before.
+- Looked at in Chrome with a graphics chip, since the test browser has none: every character and outfit, all four backgrounds, 1440 and 390 wide, frame by frame through typing, writing, turning a page and changing over, and with cameras on. Six characters draw at 59 frames a second. Making a character takes about a tenth of a second longer, once.
+- Guard: tests/room-doing.spec.ts (arms bend and never stretch; eyes, head, then body; hands stay on the page).
+- Setup: none. No database change.
+
+## 2026-12-29 — Every study room has a leader, and one background for everyone (branch room-leader)
+
+- Asked for by the owner: one background for the whole room, that only the leader can change, and a way to hand the lead over.
+- **One background.** Each person used to pick their own. A room starts with the background of whoever opens it, and what the leader picks shows for everyone (at once for people on the call, at the next check-in, 15 seconds at most, for the rest). Only the leader has the Background button. The background on your own character is still yours and doesn't change.
+- **The leader** is whoever opened the room, marked with a crown beside their name. When they leave, or their page has been gone for 3 minutes, it's the person who has been there longest; that person is told on the picture. Coming back doesn't take the lead back.
+- **Handing over:** People, the "..." beside someone, Make leader. It asks first. Not offered for someone who is away.
+- **Removing people belongs to the leader now**, not to whoever opened the room, so there is always one person who can. That includes undoing it by inviting them again.
+- Two people who blocked each other: neither sees the other as leader, and neither can hand the other the lead.
+- `room_leader()` works out who leads each time it's asked; `live_rooms.leader` only notes it. The check-in that passes the lead on changes the note only if nobody handed it over in between.
+- The page works without the database change too: then everyone picks their own background, as before.
+- Changed tests, on purpose: tests/room-camera.spec.ts says "by its leader" where it said "by the person who opened it".
+- The database rules were run against a throwaway Postgres (46 checks): who may pick, hand over and remove; leaving, coming back, going quiet; blocks; a deleted account; a room that was open before the change; nobody reaching the tables or helpers directly.
+- Guard: tests/room-leader.spec.ts.
+- Setup: run `room_leader_migration.sql` before merging.
+
+## 2026-12-29 — The room's bottom bar uses the whole row, with the timer in the middle (branch room-bar)
+
+- Asked for by the owner: the timer and its subject in the middle of the bottom row, and the row spaced better. The buttons sat in one clump with empty space on both sides.
+- **Three parts.** Left: what you send (mic, camera, sound, you). Exact middle: your timer. Right: the room (people, background) and what opens beside it (tasks, chat), then Leave at the end, in red. The timer used to float over the picture.
+- Start timer is the blue button, as the main thing to do there. Finish waits one second before it can be pressed: it appears where Start was, and a double click ended what had just begun.
+- Where the row gets narrow: smaller buttons, then pictures only with the words read out, then the timer gets a row of its own above the buttons (phones, and small windows). Leave stays at the top right on a phone.
+- **Fixed: back in the room your mic could show as on while the others didn't hear you, for up to 15 seconds.** Two check-ins left within milliseconds, "mic off" and then "mic on", and the older one could reach Soma last. They go one after the other now, each saying how things are when it goes (`inTurn` in `rooms.ts`); one that hangs holds up the next for three seconds at most.
+- Pop-ups and the phone's chat are placed from the picture's own row, so the bar can be any height.
+- Changed test, on purpose: "at 1024/800 wide the name, the timer and the bar have room" in tests/room-layout.spec.ts checked the timer against the room's name on the picture. It checks the bar now, at four widths, with a long class name.
+- Guard: tests/room-layout.spec.ts; tests/room-voice.spec.ts ("check-ins go one after the other").
+- Setup: none. No database change.
+
+## 2026-12-29 — The room fills the window; the map zooms with the scroll wheel; less text on the map and Friends (branch room-layout)
+
+- Asked for by the owner, page by page. Leaderboard, Messages and Your character stay as they are.
+- **A study room is the whole window next to the sidebar.** One bar at the bottom, as in a video call: mic, camera, sound; You, People, Background; Tasks, Chat; Leave. You, People and Background float above their button and close on Escape, a click outside, or the button again (`Rooms/Pop.tsx`). The You pop-up stays mounted out of sight, because the face is read from the picture in it.
+- **What others can see and hear** is a pop-up that opens by itself the first time only (`roomExplained` in settings), then from the (i) beside the room's name. When your real camera is on, that is still always said on the picture, with the way back.
+- **Your tasks beside the room, above the chat** (`Rooms/Work.tsx`): the same open tasks as Tasks, plus Canvas work without a task, soonest due first. Checking one off does what Tasks does, with an Undo. Only you see it. The line between the room and the side drags, or moves with the arrow keys, and keeps its width in this browser (`soma_room_side`, a number only). On a phone one of them covers the room at a time, and none at first.
+- **Desks are empty until someone sits down.** Whoever joins has their own laptop and mug, gone when they leave or show their real camera (`things` in `three/sets.ts`, so desks can be customized later). The desks further back stand on steps; they floated.
+- **The map fills the page and the scroll wheel zooms it**, at the pointer. The rules open from "How land is won" in the score card.
+- **Add a friend is behind a button** at the top of Friends. `/friends?add` opens it, and the links that mean adding go there.
+- The help button hides in a room, where it covered the bar.
+- Changed tests, on purpose, because what they checked was changed: tests/school-map.spec.ts (a plain scroll zooms the map instead of moving the page; the rules are opened first), tests/friends.spec.ts (Add a friend is opened first; the dashboard's "Add" goes to `/friends?add`), tests/messages.spec.ts (the chat is open beside the room from the start, so it's closed first to see its count; You is a pop-up, not a tab), tests/room-camera.spec.ts (what others see is opened first), tests/room-voice.spec.ts (the edge measured is the pop-up's).
+- Guard: tests/room-layout.spec.ts, and "the rules are out of the way" in tests/school-map.spec.ts.
+- Setup: none. No database change. The background is still only for you; one for everyone, chosen by the room's leader, comes next and needs a database change.
+
+## 2026-12-29 — Study rooms: change your character without leaving, and come back connected (branch room-character)
+
+- Reported by the owner: a friend changed their character during a call, which took them out of the room, and coming back took a while before the mic and camera worked again.
+- **"Change your character" opens beside the room** (the You tab), not on its own page. Voice, camera and face go on. The others get the look you settle on, half a second after your last pick, not each one you try. The picker is the same one as on Your character (`Character/Choose.tsx`), without the Scene tab: a room has its own places.
+- **Going to another page no longer hangs up.** You stay connected for two minutes (`keep` in `roomLine.ts`, `keepSeat` in `rooms.ts`). While you're away nobody hears or sees you and you hear nobody: the mic, the camera and the real picture are let go of, so the browser's sign goes out too. Back in the room, mic, camera and the real camera are on again as you left them, without setting up a new connection.
+- The real camera comes back only if it was on show when you went, and only once. If the camera doesn't start, or you turn it off, showing your face is asked again.
+- It hangs up at once when you leave, are removed, log out, another account signs in, or voice may not be used (the monthly limit). After two minutes it hangs up and stops saying you're there; the room lets go of the seat as before.
+- Measured in a real call between two browsers through Cloudflare. Before: the others had the voice back after 5.4 seconds and the camera after 5.2, and both had to be pressed on again by hand. After: voice 0.7 seconds, camera and face 0.8, by themselves.
+- What data costs while away counts towards the same limit as before.
+- Privacy says so, in the app and in `public/`.
+- Guard: tests/room-voice.spec.ts (from "you change your character beside the room"), tests/room-camera.spec.ts ("back from another page").
+- Setup: none. No database change.
+
+## 2026-12-29 — Pages open whole, a password for Google accounts, and a polish of everything under "Together" (branch together-polish)
+
+- Asked for by the owner: logging in with email and password after signing up with Google, everything on a page appearing at once, and a fine-tuning of the new pages, starting with Messages.
+- **An account made with Google can also have a password.** Settings, Profile says "Add a password" where it said "Password is managed by Google." Google keeps working. "Forgot password, or never set one?" on the login page does the same by email, and a login that doesn't match says so. Supabase doesn't list an added password as a way to sign in, so Soma notes it on the account (`password_set`).
+- **The emailed password link now opens on the box for the new password.** It used to land on plain Settings: Supabase says "this is a password link" once, before the page listens. It's noted while the address is read now (`passwordLink` in `lib/supabase.ts`).
+- Two accounts with different email addresses are not merged. Supabase links Google and a password by itself only when the address is the same.
+- **What a page showed last time is there at once** (`src/lib/lastSeen.ts`), and the server's answer replaces it: friends, who you wrote with, rooms, the race, your team, your plan, this month's Soma, invite count, connected calendars. It belongs to one account: another account signing in, signing out, or "Clear local Soma data" clears it. Kept 14 days at most. **Nothing is decided from it**: the paywall, limits and popups wait for the real answer (`useSubscription`, not `useShownSubscription`). What was written in messages is never stored; who was studying is dropped after two minutes.
+- The sidebar has its whole "Together" list from the start, so it no longer grows while you look. The first visit on a device shows quiet grey rows instead of an empty page (`shared/Waiting.tsx`).
+- Settings knows your name and email from being signed in, and reads the Memory notes before you open that section.
+- **Messages.** A hovered message is a rounded row inside the list with its "..." inside the row; it used to cut through the outline and hang over the edge. The outline when moving by keyboard goes round the list only. Your own letter shows instead of "Y". On a phone the help button no longer sits on Send while a conversation is open.
+- Friends: your friends come first and Add a friend is beside them (first when you have none). One picker (`.seg` in `shared/ui.module.css`) for Friends, Rooms, Character, Leaderboard and Map, with bigger targets on a phone. "Add more Soma" is a Soma button; it was the browser's grey one.
+- Privacy says what is kept in the browser, in the app and in `public/`.
+- Changed test, on purpose: tests/signup-email.spec.ts expects the new sentence for an email that already has an account (it mentions Google now).
+- Guard: tests/open-whole.spec.ts.
+- Setup: none. No database change.
+
+## 2026-12-29 — Study rooms: real camera, removing and reporting someone, and the legal text (branch room-camera)
+
+- Part D, the last part of the study rooms. **Still off on somastudy.app** until `ROOMS=on`.
+- **Your real camera**, free for everyone for now (the owner's decision, 2026-12-29; it was built for paid plans first). To make it part of Soma Premium: set `ROOM_CAMERA` to `paid` in Vercel and redeploy. Then it needs a plan that has AI, a trial counts while it lasts, and characters and voices stay free. The Terms and the billing page say it may be either, so they don't need to change. It's off until you press "Show my real camera" and say yes to a question that names what others will see. Your picture then sits at your desk, for you too, with "Everyone here sees your real camera" and "Back to my character" on the room itself. Switching back, turning the camera off, leaving the page and losing the connection for good all stop it. What's sent is a copy of the camera's picture that is ended each time, so the browser stops it, not just Soma.
+- **The server decides, not the page.** `api/room.ts` (`cam`) checks the monthly limit, and the plan when that's needed, before Cloudflare hears anything, and refuses a picture slipped in with the mic. Others are only told to receive a camera the server said yes to (`has_cam`). Asked before anything is set up, so a no doesn't disturb the voices.
+- **What it costs.** Sent at 480 by 360 at most, 15 pictures a second, 200 kb a second. With a lot of movement the browser makes it smaller by itself (240 by 180 in the test call). In a real call: 23 KB a second received with a voice, counted as 44. Cameras stop at **500 GB** of the 31 days, so voices and characters always have the other 300 before everything stops at 800. Four people who all show their camera use about 1 GB an hour.
+- A camera that stops sending doesn't leave a frozen face: after 4 seconds the character is back (`three/screen.ts`).
+- **The People tab** (it was Invite) lists who is here and who was here while you were. Anyone can report or block; whoever opened the room can remove. Someone removed can't come back to that room, unless the person who removed them invites them, and is told they were removed. Their connection is closed at Cloudflare, also when their page is changed to stay (cut off in 3 seconds).
+- Reports go through the server to the owner's inbox, like message reports. They say whether the mic and real camera were on, and what the reporter wrote. Discord hears only that there is one. The reported person isn't told.
+- Fixed on the way: turning your mic or camera on told the others to look before Soma knew, so they could go on seeing the old way for up to 15 seconds. They're told after now (`changed` in `roomLine.ts`).
+- Privacy, Terms and Data deletion now cover rooms, voice, the face reading that stays on the device, real cameras and Cloudflare, in the app and in `public/`.
+- Changed tests, on purpose: the Invite tab is called People (tests/rooms.spec.ts, tests/messages.spec.ts). What they check is the same. The camera test in tests/messages.spec.ts waits up to 20 seconds instead of 5: under load the page stood still for up to 10 while the face model loaded, also without this change.
+- Not here: blurred backgrounds, sharing a screen, choosing not to receive cameras, and the pricing page (it should mention the camera when rooms open).
+- Guard: tests/room-camera.spec.ts. Run outside the repo: 79 checks of who may send, see, remove and report on a throwaway database; on a real Postgres, 60 people removed at the moment they walked in, and 20 people doing everything at once for 40 rounds; two real browsers showing each other a camera through Cloudflare.
+- Setup: run room_camera_migration.sql **before** this is merged (run on production 2026-12-29).
+
+## 2026-12-29 — Messages: write to a friend, and chat in a study room (branch room-chat)
+
+- Asked for by the owner: "a chat system, similar to discord where you can chat within study rooms and dm people".
+- **Direct messages** are at `/messages`, under "Together": your conversations, then friends you haven't written with. A count shows in the sidebar, and Friends has a Message button. **Not behind a switch**: it's part of Friends, so it opens for everyone once messages_migration.sql has run. Until then there's no Messages page and no chat.
+- **Room chat** is a tab beside the room, and stays hidden with the rooms until `ROOMS=on`. While it isn't open, a message shows under that person's name for 8 seconds, and the tab counts it.
+- Who can write to whom. A direct message goes to a friend, never a stranger. When a friendship ends both can read and neither can write. After a block, whoever blocked no longer has the conversation; for the other it looks the same as an ended friendship. In a room neither sees what the other writes.
+- What is kept. Direct messages until someone deletes theirs or either account goes. Room chat goes with its room (`room_tidy`: rooms unused for 15 minutes, the next time anyone makes a room or sends a message). People who join later see what was said before; the empty chat says so.
+- Reports go through the server (`support-send` with `report`), so nobody can report as someone else or make up what was written. The database copies the message to `message_reports` and into the owner's inbox. Discord hears only that there is a report, not what was written.
+- Text stays text. Only `http(s)` addresses become links, shown in full. Characters that hide or turn text around are taken out. 1,000 characters, 30 a minute, 2,000 a day.
+- Each message has a key made by the page, so trying again after a lost connection never sends it twice. One request at a time per conversation, so an answer never undoes a newer one (`useTalk`).
+- How it arrives: an open conversation asks every 3 seconds and gets "same" back when nothing changed; the list every 30 (10 on the page). In a room with voice on, the sender's page tells the others to look now, so it's there in 0.2 seconds. No new service and nothing extra to pay. Supabase's live connections were not used: they are capped by plan and would need the security headers opened up.
+- The room's side panel has tabs now (Chat, You, Invite), and the camera has a button in the room beside the mic. It opens on Chat when others are there, on You when you're alone. The camera's picture stays on the page, out of sight, behind the other tabs: the face is read from it (a test guards that). Two tests click a tab first because of that (tests/rooms.spec.ts, tests/room-voice.spec.ts); what they check is the same.
+- Privacy, Terms (how to treat people) and Data deletion say what messages do. Voice and the rest of the rooms come with part D.
+- Not here: group messages, reactions, pictures and files, editing, "seen", and a notice outside Soma for a new message.
+- Guard: tests/messages.spec.ts. Run outside the repo: 88 checks of who may read, write, delete and report on a throwaway database; 20 people joining, writing, leaving and tidying at once on a real Postgres (no errors), first messages sent at the same moment and one message sent three times at once, 40 rounds each; and two real browsers writing, reporting and blocking.
+- Setup: run messages_migration.sql.
+
+## 2026-12-29 — Study rooms: voice, characters that move for everyone, and the 800 GB limit (branch room-voice)
+
+- Part C of the study rooms. In a room you hear the others, your mic is off until you press it, and your character does for everyone what your face does while your camera is on (or when you "pull a face"). **Still off on somastudy.app** until `ROOMS=on`.
+- Goes through Cloudflare Realtime: 1,000 GB a month free, then $0.05 a GB, and Cloudflare has no switch that stops it. **So Soma stops itself at 800 GB.**
+  - The count is in our database (`live_room_usage`, `room_beat`), and counted high: 3,000 bytes a second per face received (measured 1,600) and 8,000 per voice (measured 5,000). In a real call it counted 2.4 times what was received. If a browser reports more than that, its number counts, up to a cap, so nobody can shut voice off for everyone with a made-up number.
+  - Over the last 31 days, not the calendar month, so it covers any billing month.
+  - At 800 GB: no new connections (`room_line` says no before Cloudflare is asked), and open pages hang up at their next check-in, at most 15 seconds later. **The room itself stays open**: seats, characters, names and timers cost nothing. It comes back by itself.
+  - If the count can't be read, nobody connects. If a page can't check in for two minutes, it hangs up. If a page receives far more than voices can be, it hangs up.
+  - To stop voice by hand at any moment, the one-line SQL is at the top of room_voice_migration.sql.
+- What goes out: voice, only while the mic is on, and 16 bytes up to 15 times a second saying what the face is doing (`pack` in `pose.ts`). Never a picture: the server refuses a connection offer with video in it. Mic off lets go of the microphone, so the browser's own light goes out. Nothing is recorded.
+- A browser never talks to Cloudflare's API. It asks `api/room.ts`, which asks the database who may be connected to whom. Connection ids and keys never reach a browser. This is server function 10 of Vercel's 12.
+- **Nobody can stay and listen after leaving.** When someone leaves, loses their seat, or opens the room in another tab, the next person's page has the server close the old connection at Cloudflare. After a block, both sides stop receiving each other. Tested by changing a page so it stays connected after leaving: cut off in 7 to 9 seconds.
+- Without a camera a character's mouth moves with its voice, and whoever is talking has their name outlined. Without either it reads, as before. In a background tab the camera isn't read, so the character goes back to reading; the voice goes on.
+- One person at a time can hold Cloudflare's "reply" on a channel, used to say "I'm here"; taking it from someone who already hung up takes Cloudflare 5 seconds, so it's given back at once (`said`).
+- Known: only UDP gets through, so on a network that blocks it the page says voice couldn't connect. Cloudflare's relay (TURN) would solve that and shares the same free 1,000 GB; not added until a real campus network needs it.
+- Going to another page in Soma ends voice, as it already gave up the seat after 3 minutes.
+- `room_beat` is replaced by one that takes two more values (the old call still works) and `room_here` says whose mic is on.
+- Guard: tests/room-voice.spec.ts (the server's decisions, the limit, the mic, what is sent). Run outside the repo: 61 checks of the count, the limit and who may be connected on a throwaway database; joining, leaving, connecting and sweeping all at once for 20 people on a real Postgres; and two real browsers with real speech through the real Cloudflare, including pretending 799.9999 GB were used: both hung up within 15 seconds, received 0 bytes after that, and couldn't reconnect.
+- Setup: run room_voice_migration.sql. `CLOUDFLARE_ROOMS_APP_ID` and `CLOUDFLARE_ROOMS_APP_SECRET` are in Vercel already. Before `ROOMS=on`: Privacy and Terms (part D).
+
+## 2026-12-29 — Study rooms: making, joining and inviting (branch rooms)
+
+- Part B of the study rooms, from the "Mirror" mockup the owner picked. `/rooms`, under "Together": the rooms open at your school, invites, and "Make a room" named for a class. In a room the page is the room: up to six characters at desks in 3D, you at the front, with each person's subject and time under them, your own timer, your camera (seen only by you) and your friends to invite.
+- **Off on somastudy.app** by the same `ROOMS=on` switch as the characters.
+- **No voice, and nobody else sees your character move yet** (part C). The camera is read in the tab as on `/character`; nothing is sent to anyone, and nothing here uses Cloudflare or can cost money.
+- Who gets in: a school email checked with a code (the school team) and a username. A room is open to its school or by invite only. Only someone in a room can invite, and only their own friends, from any school. After a block neither person is put in a room with the other; the room just isn't there for them.
+- What others see. Before joining: the room's name, how many are in it, their characters, and which of your own friends. In the room: name, username, school, character, and the subject and time while the timer runs, unless "Show friends when I'm studying" is off. Never a task, grade, email or account id.
+- The database decides everything (`study_rooms_migration.sql`): three tables the app can't read, five functions it can call. Joining locks the room, so six seats are six people. An open page says "still here" every 15 seconds (`useBeat`); after 90 seconds of quiet the character sleeps ("Away"), after 3 minutes the seat is free. Browsers slow a background tab to once a minute, which is why it isn't shorter. A room with nobody in it isn't listed and is deleted later. No history is kept.
+- Going to another page keeps the seat for 3 minutes; Leave gives it up at once. The timer keeps running either way.
+- `/rooms` has its own timer in the header, so the floating one stays away there (`TimerOverlay pill={false}`).
+- People keep their desk while others come and go (`seatUp`); only someone new, or in new clothes, is drawn again (`room()` in `three/view.ts`). Where the room is (library, night window, cafe, plain) is each person's own choice and isn't shared.
+- Not here yet: the "Pull a face" buttons and the numbers a room would get, from the mockup. They come with part C, when there is something to send.
+- Deleting an account takes the student out of rooms and deletes their invites (`_deleteUserData.ts`; Data deletion says so). Privacy and Terms come with part D, before `ROOMS=on`.
+- Guard: tests/rooms.spec.ts. tests/friends.spec.ts now expects "Study rooms" in the sidebar’s Together group (changed on purpose), and the camera test in tests/character.spec.ts waits for the page’s own plan check before watching what is sent (on a busy computer that check sometimes counted as "sent"). The migration was run against throwaway databases, not kept in the repo: 93 checks of who may see, enter and invite, each limit, and running it twice; 20 people joining six seats at the same moment, 40 times, on a real Postgres; and two real browsers meeting in a room.
+- The live database already has `study_rooms`, `room_members`, `room_messages`, `room_bans` and `room_reports`: an older chat version, empty and used by nothing in this repo. Left alone, so the new tables are `live_rooms`, `live_room_people` and `live_room_invites`.
+- Setup: run study_rooms_migration.sql. Until then the page says rooms aren't open yet.
+
+## 2026-12-29 — Your character, for study rooms (branch characters)
+
+- Part A of the study rooms, from the character mockup on `design-lab`. `/character`, under "Together" in the sidebar: six creatures, their color, eyes, glasses, hat, top and the place behind them, with a live 3D preview. "Try it with your camera" makes it follow the student's face.
+- **Off on somastudy.app** until `ROOMS=on` is set in Vercel and it is deployed again (`config/rooms.ts`, `features.rooms`). On in development and on previews. The rooms themselves (parts B to D) will use the same switch, so everything can be taken down at once.
+- The camera is read in the tab by a face model Soma serves itself (`three/tracker.ts`, MediaPipe). What comes out is the fifteen numbers in `Face` (`pose.ts`). No picture is sent, stored or logged, and in this part the numbers aren't sent either. Off until asked for, off again on leaving the page.
+- On a slow computer the face model rests for longer than it worked, so the page still answers a click (`timed` in `three/tracker.ts`).
+- Saved on the account as one short word (`settings.character`), read back only through `readSelf`, which refuses anything it couldn't have written. One save at a time and only the latest look (`useCharacter.ts`). `loadTokens` brings it to other devices the way it does the colors. Deleting the account deletes it with the settings.
+- A top starts in the student's school color. No bears or trees: those are the schools' mascots.
+- Security headers, on every page because Soma is one page to the browser: `camera=(self)`, so Soma may ask for the camera (the browser still asks the student, and other sites still can't), and `'wasm-unsafe-eval'`, so the face model may run. `'unsafe-eval'` stays off.
+- Where a browser can't draw 3D quickly, a letter stands in, the choices still work, and the camera isn't offered.
+- New packages: `three` (drawing) and `@mediapipe/tasks-vision` (face model). Both load only on this page; the model's files (about 23 MB before compression) only when the camera is turned on.
+- Before `ROOMS=on`: Privacy and Terms have to say what rooms do (part D).
+- Guard: tests/character.spec.ts (saving, junk, failed saves, the switch, every creature drawn, and the camera under the live site's own headers: on only when asked, nothing sent, off on leaving).
+- Setup: none yet.
+
+## 2026-12-29 — The school map (branch school-map)
+
+- Slice 10 of the school-competition redesign, from the mockup and the five rules the owner approved. `/map`: the lower 48 as tiles 8 km a side, each school's land growing out from its campus, with a slider and "Play the season" over every week so far. Follow zooms out as the land grows; Bay Area, California and US are one tap, and drag, pinch, + and −, and the arrow keys work too. A plain scroll moves the page; Ctrl or Cmd with it zooms.
+- **Off on somastudy.app** with the leaderboard, by the same switch (`SCHOOL_RACE=on`, `features.school_race`).
+- Uses only what `school_race()` already answers: whole hours per school and week. Nothing new is stored, asked for or shown about a student. The land is worked out in the browser (`src/lib/schoolMap.ts`), so the same hours give everyone the same map.
+- The rules: an hour is a tile, nearest to campus first; each school grows around the other; a finished week's winner takes border tiles, more for a bigger win; once the country is full, land goes back to a school that earned more than it holds; the 21 tiles nearest a campus are there from the start and are never taken.
+- **An hour is a tile** (new here). The mockup sized the land from the season's final total, which nobody knows while it runs. A fixed rate keeps past weeks as they were. It takes about 280 hours to cover the Bay Area, 6,400 for California and 122,000 for the lower 48.
+- The map must not depend on whose school comes first: the race puts the student's own school first, `mapSeason` sorts them again. While either school's hours are hidden (under 5 people), neither grows, or the other would look like it was winning.
+- The week being counted has no border fight yet. It happens once the week's last day has passed.
+- Tiles are from the US Census Bureau's 2010 boundaries (public domain), in `src/data/usTiles.ts`. Alaska and Hawaii aren't drawn. A new school needs its campus in `CAMPUSES`. Names and colors only: no logos, seals or mascots.
+- Sidebar: Leaderboard, Map, Friends and the school team sit under their own heading, "Together", below the rest, as in the mockup (owner, 2026-12-29). A new page with other people in it goes there. The heading shows as soon as one of them does; collapsed it keeps its space so the icons don't move, and the phone's bar leaves it out. Guard: tests/friends.spec.ts, "sit together under their own heading".
+- Guard: tests/school-map.spec.ts (each rule, the same map for both schools, past weeks staying put, and the page).
+- Setup: none.
+
+## 2026-12-29 — Friends, and the Friends online widget (branch friends)
+
+- Slice 8 of the school-competition redesign, from the mockup on `design-lab`. `/friends`: pick a username, add people, answer requests, and see who is studying, on what and for how long. "Friends online" is an ordinary widget in Customize, not on the dashboard until a student adds it. The sidebar shows how many requests wait.
+- What a friend sees: name, username, school team, and while the timer runs, the subject and the time. Never a task, grade, calendar or email. Nothing at all until the student picks a username, and nothing about studying while "Show friends when I'm studying" is off. A timer left on stops showing after 4 hours.
+- Three ways to add. **Username:** the other person accepts. **Invite link** (the same `?ref=` link as before): a new sign-up is a friend straight away; someone already on Soma lands on `/friends` and confirms with one tap (`claimPendingRef` answers with the code, `lib/friends.ts` keeps it for the tab). Free weeks still count new sign-ups only. **Contacts:** only where the browser has a contact picker (Chrome on Android), hidden elsewhere. Each person picked gets a text or email to send with the link; no contact is ever sent to Soma.
+- Different from the mockup, on purpose: a username has to be typed whole, so nobody can page through who is on Soma; looking someone up doesn't show their school; and Contacts doesn't say who is already on Soma, because that would let anyone check whether an email has an account. Initials instead of the characters, which are on hold with the study rooms. No Join button, for the same reason.
+- Usernames: 3 to 20 letters, numbers, dots or underscores. `jordan.k`, `jordan_k` and `jordank` are one name, so nobody can pose as another. Names like Soma's own, a school's or a slur are refused.
+- Removing, ignoring and blocking are silent. Someone you removed can't get back in with your old link: it becomes a request. After a block neither can find the other.
+- The database decides everything (`friends_migration.sql`): the four tables can't be read from the app, which may call four functions. They never return an account id or email. Apps a student connects can't call them. Limits: 60 look-ups and changes an hour, 50 waiting requests, 200 friends.
+- Deleting an account deletes its username, friends, requests and blocks (`_deleteUserData.ts`). Privacy and Data deletion say all this.
+- Guard: tests/friends.spec.ts. The migration was run against a throwaway Postgres (PGlite), not kept in the repo: 96 checks of who may see, find, add and block whom, each limit, and running it twice.
+- Setup: run friends_migration.sql. Until then there is no Friends in the sidebar.
+
+---
+
 ## 2026-12-29 — iPhone app, first part: sign in, today's plan, the focus timer (branch ios-app)
 
 - Asked for by the owner. A native SwiftUI app in `ios/`, same accounts and data as the website: sign in with email or Google, the plan for today and six days on with check-offs, and Focus with a Live Activity (Lock Screen and Dynamic Island, where Pause works too). School colors, light and dark, follow slice 6. iOS 17.4 and up, iPhone only, no outside Swift packages.
