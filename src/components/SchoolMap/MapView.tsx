@@ -148,7 +148,7 @@ export default function MapView({ season, sim, week, view, label, onMoved }: {
   // The labels are drawn, so they wait for the font.
   useEffect(() => { let live = true; void document.fonts?.ready.then(() => { if (live) redraw.current(); }); return () => { live = false; }; }, []);
 
-  // Drag, pinch, arrow keys. A plain scroll moves the page; Ctrl or Cmd with it zooms, as does a trackpad pinch.
+  // Scroll or pinch to zoom, drag to move, arrow keys for both.
   useEffect(() => {
     const el = canvas.current!, s = st.current, at = new Map<number, [number, number]>();
     const scale = (c: Cam) => Math.min((el.clientWidth - leftOf(el)) / c.w, el.clientHeight / c.h);
@@ -161,7 +161,7 @@ export default function MapView({ season, sim, week, view, label, onMoved }: {
       go({ x: c.x + dx * (1 - q), y: c.y + dy * (1 - q), w: next, h: el.clientHeight / z * q });
     };
     zoomBy.current = k => zoom(k, (el.clientWidth + leftOf(el)) / 2, el.clientHeight / 2);
-    const wheel = (e: WheelEvent) => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); zoom(Math.exp(e.deltaY * (e.deltaMode ? .05 : .004)), e.offsetX, e.offsetY); };
+    const wheel = (e: WheelEvent) => { e.preventDefault(); if (e.deltaY) zoom(Math.exp(e.deltaY * (e.deltaMode ? .05 : .004)), e.offsetX, e.offsetY); };
     const down = (e: PointerEvent) => { at.set(e.pointerId, [e.offsetX, e.offsetY]); el.setPointerCapture(e.pointerId); };
     const move = (e: PointerEvent) => {
       const was = at.get(e.pointerId); if (!was) return;

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
-import { Pause, Play, RotateCcw } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Pause, Play, RotateCcw, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { STATES } from '../../data/usTiles';
 import { SCHOOL_COLORS } from '../../lib/schoolColors';
@@ -38,6 +38,8 @@ function Field({ race, season: latest }: { race: Race; season: MapSeason }) {
   const [at, setAt] = useState<number | null>(null), [playing, setPlaying] = useState(false), [view, setView] = useState<View>('follow');
   const week = Math.min(at ?? weeks, weeks);
   const moved = useCallback(() => setView('moved'), []);
+  const [rules, setRules] = useState(false), asked = useRef<HTMLButtonElement>(null);
+  const close = () => { setRules(false); asked.current?.focus(); };
 
   useEffect(() => {
     if (!playing) return;
@@ -96,7 +98,10 @@ function Field({ race, season: latest }: { race: Race; season: MapSeason }) {
           ); })}
           <p className={styles.news}>{news}</p>
           {waiting.length > 0 && <p className={styles.news}>{waiting.join(' ')}</p>}
+          <Mine race={race} />
+          <button ref={asked} type="button" className={ui.textBtn} aria-expanded={rules} onClick={() => setRules(!rules)}>How land is won</button>
         </section>
+        {rules && <Rules onClose={close} />}
         <div className={`${ui.seg} ${styles.views}`} role="group" aria-label="Show">
           {viewsFor(season.campuses).map(([id, label]) => <button key={id} type="button" aria-pressed={view === id} onClick={() => setView(id)}>{label}</button>)}
         </div>
@@ -110,33 +115,36 @@ function Field({ race, season: latest }: { race: Race; season: MapSeason }) {
             onKeyDown={e => { const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]; if (!d) return; e.preventDefault(); setPlaying(false); const v = d > 0 ? done + 1 : Math.ceil(week - 1e-6) - 1; setAt(v >= weeks ? null : Math.max(0, v)); }} />
         </div>
       )}
-      <div className={styles.below}>
-        <section>
-          <h2>How land is won</h2>
-          <ol>
-            <li>Every hour a school studies claims one tile, spreading out from campus. A tile is 5 miles across.</li>
-            <li>Each school grows around the other, so it also spreads away from its rival.</li>
-            <li>When a week ends, the school with more hours in it takes tiles along the border. A bigger win takes more.</li>
-            <li>A boxed-in school wins border tiles back when its rival holds more land than its hours earned.</li>
-            <li>The tiles around a campus can never be taken.</li>
-          </ol>
-          <p>About 280 tiles cover the Bay Area, 6,400 California, and 122,000 the lower 48 states. Alaska and Hawaii aren’t on the map yet.</p>
-        </section>
-        <section>
-          <h2>Your part</h2>
-          <Mine race={race} />
-          <p className={styles.more}><Link to="/leaderboard">See the leaderboard</Link> for each week’s hours and what counts.</p>
-        </section>
-      </div>
     </div>
   );
 }
 
+/** Over the map, and only when asked for. */
+function Rules({ onClose }: { onClose: () => void }) {
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => title.current?.focus({ preventScroll: true }), []);
+  return (
+    <section className={styles.rules} aria-label="How land is won" onKeyDown={e => { if (e.key === 'Escape') onClose(); }}>
+      <button type="button" className={ui.icon} aria-label="Close" onClick={onClose}><X size={16} aria-hidden="true" /></button>
+      <h2 ref={title} tabIndex={-1}>How land is won</h2>
+      <ol>
+        <li>Every hour a school studies claims one tile, spreading out from campus. A tile is 5 miles across.</li>
+        <li>Each school grows around the other, so it also spreads away from its rival.</li>
+        <li>When a week ends, the school with more hours in it takes tiles along the border. A bigger win takes more.</li>
+        <li>A boxed-in school wins border tiles back when its rival holds more land than its hours earned.</li>
+        <li>The tiles around a campus can never be taken.</li>
+      </ol>
+      <p>About 280 tiles cover the Bay Area, 6,400 California, and 122,000 the lower 48 states. Alaska and Hawaii aren’t on the map yet.</p>
+      <p><Link to="/leaderboard">See the leaderboard</Link> for each week’s hours and what counts.</p>
+    </section>
+  );
+}
+
 function Mine({ race }: { race: Race }) {
-  if (!race.mine) return race.my_school ? <p>{schoolName(race.my_school)} isn’t in the race yet. The schools with the most people get added first.</p>
-    : <p>Join with your school email, and the time you study claims land for your school. <Link to="/team">Join your school’s team</Link></p>;
+  if (!race.mine) return race.my_school ? <p className={styles.news}>{schoolName(race.my_school)} isn’t in the race yet. The schools with the most people get added first.</p>
+    : <p className={styles.news}>Join with your school email, and the time you study claims land for your school. <Link to="/team">Join your school’s team</Link></p>;
   const school = schoolName(race.my_school!), hours = Math.floor(mySeason(race) / 3600);
-  if (race.today < race.starts) return <p>You’re on the {school} team. Your hours claim land from {dayLabel(race.starts)}.</p>;
-  if (hours) return <p className={styles.mine}><b>{many(hours, 'tile')}</b> for {school}, from {many(hours, 'hour')} of yours.</p>;
-  return race.next_day ? <p><Link to="/dashboard">Start the focus timer</Link>. Your first hour claims a tile for {school}.</p> : <p>No hours from you in {race.season}.</p>;
+  if (race.today < race.starts) return <p className={styles.news}>You’re on the {school} team. Your hours claim land from {dayLabel(race.starts)}.</p>;
+  if (hours) return <p className={styles.news}><b>{many(hours, 'tile')}</b> for {school}, from {many(hours, 'hour')} of yours.</p>;
+  return race.next_day ? <p className={styles.news}><Link to="/dashboard">Start the focus timer</Link>. Your first hour claims a tile for {school}.</p> : <p className={styles.news}>No hours from you in {race.season}.</p>;
 }

@@ -39,6 +39,8 @@ export interface SomaSettings {
   colors?: ColorPick;
   /** Their character for study rooms; read through readSelf (lib/character.ts), never trusted as-is. */
   character?: unknown;
+  /** They've read what others in a study room see and hear; it opens by itself until then. */
+  roomExplained?: boolean;
   /** Clock display preference. Stored times stay canonical 24-hour `HH:MM`. */
   timeFormat?: '12h' | '24h';
   /** The link from before 2026-10-27, when the calendar link was taken out. Not read: a student who wants it connects it again. */

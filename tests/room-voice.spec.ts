@@ -391,7 +391,7 @@ test('you change your character beside the room: nobody drops out, and the other
   await expect.poll(() => state.beats.at(-1).p_character).toMatch(/^robot\./);
   expect(state.beats.slice(before).some(b => b.p_character.startsWith('duck.'))).toBe(false);
   // Nothing in the panel is cut off at its edge.
-  const edge = (await panel.boundingBox())!, dice = (await panel.getByRole('button', { name: 'Surprise me' }).boundingBox())!;
+  const edge = (await page.getByRole('region', { name: 'You', exact: true }).boundingBox())!, dice = (await panel.getByRole('button', { name: 'Surprise me' }).boundingBox())!;
   expect(dice.x + dice.width).toBeLessThanOrEqual(edge.x + edge.width - 16);
   await panel.getByRole('button', { name: 'Done' }).click();
   await expect(page.getByRole('button', { name: 'Change your character' })).toBeVisible();

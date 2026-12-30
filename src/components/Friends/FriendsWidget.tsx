@@ -12,7 +12,7 @@ export default function FriendsWidget({ userId }: { userId: string }) {
     <section className={dash.widgetCard} aria-labelledby="w-friends">
       <div className={dash.sectionHeading}>
         <h2 id="w-friends">Friends online</h2>
-        {home && <Link to="/friends">{home.asks.length ? `${home.asks.length} request${home.asks.length === 1 ? '' : 's'}` : home.me ? 'Add' : 'Set up'}</Link>}
+        {home && <Link to={home.asks.length || !home.me ? '/friends' : '/friends?add'}>{home.asks.length ? `${home.asks.length} request${home.asks.length === 1 ? '' : 's'}` : home.me ? 'Add' : 'Set up'}</Link>}
       </div>
       {home && typeof state === 'object' ? <Body home={home} at={state.at} /> : <p className={dash.description} role="status">{state === 'loading' ? 'Loading…' : state === 'closed' ? 'Friends isn’t open yet.' : 'Couldn’t load your friends. It tries again in a minute.'}</p>}
     </section>

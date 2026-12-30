@@ -9,6 +9,20 @@ still needed.
 
 ---
 
+## 2026-12-29 — The room fills the window; the map zooms with the scroll wheel; less text on the map and Friends (branch room-layout)
+
+- Asked for by the owner, page by page. Leaderboard, Messages and Your character stay as they are.
+- **A study room is the whole window next to the sidebar.** One bar at the bottom, as in a video call: mic, camera, sound; You, People, Background; Tasks, Chat; Leave. You, People and Background float above their button and close on Escape, a click outside, or the button again (`Rooms/Pop.tsx`). The You pop-up stays mounted out of sight, because the face is read from the picture in it.
+- **What others can see and hear** is a pop-up that opens by itself the first time only (`roomExplained` in settings), then from the (i) beside the room's name. When your real camera is on, that is still always said on the picture, with the way back.
+- **Your tasks beside the room, above the chat** (`Rooms/Work.tsx`): the same open tasks as Tasks, plus Canvas work without a task, soonest due first. Checking one off does what Tasks does, with an Undo. Only you see it. The line between the room and the side drags, or moves with the arrow keys, and keeps its width in this browser (`soma_room_side`, a number only). On a phone one of them covers the room at a time, and none at first.
+- **Desks are empty until someone sits down.** Whoever joins has their own laptop and mug, gone when they leave or show their real camera (`things` in `three/sets.ts`, so desks can be customized later). The desks further back stand on steps; they floated.
+- **The map fills the page and the scroll wheel zooms it**, at the pointer. The rules open from "How land is won" in the score card.
+- **Add a friend is behind a button** at the top of Friends. `/friends?add` opens it, and the links that mean adding go there.
+- The help button hides in a room, where it covered the bar.
+- Changed tests, on purpose, because what they checked was changed: tests/school-map.spec.ts (a plain scroll zooms the map instead of moving the page; the rules are opened first), tests/friends.spec.ts (Add a friend is opened first; the dashboard's "Add" goes to `/friends?add`), tests/messages.spec.ts (the chat is open beside the room from the start, so it's closed first to see its count; You is a pop-up, not a tab), tests/room-camera.spec.ts (what others see is opened first), tests/room-voice.spec.ts (the edge measured is the pop-up's).
+- Guard: tests/room-layout.spec.ts, and "the rules are out of the way" in tests/school-map.spec.ts.
+- Setup: none. No database change. The background is still only for you; one for everyone, chosen by the room's leader, comes next and needs a database change.
+
 ## 2026-12-29 — Study rooms: change your character without leaving, and come back connected (branch room-character)
 
 - Reported by the owner: a friend changed their character during a call, which took them out of the room, and coming back took a while before the mic and camera worked again.

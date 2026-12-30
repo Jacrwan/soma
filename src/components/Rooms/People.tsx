@@ -80,7 +80,7 @@ function Invite({ userId, room, full }: { userId: string; room: Room; full: bool
           </FriendRow></li>
         ))}</ul>
         : <><p className={form.note}>{state.home.friends.length ? 'All your friends are here.' : 'Add friends to bring them in, from any school.'}</p>
-          <div className={form.buttons}><button type="button" className={ui.btn} onClick={() => navigate('/friends')}><UserPlus size={15} aria-hidden="true" />Add friends</button></div></>}
+          <div className={form.buttons}><button type="button" className={ui.btn} onClick={() => navigate('/friends?add')}><UserPlus size={15} aria-hidden="true" />Add friends</button></div></>}
       {error && <p role="alert" className={form.error}>{error}</p>}
     </section>
   );

@@ -1,10 +1,10 @@
-import { Group, Mesh, PerspectiveCamera, PointLight, Scene, Vector3, type Material } from 'three';
+import { Group, Mesh, PerspectiveCamera, Scene, Vector3, type Material } from 'three';
 import { write, type Self } from '../../../lib/character';
 import { cams, puppet } from '../pose';
 import { creature, type Creature } from './creature';
 import { lch, type RGB } from './forge';
 import { screen } from './screen';
-import { backdrop, desk } from './sets';
+import { backdrop, desk, steps, things } from './sets';
 import { portrait, renderer } from './stage';
 
 /** Everything 3D on the page goes through here: one renderer, one loop. */
@@ -85,19 +85,20 @@ const WIDE: Spot[] = [[0, -.62, 3.2, 0], [-5.35, .3, .2, .3], [5.35, .3, .2, -.3
 const TALL: Spot[] = [[0, -2.15, 3.2, 0], [-1.8, 1.75, -.2, .1], [1.8, 1.75, -.2, -.1], [-1.8, 5.2, -3.4, .08], [1.8, 5.2, -3.4, -.08], [0, 9, -6.6, 0]];
 export const SEATS = WIDE.length;
 
-/** A study room: six desks, with whoever is in it. `label` says where each desk is on screen, 0 to 1. */
+/** A study room: six desks, empty until someone sits down. `label` says where each desk is on screen, 0 to 1. */
 export function room(canvas: HTMLCanvasElement, label: (at: { x: number; y: number }[]) => void) {
-  const cam = new PerspectiveCamera(27, 1, .1, 80), all = new Group(), lamps: PointLight[] = [], at = new Vector3();
+  const cam = new PerspectiveCamera(27, 1, .1, 80), all = new Group(), at = new Vector3();
   let place: Self['scene'] = 'library', shape = '', over = false;
+  const floor = steps(3); all.add(floor.root); floor.look(place);
   const seats = WIDE.map((_, i) => {
-    const g = new Group(), d = desk(i ? 3.1 : 4.4, i + 3, !i); d.position.set(0, -2.02, 1.15); g.add(d); all.add(g);
-    d.traverse(o => { if (o instanceof PointLight) lamps.push(o); });
-    return { g, p: puppet(i), c: null as Creature | null, look: '', cam: '', tv: null as ReturnType<typeof screen> | null };
+    const g = new Group(), wide = i ? 3.1 : 4.4, d = desk(wide), own = things(wide, i); own.visible = false; d.add(own); d.position.set(0, -2.02, 1.15); g.add(d); all.add(g);
+    return { g, own, p: puppet(i), c: null as Creature | null, look: '', cam: '', tv: null as ReturnType<typeof screen> | null };
   });
   const stop = show({ canvas, seen: true, every: 1, draw(t, w, h) {
-    const tall = w / h < 1, now = `${w}x${h}`;
+    const tall = w / h < .85, now = `${w}x${h}`;
     if (now !== shape) {
-      shape = now; seats.forEach(({ g }, i) => { const [x, y, z, r] = (tall ? TALL : WIDE)[i]; g.position.set(x, y, z); g.rotation.y = r; });
+      const spots = tall ? TALL : WIDE; floor.lay(spots.filter(([, y], i) => y > 0 && spots.findIndex(s => s[1] === y) === i).map(([, y, z]) => ({ y, z })));
+      shape = now; seats.forEach(({ g }, i) => { const [x, y, z, r] = spots[i]; g.position.set(x, y, z); g.rotation.y = r; });
       cam.aspect = w / h;
       if (tall) { cam.position.set(0, 3.6, 22); cam.fov = 38; cam.lookAt(0, 2.75, 0); }
       else { cam.position.set(0, 2.1, 19.5); cam.fov = Math.min(48, 2 * Math.atan(Math.tan(25.5 * Math.PI / 360) * Math.max(1, 1.62 / (w / h))) * 180 / Math.PI); cam.lookAt(0, .75, 0); }
@@ -108,7 +109,7 @@ export function room(canvas: HTMLCanvasElement, label: (at: { x: number; y: numb
       const video = s.cam ? cams.get(s.cam) : undefined;
       if (s.tv && s.tv.video !== video) { s.g.remove(s.tv.root); s.tv.dispose(); s.tv = null; }
       if (video && !s.tv) s.g.add((s.tv = screen(video, s.cam === 'me')).root);
-      const real = !!s.tv?.on(t); if (s.tv) s.tv.root.visible = real; if (s.c) s.c.root.visible = !real;
+      const real = !!s.tv?.on(t); if (s.tv) s.tv.root.visible = real; if (s.c) s.c.root.visible = !real; s.own.visible = !!s.look && !real;
     });
     seats.forEach(({ c, p }, i) => { if (!c?.root.visible) return; p.step(t, still()); c.pose(p.now, p.swing, still() ? 0 : t / 1000 + i * 1.7); });
     const { scene } = set(place); scene.add(all); aim(w, h); renderer()!.gl.render(scene, cam); scene.remove(all); copy(canvas, w, h);
@@ -127,7 +128,7 @@ export function room(canvas: HTMLCanvasElement, label: (at: { x: number; y: numb
         if (x) void soon(() => { if (over || s.look !== look) return; const c = creature(x.self, oklch(x.top), i ? 2 : 1); clear(); s.g.add((s.c = c).root); });
       });
     },
-    at(to: Self['scene']) { place = to; for (const l of lamps) l.visible = to !== 'studio'; },
+    at(to: Self['scene']) { place = to; floor.look(to); },
     stop() {
       over = true; stop(); for (const s of seats) { s.tv?.dispose(); if (s.c) { s.g.remove(s.c.root); s.c.dispose(); } }
       all.traverse(o => { if (o instanceof Mesh) { o.geometry.dispose(); for (const m of [o.material].flat() as Material[]) m.dispose(); } });

@@ -34,7 +34,7 @@ const TAG_LABEL: Record<ListTag, string> = { 'multi-step': 'Multi-step', 'multi-
 const hours = (m: number) => m < 60 ? `${m} min` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ''}`;
 const hm = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 
-function dueLabel(due: string, timeFormat: '12h' | '24h') {
+export function dueLabel(due: string, timeFormat: '12h' | '24h') {
   const d = due.length <= 10 ? new Date(`${due}T12:00:00`) : new Date(due);
   const today = dateAt(new Date(), 0), day = Math.round((+dateAt(d, 0) - +today) / 86_400_000);
   const name = day < 0 ? `Overdue, ${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : day === 0 ? 'Today' : day === 1 ? 'Tomorrow' : day < 7 ? d.toLocaleDateString(undefined, { weekday: 'long' }) : d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
@@ -48,7 +48,7 @@ function whenLabel(d: Date, timeFormat: '12h' | '24h') {
 
 const LEVELS: Priority[] = ['high', 'medium', 'low'];
 /** Undated work by the priority it was given; the rest as it was. */
-const place = (t: Todo) => t.priority ? { high: 0, medium: 1, low: 3 }[t.priority] : 2;
+export const place = (t: Todo) => t.priority ? { high: 0, medium: 1, low: 3 }[t.priority] : 2;
 /** The length between − and +: press it to type one ("45m", "1h30", "1.5h"). Enter or leaving saves, Escape doesn't. */
 function TypeTime({ name, shown, minutes, title, busy, disabled, onSave }: { name: string; shown: string; minutes: number; title?: string; busy: boolean; disabled?: boolean; onSave: (minutes: number) => void }) {
   const [text, setText] = useState<string | null>(null);
