@@ -1,5 +1,5 @@
 /**
- * Study rooms (study_rooms_migration.sql): which rooms are open, who is in
+ * Study rooms (study_rooms_migration.sql, room_leader_migration.sql): which rooms are open, who is in
  * yours, and invites. The database decides who may enter and what one student
  * sees of another. Voices and moving faces go through roomLine.ts.
  */
@@ -22,7 +22,14 @@ export type Mate = {
   /** While their timer runs and they share it. */
   studying: { subject: string; seconds: number } | null;
 };
-export type Room = { id: string; name: string; school: string; open: boolean; /** You opened it, so you can remove people. */ mine?: boolean; people: Mate[]; /** Usernames you invited. */ invited: string[] };
+export type Room = { id: string; name: string; school: string; open: boolean;
+  /** You lead it: you pick the background, can remove people, and can hand it over. */
+  mine?: boolean;
+  /** Who leads it, by username. Null when that's you, or someone you can't see. Not there before room_leader_migration.sql. */
+  leader?: string | null;
+  /** The background everyone sees. */
+  scene?: string | null;
+  people: Mate[]; /** Usernames you invited. */ invited: string[] };
 export type Listed = { id: string; name: string; count: number; friends: string[]; characters: string[] };
 export type Invite = { id: string; name: string; school: string; from: string; count: number };
 export type RoomsHome = {
@@ -105,7 +112,9 @@ const WORDS: Record<string, string> = {
   closed: 'That room isn’t open anymore. Try another one.',
   full: `That room is full. Rooms hold ${ROOM_SIZE} people.`,
   not_friends: 'You can only invite your friends.',
-  not_yours: 'Only the person who opened this room can remove people.',
+  not_yours: 'Someone else leads this room now, so only they can do that.',
+  left: 'They just left the room.',
+  bad_scene: 'That background didn’t load. Refresh the page and try again.',
 };
 const FAILED = 'Couldn’t reach Soma. Check your connection and try again.';
 
@@ -125,8 +134,11 @@ export const makeRoom = (name: string, open: boolean, character: string) => ask(
 export const joinRoom = (id: string, character: string) => ask('room_join', { p_room: id, p_character: character });
 export const leaveRoom = () => ask('room_act', { p_action: 'leave' }, true);
 export const inviteTo = (username: string) => ask('room_act', { p_action: 'invite', p_who: username });
-/** For whoever opened the room. They can't come back unless you invite them. */
+/** For the leader. They can't come back unless you invite them. */
 export const removeFrom = (username: string) => ask('room_act', { p_action: 'remove', p_who: username });
+/** For the leader: the background everyone sees, and who leads next. */
+export const setScene = (scene: string) => ask('room_act', { p_action: 'scene', p_who: scene });
+export const leadTo = (username: string) => ask('room_act', { p_action: 'lead', p_who: username });
 export const declineRoom = (id: string) => ask('room_act', { p_action: 'decline', p_who: id });
 
 /** What a connected page adds to "still here": is the mic on, the real camera, and how much has it received since it last said. */

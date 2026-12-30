@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Check, MoreHorizontal, UserPlus } from 'lucide-react';
 import { act, useFriends } from '../../lib/friends';
 import { REASONS, reportPerson, type Reason } from '../../lib/messages';
-import { inviteTo, lookAgain, removeFrom, type Mate, type Room } from '../../lib/rooms';
+import { inviteTo, leadTo, lookAgain, removeFrom, type Mate, type Room } from '../../lib/rooms';
 import FriendRow, { School } from '../Friends/FriendRow';
 import { useDoing } from '../Friends/FriendsPage';
 import form from '../Friends/Friends.module.css';
@@ -15,10 +15,11 @@ export default function People({ userId, room, left, note, full, tell }: { userI
   const friends = useFriends(userId), blocked = typeof friends === 'object' ? friends.home.blocked.map(b => b.username) : [];
   // Everyone's page looks again at once, the removed or blocked person's too.
   const changed = () => { tell(); lookAgain(); };
-  const one = (m: Mate, here: boolean) => <One key={m.username} mate={m} line={here ? note(m) : 'Left'} canRemove={here && !!room.mine} blocked={blocked.includes(m.username)} changed={changed} />;
+  const one = (m: Mate, here: boolean) => <One key={m.username} mate={m} line={!here ? 'Left' : m.username === room.leader ? `Leader · ${note(m)}` : note(m)} canRemove={here && !!room.mine} canLead={here && !!room.mine && room.leader !== undefined && !m.away} blocked={blocked.includes(m.username)} changed={changed} />;
   return <>
     <section aria-label="In this room">
       <h2>In this room</h2>
+      {room.mine && room.leader !== undefined && <p className={form.note}>You lead it: you pick the background, and can remove people or make someone else the leader.</p>}
       {room.people.length ? <ul>{room.people.map(m => one(m, true))}</ul> : <p className={form.note}>Nobody else yet.</p>}
     </section>
     {left.length > 0 && <section aria-label="Were here"><h2>Were here</h2><ul>{left.map(m => one(m, false))}</ul></section>}
@@ -26,8 +27,8 @@ export default function People({ userId, room, left, note, full, tell }: { userI
   </>;
 }
 
-function One({ mate, line, canRemove, blocked, changed }: { mate: Mate; line: ReactNode; canRemove: boolean; blocked: boolean; changed: () => void }) {
-  const [open, setOpen] = useState<'' | 'menu' | 'remove' | 'report' | 'reported'>(''), [said, setSaid] = useState(''), { doing, error, run } = useDoing(), row = useRef<HTMLLIElement>(null);
+function One({ mate, line, canRemove, canLead, blocked, changed }: { mate: Mate; line: ReactNode; canRemove: boolean; canLead: boolean; blocked: boolean; changed: () => void }) {
+  const [open, setOpen] = useState<'' | 'menu' | 'lead' | 'remove' | 'report' | 'reported'>(''), [said, setSaid] = useState(''), { doing, error, run } = useDoing(), row = useRef<HTMLLIElement>(null);
   const { name, username } = mate, busy = !!doing;
   useEffect(() => { if (open) row.current?.scrollIntoView({ block: 'nearest' }); }, [open]);
   const block = !blocked && <button type="button" className={`${ui.btn} ${form.danger}`} disabled={busy} onClick={() => void run('block', async () => { await act('block', username); changed(); })}>Block</button>;
@@ -35,13 +36,19 @@ function One({ mate, line, canRemove, blocked, changed }: { mate: Mate; line: Re
     <li ref={row}>
       <FriendRow person={mate} line={line} on={!!mate.studying}>
         <School school={mate.school} />
-        <button type="button" className={ui.icon} aria-expanded={!!open} aria-label={`${canRemove ? 'Remove, report' : 'Report'} or block ${name}`} onClick={() => setOpen(open ? '' : 'menu')}><MoreHorizontal size={16} aria-hidden="true" /></button>
+        <button type="button" className={ui.icon} aria-expanded={!!open} aria-label={`${canLead ? 'Make leader, remove, report' : canRemove ? 'Remove, report' : 'Report'} or block ${name}`} onClick={() => setOpen(open ? '' : 'menu')}><MoreHorizontal size={16} aria-hidden="true" /></button>
       </FriendRow>
       {open === 'menu' && <div className={form.more}>
         <p>@{username}. {blocked ? 'You blocked them.' : 'If you block them, neither of you sees, hears or can write to the other. They aren’t told.'}</p>
+        {canLead && <button type="button" className={ui.btn} disabled={busy} onClick={() => setOpen('lead')}>Make leader</button>}
         {canRemove && <button type="button" className={ui.btn} disabled={busy} onClick={() => setOpen('remove')}>Remove from room</button>}
         <button type="button" className={ui.btn} disabled={busy} onClick={() => setOpen('report')}>Report</button>
         {block}
+      </div>}
+      {open === 'lead' && canLead && <div className={form.more}>
+        <p>Make {name} the leader? They’ll pick the background and can remove people, you too. Only they can give it back.</p>
+        <button type="button" className={ui.btn} disabled={busy} onClick={() => void run('lead', async () => { await leadTo(username); changed(); setOpen(''); })}>Make {name} leader</button>
+        <button type="button" className={ui.btn} onClick={() => setOpen('')}>Cancel</button>
       </div>}
       {open === 'remove' && <div className={form.more}>
         <p>Remove {name}? They can’t come back to this room unless you invite them again.</p>

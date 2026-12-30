@@ -9,6 +9,21 @@ still needed.
 
 ---
 
+## 2026-12-29 — Every study room has a leader, and one background for everyone (branch room-leader)
+
+- Asked for by the owner: one background for the whole room, that only the leader can change, and a way to hand the lead over.
+- **One background.** Each person used to pick their own. A room starts with the background of whoever opens it, and what the leader picks shows for everyone (at once for people on the call, at the next check-in, 15 seconds at most, for the rest). Only the leader has the Background button. The background on your own character is still yours and doesn't change.
+- **The leader** is whoever opened the room, marked with a crown beside their name. When they leave, or their page has been gone for 3 minutes, it's the person who has been there longest; that person is told on the picture. Coming back doesn't take the lead back.
+- **Handing over:** People, the "..." beside someone, Make leader. It asks first. Not offered for someone who is away.
+- **Removing people belongs to the leader now**, not to whoever opened the room, so there is always one person who can. That includes undoing it by inviting them again.
+- Two people who blocked each other: neither sees the other as leader, and neither can hand the other the lead.
+- `room_leader()` works out who leads each time it's asked; `live_rooms.leader` only notes it. The check-in that passes the lead on changes the note only if nobody handed it over in between.
+- The page works without the database change too: then everyone picks their own background, as before.
+- Changed tests, on purpose: tests/room-camera.spec.ts says "by its leader" where it said "by the person who opened it".
+- The database rules were run against a throwaway Postgres (46 checks): who may pick, hand over and remove; leaving, coming back, going quiet; blocks; a deleted account; a room that was open before the change; nobody reaching the tables or helpers directly.
+- Guard: tests/room-leader.spec.ts.
+- Setup: run `room_leader_migration.sql` before merging.
+
 ## 2026-12-29 — The room's bottom bar uses the whole row, with the timer in the middle (branch room-bar)
 
 - Asked for by the owner: the timer and its subject in the middle of the bottom row, and the row spaced better. The buttons sat in one clump with empty space on both sides.

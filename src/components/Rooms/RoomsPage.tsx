@@ -20,7 +20,7 @@ import styles from './Rooms.module.css';
 /**
  * Study rooms (2026-12-29): the rooms open at your school, invites, and making
  * one. In a room, the page is the room. Who may enter is decided in
- * study_rooms_migration.sql.
+ * study_rooms_migration.sql, who leads it in room_leader_migration.sql.
  */
 export default function RoomsPage({ userId, accountName }: { userId: string; accountName: string }) {
   const state = useRooms(userId), who = useCharacter(), { self } = who;
@@ -67,7 +67,7 @@ function Lobby({ home, school, lost, removed, self, top }: { home: RoomsHome; sc
   return (
     <div className={styles.lobby}>
       <section>
-        {lost && <p role="status" className={styles.lost}>{removed ? <>You were removed from {lost} by the person who opened it.</> : <>You were away for a few minutes, so your seat in {lost} was freed.</>}</p>}
+        {lost && <p role="status" className={styles.lost}>{removed ? <>You were removed from {lost} by its leader.</> : <>You were away for a few minutes, so your seat in {lost} was freed.</>}</p>}
         {home.invites.map(i => (
           <div key={i.id} className={form.inbox}>
             <h2>{i.from} invited you to {i.name}</h2>
