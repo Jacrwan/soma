@@ -192,7 +192,7 @@ struct SoftButton: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     var wide = false, danger = false, small = false
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.dm(small ? 14 : 15, .semibold)).foregroundStyle(Color(danger ? palette.danger : palette.text))
+        configuration.label.font(.dm(small ? 14 : 15, .semibold)).lineLimit(small ? 1 : nil).minimumScaleFactor(small ? 0.7 : 1).foregroundStyle(Color(danger ? palette.danger : palette.text))
             .padding(.horizontal, small ? 14 : 16).frame(maxWidth: wide ? .infinity : nil, minHeight: small ? 36 : 46)
             .background(Color(palette.text).opacity(0.08), in: .rect(cornerRadius: 12)).padding(.vertical, small ? 4 : 0).contentShape(.rect).opacity(!enabled ? 0.5 : configuration.isPressed ? 0.7 : 1)
     }
@@ -202,7 +202,7 @@ struct SolidButton: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     var small = false
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.dm(small ? 14 : 15, .semibold)).foregroundStyle(Color(palette.onFill))
+        configuration.label.font(.dm(small ? 14 : 15, .semibold)).lineLimit(small ? 1 : nil).minimumScaleFactor(small ? 0.7 : 1).foregroundStyle(Color(palette.onFill))
             .padding(.horizontal, small ? 14 : 18).frame(minHeight: small ? 36 : 46)
             .background(Color(palette.fill), in: .rect(cornerRadius: 12)).padding(.vertical, small ? 4 : 0).contentShape(.rect).opacity(!enabled ? 0.5 : configuration.isPressed ? 0.8 : 1)
     }
