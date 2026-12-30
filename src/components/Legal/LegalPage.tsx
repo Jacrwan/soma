@@ -15,7 +15,7 @@ export type LegalType =
 
 // Per page, so an edit to one policy doesn't restamp the others. The static
 // /privacy.html and /terms.html carry the same dates.
-const UPDATED: Partial<Record<LegalType, string>> = { privacy: 'December 29, 2026', 'data-deletion': 'December 29, 2026', ai: 'November 15, 2026', terms: 'December 29, 2026' };
+const UPDATED: Partial<Record<LegalType, string>> = { privacy: 'December 30, 2026', 'data-deletion': 'December 29, 2026', ai: 'November 15, 2026', terms: 'December 29, 2026' };
 const UPDATED_DEFAULT = 'September 24, 2026';
 
 function Privacy() {
@@ -161,8 +161,10 @@ function Privacy() {
             <strong>Study rooms</strong> — if you use them, people in the same room see your username,
             name, school and character, and your subject and study time if you share them. Your voice is
             sent only while your mic is on. If you turn your camera on, your face is read on your own
-            device to move your character: the picture and the measurements of your face stay there, and
-            only a few numbers saying how the character moves are sent. The real picture is sent only if
+            device to move your character, and Soma also looks there for a phone, a book or a laptop, so your
+            character does what you do. The room sees when you're on your phone. The picture and the
+            measurements of your face stay on your device: only a few numbers saying how the character
+            moves and which of those it is using are sent. The real picture is sent only if
             you choose to show it, and stops when you switch back, turn the camera off or leave. On another
             page of Soma, nobody in the room hears or sees you; if you come back to the room within two
             minutes, your mic and camera are on again as you left them. We don't
@@ -230,8 +232,8 @@ function Privacy() {
               </tr>
               <tr>
                 <td>Cloudflare</td>
-                <td>Carrying voice, character movement and real cameras in study rooms</td>
-                <td>Your voice, character movement and camera picture while you have them on, and your IP address. Not recorded.</td>
+                <td>Carrying voice, what characters do, and real cameras in study rooms</td>
+                <td>Your voice, how your character moves and what it's using, and your camera picture, while you have them on, and your IP address. Not recorded.</td>
               </tr>
               <tr>
                 <td>Resend</td>

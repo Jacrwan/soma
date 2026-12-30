@@ -21,6 +21,7 @@ export default defineConfig(({ mode }) => ({
     })),
   },
   plugins: [react(), blogPlugin()],
+  worker: { format: 'es' },
   server: {
     host: true,
     proxy: {

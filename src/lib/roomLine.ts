@@ -3,8 +3,8 @@
  *
  * One connection to Cloudflare, set up by Soma's server (api/room.ts), which
  * decides who is on it. Your voice goes out only while your microphone is on,
- * and 16 bytes saying what your face is doing only while your camera is on or
- * you pull a face. The picture itself goes out only between "Show my camera"
+ * and 17 bytes saying what your face is doing, and whether you're at a phone,
+ * a book or a laptop, only while your camera is on or you pull a face. The picture itself goes out only between "Show my camera"
  * and going back to your character, small on purpose: it's what costs money.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -84,7 +84,7 @@ function open(first: Tell) {
       sending.onmessage = () => lookAgain();
     }
     for (const x of list) {
-      const had = people.get(x.username) ?? {}, them = others.get(x.username) ?? { face: null, at: 0, loud: () => 0 };
+      const had = people.get(x.username) ?? {}, them = others.get(x.username) ?? { face: null, doing: null, at: 0, loud: () => 0 };
       people.set(x.username, had); others.set(x.username, them);
       if (x.face !== undefined && had.chan?.id !== x.face) {
         had.chan?.close(); greeted = true;
@@ -97,7 +97,7 @@ function open(first: Tell) {
           const got = unpack(b); if (!got) return;
           const now = performance.now();
           if (newest >= 0 && now - them.at < 1000 && ((got.n - newest) & 255) > 128) return;
-          newest = got.n; them.face = got.face; them.at = now;
+          newest = got.n; them.face = got.face; them.doing = got.doing; them.at = now;
         };
       }
       if (x.voice !== undefined) had.mid = x.voice;
@@ -239,7 +239,7 @@ function open(first: Tell) {
     if (sending?.readyState !== 'open' || !people.size) return;
     const now = performance.now(), camera = me.seen && me.seen !== seen; seen = me.seen;
     if (!camera && now >= me.until) return;
-    const b = pack(camera ? me.seen! : me.face, 0), same = b.join();
+    const b = pack(camera ? me.seen! : me.face, 0, camera ? me.doing : null), same = b.join();
     if (same === last && now - lastAt < 700) return;
     last = same; lastAt = now; b[0] = n = (n + 1) & 255; sending.send(b);
   }, FACE_MS);

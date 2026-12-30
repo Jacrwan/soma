@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type MouseEvent } from 'react';
-import { Crown, Eye, EyeOff, Image, Info, ListTodo, LogOut, MessageSquare, Mic, MicOff, UserRound, Users, Video, VideoOff, Volume2, VolumeX, type LucideIcon } from 'lucide-react';
+import { Crown, Eye, EyeOff, Image, Info, ListTodo, LogOut, MessageSquare, Mic, MicOff, Smartphone, UserRound, Users, Video, VideoOff, Volume2, VolumeX, type LucideIcon } from 'lucide-react';
 import { useTimerContext } from '../../contexts/TimerContext';
 import { FIRST, KINDS, SCENES, readSelf, write, type Self } from '../../lib/character';
 import { studyTime, useFriends } from '../../lib/friends';
@@ -13,7 +13,7 @@ import Avatar, { Scene, view } from '../Character/Avatar';
 import { CameraView, useCamera } from '../Character/Camera';
 import Choose, { Saving } from '../Character/Choose';
 import Faces from '../Character/Faces';
-import { cams, usePointerFace } from '../Character/pose';
+import { cams, usePointerFace, type Doing } from '../Character/pose';
 import type { Seat, room as draw } from '../Character/three/view';
 import { useDoing } from '../Friends/FriendsPage';
 import form from '../Friends/Friends.module.css';
@@ -43,9 +43,11 @@ const LINE: Partial<Record<LineState, string>> = {
   failed: 'Couldn’t connect voice. Your network may be blocking it.',
 };
 
+const DOING: Record<Doing, string> = { type: 'on your laptop', read: 'reading', write: 'writing', phone: 'on your phone' };
+
 /** The room you're in: everyone at a desk, you at the front. */
 export default function RoomView({ userId, room, at, who, top }: { userId: string; room: Room; at: number; who: ReturnType<typeof useCharacter>; top: string }) {
-  const { self } = who, stage = useRef<HTMLDivElement>(null), cam = useCamera(), timer = useTimerContext();
+  const { self } = who, stage = useRef<HTMLDivElement>(null), cam = useCamera(true), timer = useTimerContext();
   const [late, setLate] = useState(false), [own, setOwn] = useState(self.scene), { doing, error, run } = useDoing();
   const [may, setMay] = useState(true), line = useLine(room.id, room.people, may, cam.live), talking = useTalking().split(','), real = useReal(cam, line), { setCam } = line;
   // The others see a new look once you've stopped trying things on.
@@ -146,7 +148,8 @@ export default function RoomView({ userId, room, at, who, top }: { userId: strin
             <button type="button" className={ui.btn} onClick={() => setDressing(true)}>Change your character</button>
           </div>
           {cam.live && <RealCamera real={real} />}
-          <p className={form.note}>{real.on ? 'Switch back any time. Leaving the room or turning the camera off stops it too.' : cam.live ? 'The room sees your character do what you do. The picture never leaves this device.' : 'Your character can do what your face does. The picture never leaves this device.'}</p></>)}
+          <p className={form.note}>{real.on ? 'Switch back any time. Leaving the room or turning the camera off stops it too.' : 'The room sees when you’re on your phone. The picture never leaves this device.'}</p>
+          {cam.live && !real.on && <p role="status" className={form.note}>{cam.doing && <>The room sees you <b>{DOING[cam.doing]}</b>.</>}</p>}</>)}
         </section>
         {on === 'you' && dressing && <Dress who={{ ...who, top: { ...who.top, fill: top } }} done={() => setDressing(false)} />}
         {you && !cam.live && <section aria-label="Expressions"><h2>Or pull a face</h2><Faces skip="talk" /></section>}
@@ -263,7 +266,8 @@ function Sees({ userId, real }: { userId: string; real: boolean }) {
   return (
     <div className={styles.sees}>
       <h2>In this room</h2>
-      <p><Eye size={17} aria-hidden="true" /><span><b>They can see</b> {real && 'you, through your real camera, and '}your name, username, school and character{sharing ? ', how it moves while your camera is on, and your subject and time while your timer runs.' : ', and how it moves while your camera is on. Your subject and time are hidden, as you chose in Friends.'}</span></p>
+      <p><Eye size={17} aria-hidden="true" /><span><b>They can see</b> {real && 'you, through your real camera, and '}your name, username, school and character{sharing ? ', and your subject and time while your timer runs.' : '. Your subject and time are hidden, as you chose in Friends.'}</span></p>
+      <p><Smartphone size={17} aria-hidden="true" /><span><b>With your camera on,</b> your character does what you do: your face, and whether you’re on your laptop, a book or your phone. {!real && 'The picture stays on your device.'}</span></p>
       <p><Mic size={17} aria-hidden="true" /><span><b>They can hear</b> you only while your mic is on. It starts off, and nothing is recorded.</span></p>
       <p><EyeOff size={17} aria-hidden="true" /><span><b>They can’t see</b> {!real && 'your face or your room, '}your tasks, your grades or your email.</span></p>
     </div>

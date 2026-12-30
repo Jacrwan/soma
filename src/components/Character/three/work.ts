@@ -3,12 +3,12 @@ import { glide, type Doing, type Hands } from '../pose';
 import type { Reach } from './creature';
 import { slab } from './sets';
 
-/** What someone sits down with, and their hands on it: a laptop to type on, a book to read, a notebook to write in, and a mug. */
-const MUGS = ['#5b87b5', '#f5efe2', '#d9704f', '#e6b450', '#5f9e8c', '#8c74b4'], COVERS = ['#a8413a', '#2f5d7c', '#4f7a55', '#7a4f86', '#c98a3a', '#3f4a6b'];
+/** What someone sits down with, and their hands on it: a laptop to type on, a book to read, a notebook to write in, a phone, and a mug. */
+const MUGS = ['#5b87b5', '#f5efe2', '#d9704f', '#e6b450', '#5f9e8c', '#8c74b4'], CASES = ['#2f3a4f', '#d8c7b0', '#7b8f86', '#c9ccd4', '#8d5f6b', '#4b4458'], COVERS = ['#a8413a', '#2f5d7c', '#4f7a55', '#7a4f86', '#c98a3a', '#3f4a6b'];
 const put = (to: Object3D, geo: ConstructorParameters<typeof Mesh>[0], mat: Material, x: number, y: number, z: number) => { const m = new Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; to.add(m); return m; };
 const mid = (a: number, b: number, t: number) => a + (b - a) * t, c01 = (n: number) => Math.max(0, Math.min(1, n));
 /** The desk's top. Whoever sits there is towards -z. */
-const TOP = -1.94;
+const TOP = -1.94, ALL = ['type', 'read', 'write', 'phone'] as const;
 const KEYS = .98;
 
 let ruled: CanvasTexture | undefined;
@@ -47,7 +47,11 @@ export function work(width: number, seat: number) {
   const wire = new MeshPhysicalMaterial({ color: '#8d919b', metalness: 1, roughness: .3 }); for (let i = 0; i < 9; i++) put(pad, new TorusGeometry(.038, .009, 6, 14), wire, 0, .035, -.38 + i * .095);
   const pencil = new Group(); root.add(pencil); put(pencil, new CylinderGeometry(.034, .034, .68, 6), new MeshPhysicalMaterial({ color: '#f0b429', roughness: .4, clearcoat: .5 }), 0, .46, 0); const tip = put(pencil, new ConeGeometry(.034, .12, 6), new MeshStandardMaterial({ color: '#e8c99a', roughness: .8 }), 0, .06, 0); tip.rotation.x = Math.PI; put(pencil, new CylinderGeometry(.036, .036, .07, 12), new MeshStandardMaterial({ color: '#e58a8a', roughness: .8 }), 0, .83, 0);
 
-  const hands = [1, -1].map(() => ({ want: grip(), from: grip(), now: grip(), since: -1e9, far: 0 })), v = new Vector3(), w = new Vector3(), m = new Matrix4(), UP = new Vector3(0, 1, 0), q = new Quaternion(), lying = new Quaternion().setFromUnitVectors(UP, new Vector3(-.25, .02, .97).normalize()), out: Record<Doing, number> = { type: 1, read: 0, write: 0 };
+  // The phone: face down by the mug, or in the hand, its screen towards whoever holds it.
+  const phone = new Group(), glass = new MeshPhysicalMaterial({ color: '#17181d', roughness: .15, clearcoat: 1 }); root.add(phone); put(phone, slab(.36, .72, .05, .06), new MeshPhysicalMaterial({ color: CASES[seat % CASES.length], roughness: .4, clearcoat: .5 }), 0, 0, 0); put(phone, slab(.32, .67, .01, .045), new MeshStandardMaterial({ color: '#e8f0ff', emissive: '#c4d8ff', emissiveIntensity: .7, roughness: .3 }), 0, 0, -.024);
+  put(phone, slab(.14, .17, .02, .035), glass, .085, .235, .03); for (const y of [.275, .195]) { const lens = put(phone, new CylinderGeometry(.027, .027, .016, 20), new MeshPhysicalMaterial({ color: '#2b3a58', roughness: .1, metalness: .4, clearcoat: 1 }), .085, y, .043); lens.rotation.x = Math.PI / 2; }
+
+  const hands = [1, -1].map(() => ({ want: grip(), from: grip(), now: grip(), since: -1e9, far: 0 })), v = new Vector3(), w = new Vector3(), m = new Matrix4(), UP = new Vector3(0, 1, 0), q = new Quaternion(), lying = new Quaternion().setFromUnitVectors(UP, new Vector3(-.25, .02, .97).normalize()), out: Record<Doing, number> = { type: 1, read: 0, write: 0, phone: 0 };
   let doing: Doing = 'type', since = -1e9, seated = false;
 
   /** A spot, or a direction, on one of the things, as seen from the seat. */
@@ -84,6 +88,13 @@ export function work(width: number, seat: number) {
     g.at.copy(nib).add(v.set(.24, .2, -.4)); g.to.set(-.5, -.36, .8); g.up.set(.5, .8, .1); g.curl.splice(0, 4, .42, .62, .74, .85);
   };
 
+  const hold = (g: Grip, side: number, h: Hands, s: number) => {
+    // One hand around the phone with the thumb on the screen; the other arm lies on the desk.
+    if (side < 0) { g.at.set(-.42, TOP + .16, .62); g.to.set(.95, -.1, .3); g.up.set(0, 1, .05); g.curl.splice(0, 4, .3, .34, .38, .2); return; }
+    v.set(.13, -.56 + Math.sin(s * .6) * .006, .1); g.to.set(-.22, 1, -.06); g.up.set(.25, .05, 1); g.curl.splice(0, 4, .3, .34, .42, .75 + h.line * .35);
+    spot(phone, g.at.copy(v)); way(phone, g.to); way(phone, g.up);
+  };
+
   return {
     root,
     /** Someone new sits down: straight to what they're doing. */
@@ -91,18 +102,19 @@ export function work(width: number, seat: number) {
     /** Moves everything on the desk, and the hands of whoever is there. `quiet`: nothing travels, for people who asked for less motion. */
     step(t: number, h: Hands, reach: Reach, quiet: boolean) {
       const jump = quiet || !seated, s = t / 1000 + seat * 3.1; root.updateWorldMatrix(true, false); m.copy(root.matrixWorld).invert();
-      if (h.what !== doing || !seated) { for (const o of ['type', 'read', 'write'] as const) if (jump) out[o] = h.what === o ? 1 : 0; since = jump ? -1e9 : t; doing = h.what; }
-      // Whatever was out goes back first, then the next thing comes.
-      const gone = c01((t - since) / AWAY), here = c01((t - since - AWAY * .75) / TAKE); for (const o of ['type', 'read', 'write'] as const) out[o] = o === doing ? Math.max(jump ? 1 : 0, here) : Math.min(out[o], 1 - gone);
+      if (h.what !== doing || !seated) { for (const o of ALL) if (jump) out[o] = h.what === o || (h.what === 'phone' && o === 'type' && !seated) ? 1 : 0; since = jump ? -1e9 : t; doing = h.what; }
+      // Whatever was out goes back first, then the next thing comes. An open laptop stays open behind a phone.
+      const gone = c01((t - since) / AWAY), here = c01((t - since - AWAY * .75) / TAKE); for (const o of ALL) out[o] = o === doing ? Math.max(out[o], here) : doing === 'phone' && o === 'type' ? out[o] : Math.min(out[o], 1 - gone);
       const open = glide(out.type), r = glide(out.read), n = glide(out.write);
       lid.rotation.x = -Math.PI / 2 + open * (Math.PI / 2 + .66);
       const side = -width / 2 + .52, arc = (k: number) => Math.sin(k * Math.PI) * .22;
       book.position.set(mid(side - .28, 0, r), TOP + mid(.09, .08, r) + arc(r), mid(1.5, .72, r)); book.rotation.set(mid(-Math.PI / 2, .34 - h.up * .1, r), 0, mid(-.06, 0, r)); halves.forEach((g, i) => { g.rotation.y = i ? .28 * r : -.28 * r + -Math.PI * (1 - r); if (!i) g.position.z = -.15 * (1 - r); });
       page.visible = h.flip > .24 && h.flip < .78; page.rotation.y = mid(.28, Math.PI - .28, glide((h.flip - .24) / .52));
       pad.position.set(mid(side - .3, 0, n), TOP + mid(.2, .1, n) + arc(n), mid(1.5, .86, n)); pad.rotation.y = mid(.08, .14, n); fold.rotation.z = -Math.PI * (1 - n); fold.position.y = .085 * (1 - n);
+      const p = glide(out.phone); phone.position.set(mid(width / 2 - .6, .3, p), mid(TOP + .04, -1.04 + Math.sin(s * .9) * .012, p) + arc(p) * .5, mid(.86, .68, p)); phone.rotation.set(mid(-Math.PI / 2, .3, p), mid(0, -.12, p), mid(.12, -.08, p), 'YXZ');
       root.updateMatrixWorld(true);
       hands.forEach((hand, i) => {
-        const sd = i ? -1 : 1, g = hand.want; (doing === 'type' ? type : doing === 'read' ? read : write)(g, sd, h, s);
+        const sd = i ? -1 : 1, g = hand.want; (doing === 'type' ? type : doing === 'read' ? read : doing === 'phone' ? hold : write)(g, sd, h, s);
         if (since === t) { blend(hand.from, hand.now, hand.now, 0); hand.since = t; }
         // On the way: a smooth start and stop, in a low arc over whatever is on the desk.
         const wait = i ? 0 : 160, k = jump ? 1 : glide((t - hand.since - wait) / (AWAY * .8 + (i ? 0 : TAKE * .5))); blend(hand.now, hand.from, g, k); hand.now.at.y += Math.sin(k * Math.PI) * .16;

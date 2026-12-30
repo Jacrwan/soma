@@ -9,6 +9,19 @@ still needed.
 
 ---
 
+## 2026-12-30 — In a study room your character does what you do (branch camera-doing)
+
+- Asked for by the owner: with your camera on, your character uses what you use (laptop, book, notebook, phone), so friends keep each other at it. **There is no switch for it, on purpose** (owner, 2026-12-30): camera on means the room sees when you're on your phone. The way out is turning the camera off. The camera panel says so before and after you turn it on, and shows what the room sees you doing right now; What others see and the privacy policy say it too.
+- **How it sees.** `three/things.worker.ts` looks at one small picture about once a second with Google's EfficientDet-Lite2 (Apache 2.0, 7.5 MB, served by Soma, fetched only when a camera goes on in a room). It runs on the student's own computer, away from the page, so the room doesn't stutter. No picture is sent or kept. No new package: MediaPipe was already here for faces. Costs nothing.
+- **What it makes of it** (`Character/doing.ts`): phone or book only when it's sure, sees it twice, and it moved, so a phone lying there or books on a shelf don't count. Head down for a few seconds with nothing in view is writing; otherwise it's the laptop. When nobody is there, the hands rest.
+- **It never guesses a phone.** A phone held under the desk, out of the picture, shows as writing. A pencil can't be told apart, and a phone at the edge of a dark picture may be missed.
+- **What is sent:** one more byte with the face, so 17 in place of 16. A page still open from before the update doesn't see moving faces until it's reloaded.
+- With the camera off, characters still make up what they do, and never a phone.
+- Everyone has a phone on their desk now. Picking it up leaves the laptop open behind it.
+- Tried in Chrome with ten free photos from Wikimedia Commons (not in the repo) played as a camera, also against the built site with the live security headers. Six were played in the room: two phones, two books and a laptop came out right, and a man looking down with his phone out of the picture came out as writing. Tried one by one, it missed a book and was unsure of a phone where the person sat far away. Lite2 was picked over Lite0: surer about books (about .6 against .4).
+- Changed on purpose in tests/room-voice.spec.ts: a face is 17 bytes, not 16. Guard: tests/camera-doing.spec.ts.
+- Setup: none. No database change.
+
 ## 2026-12-29 — Characters have real bodies, and do something at their desk (branch room-doing)
 
 - Asked for by the owner: keep the way characters move now, but have them look busy (reading, typing, writing). Then, on seeing the first version: research 3D bodies and how they move, because they didn't look right.
