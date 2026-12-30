@@ -9,6 +9,13 @@ still needed.
 
 ---
 
+## 2026-12-30 — The website's icon is Buddy (branch buddy-icon)
+
+- Asked for by the owner: Buddy in the browser tab (`favicon-32.png`, `favicon.ico`), on an iPhone's Home Screen (`apple-touch-icon.png`, 180), and in a new `site.webmanifest` (192 and 512) for Android. Drawn from the shape in the owner's SomaBuddyButton.tsx, because the PNG files didn't arrive. Privacy, Terms and the blog use it too.
+- The manifest says `display: browser` on purpose: a saved Soma opens as it did before.
+- The star stays where it isn't the site's icon: `favicon.png` in the Canvas guide is the picture of the Chrome extension, which still has it in the store.
+- Setup: none.
+
 ## 2026-12-29 — Characters have real bodies, and do something at their desk (branch room-doing)
 
 - Asked for by the owner: keep the way characters move now, but have them look busy (reading, typing, writing). Then, on seeing the first version: research 3D bodies and how they move, because they didn't look right.
