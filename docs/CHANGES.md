@@ -16,6 +16,8 @@ still needed.
 - Fix (`carryOver.ts carryPlan`): a block whose work goes straight on into another block of the same task (one that starts the minute it ends) gets no extra piece. A later sitting, another step or another task still does.
 - Test changed on purpose: `ai-plan-changes` "past days…" used a missed block from three days ago as its example. Since 2026-12-03 missed work goes back on the plan by itself, so from Dec 6 that block had moved to today and the past day was rightly empty. The example is now a block with Focus time on it, which stays on its day. Its checks are the same.
 - Guard: `carry-over.spec.ts` "work that went straight on…"; `ai-keep-logged-block.spec.ts` now waits for the plan to settle before counting blocks. All fail without the fix.
+- Also: `plan-preview.spec.ts` "stuck blocks are loose ends…" failed 6 times in 40 on master. The app saves the shortened block, then the move's status; the test read the status the moment the first save landed. It now waits for the second (40 of 40). No app change.
+- Verification: build passes; full suite 1462 passed, 9 skipped, and that one test, fixed after.
 - Setup: none.
 
 ## 2026-12-30 — The website's icon is Buddy (branch buddy-icon)
