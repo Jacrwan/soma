@@ -23,6 +23,8 @@ import SwiftUI
     /// Your own pages, over whatever tab is open.
     var showYou = false
     var toast: Toast?
+    /// Pages open behind a tab right now (Parts.swift, innerBar).
+    var inner = 0
     var appearance: Appearance { didSet { UserDefaults.standard.set(appearance.rawValue, forKey: "appearance") } }
 
     let timer: FocusTimer
@@ -30,6 +32,7 @@ import SwiftUI
     @ObservationIgnored let core: SomaCore
     let work: WorkModel
     let talk: TalkModel
+    let together: TogetherModel
     /// Check-offs on their way: a plan read before one is saved would undo it on screen.
     @ObservationIgnored private var saving = 0
     @ObservationIgnored private var lastRefresh = Date.distantPast
@@ -52,7 +55,7 @@ import SwiftUI
     private init(account: AccountClient?, vault: KeychainVault = KeychainVault(), disk: UserDefaults = .standard) {
         self.account = account
         core = SomaCore(account: account)
-        work = WorkModel(core: core); talk = TalkModel(core: core)
+        work = WorkModel(core: core); talk = TalkModel(core: core); together = TogetherModel(core: core)
         appearance = Appearance(rawValue: UserDefaults.standard.string(forKey: "appearance") ?? "") ?? .system
         let signedIn = account == nil ? nil : vault.read()
         phase = account == nil || signedIn != nil ? .ready : .signedOut
@@ -79,7 +82,7 @@ import SwiftUI
         switch way.first {
         case "work": tab = .work; work.page = way.last == "deadlines" ? .deadlines : way.last == "grades" ? .grades : .tasks
         case "focus": tab = .focus
-        case "together": tab = .together
+        case "together": tab = .together; if way.count > 1 { together.start(at: way[1]) }
         case "soma": tab = .soma; if way.count > 1 { question = way[1] }
         case "you": showYou = true
         default: break
@@ -96,7 +99,7 @@ import SwiftUI
     /// What they're called: their first name when they gave one, else the start of their address.
     var name: String { String(email.split(separator: "@").first ?? "") }
     /// Their character, as the website writes it.
-    var look: String? { nil }
+    var look: String? { together.look }
     var today: PlanDay? { plan.flatMap { $0.day($0.today) } }
 
     // MARK: Signing in and out
@@ -114,7 +117,7 @@ import SwiftUI
 
     private func leave() async {
         await core.close()
-        work.forget(); talk.forget(); showYou = false; toast = nil
+        work.forget(); talk.forget(); together.forget(); showYou = false; toast = nil
         plan = nil; settings = AccountSettings(); problem = nil; locked = nil; lastRefresh = .distantPast; email = ""; tab = .today; phase = .signedOut
         await account?.signOut()
     }
@@ -133,6 +136,7 @@ import SwiftUI
         guard locked == nil else { return }
         lastRefresh = Date()
         if (try? await core.refresh()) == true { await load() }
+        await together.load()
     }
 
     /// Every few seconds on screen.

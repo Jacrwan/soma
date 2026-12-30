@@ -70,7 +70,7 @@ export function useChats(userId: string, live = false): ChatsState {
 }
 export const unreadIn = (s: ChatsState) => typeof s === 'object' ? s.home.chats.reduce((n, c) => n + c.unread, 0) : 0;
 
-const WORDS: Record<string, string> = {
+export const WORDS: Record<string, string> = {
   slow: 'That’s a lot of messages. Wait a minute and try again.',
   bad_text: `Messages are up to ${MESSAGE_MAX.toLocaleString('en-US')} characters.`,
   not_friends: 'You can only write to friends.',
@@ -79,7 +79,7 @@ const WORDS: Record<string, string> = {
 const FAILED = 'Couldn’t reach Soma. Check your connection.';
 type Answer = { result?: string; mark?: string; messages?: Message[]; more?: boolean; can?: boolean; person?: Person & { school: string | null } };
 
-async function ask(fn: string, args: Record<string, unknown>, get = false): Promise<Answer> {
+export async function ask(fn: string, args: Record<string, unknown>, get = false): Promise<Answer> {
   let out: { data: unknown; error: { code?: string } | null };
   try { out = await (await client()).rpc(fn, args, { get }); } catch { throw new Error(FAILED); }
   if (out.error && missing(out.error)) return { result: 'closed' };

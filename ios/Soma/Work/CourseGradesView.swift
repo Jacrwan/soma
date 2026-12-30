@@ -27,7 +27,7 @@ struct CourseGradesView: View {
             }
         }
         .background(Color(palette.background).ignoresSafeArea())
-        .navigationTitle(model.work.grades?.first { $0.key == key }.map { $0.code.isEmpty ? $0.title : $0.code } ?? "").navigationBarTitleDisplayMode(.inline)
+        .innerBar(model.work.grades?.first { $0.key == key }.map { $0.code.isEmpty ? $0.title : $0.code } ?? "")
         .toolbar { ToolbarItem(placement: .primaryAction) { if let c = model.work.grades?.first(where: { $0.key == key }) { Button { Task { await model.work.star(c) } } label: { Image(systemName: c.starred ? "star.fill" : "star") }.accessibilityLabel(c.starred ? "Unstar" : "Star") } } }
     }
 

@@ -8,6 +8,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 npx vite build -c ios/core/vite.config.ts --logLevel warn
 npx vite build -c ios/core/vite.config.ts --mode demo --logLevel warn
+npx vite build -c ios/core/studio.config.ts --logLevel warn
 env=.env.local; [ -f "$env" ] || env="$(git worktree list --porcelain | sed -n '1s/^worktree //p')/.env.local"
 if [ -f "$env" ]; then
   value() { sed -n "s/^$1=//p" "$env" | tr -d "\"'\r" | head -1; }

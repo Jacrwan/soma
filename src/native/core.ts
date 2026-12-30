@@ -18,6 +18,7 @@ import { dateAt, localDate, readPlan, setTaskStatus, type LiveBlock, type Snapsh
 import { account, expose, today } from './bridge';
 import './work';
 import './talk';
+import './together';
 
 type Block = {
   id: string; day: string; title: string; detail: string; subject: string; subjectId: string | null;
@@ -100,8 +101,8 @@ async function open() {
   const [{ data, error }] = await Promise.all([supabase.from('settings').select('data').eq('user_id', userId).maybeSingle(), storage.loadTokens()]);
   if (error) throw new Error('offline');
   // Only what deciding times needs, never the rest (the Canvas link is private).
-  const s = await storage.getSettings(), { studyWindow, chunks, invadePersonalTime, schedule, timeFormat, theme } = s;
-  storage.setSomaSettings({ ...storage.getSomaSettings(), studyWindow, chunks, invadePersonalTime, schedule, timeFormat, theme });
+  const s = await storage.getSettings(), { studyWindow, chunks, invadePersonalTime, schedule, timeFormat, theme, character, university, colors } = s;
+  storage.setSomaSettings({ ...storage.getSomaSettings(), studyWindow, chunks, invadePersonalTime, schedule, timeFormat, theme, character, university, colors });
   // Skips and "keep it" choices made on the website, which decide what moves.
   await pullMarks(userId);
   return { set: !!data, theme: s.theme, timeFormat: s.timeFormat ?? '12h', university: s.university?.name ?? null, colors: s.colors ?? null, setupDone: !!s.onboardingCompleted };
@@ -127,4 +128,5 @@ async function saveColors(colors: ColorPick) {
   await storage.saveSettings({ colors });
 }
 
+if (import.meta.env.MODE === 'demo') void import('./demo');
 expose({ open, plan, check, refresh, saveColors, locked });

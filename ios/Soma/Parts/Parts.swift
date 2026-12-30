@@ -35,6 +35,15 @@ extension View {
     }
 }
 
+/// A page behind a tab has the system's own bar, so the clock above it needs the page's colors rather than the tab's.
+private struct InnerBar: ViewModifier {
+    @Environment(AppModel.self) private var model
+    func body(content: Content) -> some View {
+        content.navigationBarTitleDisplayMode(.inline).toolbar(.visible, for: .navigationBar).onAppear { model.inner += 1 }.onDisappear { model.inner -= 1 }
+    }
+}
+extension View { func innerBar(_ title: String) -> some View { navigationTitle(title).modifier(InnerBar()) } }
+
 /// A round button on the colored top.
 struct TopButton: View {
     let name: String, icon: String
@@ -380,24 +389,4 @@ enum Tap {
     @MainActor static func light() { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
     @MainActor static func done() { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
     @MainActor static func good() { UINotificationFeedbackGenerator().notificationOccurred(.success) }
-}
-
-/// Someone's picture: their character, or the first letter of their name until it's drawn.
-struct Face: View {
-    @Environment(\.palette) private var palette
-    let name: String
-    var look: String?
-    var size: CGFloat = 40
-    var here: Bool?
-    var body: some View {
-        ZStack {
-            Circle().fill(Color(palette.raised))
-            Text(name.first.map { String($0).uppercased() } ?? "?").font(.system(size: size * 0.42, weight: .semibold)).foregroundStyle(Color(palette.text))
-        }
-        .frame(width: size, height: size).clipShape(.circle)
-        .overlay(alignment: .bottomTrailing) {
-            if here == true { Circle().fill(Color(palette.success)).frame(width: size * 0.28, height: size * 0.28).overlay(Circle().stroke(Color(palette.background), lineWidth: 2)) }
-        }
-        .accessibilityHidden(true)
-    }
 }

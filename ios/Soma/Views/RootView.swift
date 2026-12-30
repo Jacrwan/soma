@@ -13,7 +13,7 @@ struct RootView: View {
     private var palette: Palette { Palette(school: model.phase == .ready ? model.school : nil, dark: look == .dark) }
     /// Behind the clock and battery: light marks on a school's color or the running timer.
     private var barIsDark: Bool {
-        guard model.phase == .ready else { return look == .dark }
+        guard model.phase == .ready, model.inner == 0 || model.tab == .focus else { return look == .dark }
         switch model.tab {
         case .focus: return timer.session != nil || palette.headerIsDark
         default: return palette.headerIsDark
@@ -22,7 +22,7 @@ struct RootView: View {
 
     @ViewBuilder private func page(_ view: some View, _ tab: AppModel.Tab, _ name: String, _ icon: String) -> some View {
         Group { if tab == .focus { view } else { view.withRunningTimer() } }
-            .environment(\.colorScheme, look).toolbarColorScheme(tab == .focus && timer.session != nil ? .dark : look, for: .tabBar).tabItem { Label(name, systemImage: icon) }.tag(tab)
+            .environment(\.colorScheme, look).toolbarColorScheme(tab == .focus && timer.session != nil ? .dark : look, for: .tabBar).tabItem { Label(name, systemImage: icon) }.badge(tab == .together ? model.together.news : 0).tag(tab)
     }
 
     var body: some View {
@@ -47,9 +47,14 @@ struct RootView: View {
         .task(id: scene) {
             guard scene == .active else { return }
             phoneIsDark = UIScreen.main.traitCollection.userInterfaceStyle == .dark
+            Studio.shared.park(in: UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first)
             await model.open()
             // The website's rhythm: look at the shared timer every few seconds while on screen.
             while !Task.isCancelled { try? await Task.sleep(for: .seconds(5)); if !Task.isCancelled { await model.tick() } }
+        }
+        .task(id: scene) {
+            // Messages and friends, for the number on the tab. The open page looks more often by itself.
+            while scene == .active, !Task.isCancelled { try? await Task.sleep(for: .seconds(45)); if !Task.isCancelled, model.phase == .ready, model.locked == nil { await model.together.load() } }
         }
     }
 }
