@@ -4,7 +4,7 @@ import MessageUI
 import SomaKit
 import SwiftUI
 
-/// Ask Soma: say what's going on, and accept what it would do about it.
+/// Ask Soma: say what's going on, and accept what it would do about it. Opened by the button in the middle of the tab bar.
 struct SomaView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var palette
@@ -13,9 +13,13 @@ struct SomaView: View {
     @State private var mail: Talk.Email?
     @State private var event: Talk.Event?
     @FocusState private var typing: Bool
+    /// The edge of the screen lights up as it opens.
+    @State private var opening = false
+    @State private var happy = false
 
     var body: some View {
         @Bindable var talk = model.talk
+        @Bindable var model = model
         NavigationStack {
             ScrollViewReader { scroll in
                 ScrollView {
@@ -35,17 +39,25 @@ struct SomaView: View {
                 .onChange(of: typing) { if typing { Task { try? await Task.sleep(for: .seconds(0.3)); withAnimation { scroll.scrollTo("end", anchor: .bottom) } } } }
             }
             .background(Color(palette.background).ignoresSafeArea())
-            .safeAreaInset(edge: .bottom, spacing: 0) { if talk.ready?.access != "off" { box } }
-            .tabTop("Ask Soma") {
+            .safeAreaInset(edge: .bottom, spacing: 0) { VStack(spacing: 0) { if talk.ready?.access != "off" { box }; RunningBars() }.background(Color(palette.background)) }
+            .tabTop("Ask Soma", over: true) {
                 TopButton(name: "Your chats", icon: "clock.arrow.circlepath") { chats = true }
                 TopButton(name: "New chat", icon: "square.and.pencil") { withAnimation(.snappy) { talk.startNew() }; typing = true }.disabled(talk.talk == nil).opacity(talk.talk == nil ? 0.4 : 1)
             }
         }
         .sheet(isPresented: $chats) { ChatsSheet() }
+        .sheet(isPresented: $model.showCanvas) { CanvasLinkSheet() }
         .sheet(item: $mail) { MailSheet(email: $0).ignoresSafeArea() }
         .sheet(item: $event) { EventSheet(event: $0).ignoresSafeArea() }
+        .overlay { EdgeGlow(on: opening || dictation.listening || talk.asking && talk.arriving.isEmpty, level: dictation.level, calm: !dictation.listening && !opening) }
+        .task { opening = true; try? await Task.sleep(for: .seconds(1.7)); opening = false }
         .task { await talk.load() }
-        .onChange(of: model.question, initial: true) { if let q = model.question { model.question = nil; talk.startNew(); Task { await talk.send(q) } } }
+        .onChange(of: model.question, initial: true) { 
+            guard let q = model.question else { return }
+            model.question = nil
+            // Still answering the last one: this waits in the box rather than getting lost.
+            if talk.asking { talk.draft = q } else { talk.startNew(); Task { await talk.send(q) } }
+        }
         .onDisappear { dictation.stop() }
     }
 
@@ -53,6 +65,7 @@ struct SomaView: View {
 
     private var hello: some View {
         VStack(alignment: .leading, spacing: 18) {
+            Buddy(size: 56, open: dictation.listening, happy: happy).padding(.bottom, 4).onTapGesture { Tap.light(); happy = true; Task { try? await Task.sleep(for: .seconds(0.45)); happy = false } }
             Text("What do you need to get done?").font(.dm(28, .semibold, relativeTo: .title)).tracking(-0.6)
             Text("Plan, move, check off or ask about anything. Nothing changes until you accept it.").font(.dm(16)).foregroundStyle(Color(palette.secondary))
             VStack(spacing: 0) {
@@ -159,17 +172,17 @@ struct Words: View {
 
 private struct Thinking: View {
     @Environment(\.palette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var still
     @State private var began = Date()
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 20, paused: still)) { c in
+        TimelineView(.periodic(from: began, by: 1)) { c in
             let t = c.date.timeIntervalSince(began)
-            HStack(spacing: 10) {
-                HStack(spacing: 5) { ForEach(0..<3, id: \.self) { i in Circle().fill(Color(palette.accent)).frame(width: 7, height: 7).opacity(still ? 0.7 : 0.35 + 0.65 * max(0, sin(t * 4 - Double(i) * 0.9))) } }
+            HStack(spacing: 12) {
+                // Reading the plan.
+                Buddy(size: 28, open: true)
                 Text(t < 6 ? "Looking at your plan" : t < 16 ? "Working it out" : "Still working, this is a big one").font(.dm(14)).foregroundStyle(Color(palette.secondary)).contentTransition(.opacity)
             }
         }
-        .frame(minHeight: 28).accessibilityElement(children: .ignore).accessibilityLabel("Soma is thinking")
+        .frame(minHeight: 36).accessibilityElement(children: .ignore).accessibilityLabel("Soma is thinking")
     }
 }
 

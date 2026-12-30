@@ -9,9 +9,17 @@ import SwiftUI
         var scheme: ColorScheme? { self == .system ? nil : self == .dark ? .dark : .light }
         var name: String { self == .system ? "Automatic" : self == .dark ? "Dark" : "Light" }
     }
-    enum Tab: Hashable { case today, work, focus, together, soma }
+    enum Tab: Hashable { case today, work, focus, together }
 
     private(set) var phase: Phase
+    /// Since the app was opened, until there's something to show. With Reduce Motion the page comes at once.
+    var launching = !UIAccessibility.isReduceMotionEnabled
+    /// The book has begun to open: the page behind it may be built now. Before that there is none, so VoiceOver can't wander into it either.
+    var unfolding = false
+    /// Who they are is known, and what's first on the page: the plan, the setup, or what went wrong.
+    var started: Bool { !slow && (phase == .signedOut || plan != nil || problem != nil || locked != nil || !settings.setupDone) }
+    /// A slow connection, for the test of what shows meanwhile.
+    private var slow = false
     private(set) var email = ""
     private(set) var plan: Plan?
     private(set) var settings = AccountSettings()
@@ -22,6 +30,16 @@ import SwiftUI
     var tab: Tab = .today
     /// Your own pages, over whatever tab is open.
     var showYou = false
+    /// Ask Soma, over whatever tab is open.
+    var showSoma = false
+    /// Holding the Soma button: it listens, and the edge of the screen glows.
+    let voice = Dictation()
+    var talking = false
+    /// How many things they've finished since the app opened. Soma is happy about each.
+    var cheers = 0
+    /// What to open once it's closed: two full screens can't be up at once.
+    @ObservationIgnored var afterSoma: (() -> Void)?
+    func leaveSoma(_ then: @escaping () -> Void) { if showSoma { afterSoma = then; showSoma = false } else { then() } }
     var toast: Toast?
     /// Pages open behind a tab right now (Parts.swift, innerBar).
     var inner = 0
@@ -61,7 +79,7 @@ import SwiftUI
     private init(account: AccountClient?, vault: KeychainVault = KeychainVault(), disk: UserDefaults = .standard) {
         self.account = account
         core = SomaCore(account: account)
-        work = WorkModel(core: core); today2 = DayModel(core: core); talk = TalkModel(core: core); together = TogetherModel(core: core); room = RoomModel(core: core, account: account); reminders = Reminders(real: account != nil)
+        work = WorkModel(core: core); today2 = DayModel(core: core); talk = TalkModel(core: core, disk: account == nil ? nil : disk); together = TogetherModel(core: core); room = RoomModel(core: core, account: account); reminders = Reminders(real: account != nil)
         appearance = Appearance(rawValue: UserDefaults.standard.string(forKey: "appearance") ?? "") ?? .system
         let signedIn = account == nil ? nil : vault.read()
         phase = account == nil || signedIn != nil ? .ready : .signedOut
@@ -73,6 +91,7 @@ import SwiftUI
         timer.onSaved = { [weak self] in Task { await self?.load() } }
         work.changed = { [weak self] in Task { await self?.load() } }
         work.say = { [weak self] in self?.toast = $0 }
+        work.cheer = { [weak self] in self?.cheers += 1 }
         today2.changed = { [weak self] in await self?.load(); if self?.work.tasks != nil { await self?.work.loadTasks() } }
         today2.say = { [weak self] in self?.toast = $0 }
         talk.changed = { [weak self] in Task { await self?.load() } }
@@ -82,6 +101,9 @@ import SwiftUI
         room.over = { [weak self] words in if let words { self?.toast = Toast(words: words) }; Task { await self?.together.loadRooms() } }
         core.onNews = { [weak self] what, json in self?.news(what, json) }
         #if DEBUG
+        // The tests have one of their own for the way it opens; the others go straight in.
+        if ProcessInfo.processInfo.arguments.contains("-quick") { launching = false }
+        if ProcessInfo.processInfo.arguments.contains("-slow") { slow = true; Task { try? await Task.sleep(for: .seconds(8)); slow = false } }
         if account == nil, ProcessInfo.processInfo.arguments.contains("-signedout") { phase = .signedOut }
         if account == nil, let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-colors") { demoColors = ProcessInfo.processInfo.arguments[i + 1] }
         if account == nil, let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-open") { start(at: ProcessInfo.processInfo.arguments[i + 1]) }
@@ -97,7 +119,7 @@ import SwiftUI
         case "focus": tab = .focus
         case "room": tab = .together; together.start(at: "rooms"); Task { while together.rooms.value == nil { try? await Task.sleep(for: .milliseconds(200)) }; _ = await together.room("roomJoin", "r1") }
         case "together": tab = .together; if way.count > 1 { together.start(at: way[1]) }
-        case "soma": tab = .soma; if way.count > 1 { question = way[1] }
+        case "soma": showSoma = true; if way.count > 1 { question = way[1] }
         case "setup": demoSetup = true; settings.setupDone = false
         case "you": youPage = way.count > 1 ? YouView.Page(rawValue: way[1]) : nil; showYou = true
         default: break
@@ -110,7 +132,7 @@ import SwiftUI
                 func find(_ v: UIView) -> [UIScrollView] { ((v as? UIScrollView).map { [$0] } ?? []) + v.subviews.flatMap(find) }
                 let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
                 var top = window?.rootViewController; while let next = top?.presentedViewController { top = next }
-                if let list = top.map({ find($0.view) })?.filter({ $0.window != nil && $0.bounds.height > 300 && $0.contentSize.height > $0.bounds.height }).last { list.setContentOffset(CGPoint(x: 0, y: min(y, list.contentSize.height - list.bounds.height + list.adjustedContentInset.bottom)), animated: false) }
+                if let list = top.map({ find($0.view) })?.filter({ $0.window != nil && $0.bounds.height > 300 && $0.contentSize.height + $0.adjustedContentInset.top + $0.adjustedContentInset.bottom > $0.bounds.height }).last { list.setContentOffset(CGPoint(x: 0, y: min(y, list.contentSize.height - list.bounds.height + list.adjustedContentInset.bottom)), animated: false) }
             }
         }
     }
@@ -153,7 +175,7 @@ import SwiftUI
         await account?.signOut()
         room.end(nil); reminders.clear()
         await core.close()
-        work.forget(); today2.forget(); talk.forget(); together.forget(); showYou = false; toast = nil
+        work.forget(); today2.forget(); talk.forget(); together.forget(); showYou = false; showSoma = false; toast = nil
         plan = nil; settings = AccountSettings(); problem = nil; locked = nil; lastRefresh = .distantPast; email = ""; tab = .today; phase = .signedOut
     }
 
@@ -184,6 +206,7 @@ import SwiftUI
         if due { core.forgetSettings() }
         await load()
         await timer.sync()
+        if due { work.added = nil; Task { await talk.check() } }
         guard due, plan != nil, problem == nil else { return }
         locked = (try? await core.locked()) ?? nil
         guard locked == nil else { return }
@@ -230,6 +253,7 @@ import SwiftUI
     func check(_ block: PlanBlock, done: Bool) async {
         guard block.canCheck, set(block, done) else { return }
         UIImpactFeedbackGenerator(style: done ? .medium : .light).impactOccurred()
+        if done { cheers += 1 }
         saving += 1
         var failure: String?
         do { try await core.check(block, done: done) }
@@ -284,7 +308,7 @@ import SwiftUI
     var showCanvas = false
     /// What Ask Soma should start with.
     var question: String?
-    func ask(_ words: String) { question = words; showYou = false; tab = .soma }
+    func ask(_ words: String) { question = words; showYou = false; showSoma = true }
 
     /// The words of the law, always the newest: "privacy" or "terms".
     func legal(_ page: String) -> URL { (account?.server.site ?? URL(string: "https://somastudy.app")!).appending(path: page) }

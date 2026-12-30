@@ -9,6 +9,24 @@ still needed.
 
 ---
 
+## 2026-12-30 — iPhone app: Buddy, the glass tab bar, the way the app opens, and its icon (branch ios-soma-button)
+
+- Asked for by the owner, who designed Buddy (SomaBuddyButton.tsx, SomaLoader.tsx and their CSS). The app isn't a website, so both are redrawn from those files number for number: `Buddy.swift` and `SomaLoader.swift`. They're drawn with layers the phone keeps moving by itself, so they cost the app nothing while they sit there.
+- **The bar** is a pill of glass over the page: Today, Work, Focus, Together. Buddy stands beside it, 30 points, with no circle and nothing behind him; the place to press is larger (56 by 58). iOS 26 draws the glass; before that it's the frosted material. `BottomRoom` in RootView gives every page behind the tabs that room the way iOS does for its own bar. Don't replace it with `safeAreaInset` on the tab's page: pages opened from another page don't get that, and a chat's message box ends up behind the bar (guard: DemoTests.testInnerPagesClearTheBar).
+- **With Premium** (trials count, the website's `hasAIAccess`): a tap makes his eyes smile, then Ask Soma opens over the tab you're on. Holding him for 0.4 s listens, with a light buzz: he unfolds into the open book, its pages move, light runs around the edge of the screen (`EdgeGlow`, only the book's own blues, never a rainbow), and the words show as they're heard; letting go sends them as a new chat. A call or a locked phone while holding sends nothing. Hearing nothing sends nothing and says so. The first hold only answers the phone's own question about the microphone.
+- **Without:** a tap opens a short New task sheet (title, course, due, estimated time, Save). The task is in Work at once, and in Today either on the plan or under **Just added**. Holding shows "Talk to Soma with Premium", in words only, because an app may not point at paying somewhere else.
+- When the plan can't be checked, the button keeps doing what it did last time, and a student never checked before is treated as paying: the server still decides what's answered. The last answer is kept on the phone per account and cleared at log out (`TalkModel.premium`, `forget`).
+- **Opening the app:** the phone's own launch picture is the page's background and nothing else, then the closed book breathes on it until the plan is there, opens into the m in "soma", and fades into Today. After 10 seconds without an answer it opens anyway, and the page says what's going on. The page behind isn't built before the book opens, so VoiceOver can't wander into it (guard: testOpening). With Reduce Motion there's no book. The other tests skip it with `-quick`.
+- **Different from the owner's files, on purpose:** no ring while he listens (the owner, earlier the same day: "I don't want a circle around it at all"); the light page doesn't show behind the closed book's round corners; the spine goes a little way under the cover, so no line shows between them; he's lighter on Soma's blue timer, so he doesn't sink into it. The letters are the phone's own, as those files ask for when Inter isn't there, made as tall as the book.
+- **The icon** is Buddy filling the whole square, and deeper blues for dark Home Screens. Drawn from the button's own shape (`ios/design/icon.svg`, `icon.mjs`), because the owner's PNG files didn't arrive.
+- Don't put `accessibilityHidden(someFlag)` around whole pages: when it's false it brings back every picture below that says it's only decoration (testAccessibility caught it).
+- The glow's shader is compiled by the phone when first used, so building the app doesn't need Apple's separate Metal download.
+- **Fixed: allowing speech recognition closed the app.** The phone answers that question away from the main thread, and the answer was handled as if it were on it. It would have happened the first time anyone used the microphone in Ask Soma too (`Dictation.speech`; guard: testFirstHoldAsksForTheMicrophone).
+- **Fixed:** the running timer covered the message box in a chat, and in Ask Soma. Same cause and guard as the room above.
+- Words said before a pause are kept when the phone starts over after it (`Heard`; guard: HeardTests).
+- Tests changed on purpose: they find the tabs in the app's own bar instead of Apple's, and the accessibility check opens Ask Soma from the button. New: the bar and Buddy on every tab and size of phone, the last row clear of them, tap, hold, first permission, a free student's task and prompt, and the way the app opens.
+- Setup: none. No migration.
+
 ## 2026-12-30 — iPhone app: everything Soma does, in the app (branch ios-app)
 
 - Asked for by the owner: on a phone the app is the main way to use Soma, so nothing in it sends a student to the website. The first part had today's plan and the timer; now it has the rest. Terms and Privacy open as pages inside the app.

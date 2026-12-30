@@ -13,39 +13,54 @@ struct RootView: View {
     private var palette: Palette { Palette(school: model.phase == .ready ? model.school : nil, dark: look == .dark) }
     /// Behind the clock and battery: light marks on a school's color or the running timer.
     private var barIsDark: Bool {
+        if model.launching { return phoneIsDark }
         // The bookshelf behind the characters runs under the clock.
         if model.phase == .signedOut { return true }
         guard model.phase == .ready, model.settings.setupDone, model.locked == nil, model.inner == 0 || model.showYou || model.tab == .focus else { return look == .dark }
-        switch model.tab {
-        case .focus: return timer.session != nil || palette.headerIsDark
-        default: return palette.headerIsDark
-        }
+        return palette.headerIsDark || model.tab == .focus && timer.session != nil
     }
 
-    @ViewBuilder private func page(_ view: some View, _ tab: AppModel.Tab, _ name: String, _ icon: String) -> some View {
-        Group { if tab == .focus { view } else { view.withRunningTimer() } }
-            .environment(\.colorScheme, look).toolbarColorScheme(tab == .focus && timer.session != nil ? .dark : look, for: .tabBar).tabItem { Label(name, systemImage: icon) }.badge(tab == .together ? model.together.news : 0).tag(tab)
+    /// How tall what sits over the bottom of every page is: the tab bar, and the running timer above it.
+    @State private var bottom: CGFloat = 0
+    /// Whether the phone has a home indicator to stay clear of, or a button below the screen.
+    @State private var indicator = true
+
+    private func page(_ view: some View, _ tab: AppModel.Tab) -> some View {
+        view.background(BottomRoom(height: bottom)).environment(\.colorScheme, look).toolbar(.hidden, for: .tabBar).tag(tab)
     }
 
     var body: some View {
         @Bindable var model = model
         Group {
-            if model.phase == .signedOut { StartView().environment(\.colorScheme, look) } else if let why = model.locked { Locked(why: why) } else if !model.settings.setupDone { SetupView() } else {
-                TabView(selection: $model.tab) {
-                    page(TodayView(), .today, "Today", "checklist")
-                    page(WorkView(), .work, "Work", "tray.full")
-                    page(FocusView(), .focus, "Focus", "timer")
-                    page(TogetherView(), .together, "Together", "person.2")
-                    page(SomaView(), .soma, "Ask Soma", "sparkles")
+            if model.launching, !model.unfolding { Color.clear } else if model.phase == .signedOut { StartView().environment(\.colorScheme, look) } else if let why = model.locked { Locked(why: why) } else if !model.settings.setupDone { SetupView() } else {
+                ZStack {
+                    TabView(selection: $model.tab) {
+                        page(TodayView(), .today)
+                        page(WorkView(), .work)
+                        page(FocusView(), .focus)
+                        page(TogetherView(), .together)
+                    }
+                    .tint(Color(palette.accent))
+                    VStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        VStack(spacing: 0) { RunningBars(on: model.tab != .focus); SomaTabBar().padding(.top, SomaTabBar.above).padding(.bottom, indicator ? -8 : 10) }
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottom = $0 }
+                    }
+                    .onGeometryChange(for: Bool.self) { $0.safeAreaInsets.bottom > 0 } action: { indicator = $0 }
+                    .environment(\.colorScheme, look).ignoresSafeArea(.keyboard)
                 }
-                .tint(Color(model.tab == .focus && timer.session != nil ? palette.onFill : palette.accent))
             }
         }
+        .overlay { if model.launching { LaunchView(ready: model.started, dark: phoneIsDark, opening: { model.unfolding = true }) { withAnimation(.easeOut(duration: 0.3)) { model.launching = false } }.transition(.opacity) } }
+        .overlay { EdgeGlow(on: model.talking, level: model.voice.level, pale: model.tab == .focus && timer.session != nil && model.school != .stanford).environment(\.colorScheme, look) }
         .sheet(isPresented: $model.showYou) { YouView().environment(\.colorScheme, look).preferredColorScheme(look) }
         .fullScreenCover(isPresented: Binding(get: { model.room.showing }, set: { if !$0 { model.room.showing = false } })) { RoomScreen().environment(\.colorScheme, look).preferredColorScheme(palette.headerIsDark ? .dark : look) }
+        .fullScreenCover(isPresented: Binding(get: { model.showSoma && model.phase == .ready && model.locked == nil }, set: { if !$0 { model.showSoma = false } }), onDismiss: { let next = model.afterSoma; model.afterSoma = nil; next?() }) {
+            SomaView().environment(\.colorScheme, look).preferredColorScheme(palette.headerIsDark ? .dark : look)
+        }
         .sheet(isPresented: $model.newPassword) { NewPasswordSheet().preferredColorScheme(look) }
         .onOpenURL { url in Task { await model.opened(url) } }
-        .sheet(isPresented: $model.showCanvas) { CanvasLinkSheet().preferredColorScheme(look) }
+        .sheet(isPresented: Binding(get: { model.showCanvas && !model.showSoma }, set: { if !$0 { model.showCanvas = false } })) { CanvasLinkSheet().preferredColorScheme(look) }
         .environment(\.palette, palette)
         .foregroundStyle(Color(palette.text))
         .preferredColorScheme(barIsDark ? .dark : .light)
@@ -80,22 +95,31 @@ private struct Locked: View {
     }
 }
 
-extension View {
-    /// The running timer stays in sight on the other tabs, just above the tab bar.
-    func withRunningTimer() -> some View { modifier(RunningTimerBar()) }
+/// Room at the bottom of every page behind the tabs, the way iOS makes it for its own tab bar: a page that's opened from another gets it too.
+private struct BottomRoom: UIViewControllerRepresentable {
+    let height: CGFloat
+    func makeUIViewController(context: Context) -> Finder { Finder() }
+    func updateUIViewController(_ c: Finder, context: Context) { c.height = height; c.make() }
+    final class Finder: UIViewController {
+        var height: CGFloat = 0
+        override func loadView() { view = UIView(); view.isUserInteractionEnabled = false }
+        override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); make() }
+        func make() { if let tabs = tabBarController, tabs.additionalSafeAreaInsets.bottom != height { tabs.additionalSafeAreaInsets.bottom = height } }
+    }
 }
 
-private struct RunningTimerBar: ViewModifier {
+/// The running timer stays in sight on the other tabs, just above the tab bar. What just happened shows there on every one.
+struct RunningBars: View {
     @Environment(AppModel.self) private var model
     @Environment(FocusTimer.self) private var timer
     @Environment(\.palette) private var palette
+    var on = true
 
-    func body(content: Content) -> some View {
-        content.safeAreaInset(edge: .bottom, spacing: 0) {
+    var body: some View {
             VStack(spacing: 0) {
             if let toast = model.toast { ToastView(toast: toast) { withAnimation(.easeOut(duration: 0.2)) { model.toast = nil } }.transition(.move(edge: .bottom).combined(with: .opacity)) }
-            if model.room.here, !model.room.showing {
-                Button { model.room.back() } label: {
+            if on, model.room.here, !model.room.showing {
+                Button { model.leaveSoma { model.room.back() } } label: {
                     HStack(spacing: 10) {
                         Image(systemName: "person.2.fill").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color(palette.accent))
                         VStack(alignment: .leading, spacing: 0) { Text(model.room.name).font(.dm(15, .semibold)).lineLimit(1); Text("\((model.room.now?.people.count ?? 0) + 1) here, mic and camera off").font(.dm(12)).monospacedDigit().foregroundStyle(Color(palette.secondary)) }
@@ -107,9 +131,9 @@ private struct RunningTimerBar: ViewModifier {
                 }
                 .buttonStyle(.plain).padding(.horizontal, 12).padding(.bottom, 8).accessibilityLabel("Back to \(model.room.name)")
             }
-            if let s = timer.session {
+            if on, let s = timer.session {
                 HStack(spacing: 12) {
-                    Button { model.tab = .focus } label: {
+                    Button { model.tab = .focus; model.showSoma = false } label: {
                         HStack(spacing: 10) {
                             Circle().fill(Color(hex: s.course.color)).frame(width: 9, height: 9).overlay(Circle().stroke(Color(palette.onFill).opacity(0.5), lineWidth: 1))
                             Text(s.task.isEmpty ? s.course.name : s.task).font(.dm(15, .medium)).lineLimit(1)
@@ -131,7 +155,6 @@ private struct RunningTimerBar: ViewModifier {
             }
             }
             .animation(.snappy(duration: 0.25), value: model.toast)
-        }
     }
 }
 

@@ -93,7 +93,7 @@ struct TodayView: View {
                     else { list(day, isToday: isToday, now: context.date) }
                     if isToday { Changed(open: { sheet = .moves }) }
                 }
-                if isToday { People(); DueSoon(); HabitsCard(edit: { sheet = .habits }); BrainDump(task: { sheet = .task($0.text) }) }
+                if isToday { JustAdded(); People(); DueSoon(); HabitsCard(edit: { sheet = .habits }); BrainDump(task: { sheet = .task($0.text) }) }
                 else { DueThatDay(day: day.date) }
             }
         }

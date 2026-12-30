@@ -174,6 +174,15 @@ struct People: View {
     private func names(_ p: [Person]) -> String { p.count > 3 ? "\(p[0].name), \(p[1].name) and \(p.count - 2) more" : p.map(\.name).formatted(.list(type: .and)) }
 }
 
+/// The task they just made, so it's here at once even when its time is on another day. On today's plan it already shows.
+struct JustAdded: View {
+    @Environment(AppModel.self) private var model
+    var body: some View {
+        let planned = model.work.tasks?.all.first { $0.id == model.work.added }?.sittings.contains { Calendar.current.isDateInToday($0.start) } ?? false
+        if !planned, let new = model.work.deadlines?.items.first(where: { $0.taskId != nil && $0.taskId == model.work.added && $0.status != .done && $0.due != nil }) { Group2("Just added") { DueRows(items: [new]) } }
+    }
+}
+
 /// The next things due, straight from Deadlines.
 struct DueSoon: View {
     @Environment(AppModel.self) private var model

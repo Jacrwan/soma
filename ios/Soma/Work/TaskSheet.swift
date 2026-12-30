@@ -9,6 +9,8 @@ struct TaskSheet: View {
     let task: WorkTask?
     var from: Deadlines.Item?
     var title = ""
+    /// Only what a task needs, from the Soma button.
+    var quick = false
     var saved: () -> Void = {}
 
     @State private var draft = TaskDraft()
@@ -26,21 +28,22 @@ struct TaskSheet: View {
     private var courses: [Course] { model.work.tasks?.courses ?? model.plan?.courses ?? [] }
 
     var body: some View {
-        SheetFrame(title: task == nil ? "New task" : "Task", act: (task == nil ? "Add" : "Save", !draft.title.trimmingCharacters(in: .whitespaces).isEmpty, busy, save)) {
+        SheetFrame(title: task == nil ? "New task" : "Task", act: (task == nil && !quick ? "Add" : "Save", !draft.title.trimmingCharacters(in: .whitespaces).isEmpty, busy, save)) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     if let problem { Problem(words: problem) }
                     what
                     when
-                    if draft.steps.isEmpty { Labeled(title: "How long, in all", note: guessed && draft.courseId != nil ? "Soma’s guess from your past work." : nil) { LengthPick(minutes: Binding(get: { draft.minutes }, set: { draft.minutes = $0; guessed = false })) } }
+                    if draft.steps.isEmpty { Labeled(title: quick ? "Estimated time" : "How long, in all", note: guessed && draft.courseId != nil ? "Soma’s guess from your past work." : nil) { LengthPick(minutes: Binding(get: { draft.minutes }, set: { draft.minutes = $0; guessed = false })) } }
                     if let t = live, !t.sittings.isEmpty || t.due != nil { planned(t) }
-                    advanced
+                    if !quick { advanced }
                     if let t = live { foot(t) }
                 }
                 .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 40)
             }
             .scrollDismissesKeyboard(.interactively)
         }
+        .presentationDetents(quick ? [.height(500), .large] : [.large])
         .interactiveDismissDisabled(busy)
         .onAppear(perform: fill)
         .task(id: "\(draft.title)|\(draft.courseId ?? "")") {
