@@ -119,7 +119,7 @@ Parts, each its own branch and stop:
 - [x] B. Rooms: list, make, join, leave, invite friends, 6 seats. MERGED 2026-12-29 (PR #60), migration run. Off on the live site until `ROOMS=on`.
 - [x] C. Voice, moving characters and the 800 GB stop. MERGED 2026-12-29 (PR #61), migration run. Off on the live site until `ROOMS=on`. In a background tab the character goes back to reading while the voice goes on.
 - [x] Chat (asked for by the owner 2026-12-29, "similar to discord"): direct messages between friends at `/messages`, and chat inside a room. Merged 2026-12-29 (PR #62, messages_migration.sql run). Direct messages are open to everyone; room chat stays behind `ROOMS=on`.
-- [ ] D. Real camera for paid plans; report, block, remove; Privacy and Terms
+- [ ] D. Real camera for paid plans; report, block, remove; Privacy and Terms. Built 2026-12-29 (branch `room-camera`, room_camera_migration.sql), waiting for the owner. Run the SQL before merging.
 - [ ] Tried by the owner with 4 or 5 real people before Jan 19
 
 ### 10. School map
