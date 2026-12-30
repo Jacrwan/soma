@@ -11,7 +11,7 @@ const root = resolve(fileURLToPath(new URL('.', import.meta.url)), '../..');
 export default defineConfig(({ mode }) => ({
   root,
   publicDir: false,
-  define: { __DASHBOARD_V2_ENABLED__: 'true', __SCHOOL_RACE_ENABLED__: 'false', 'process.env.NODE_ENV': '"production"' },
+  define: { __DASHBOARD_V2_ENABLED__: 'true', __SCHOOL_RACE_ENABLED__: JSON.stringify(process.env.SCHOOL_RACE === 'on' || mode === 'demo'), __ROOMS_ENABLED__: JSON.stringify(process.env.ROOMS === 'on' || mode === 'demo'), 'process.env.NODE_ENV': '"production"' },
   plugins: [{
     // The real app signs in natively (src/native/supabase.ts); the demo keeps the website's stand-in.
     name: 'soma-native-session', enforce: 'pre',

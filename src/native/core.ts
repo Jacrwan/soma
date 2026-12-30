@@ -15,6 +15,8 @@ import { rescheduleTasks } from '../lib/reschedule';
 import { setSittingDone } from '../lib/taskSchedule';
 import { progressSegments } from '../components/DashboardV2/progress';
 import { dateAt, localDate, readPlan, setTaskStatus, type LiveBlock, type Snapshot } from '../components/DashboardV2/liveData';
+import { account, expose, today } from './bridge';
+import './work';
 
 type Block = {
   id: string; day: string; title: string; detail: string; subject: string; subjectId: string | null;
@@ -23,13 +25,6 @@ type Block = {
   color: string | null; start: string | null; end: string | null; minutes: number; studiedSeconds: number;
   done: boolean; started: boolean; event: boolean; canCheck: boolean;
 };
-
-async function account(): Promise<string> {
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error('signed_out');
-  return user.id;
-}
-const today = () => dateAt(new Date(), 0);
 
 /** A block's clock range as moments, so the app never works out a date from "23:30–00:15". */
 function moments(block: LiveBlock, snapshot: Snapshot, origin: Date): [string | null, string | null] {
@@ -131,9 +126,4 @@ async function saveColors(colors: ColorPick) {
   await storage.saveSettings({ colors });
 }
 
-/** Answers as { ok } or { error }: an error thrown across the bridge arrives without its words. */
-const answer = <A extends unknown[]>(run: (...args: A) => Promise<unknown>) => async (...args: A) => {
-  try { return JSON.stringify({ ok: (await run(...args)) ?? null }); }
-  catch (e) { return JSON.stringify({ error: e instanceof Error ? e.message : 'failed' }); }
-};
-Object.assign(window, { soma: { open: answer(open), plan: answer(plan), check: answer(check), refresh: answer(refresh), saveColors: answer(saveColors), locked: answer(locked) } });
+expose({ open, plan, check, refresh, saveColors, locked });

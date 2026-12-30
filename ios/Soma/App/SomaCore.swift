@@ -9,6 +9,8 @@ import WebKit
     private var starting: Task<WKWebView, Error>?
     private var loaded: CheckedContinuation<Void, Error>?
     private(set) var settings: AccountSettings?
+    /// Something happened without being asked: Soma's words arriving, Canvas read again.
+    var onNews: (@MainActor (_ what: String, _ json: Data) -> Void)?
 
     /// Without an account: the made-up student.
     init(account: AccountClient?) { self.account = account; demo = account == nil }
@@ -39,24 +41,53 @@ import WebKit
         settings?.colors = colors
     }
 
+    /// Any other question to the shared code, by the name it has in src/native.
+    func ask<T: Decodable>(_ name: String, _ arguments: any Encodable...) async throws -> T {
+        _ = try await open()
+        return try await call(name, arguments.map(json).joined(separator: ", "))
+    }
+    /// The same, when there's nothing to answer.
+    func tell(_ name: String, _ arguments: any Encodable...) async throws {
+        _ = try await open()
+        let _: Nothing = try await call(name, arguments.map(json).joined(separator: ", "))
+    }
+
     /// Read the settings again next time: study hours changed on the website decide where work goes.
     func forgetSettings() { settings = nil }
 
     /// Another account, or signed out: nothing of the last one stays.
-    func close() { starting?.cancel(); starting = nil; web = nil; settings = nil }
+    func close() async {
+        starting?.cancel(); starting = nil
+        let store = web?.configuration.websiteDataStore
+        web = nil; settings = nil
+        await store?.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
+    }
 
     // MARK: -
 
-    private struct Nothing: Decodable { init(from decoder: Decoder) throws {} }
-    private func literal(_ s: String) -> String { String(data: try! JSONEncoder().encode(s), encoding: .utf8)! }
+    struct Nothing: Decodable { init(from decoder: Decoder) throws {} }
+    private func literal(_ s: String) -> String { json(s) }
+    private func json(_ value: any Encodable) -> String {
+        let e = JSONEncoder()
+        e.dateEncodingStrategy = .custom { date, encoder in var c = encoder.singleValueContainer(); try c.encode(Moment.iso(date)) }
+        return (try? e.encode(value)).flatMap { String(data: $0, encoding: .utf8) } ?? "null"
+    }
 
     private func call<T: Decodable>(_ name: String, _ arguments: String = "") async throws -> T {
         let web = try await page()
         let answer = try await web.callAsyncJavaScript("return await window.soma.\(name)(\(arguments))", contentWorld: .page)
         guard let json = answer as? String else { throw SomaError.failed("no answer") }
-        // Nothing to say comes back as null.
-        if T.self == Nothing.self, json == #"{"ok":null}"# { return try JSONDecoder().decode(T.self, from: Data("{}".utf8)) }
+        // Nothing to say comes back as null, and sometimes that is the answer.
+        if json == #"{"ok":null}"# {
+            if T.self == Nothing.self { return try JSONDecoder().decode(T.self, from: Data("{}".utf8)) }
+            if let empty = T.self as? any ExpressibleByNilLiteral.Type { return empty.init(nilLiteral: ()) as! T }
+        }
+        #if DEBUG
+        do { return try CoreAnswer.decode(T.self, from: json) }
+        catch SomaError.failed(let why) { print("core \(name): \(why) \(json.prefix(300))"); throw SomaError.failed(why) }
+        #else
         return try CoreAnswer.decode(T.self, from: json)
+        #endif
     }
 
     private func page() async throws -> WKWebView {
@@ -74,9 +105,13 @@ import WebKit
         guard let file = Bundle.main.url(forResource: demo ? "core-demo" : "core", withExtension: "js"), let code = try? String(contentsOf: file, encoding: .utf8)
         else { throw SomaError.failed("core missing: run npm run ios") }
         let config = WKWebViewConfiguration()
-        config.websiteDataStore = .nonPersistent()   // Nothing about the plan stays on the phone.
+        config.websiteDataStore = .nonPersistent()
         config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "somaToken")
+        config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "somaNews")
         if let account, let s = await account.session {
+            // What a browser would keep for this student (what's crossed off, what Canvas said last), in a place of
+            // their own that signing out empties. Without it every launch would start from nothing.
+            if let id = UUID(uuidString: s.userId) { config.websiteDataStore = WKWebsiteDataStore(forIdentifier: id) }
             let host = ["url": account.server.supabase.absoluteString, "key": account.server.key, "userId": s.userId, "email": s.email]
             let json = String(data: try JSONEncoder().encode(host), encoding: .utf8)!
             config.userContentController.addUserScript(WKUserScript(source: "window.__SOMA_HOST__ = \(json)", injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -101,6 +136,11 @@ import WebKit
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy { action.navigationType == .other && loaded != nil ? .allow : .cancel }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) async -> (Any?, String?) {
+        if message.name == "somaNews" {
+            struct News: Decodable { var what: String }
+            if let text = message.body as? String, let n = try? JSONDecoder().decode(News.self, from: Data(text.utf8)) { onNews?(n.what, Data(text.utf8)) }
+            return (nil, nil)
+        }
         guard message.frameInfo.isMainFrame, let account else { return (nil, nil) }
         do { return (try await account.token(), nil) }
         catch SomaError.signedOut { return (nil, nil) }

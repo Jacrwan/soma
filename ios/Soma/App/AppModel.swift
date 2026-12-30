@@ -9,7 +9,7 @@ import SwiftUI
         var scheme: ColorScheme? { self == .system ? nil : self == .dark ? .dark : .light }
         var name: String { self == .system ? "Automatic" : self == .dark ? "Dark" : "Light" }
     }
-    enum Tab { case today, focus, you }
+    enum Tab: Hashable { case today, work, focus, together, soma }
 
     private(set) var phase: Phase
     private(set) var email = ""
@@ -20,11 +20,15 @@ import SwiftUI
     private(set) var locked: String?
     var day = ""
     var tab: Tab = .today
+    /// Your own pages, over whatever tab is open.
+    var showYou = false
+    var toast: Toast?
     var appearance: Appearance { didSet { UserDefaults.standard.set(appearance.rawValue, forKey: "appearance") } }
 
     let timer: FocusTimer
     let account: AccountClient?
-    @ObservationIgnored private let core: SomaCore
+    @ObservationIgnored let core: SomaCore
+    let work: WorkModel
     /// Check-offs on their way: a plan read before one is saved would undo it on screen.
     @ObservationIgnored private var saving = 0
     @ObservationIgnored private var lastRefresh = Date.distantPast
@@ -47,6 +51,7 @@ import SwiftUI
     private init(account: AccountClient?, vault: KeychainVault = KeychainVault(), disk: UserDefaults = .standard) {
         self.account = account
         core = SomaCore(account: account)
+        work = WorkModel(core: core)
         appearance = Appearance(rawValue: UserDefaults.standard.string(forKey: "appearance") ?? "") ?? .system
         let signedIn = account == nil ? nil : vault.read()
         phase = account == nil || signedIn != nil ? .ready : .signedOut
@@ -56,15 +61,39 @@ import SwiftUI
         timer.school = { [weak self] in self?.school }
         timer.courseFor = { [weak self] id in self?.plan?.courses.first { $0.id == id } }
         timer.onSaved = { [weak self] in Task { await self?.load() } }
+        work.changed = { [weak self] in Task { await self?.load() } }
+        work.say = { [weak self] in self?.toast = $0 }
         #if DEBUG
         if account == nil, ProcessInfo.processInfo.arguments.contains("-signedout") { phase = .signedOut }
         if account == nil, let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-colors") { demoColors = ProcessInfo.processInfo.arguments[i + 1] }
+        if account == nil, let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-open") { start(at: ProcessInfo.processInfo.arguments[i + 1]) }
         #endif
     }
+    #if DEBUG
+    /// Straight to one screen, for pictures of it: "work/grades", "you".
+    private func start(at place: String) {
+        let way = place.split(separator: "/").map(String.init)
+        switch way.first {
+        case "work": tab = .work; work.page = way.last == "deadlines" ? .deadlines : way.last == "grades" ? .grades : .tasks
+        case "focus": tab = .focus
+        case "together": tab = .together
+        case "soma": tab = .soma
+        case "you": showYou = true
+        default: break
+        }
+        place2 = way.count > 1 ? way[1] : nil
+    }
+    #endif
+    /// The page behind a tab that `-open` asked for.
+    @ObservationIgnored var place2: String?
     @ObservationIgnored private var demoColors: String?
 
     var school: ColorSchool? { ColorSchool.showing(picked: settings.colors, university: settings.university) }
     var ownSchool: ColorSchool? { ColorSchool.own(settings.university) }
+    /// What they're called: their first name when they gave one, else the start of their address.
+    var name: String { String(email.split(separator: "@").first ?? "") }
+    /// Their character, as the website writes it.
+    var look: String? { nil }
     var today: PlanDay? { plan.flatMap { $0.day($0.today) } }
 
     // MARK: Signing in and out
@@ -81,7 +110,8 @@ import SwiftUI
     private func signInEnded() async { await leave(); problem = SomaError.signedOut.errorDescription }
 
     private func leave() async {
-        core.close()
+        await core.close()
+        work.forget(); showYou = false; toast = nil
         plan = nil; settings = AccountSettings(); problem = nil; locked = nil; lastRefresh = .distantPast; email = ""; tab = .today; phase = .signedOut
         await account?.signOut()
     }
@@ -117,6 +147,7 @@ import SwiftUI
             var s = try await core.open()
             if let demoColors { s.colors = demoColors }
             if s != settings { settings = s }
+            Say.clock24 = s.timeFormat == "24h"
             let next = try await core.plan(from: 0, days: 7)
             guard saving == 0, phase == .ready else { return }
             if next.day(day) == nil || plan?.today != next.today { day = next.today }
@@ -150,6 +181,18 @@ import SwiftUI
         demoColors = nil; settings.colors = next
         do { try await core.save(colors: next) } catch { settings.colors = before; problem = (error as? SomaError ?? .failed("")).errorDescription }
     }
+
+    // MARK: Getting around
+
+    func canFocus(_ t: WorkTask) -> Bool { t.courseId != nil }
+    func focus(on t: WorkTask) {
+        tab = .focus; showYou = false
+        guard timer.session == nil, let id = t.courseId else { return }
+        Task { await timer.start(Course(id: id, name: t.course, color: t.color ?? "#42a5f5"), task: t.title) }
+    }
+    /// What Ask Soma should start with.
+    var question: String?
+    func ask(_ words: String) { question = words; showYou = false; tab = .soma }
 
     func dismissProblem() { problem = nil }
 

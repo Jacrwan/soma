@@ -15,10 +15,14 @@ struct RootView: View {
     private var barIsDark: Bool {
         guard model.phase == .ready else { return look == .dark }
         switch model.tab {
-        case .today: return palette.headerIsDark
-        case .focus: return timer.session != nil || look == .dark
-        case .you: return look == .dark
+        case .focus: return timer.session != nil || palette.headerIsDark
+        default: return palette.headerIsDark
         }
+    }
+
+    @ViewBuilder private func page(_ view: some View, _ tab: AppModel.Tab, _ name: String, _ icon: String) -> some View {
+        Group { if tab == .focus { view } else { view.withRunningTimer() } }
+            .environment(\.colorScheme, look).toolbarColorScheme(tab == .focus && timer.session != nil ? .dark : look, for: .tabBar).tabItem { Label(name, systemImage: icon) }.tag(tab)
     }
 
     var body: some View {
@@ -26,13 +30,16 @@ struct RootView: View {
         Group {
             if model.phase == .signedOut { SignInView() } else if let why = model.locked { Locked(why: why) } else {
                 TabView(selection: $model.tab) {
-                    TodayView().withRunningTimer().environment(\.colorScheme, look).toolbarColorScheme(look, for: .tabBar).tabItem { Label("Today", systemImage: "checklist") }.tag(AppModel.Tab.today)
-                    FocusView().environment(\.colorScheme, look).toolbarColorScheme(timer.session == nil ? look : .dark, for: .tabBar).tabItem { Label("Focus", systemImage: "timer") }.tag(AppModel.Tab.focus)
-                    YouView().withRunningTimer().environment(\.colorScheme, look).toolbarColorScheme(look, for: .tabBar).tabItem { Label("You", systemImage: "person.crop.circle") }.tag(AppModel.Tab.you)
+                    page(TodayView(), .today, "Today", "checklist")
+                    page(WorkView(), .work, "Work", "tray.full")
+                    page(FocusView(), .focus, "Focus", "timer")
+                    page(TogetherView(), .together, "Together", "person.2")
+                    page(SomaView(), .soma, "Ask Soma", "sparkles")
                 }
                 .tint(Color(model.tab == .focus && timer.session != nil ? palette.onFill : palette.accent))
             }
         }
+        .sheet(isPresented: $model.showYou) { YouView().environment(\.colorScheme, look).preferredColorScheme(look) }
         .environment(\.palette, palette)
         .foregroundStyle(Color(palette.text))
         .preferredColorScheme(barIsDark ? .dark : .light)
@@ -74,6 +81,8 @@ private struct RunningTimerBar: ViewModifier {
 
     func body(content: Content) -> some View {
         content.safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+            if let toast = model.toast { ToastView(toast: toast) { withAnimation(.easeOut(duration: 0.2)) { model.toast = nil } }.transition(.move(edge: .bottom).combined(with: .opacity)) }
             if let s = timer.session {
                 HStack(spacing: 12) {
                     Button { model.tab = .focus } label: {
@@ -96,6 +105,8 @@ private struct RunningTimerBar: ViewModifier {
                 .padding(.horizontal, 12).padding(.bottom, 8)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
+            }
+            .animation(.snappy(duration: 0.25), value: model.toast)
         }
     }
 }
