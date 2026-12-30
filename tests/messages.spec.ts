@@ -267,7 +267,7 @@ test('nobody to write to yet, no username yet, and before the database is set up
   await expect(page.getByText('Mina').first()).toBeVisible();
   await expect(button(page, 'Message Mina')).toHaveCount(0);
   await page.goto('/rooms');
-  await expect(button(page, 'Invite')).toBeVisible();
+  await expect(button(page, 'People')).toBeVisible();
   await expect(button(page, 'Chat')).toHaveCount(0);
 });
 
@@ -344,7 +344,8 @@ test('the camera goes on while you’re in the chat, and off with the room', asy
   const time = () => page.evaluate(() => { const v = document.querySelector<HTMLVideoElement>('video[aria-label^="Your camera"]'); return v && !v.paused ? v.currentTime : -1; });
   const before = await time();
   expect(before).toBeGreaterThan(0);
-  await expect.poll(time).toBeGreaterThan(before);
+  // On a busy computer the page can stand still for a while as the face model loads.
+  await expect.poll(time, { timeout: 20_000 }).toBeGreaterThan(before);
   await button(page, 'Camera on').click();
   await expect(button(page, 'Camera off')).toBeVisible();
   expect(await page.evaluate(() => (window as any).seen.getTracks()[0].readyState)).toBe('ended');

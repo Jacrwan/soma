@@ -158,6 +158,17 @@ function Privacy() {
             deleted after the room empties.
           </li>
           <li>
+            <strong>Study rooms</strong> — if you use them, people in the same room see your username,
+            name, school and character, and your subject and study time if you share them. Your voice is
+            sent only while your mic is on. If you turn your camera on, your face is read on your own
+            device to move your character: the picture and the measurements of your face stay there, and
+            only a few numbers saying how the character moves are sent. The real picture is sent only if
+            you choose to show it, and stops when you switch back, turn the camera off or leave. We don't
+            record or keep voices, pictures or movements, but others in the room could record their own
+            screen. If someone reports a person in a room, we keep who, the room's name, the reason and
+            what was written, and we see who reported it.
+          </li>
+          <li>
             <strong>Email preference</strong> — whether you want study tips, new features and perks
             by email, and when you said yes or no. You choose during setup and can change it any time
             in Settings → Profile → Emails.
@@ -214,6 +225,11 @@ function Privacy() {
                 <td>Vercel</td>
                 <td>Hosting, API proxy, and page-view analytics</td>
                 <td>Request data routed through serverless functions; page paths, referrer, browser, device type, and country</td>
+              </tr>
+              <tr>
+                <td>Cloudflare</td>
+                <td>Carrying voice, character movement and real cameras in study rooms</td>
+                <td>Your voice, character movement and camera picture while you have them on, and your IP address. Not recorded.</td>
               </tr>
               <tr>
                 <td>Resend</td>
@@ -393,7 +409,8 @@ function Privacy() {
           <li>Account and server-side app data is retained until you delete your account.</li>
           <li>
             Messages to friends are kept until you delete them or either of you deletes their account.
-            Deleting a message deletes it for both of you. We may keep the copy of a message that was reported.
+            Deleting a message deletes it for both of you. We may keep the copy of a message that was reported,
+            and reports about people in study rooms.
           </li>
           <li>
             Data cached in your browser (Canvas assignments, calendar events, local preferences) is
@@ -514,7 +531,7 @@ function Terms() {
         <p>
           Soma has a free tier that includes the dashboard, Canvas sync, the calendar, documents,
           insights, tasks and automatic scheduling (which follows your settings and uses no AI),
-          and the focus timer. AI features require <strong>Soma Premium</strong>,
+          and the focus timer. AI features, and showing your real camera in a study room, require <strong>Soma Premium</strong>,
           available at <strong>{MONTHLY_PRICE} USD per month</strong> or{' '}
           <strong>{SEMESTER_PRICE} USD every 4 months</strong> ({SEMESTER_PER_MONTH}/mo).
           Soma Premium begins with a <strong>{TRIAL_DAYS}-day free trial</strong>. Starting the trial
@@ -567,11 +584,15 @@ function Terms() {
           </li>
           <li>
             Bully, threaten or harass anyone, or send them sexual, hateful or illegal content, spam or
-            scams, in messages, study rooms or your username.
+            scams, in messages, study rooms (by voice and camera too) or your username.
+          </li>
+          <li>
+            Record or share other people's voice or camera from a study room without their permission.
           </li>
         </ul>
         <p>
-          You can report a message or block someone from the message itself. We may remove messages and
+          You can report a message or block someone from the message itself. In a study room you can report
+          or block anyone from the People tab, and remove people from a room you opened. We may remove messages and
           suspend accounts that break these rules.
         </p>
       </div>
@@ -590,7 +611,7 @@ function Terms() {
         <h2>8. Third-party services</h2>
         <p>
           Soma integrates with Canvas (through your calendar link or the Soma for Canvas extension), Google (sign-in and Google Calendar),
-          Anthropic (AI), Supabase, Vercel, and Stripe. Use of those services is subject to their
+          Anthropic (AI), Supabase, Vercel, Cloudflare (study rooms), and Stripe. Use of those services is subject to their
           own terms. Soma is not responsible for the availability, accuracy, or actions of
           third-party services.
         </p>
@@ -704,7 +725,8 @@ function Billing() {
           calendar, documents, insights, tasks and automatic scheduling (which follows your
           settings and uses no AI), and the focus timer.{' '}
           <strong>AI features</strong> (Ask Soma, AI planning, AI task generation, and importing
-          deadlines from a course site) require <strong>Soma Premium</strong>.
+          deadlines from a course site) and showing your real camera in a study room require{' '}
+          <strong>Soma Premium</strong>.
         </p>
         <div className={styles.tableWrap}>
           <table className={styles.table}>
@@ -948,7 +970,7 @@ function DataDeletion() {
           <li>Your place on the school-team waitlist, if you joined it</li>
           <li>Your username, friends, friend requests and blocks</li>
           <li>Your conversations with friends, for both of you, and what you wrote in study rooms</li>
-          <li>Which study room you are in and your room invites</li>
+          <li>Which study room you are in, your room invites, rooms you were removed from, and reports about you</li>
         </ul>
         <p>
           If you have an active subscription or free trial, it is cancelled first, so you are not

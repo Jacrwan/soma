@@ -8,6 +8,8 @@ const lim = (n: number, k = 1) => Math.max(-k, Math.min(k, n)), c01 = (n: number
 
 /** Everyone else in your room, by username: the last face they sent, when, and how loud they are right now (roomLine.ts). */
 export const others = new Map<string, { face: Face | null; at: number; loud: () => number }>();
+/** Real cameras on show in your room, by username, 'me' included (roomLine.ts). */
+export const cams = new Map<string, HTMLVideoElement>();
 /** You. A real camera (tracker.ts) wins; without one the pointer turns your head, the buttons pull faces, and left alone you study. */
 export const me = { loud: () => 0, on: true, seen: null as Face | null, face: { ...REST }, held: -1e9, turn: 0, nod: 0, act: '' as Act | '', until: 0 };
 export type Act = 'talk' | 'smile' | 'wink' | 'gasp' | 'yawn' | 'sad' | 'cry' | 'mad';

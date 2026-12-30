@@ -27,11 +27,11 @@ export default function RoomsPage({ userId, accountName }: { userId: string; acc
   const school = typeof state === 'object' ? state.home.school : null;
   return (
     <div className={frame.frame}>
-      <PageHeader title="Study rooms" description={`Study alongside people${school ? ` from ${schoolName(school)}` : ''}. They see your character, never your face.`}><RoomTimer /></PageHeader>
+      <PageHeader title="Study rooms" description={`Study alongside people${school ? ` from ${schoolName(school)}` : ''}. They see your character, not your face, unless you choose to show it.`}><RoomTimer /></PageHeader>
       {typeof state === 'object'
         ? !state.home.school ? <NeedsSchool invites={state.home.invites} />
           : !state.home.named ? <NeedsName accountName={accountName} />
-          : <Lobby home={state.home} school={state.home.school} lost={state.lost} self={self} top={schoolTop(state.home.school)} />
+          : <Lobby home={state.home} school={state.home.school} lost={state.lost} removed={state.removed} self={self} top={schoolTop(state.home.school)} />
         : state === 'failed' ? <p role="alert" className={form.note}>Couldn’t load the rooms. <button type="button" className={ui.textBtn} onClick={() => void loadRooms()}>Try again</button></p>
         : <p role="status" className={form.note}>{state === 'loading' ? 'Loading the rooms…' : 'Study rooms aren’t open yet. Come back soon.'}</p>}
     </div>
@@ -60,13 +60,13 @@ function NeedsName({ accountName }: { accountName: string }) {
 }
 
 const SHOWN = 12;
-function Lobby({ home, school, lost, self, top }: { home: RoomsHome; school: string; lost: string; self: Self; top: string }) {
+function Lobby({ home, school, lost, removed, self, top }: { home: RoomsHome; school: string; lost: string; removed: boolean; self: Self; top: string }) {
   const { doing, error, run } = useDoing(), [all, setAll] = useState(false), at = schoolName(school), me = write(self);
   const join = (id: string) => void run(id, () => joinRoom(id, me));
   return (
     <div className={styles.lobby}>
       <section>
-        {lost && <p role="status" className={styles.lost}>You were away for a few minutes, so your seat in {lost} was freed.</p>}
+        {lost && <p role="status" className={styles.lost}>{removed ? <>You were removed from {lost} by the person who opened it.</> : <>You were away for a few minutes, so your seat in {lost} was freed.</>}</p>}
         {home.invites.map(i => (
           <div key={i.id} className={form.inbox}>
             <h2>{i.from} invited you to {i.name}</h2>

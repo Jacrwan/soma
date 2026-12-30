@@ -174,18 +174,21 @@ export function useTalk(who: string | null, onSaid?: () => void): Talk {
 }
 
 /** Sends Soma a copy of someone's message. Whoever wrote it isn't told. */
-export async function reportMessage(place: Place, id: number, reason: Reason): Promise<void> {
+export const reportMessage = (place: Place, id: number, reason: Reason) => report({ place, id, reason }, 'That message isn’t there anymore.');
+/** Someone in your room, or who just left it. */
+export const reportPerson = (who: string, reason: Reason, said: string) => report({ place: 'person', who, reason, said }, 'Couldn’t find that person anymore. Write to us from the chat bubble instead.');
+async function report(what: object, gone: string): Promise<void> {
   const { data } = await (await client()).auth.getSession(), token = data.session?.access_token;
   if (!token) throw new Error('Please sign in again.');
   let res: Response;
   try {
     res = await fetch('/api/stripe', {
       method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'support-send', report: { place, id, reason } }),
+      body: JSON.stringify({ action: 'support-send', report: what }),
     });
   } catch { throw new Error(FAILED); }
   if (res.status === 429) throw new Error('That’s a lot of reports at once. Wait a minute and try again.');
-  if (res.status === 404) throw new Error('That message isn’t there anymore.');
+  if (res.status === 404) throw new Error(gone);
   if (!res.ok) throw new Error('Couldn’t send the report. Please try again.');
 }
 

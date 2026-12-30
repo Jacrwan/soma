@@ -2,11 +2,12 @@
 import { createClient } from '@supabase/supabase-js';
 import { isConnectedAppToken } from './_delegated';
 import { isRateLimited } from './_rateLimit';
+import { computeStatus } from './_trial';
 
 /**
- * Voice and moving characters in study rooms (2026-12-29). A browser never
+ * Voice, moving characters and real cameras in study rooms (2026-12-29). A browser never
  * talks to Cloudflare's API itself: it asks here, and here decides from the
- * database (room_line in room_voice_migration.sql) whether it may be
+ * database (room_line in room_camera_migration.sql) whether it may be
  * connected and to whom. The database also holds the 800 GB limit; if it can't
  * answer, nobody connects. No key, connection id or Cloudflare error leaves
  * this file, and nothing sent to it is logged.
@@ -16,9 +17,10 @@ import { isRateLimited } from './_rateLimit';
  * sync    receive everyone who should be received, and nobody else
  * said    it has told the others it's here; give that right back (see sync)
  * mic     the browser added its microphone
+ * cam     the browser added its real camera; only with a plan that has it
  * sweep   close the connections of people who aren't in their room any more
  */
-type Line = { may: 'yes' | 'closed' | 'limit'; mine: string | null; others: { username: string; session: string; mic: boolean }[]; apart: string[]; shut: string[] };
+type Line = { may: 'yes' | 'closed' | 'limit'; mine: string | null; camera?: boolean; cam?: boolean; others: { username: string; session: string; mic: boolean; cam?: boolean }[]; apart: string[]; shut: string[] };
 type Sdp = { type: 'offer' | 'answer'; sdp: string };
 type Track = { location?: string; mid?: string; sessionId?: string; trackName?: string; status?: string; errorCode?: string };
 type Channel = { location?: string; id?: number; sessionId?: string; dataChannelName?: string; status?: string; errorCode?: string };
@@ -28,7 +30,7 @@ type Reply = { sessionId?: string; sessionDescription?: Sdp; tracks?: Track[]; d
 const LOOSE = { ordered: false, maxRetransmits: 0 };
 /** The same rule as config/rooms.ts, which this folder can't load once it's built. */
 const roomsOn = (env: Record<string, string | undefined>) => env.ROOMS === 'on' || (env.ROOMS !== 'off' && env.VERCEL_ENV !== 'production');
-const ACTIONS = ['open', 'answer', 'sync', 'said', 'mic', 'sweep'];
+const ACTIONS = ['open', 'answer', 'sync', 'said', 'mic', 'cam', 'sweep'];
 
 async function cloudflare(method: string, path: string, body?: unknown): Promise<{ status: number; data: Reply }> {
   const app = process.env.CLOUDFLARE_ROOMS_APP_ID, secret = process.env.CLOUDFLARE_ROOMS_APP_SECRET;
@@ -62,10 +64,18 @@ async function cut(session: string, from: string[] | 'all'): Promise<'closed' | 
   return 'closed';
 }
 
-/** What a browser hands over is only ever audio and data. Pictures aren't carried. */
-function sdpOf(raw: unknown, type: Sdp['type']): Sdp | null {
-  if (typeof raw !== 'string' || raw.length > 60_000 || !raw.startsWith('v=0')) return null;
-  return [...raw.matchAll(/^m=(\S+)/gm)].every(m => m[1] === 'audio' || m[1] === 'application') ? { type, sdp: raw } : null;
+/** What a browser hands over is audio and data. Pictures only to receive, unless this student may send theirs. */
+function sdpOf(raw: unknown, type: Sdp['type'], cam: boolean): Sdp | null {
+  if (typeof raw !== 'string' || raw.length > 100_000 || !raw.startsWith('v=0')) return null;
+  return raw.split(/^(?=m=)/m).slice(1).every(m => /^m=(audio|application) /.test(m) || (/^m=video /.test(m) && (cam || /^a=(recvonly|inactive)\r?$/m.test(m)))) ? { type, sdp: raw } : null;
+}
+/** The same plans AI needs: a trial counts while it lasts. */
+async function paid(admin: any, user: { id: string; email?: string }): Promise<boolean> {
+  const dev = process.env.DEVELOPER_EMAIL?.trim().toLowerCase();
+  if (dev && user.email?.toLowerCase() === dev) return true;
+  const { data, error } = await admin.from('subscriptions').select('*').eq('user_id', user.id).maybeSingle();
+  if (error) throw new Error(`subscriptions ${error.code}`);
+  return !!data && ['trialing', 'trial_extended', 'active'].includes(computeStatus(data));
 }
 
 export default async function handler(req: any, res: any) {
@@ -121,18 +131,22 @@ export default async function handler(req: any, res: any) {
     if (!mine || tag(mine) !== body.line) return res.json({ result: 'moved' });
 
     if (action === 'answer') {
-      const sdp = sdpOf(body.sdp, 'answer');
+      const sdp = sdpOf(body.sdp, 'answer', now.cam === true);
       if (!sdp) return res.status(400).json({ error: 'bad sdp' });
       await must('PUT', `${mine}/renegotiate`, { sessionDescription: sdp });
       return res.json({ result: 'done' });
     }
 
-    if (action === 'mic') {
-      const sdp = sdpOf(body.sdp, 'offer'), mid = String(body.mid ?? '');
+    if (action === 'mic' || action === 'cam') {
+      const cam = action === 'cam';
+      if (cam && !now.camera) return res.json({ result: 'full' });
+      if (cam && !await paid(admin, user)) return res.json({ result: 'plan' });
+      if (cam && body.sdp === undefined) return res.json({ result: 'done' }); // Only asking whether it may.
+      const sdp = sdpOf(body.sdp, 'offer', cam || now.cam === true), mid = String(body.mid ?? '');
       if (!sdp || !/^[\w-]{1,16}$/.test(mid)) return res.status(400).json({ error: 'bad sdp' });
-      const out = await must('POST', `${mine}/tracks/new`, { sessionDescription: sdp, tracks: [{ location: 'local', mid, trackName: 'mic', kind: 'audio' }] });
-      if (out.tracks?.some(t => t.errorCode)) throw new Error('mic refused');
-      await line({ p_mic: true });
+      const out = await must('POST', `${mine}/tracks/new`, { sessionDescription: sdp, tracks: [{ location: 'local', mid, trackName: action, kind: cam ? 'video' : 'audio' }] });
+      if (out.tracks?.some(t => t.errorCode)) throw new Error(`${action} refused`);
+      await line({ [`p_${action}`]: true });
       return res.json({ result: 'done', sdp: out.sessionDescription?.sdp });
     }
 
@@ -147,6 +161,10 @@ export default async function handler(req: any, res: any) {
     let tracks = live(state.tracks), channels = live(state.dataChannels), again = false;
     const extra = [...new Set([...tracks, ...channels].filter(x => x.location === 'remote' && x.sessionId && !wanted.includes(x.sessionId)).map(x => x.sessionId!))];
     if (extra.length) await cut(mine, extra);
+    // Real cameras that may not be received now, past their own limit.
+    const over = tracks.filter(t => t.location === 'remote' && t.trackName === 'cam' && !now.others.find(o => o.session === t.sessionId)?.cam && !extra.includes(t.sessionId!));
+    if (over.length) await must('PUT', `${mine}/tracks/close`, { force: true, tracks: over.map(t => ({ mid: t.mid })) });
+    tracks = tracks.filter(t => !over.includes(t));
     if (now.apart.length) await Promise.all(now.apart.map(s => cut(s, [mine])));
 
     if (!channels.some(c => c.location === 'local')) {
@@ -154,8 +172,8 @@ export default async function handler(req: any, res: any) {
       channels = [...channels, ...(made.dataChannels ?? []).map(c => ({ location: 'local', ...c }))];
       await line({ p_ready: true });
     }
-    const has = (list: { location?: string; sessionId?: string }[], s: string) => list.find(x => x.location === 'remote' && x.sessionId === s);
-    const faces = now.others.filter(o => !has(channels, o.session)), voices = now.others.filter(o => o.mic && !has(tracks, o.session));
+    const face = (s: string) => channels.find(x => x.location === 'remote' && x.sessionId === s), track = (s: string, name: string) => tracks.find(x => x.location === 'remote' && x.sessionId === s && (x.trackName ?? 'mic') === name);
+    const faces = now.others.filter(o => !face(o.session)), wants = now.others.flatMap(o => (['mic', 'cam'] as const).filter(name => o[name] && !track(o.session, name)).map(name => ({ location: 'remote', sessionId: o.session, trackName: name, kind: name === 'cam' ? 'video' : 'audio' })));
     if (faces.length) {
       // canReply lets a newcomer say "I'm here" to people who would otherwise notice at their next check-in. One person at a
       // time can hold it, and taking it from someone who has hung up takes Cloudflare 5 seconds, so it's given back ("said").
@@ -163,8 +181,8 @@ export default async function handler(req: any, res: any) {
       again ||= got.some(c => c.errorCode); channels = [...channels, ...got.filter(c => !c.errorCode).map(c => ({ location: 'remote', ...c }))];
     }
     let offer: string | undefined;
-    if (voices.length) {
-      const out = await must('POST', `${mine}/tracks/new`, { tracks: voices.map(o => ({ location: 'remote', sessionId: o.session, trackName: 'mic', kind: 'audio' })) }), got = out.tracks ?? [];
+    if (wants.length) {
+      const out = await must('POST', `${mine}/tracks/new`, { tracks: wants }), got = out.tracks ?? [];
       again ||= got.some(t => t.errorCode); tracks = [...tracks, ...got.filter(t => !t.errorCode).map(t => ({ location: 'remote', ...t }))];
       offer = out.sessionDescription?.type === 'offer' ? out.sessionDescription.sdp : undefined;
     }
@@ -174,7 +192,7 @@ export default async function handler(req: any, res: any) {
     return res.json({
       result: 'done', sdp: offer, again, sweep: after.shut.length > 0,
       face: channels.find(c => c.location === 'local')?.id,
-      people: now.others.map(o => ({ username: o.username, face: (has(channels, o.session) as Channel | undefined)?.id, voice: (has(tracks, o.session) as Track | undefined)?.mid })),
+      people: now.others.map(o => ({ username: o.username, face: face(o.session)?.id, voice: track(o.session, 'mic')?.mid, video: track(o.session, 'cam')?.mid })),
     });
   } catch (e) {
     // Only which step failed: never a key, a connection id or what was sent.

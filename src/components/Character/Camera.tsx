@@ -42,14 +42,14 @@ export function useCamera() {
 }
 export type Camera = ReturnType<typeof useCamera>;
 
-/** What your camera sees. Drawn on your screen only. */
-export function CameraView({ cam }: { cam: Camera }) {
+/** What your camera sees, drawn on your screen only. `shown` when you also chose to show the picture to your room. */
+export function CameraView({ cam, shown = false }: { cam: Camera; shown?: boolean }) {
   const bare = !cam.live && cam.status !== 'loading';
   return (
     <div className={styles.camera} hidden={cam.status === 'off'} data-off={bare || undefined}>
-      <video ref={cam.video} muted playsInline aria-label="Your camera, seen only by you" />
-      <canvas ref={cam.dots} aria-hidden="true" />
-      <p role="status">{SAYS[cam.status] && <>{bare && <VideoOff size={20} aria-hidden="true" />}{SAYS[cam.status]}</>}</p>
+      <video ref={cam.video} muted playsInline aria-label={shown ? 'Your camera, seen by everyone in the room' : 'Your camera, seen only by you'} />
+      <canvas ref={cam.dots} hidden={shown} aria-hidden="true" />
+      <p role="status">{SAYS[cam.status] && !(shown && cam.status === 'lost') && <>{bare && <VideoOff size={20} aria-hidden="true" />}{SAYS[cam.status]}</>}</p>
     </div>
   );
 }

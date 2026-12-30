@@ -295,6 +295,17 @@
             deleted after the room empties.
           </li>
           <li>
+            <strong>Study rooms</strong> — if you use them, people in the same room see your username,
+            name, school and character, and your subject and study time if you share them. Your voice is
+            sent only while your mic is on. If you turn your camera on, your face is read on your own
+            device to move your character: the picture and the measurements of your face stay there, and
+            only a few numbers saying how the character moves are sent. The real picture is sent only if
+            you choose to show it, and stops when you switch back, turn the camera off or leave. We don't
+            record or keep voices, pictures or movements, but others in the room could record their own
+            screen. If someone reports a person in a room, we keep who, the room's name, the reason and
+            what was written, and we see who reported it.
+          </li>
+          <li>
             <strong>Email preference</strong> — whether you want study tips, new features and perks
             by email, and when you said yes or no. You choose during setup and can change it any time
             in Settings → Profile → Emails.
@@ -351,6 +362,11 @@
                 <td>Vercel</td>
                 <td>Hosting, API proxy, and page-view analytics</td>
                 <td>Request data routed through serverless functions; page paths, referrer, browser, device type, and country</td>
+              </tr>
+              <tr>
+                <td>Cloudflare</td>
+                <td>Carrying voice, character movement and real cameras in study rooms</td>
+                <td>Your voice, character movement and camera picture while you have them on, and your IP address. Not recorded.</td>
               </tr>
               <tr>
                 <td>Resend</td>
@@ -524,7 +540,8 @@
           <li>Account and server-side app data is retained until you delete your account.</li>
           <li>
             Messages to friends are kept until you delete them or either of you deletes their account.
-            Deleting a message deletes it for both of you. We may keep the copy of a message that was reported.
+            Deleting a message deletes it for both of you. We may keep the copy of a message that was reported,
+            and reports about people in study rooms.
           </li>
           <li>
             Data cached in your browser (Canvas assignments, calendar events, local preferences) is

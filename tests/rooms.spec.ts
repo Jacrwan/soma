@@ -123,7 +123,7 @@ test('in a room: who is there, what they study, inviting a friend, and leaving',
   await expect(page.getByText('Open to everyone at Berkeley. 3 of 6 here.')).toBeVisible();
   await expect(page.getByText('MinaStatistics, 28m')).toBeVisible();
   await expect(page.getByText('TheoAway')).toBeVisible();
-  await button(page, 'Invite').click();
+  await button(page, 'People').click();
   await expect(button(page, 'Invite Mina')).toHaveCount(0);
   await button(page, 'Invite Ana').click();
   await expect(page.getByText('Invited', { exact: true })).toBeVisible();
