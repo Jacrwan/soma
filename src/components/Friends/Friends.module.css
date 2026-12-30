@@ -4,6 +4,9 @@
 .cols ul, .online { list-style: none; margin: 0; padding: 0; }
 .cols p, .setup p, .inbox p { margin: 0; max-width: 60ch; line-height: 1.5; }
 .cols .next { margin-top: 32px; }
+.cols > :only-child { max-width: 720px; }
+.addHead { display: flex; align-items: flex-start; justify-content: space-between; }
+.addHead > button { margin: -5px -8px 0 0; }
 .note { font-size: var(--text-base); color: var(--text-secondary); }
 .note b { font-weight: 600; color: var(--text-primary); }
 /* A button inside a sentence sits on its line. */
@@ -61,8 +64,8 @@
 .online .row { min-height: 44px; }
 
 @media (max-width: 900px) { .cols { grid-template-columns: minmax(0, 1fr); gap: 36px; }
-  /* Nobody here yet: adding someone comes first. */
-  .cols[data-new] > :last-child { order: -1; }
+  /* They just asked for it: above the list. */
+  .cols > :nth-child(2) { order: -1; }
 }
 /* 16px in a box: smaller, and an iPhone zooms the page in. */
 @media (max-width: 780px) { .share { min-height: 44px; } .field, .find > button { height: 44px; } .field input, .field i { font-size: var(--text-lg); } }

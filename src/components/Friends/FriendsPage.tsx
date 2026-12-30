@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Check, Copy, MessageSquare, MoreHorizontal, Search, Share2, UserPlus, Users } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Check, Copy, MessageSquare, MoreHorizontal, Search, Share2, UserPlus, Users, X } from 'lucide-react';
 import { act, canPickContacts, dropLink, findPerson, keptLink, loadFriends, pickContacts, saveMe, studyLine, useFriends, type Action, type Contact, type Found, type Friend, type Home } from '../../lib/friends';
 import { useChats } from '../../lib/messages';
 import { inviteLink, lastReferralStatus, loadReferralStatus, type ReferralStatus } from '../../lib/referrals';
@@ -18,14 +18,16 @@ import styles from './Friends.module.css';
  */
 export default function FriendsPage({ userId, accountName }: { userId: string; accountName: string }) {
   const state = useFriends(userId, true);
-  const [link, setLink] = useState(keptLink);
+  const [link, setLink] = useState(keptLink), [asked] = useSearchParams(), [adding, setAdding] = useState(asked.has('add'));
   const done = () => { dropLink(); setLink(null); };
   return (
     <div className={frame.frame}>
-      <PageHeader title="Friends" description="See when your friends are studying, and let them see you." />
+      <PageHeader title="Friends" description="See when your friends are studying, and let them see you.">
+        {typeof state === 'object' && state.home.me && <button type="button" className={ui.primary} aria-expanded={adding} onClick={() => setAdding(!adding)}><UserPlus size={15} aria-hidden="true" />Add a friend</button>}
+      </PageHeader>
       {typeof state === 'object'
         ? state.home.me
-          ? <>{link && <FromLink code={link} onDone={done} />}<Main userId={userId} home={state.home} me={state.home.me} at={state.at} /></>
+          ? <>{link && <FromLink code={link} onDone={done} />}<Main userId={userId} home={state.home} me={state.home.me} at={state.at}>{adding && <Add home={state.home} me={state.home.me} onClose={() => setAdding(false)} />}</Main></>
           : <Setup home={state.home} fromLink={!!link} accountName={accountName} />
         : state === 'failed' ? <p role="alert" className={styles.note}>Couldn’t load your friends. <button type="button" className={ui.textBtn} onClick={() => void loadFriends()}>Try again</button></p>
         : state === 'loading' ? <Waiting label="Loading your friends…" /> : <p role="status" className={styles.note}>Friends isn’t open yet. Come back soon.</p>}
@@ -98,12 +100,12 @@ function FromLink({ code, onDone }: { code: string; onDone: () => void }) {
   );
 }
 
-function Main({ userId, home, me, at }: { userId: string; home: Home; me: NonNullable<Home['me']>; at: number }) {
+function Main({ userId, home, me, at, children }: { userId: string; home: Home; me: NonNullable<Home['me']>; at: number; children: ReactNode }) {
   const { doing, error, run } = useDoing();
   const writes = typeof useChats(userId) === 'object';
   const go = (action: Action, who: string) => run(`${action} ${who}`, () => act(action, who));
   return (
-    <div className={styles.cols} data-new={!home.friends.length && !home.asks.length || undefined}>
+    <div className={styles.cols}>
       <section>
         {home.asks.length > 0 && <div className={styles.inbox}>
           <h2>{home.asks.length === 1 ? 'Wants to be friends' : 'Want to be friends'}</h2>
@@ -127,7 +129,7 @@ function Main({ userId, home, me, at }: { userId: string; home: Home; me: NonNul
           <ul>{home.blocked.map(p => <li key={p.username}><FriendRow person={p} line={`@${p.username}`}><button type="button" className={ui.textBtn} disabled={!!doing} onClick={() => void go('unblock', p.username)} aria-label={`Unblock ${p.name}`}>Unblock</button></FriendRow></li>)}</ul>
         </>}
       </section>
-      <Add home={home} me={me} />
+      {children}
     </div>
   );
 }
@@ -160,7 +162,7 @@ function Sharing({ me }: { me: NonNullable<Home['me']> }) {
 }
 
 type Way = 'user' | 'link' | 'contacts';
-function Add({ home, me }: { home: Home; me: NonNullable<Home['me']> }) {
+function Add({ home, me, onClose }: { home: Home; me: NonNullable<Home['me']>; onClose: () => void }) {
   const [way, setWay] = useState<Way>('user'), [editing, setEditing] = useState(false);
   const [invite, setInvite] = useState<ReferralStatus | null | 'failed'>(lastReferralStatus);
   const asked = useRef(false);
@@ -171,8 +173,8 @@ function Add({ home, me }: { home: Home; me: NonNullable<Home['me']> }) {
   }, [way]);
   const ways = ([['user', 'Username'], ['link', 'Invite link'], ['contacts', 'Contacts']] as const).filter(([id]) => id !== 'contacts' || canPickContacts());
   return (
-    <section>
-      <h2>Add a friend</h2>
+    <section aria-label="Add a friend">
+      <div className={styles.addHead}><h2>Add a friend</h2><button type="button" className={ui.icon} aria-label="Close" onClick={onClose}><X size={16} aria-hidden="true" /></button></div>
       <div className={ui.seg} role="group" aria-label="How to add">{ways.map(([id, name]) => <button key={id} type="button" aria-pressed={way === id} onClick={() => setWay(id)}>{name}</button>)}</div>
       <div className={styles.way}>
         {way === 'user' ? <ByUsername home={home} onLink={() => setWay('link')} />
@@ -202,7 +204,7 @@ function ByUsername({ home, onLink }: { home: Home; onLink: () => void }) {
   const tie = !p ? null : is(home.friends) ? 'friends' : is(home.sent) ? 'sent' : is(home.asks) ? 'asks' : null;
   return <>
     <form className={styles.find} onSubmit={look} role="search">
-      <span className={styles.field}><Search size={17} aria-hidden="true" /><input value={q} onChange={e => { setQ(e.target.value); setNone(''); }} aria-label="Their username" placeholder="Their username" maxLength={30} autoComplete="off" autoCapitalize="none" spellCheck={false} enterKeyHint="search" /></span>
+      <span className={styles.field}><Search size={17} aria-hidden="true" /><input autoFocus value={q} onChange={e => { setQ(e.target.value); setNone(''); }} aria-label="Their username" placeholder="Their username" maxLength={30} autoComplete="off" autoCapitalize="none" spellCheck={false} enterKeyHint="search" /></span>
       <button className={ui.btn} disabled={!!doing || !q.trim()}>{doing === 'find' ? 'Looking…' : 'Find'}</button>
     </form>
     <div role="status">

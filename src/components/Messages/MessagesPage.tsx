@@ -33,7 +33,7 @@ export default function MessagesPage({ userId }: { userId: string }) {
       <section className={face.setup}>
         <h2>{named ? 'Add a friend to write to' : 'Pick a username first'}</h2>
         <p>{named ? 'You can write to anyone who’s your friend on Soma, at any school.' : 'It’s how friends add you. Nobody sees your email.'}</p>
-        <div className={face.buttons}><button type="button" className={ui.primary} onClick={() => navigate('/friends')}><UserPlus size={15} aria-hidden="true" />{named ? 'Add friends' : 'Go to Friends'}</button></div>
+        <div className={face.buttons}><button type="button" className={ui.primary} onClick={() => navigate(named ? '/friends?add' : '/friends')}><UserPlus size={15} aria-hidden="true" />{named ? 'Add friends' : 'Go to Friends'}</button></div>
       </section>
     </div>
   );

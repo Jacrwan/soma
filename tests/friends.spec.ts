@@ -100,6 +100,7 @@ test('first a username: taken ones say so, and nothing is shared before', async 
   await expect(page.getByRole('alert')).toHaveText('That username isn’t available. Try another.');
   taken = false;
   await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: 'Add a friend' }).click();
   await expect(page.getByText('People find you as @jordan.k')).toBeVisible();
   expect(state.calls.at(-1)).toEqual({ fn: 'friend_save', args: { p_username: 'jordan.k', p_name: 'Jordan', p_sharing: true } });
 });
@@ -126,6 +127,10 @@ test('adding by username: only a whole one is looked up, once, on Find', async (
     : { result: 'done', home: { ...home, sent: [{ username: 'noor.reads', name: 'Noor' }] } } });
   await page.goto('/friends');
   const box = page.getByRole('textbox', { name: 'Their username' });
+  await expect(page.getByRole('heading', { name: 'Your friends' }).or(page.getByRole('button', { name: 'Add a friend' })).first()).toBeVisible();
+  await expect(box).toHaveCount(0);
+  await page.getByRole('button', { name: 'Add a friend' }).click();
+  await expect(box).toBeFocused();
   await box.fill('noo');
   expect(state.calls).toEqual([]);
   await box.press('Enter');
@@ -163,9 +168,9 @@ test('remove, block and unblock; and sharing can be turned off', async ({ page }
 test('the invite link to copy, and contacts only where the browser has them', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await setup(page, { home: { ...empty, me } });
-  await page.goto('/friends');
-  await expect(page.getByRole('button', { name: 'Contacts' })).toHaveCount(0);
+  await page.goto('/friends?add');
   await page.getByRole('button', { name: 'Invite link' }).click();
+  await expect(page.getByRole('button', { name: 'Contacts' })).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Your invite link' })).toHaveValue('https://somastudy.app/?ref=abcd2345');
   await expect(page.getByText('3 more sign-ups within 2 months earn you a free week.')).toBeVisible();
   await page.getByRole('button', { name: 'Copy' }).click();
@@ -181,7 +186,7 @@ test('picked contacts get a text or email to send, and never leave the phone', a
   });
   const sent: string[] = [];
   page.on('request', r => sent.push(`${r.url()} ${r.postData() ?? ''}`));
-  await page.goto('/friends');
+  await page.goto('/friends?add');
   await page.getByRole('button', { name: 'Contacts', exact: true }).click();
   await page.getByRole('button', { name: 'Choose contacts' }).click();
   await expect(page.getByRole('link', { name: 'Text Ella M.' })).toHaveAttribute('href', /^sms:\+15105550101\?body=.*abcd2345$/);
@@ -260,7 +265,8 @@ test('Friends online is added from Customize and shows only who is studying', as
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect(widget).toContainText('Your friend isn’t studying right now.');
   await widget.getByRole('link', { name: 'Add' }).click();
-  await expect(page).toHaveURL(/\/friends$/);
+  await expect(page).toHaveURL(/\/friends\?add$/);
+  await expect(page.getByRole('region', { name: 'Add a friend' })).toBeVisible();
 });
 
 test('another account signing in here never sees the last one’s friends', async ({ page }) => {

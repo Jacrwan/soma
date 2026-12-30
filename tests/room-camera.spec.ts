@@ -187,6 +187,7 @@ test('your picture goes nowhere until you say yes, and one tap brings your chara
   await button(page, 'Show my real camera').click();
   await button(page, 'Show my camera').click();
   await expect(page.getByText('Everyone here sees your real camera.')).toBeVisible();
+  await button(page, 'What others see').click();
   await expect(page.getByText('They can’t see your tasks')).toBeVisible();
   await expect.poll(() => state.beats.at(-1).p_cam).toBe(true);
   // Small on purpose: the size and speed are what it costs.

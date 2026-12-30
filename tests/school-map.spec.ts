@@ -171,7 +171,7 @@ test('playing survives a first frame timed before the click, as browsers sometim
   await expect(page.getByRole('button', { name: 'Play the season' })).toBeVisible();
 });
 
-test('zoom by button, key and drag; a plain scroll moves the page, not the map', async ({ page }) => {
+test('zoom by button, key, scroll and drag; the page itself stays put', async ({ page }) => {
   await setup(page, () => ({ json: race() }));
   await page.goto('/map');
   const follow = page.getByRole('button', { name: 'Follow' }), first = await (await expect(follow).toHaveAttribute('aria-pressed', 'true'), picture(page));
@@ -188,11 +188,15 @@ test('zoom by button, key and drag; a plain scroll moves the page, not the map',
   const right = await picture(page);
   expect(right).not.toBe(california);
   await map(page).hover({ position: { x: 700, y: 300 } });
-  await page.mouse.wheel(0, 200);
-  await expect.poll(() => page.getByRole('main').evaluate(m => m.scrollTop)).toBeGreaterThan(0);
-  expect(await picture(page)).toBe(right);
+  await page.mouse.wheel(0, -200);
+  await expect.poll(() => picture(page)).not.toBe(right);
+  const close = await picture(page);
+  await page.mouse.wheel(0, 400);
+  await expect.poll(() => picture(page)).not.toBe(close);
+  expect(await page.getByRole('main').evaluate(m => m.scrollTop)).toBe(0);
+  const out = await picture(page);
   await page.mouse.down(); await page.mouse.move(640, 260, { steps: 3 }); await page.mouse.up();
-  expect(await picture(page)).not.toBe(right);
+  expect(await picture(page)).not.toBe(out);
 });
 
 test('before the start, with too few people, and without a team', async ({ page }) => {
@@ -244,6 +248,23 @@ for (const width of [390, 1440]) test(`nothing runs off the page at ${width}`, a
   await page.setViewportSize({ width, height: 900 });
   await setup(page, () => ({ json: race() }));
   await page.goto('/map');
+  await page.getByRole('button', { name: 'How land is won' }).click();
   await expect(page.getByRole('heading', { name: 'How land is won' })).toBeVisible();
   expect(await page.evaluate(() => { const m = document.querySelector('main')!; return Math.max(document.documentElement.scrollWidth - innerWidth, m.scrollWidth - m.clientWidth); })).toBeLessThanOrEqual(0);
+});
+
+test('the rules are out of the way until asked for, and Escape puts them back', async ({ page }) => {
+  await setup(page, () => ({ json: race() }));
+  await page.goto('/map');
+  const ask = page.getByRole('button', { name: 'How land is won' }), rules = page.getByRole('region', { name: 'How land is won' });
+  await expect(ask).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByText('Every hour a school studies claims one tile')).toHaveCount(0);
+  await ask.click();
+  await expect(rules).toContainText('Every hour a school studies claims one tile');
+  await page.keyboard.press('Escape');
+  await expect(rules).toHaveCount(0);
+  await expect(ask).toBeFocused();
+  // The map takes the whole page now.
+  const box = (await map(page).boundingBox())!;
+  expect(box.y).toBeLessThan(5); expect(box.height).toBeGreaterThan(500);
 });

@@ -310,12 +310,12 @@ test('a room message while the chat isn’t open: a count, and it shows at their
   state.room = [{ ...them(1, 'from before you came'), username: 'mina', name: 'Mina' }];
   await page.goto('/rooms');
   await expect(log(page).getByText('from before you came')).toBeVisible();
-  await button(page, 'You').click();
+  await button(page, 'Close chat').click();
   const desk = page.locator('p', { hasText: 'Mina' }).filter({ hasText: /Statistics|over here/ });
   await expect(desk).toContainText('Statistics');
   state.room = [...state.room, { ...them(2, 'over here', 0), username: 'mina', name: 'Mina' }];
   await expect(desk).toContainText('over here', { timeout: 8000 });
-  await expect(button(page, 'Chat , 1 new')).toBeVisible();
+  await expect(button(page, 'Chat, 1 new')).toBeVisible();
   await expect(desk).toContainText('Statistics', { timeout: 12_000 });
   await page.getByRole('button', { name: /^Chat/ }).click();
   await expect(log(page).getByText('over here')).toBeVisible();
@@ -338,7 +338,7 @@ test('the camera goes on while you’re in the chat, and off with the room', asy
   await button(page, 'Camera off').click();
   await expect(button(page, 'You')).toHaveAttribute('aria-pressed', 'true');
   await expect(button(page, 'Camera on')).toBeVisible({ timeout: 35_000 });
-  await button(page, 'Chat').click();
+  await box(page).click();
   await expect(page.getByRole('heading', { name: 'Only you see this' })).toHaveCount(0);
   // What the face is read from is still there, and still playing.
   const time = () => page.evaluate(() => { const v = document.querySelector<HTMLVideoElement>('video[aria-label^="Your camera"]'); return v && !v.paused ? v.currentTime : -1; });
