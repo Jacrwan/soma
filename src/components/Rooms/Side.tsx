@@ -3,7 +3,7 @@ import { X } from 'lucide-react';
 import ui from '../shared/ui.module.css';
 import styles from './Rooms.module.css';
 
-const KEY = 'soma_room_side', LEAST = 280, MOST = 620, phone = () => matchMedia('(max-width: 780px)').matches;
+const KEY = 'soma_room_side', LEAST = 280, MOST = 620, phone = () => matchMedia('(max-width: 900px)').matches;
 const fit = (w: number) => Math.round(Math.max(LEAST, Math.min(MOST, innerWidth * .5, w)));
 
 /** What's open beside the room, your tasks or the chat, one at a time, and how wide. On a phone it covers the room, so nothing is open at first. */

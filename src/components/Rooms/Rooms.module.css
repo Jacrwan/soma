@@ -177,7 +177,7 @@
 }
 @container room (max-width: 940px) { .tool { min-width: 64px; padding: 0 5px; } .mine, .shared { gap: 0; } }
 /* Pictures only where the words don't fit. The word is still there to be read out. */
-@container room (max-width: 800px) {
+@container room (max-width: 880px) {
   .tool { min-width: 0; width: 44px; height: 46px; padding: 0; }
   .tool span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .mine, .shared { gap: 4px; }
@@ -191,6 +191,11 @@
   .mine, .shared { grid-area: 2 / 1; justify-self: stretch; justify-content: space-around; gap: 0; }
   .shared { grid-area: 2 / 2; }
 }
+/* Too narrow for both: the tasks or the chat go over the picture. */
+@media (max-width: 900px) {
+  .side { position: absolute; grid-area: 1 / 1 / 2 / -1; inset: 0; z-index: 4; width: auto; border-left: 0; }
+  .edge { display: none; }
+}
 @media (max-width: 780px) {
   .row { gap: 12px; }
   .window { width: 104px; height: 72px; }
@@ -201,8 +206,6 @@
   /* Over your own shoulders rather than someone's face. */
   .notes { position: absolute; left: 8px; right: 8px; bottom: 12px; justify-items: center; }
   .pop, .pop[data-up] { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-height: calc(100% - 16px); }
-  .side { position: absolute; grid-area: 1 / 1 / 2 / -1; inset: 0; z-index: 4; width: auto; border-left: 0; }
-  .edge { display: none; }
   .desks > p { max-width: 44%; padding: 3px 8px; font-size: var(--text-sm); }
   .desks small { font-size: var(--text-xs); }
   /* Your head fills the bottom of the picture here, and your timer is right under it. */
