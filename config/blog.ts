@@ -295,7 +295,7 @@ function page(o: PageOptions & {
 <meta name="description" content="${escapeHtml(o.description)}" />
 <link rel="canonical" href="${url}" />
 <link rel="icon" type="image/x-icon" href="/favicon.ico" />
-<link rel="icon" type="image/png" href="/soma-cross-icon.png" />
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
 <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 <link rel="alternate" type="application/rss+xml" title="Soma blog" href="${SITE}/blog/rss.xml" />
 <meta property="og:type" content="${o.type}" />

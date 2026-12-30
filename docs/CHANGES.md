@@ -9,6 +9,13 @@ still needed.
 
 ---
 
+## 2026-12-30 — The website's icon is Buddy (branch buddy-icon)
+
+- Asked for by the owner: Buddy in the browser tab (`favicon-32.png`, `favicon.ico`), on an iPhone's Home Screen (`apple-touch-icon.png`, 180), and in a new `site.webmanifest` (192 and 512) for Android. Drawn from the shape in the owner's SomaBuddyButton.tsx, because the PNG files didn't arrive. Privacy, Terms and the blog use it too.
+- The manifest says `display: browser` on purpose: a saved Soma opens as it did before.
+- The star stays where it isn't the site's icon: `favicon.png` in the Canvas guide is the picture of the Chrome extension, which still has it in the store.
+- Setup: none.
+
 ## 2026-12-30 — iPhone app: Buddy, the glass tab bar, the way the app opens, and its icon (branch ios-soma-button)
 
 - Asked for by the owner, who designed Buddy (SomaBuddyButton.tsx, SomaLoader.tsx and their CSS). The app isn't a website, so both are redrawn from those files number for number: `Buddy.swift` and `SomaLoader.swift`. They're drawn with layers the phone keeps moving by itself, so they cost the app nothing while they sit there.
