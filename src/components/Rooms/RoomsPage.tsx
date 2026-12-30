@@ -23,8 +23,8 @@ import styles from './Rooms.module.css';
  * study_rooms_migration.sql.
  */
 export default function RoomsPage({ userId, accountName }: { userId: string; accountName: string }) {
-  const state = useRooms(userId), { self } = useCharacter();
-  if (typeof state === 'object' && state.home.room) return <RoomView key={state.home.room.id} userId={userId} room={state.home.room} at={state.at} self={self} top={schoolTop(state.home.school)} />;
+  const state = useRooms(userId), who = useCharacter(), { self } = who;
+  if (typeof state === 'object' && state.home.room) return <RoomView key={state.home.room.id} userId={userId} room={state.home.room} at={state.at} who={who} top={schoolTop(state.home.school)} />;
   const school = typeof state === 'object' ? state.home.school : null;
   return (
     <div className={frame.frame}>

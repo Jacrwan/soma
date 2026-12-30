@@ -9,7 +9,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { cams, me, others, pack, unpack } from '../components/Character/pose';
-import { lookAgain, type Mate, type Report } from './rooms';
+import { inRoom, keepSeat, lookAgain, type Mate, type Report } from './rooms';
 
 export type LineState = 'off' | 'connecting' | 'on' | 'limit' | 'moved' | 'failed';
 export type MicState = 'off' | 'asking' | 'on' | 'denied' | 'none' | 'failed';
@@ -39,7 +39,10 @@ async function server(action: string, more: object = {}): Promise<Answer> {
 /** Quiet costs almost nothing, and a voice at most what a phone call does. */
 const thrifty = (sdp: string) => sdp.replace(/(a=fmtp:\d+ [^\r\n]*useinbandfec=1)/g, '$1;usedtx=1;maxaveragebitrate=24000');
 
-function open(tell: Tell) {
+function open(first: Tell) {
+  // Whoever is on screen hears; the page can close and open again while this goes on.
+  let page = first, now: LineState = 'off', away = false;
+  const tell: Tell = { state: s => { now = s; page.state(s); }, mic: m => page.mic(m), cam: c => page.cam(c), tap: t => page.tap(t) };
   let pc: RTCPeerConnection | null = null, id = '', over = false, queue: Promise<unknown> = Promise.resolve();
   let sending: RTCDataChannel | null = null, n = 0, last = '', lastAt = 0, seen: unknown = null, tries = 0, received = 0, told = 0, quiet = false, retry = 0;
   let mic: MediaStreamTrack | null = null, wants = false, turn = 0, sender: RTCRtpSender | null = null, sound: AudioContext | null = null, silence: MediaStreamTrack | null = null;
@@ -112,7 +115,7 @@ function open(tell: Tell) {
       const rx = from(had.mid);
       if (!rx || (had.audio?.srcObject as MediaStream | null)?.getTracks()[0] === rx.track) continue;
       const el = had.audio ??= new Audio(), them = others.get(name)!;
-      el.srcObject = new MediaStream([rx.track]); el.muted = quiet; play(el);
+      el.srcObject = new MediaStream([rx.track]); el.muted = quiet || away; play(el);
       them.loud = ear(rx.track);
     }
     if (greeted) window.setTimeout(() => void next(() => ask('said')).catch(() => {}), 500);
@@ -252,12 +255,23 @@ function open(tell: Tell) {
     });
   }, 5000);
 
+  const hush = () => { for (const { audio } of people.values()) if (audio) audio.muted = quiet || away; };
+
   void connect().catch(failed);
   return {
     sync: () => { if (pc?.connectionState === 'connected') void next(() => sync()).catch(failed); },
     mic: (on: boolean) => { if (on) void micOn(); else { micOff(); changed(); } },
     cam: (from: MediaStreamTrack | null, why?: CamState) => { if (from) void camOn(from); else if (cam) { camOff(why); changed(); } else if (!why) tell.cam('off'); },
-    quiet: (q: boolean) => { quiet = q; for (const { audio } of people.values()) if (audio) audio.muted = q; },
+    quiet: (q: boolean) => { quiet = q; hush(); },
+    /** The page closed. Your mic and camera are let go of and you hear nobody, but it stays connected. False if there's nothing to keep. */
+    hold: (): { mic: boolean; cam: boolean } | false => {
+      if (over || (now !== 'on' && now !== 'connecting')) return false;
+      const was = { mic: wants, cam: !!cam };
+      page = { state() {}, mic() {}, cam() {}, tap() {} }; away = true; hush(); micOff(); camOff();
+      return was;
+    },
+    /** And open again. */
+    back: (next: Tell) => { page = next; away = false; hush(); page.state(now); },
     tell: say,
     play: () => { void sound?.resume(); for (const { audio } of people.values()) if (audio) play(audio); },
     report: (): Report | null => { if (!pc || !id) return null; const bytes = received - told; told = received; return { mic: !!mic, cam: !!cam && !!camSender, bytes: Math.max(0, bytes) }; },
@@ -271,18 +285,37 @@ function open(tell: Tell) {
   };
 }
 
-/** Connects while `may`, and keeps up with who is in the room. */
-export function useLine(people: Mate[], may: boolean) {
-  const [state, setState] = useState<LineState>('off'), [mic, setMic] = useState<MicState>('off'), [cam, setCam] = useState<CamState>('off'), [quiet, setQuiet] = useState(false), [tap, setTap] = useState(false), [turn, setTurn] = useState(0);
+/** What was on when they went to another page. `face`: the camera their character follows. */
+export type Was = { mic: boolean; cam: boolean; face: boolean };
+/** The room they're still connected to from another page, for two minutes. */
+let kept: { room: string; line: ReturnType<typeof open>; was: Was; release: () => void } | null = null;
+function keep(line: ReturnType<typeof open>, room: string, face: boolean) {
+  const was = inRoom(room) && line.hold();
+  if (!was) { line.stop(); return; }
+  kept = { room, line, was: { ...was, face }, release: keepSeat(room, line.report, line.tell, () => { kept = null; line.stop(); }) };
+}
+
+/** Connects while `may`, and keeps up with who is in the room. `face`: their camera is on. */
+export function useLine(room: string, people: Mate[], may: boolean, face: boolean) {
+  const [state, setState] = useState<LineState>('off'), [mic, setMic] = useState<MicState>('off'), [cam, setCam] = useState<CamState>('off'), [quiet, setQuiet] = useState(false), [tap, setTap] = useState(false), [turn, setTurn] = useState(0), [was, setWas] = useState<Was | null>(null);
   const line = useRef<ReturnType<typeof open> | null>(null), wires = people.map(p => `${p.username} ${p.wire ?? ''}`).sort().join();
+  // Before the next one, so it's known by then whether the page is closing.
+  const closing = useRef(false), facing = useRef(face);
+  useEffect(() => { closing.current = false; return () => { closing.current = true; }; }, []);
+  useEffect(() => { facing.current = face; }, [face]);
   useEffect(() => {
+    const from = kept?.room === room && may ? kept : null, tells = { state: setState, mic: setMic, cam: setCam, tap: setTap };
+    if (kept) { kept.release(); if (!from) kept.line.stop(); kept = null; }
     if (!may) { setState('limit'); return; }
-    const mine = line.current = open({ state: setState, mic: setMic, cam: setCam, tap: setTap });
-    return () => { mine.stop(); line.current = null; setState('off'); setTap(false); };
-  }, [may, turn]);
+    const mine = line.current = from?.line ?? open(tells);
+    if (from) { mine.back(tells); setWas(from.was); if (from.was.mic) mine.mic(true); }
+    return () => { line.current = null; if (closing.current) keep(mine, room, facing.current); else mine.stop(); setState('off'); setTap(false); };
+  }, [room, may, turn]);
   useEffect(() => { if (state === 'on') line.current?.sync(); }, [wires, state]);
   return {
     state, mic, cam, quiet, tap,
+    /** Back from another page: what was on when they went. */
+    was,
     setMic: (on: boolean) => line.current?.mic(on),
     /** Sends a copy of this camera, or nothing. */
     setCam: useCallback((from: MediaStreamTrack | null, why?: CamState) => line.current?.cam(from, why), []),

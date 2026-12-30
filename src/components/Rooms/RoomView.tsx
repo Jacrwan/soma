@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, LogOut, Mic, MicOff, Video, VideoOff, Volume2, VolumeX } from 'lucide-react';
 import { useTimerContext } from '../../contexts/TimerContext';
 import { FIRST, KINDS, SCENES, readSelf, write, type Self } from '../../lib/character';
 import { studyTime, useFriends } from '../../lib/friends';
+import type { useCharacter } from '../../lib/useCharacter';
 import { useTalk, type Talk as Said } from '../../lib/messages';
 import { useLine, useTalking, type LineState, type MicState } from '../../lib/roomLine';
 import { ROOM_SIZE, leaveRoom, lookAgain, seatUp, useBeat, type Mate, type Room } from '../../lib/rooms';
 import { schoolName } from '../../lib/schoolTeam';
-import { view } from '../Character/Avatar';
+import Avatar, { Scene, view } from '../Character/Avatar';
 import { CameraView, useCamera } from '../Character/Camera';
+import Choose, { Saving } from '../Character/Choose';
 import Faces from '../Character/Faces';
 import { cams, usePointerFace } from '../Character/pose';
 import type { Seat, room as draw } from '../Character/three/view';
@@ -41,13 +42,18 @@ const LINE: Partial<Record<LineState, string>> = {
 };
 
 /** The room you're in: everyone at a desk, you at the front. */
-export default function RoomView({ userId, room, at, self, top }: { userId: string; room: Room; at: number; self: Self; top: string }) {
-  const navigate = useNavigate(), stage = useRef<HTMLDivElement>(null), cam = useCamera(), timer = useTimerContext();
+export default function RoomView({ userId, room, at, who, top }: { userId: string; room: Room; at: number; who: ReturnType<typeof useCharacter>; top: string }) {
+  const { self } = who, stage = useRef<HTMLDivElement>(null), cam = useCamera(), timer = useTimerContext();
   const [late, setLate] = useState(false), [place, setPlace] = useState(self.scene), { doing, error, run } = useDoing();
-  const [may, setMay] = useState(true), line = useLine(room.people, may), talking = useTalking().split(','), real = useReal(cam, line), { setCam } = line;
-  useBeat(write(self), setLate, line.report, useCallback((voice: boolean, camera: boolean) => { setMay(voice); if (!camera) setCam(null, 'full'); }, [setCam]));
+  const [may, setMay] = useState(true), line = useLine(room.id, room.people, may, cam.live), talking = useTalking().split(','), real = useReal(cam, line), { setCam } = line;
+  // The others see a new look once you've stopped trying things on.
+  const look = write(self), [worn, setWorn] = useState(look), shown = useRef(worn), { tell } = line;
+  useEffect(() => { const t = window.setTimeout(() => setWorn(look), 500); return () => clearTimeout(t); }, [look]);
+  useBeat(worn, setLate, line.report, useCallback((voice: boolean, camera: boolean) => { setMay(voice); if (!camera) setCam(null, 'full'); }, [setCam]));
+  useEffect(() => { if (shown.current !== worn) { shown.current = worn; void lookAgain().then(tell); } }, [worn, tell]);
   // Alone, you want to invite someone; with others here, to hear what they're saying.
   const talk = useTalk(null, line.tell), [tab, setTab] = useState<Tab>(room.people.length ? 'chat' : 'you'), on = talk.state === 'closed' && tab === 'chat' ? 'you' : tab;
+  const [dressing, setDressing] = useState(false), you = on === 'you' && !dressing;
   const { unread, says: wrote } = useNews(talk, on === 'chat');
   usePointerFace(stage);
 
@@ -93,25 +99,41 @@ export default function RoomView({ userId, room, at, self, top }: { userId: stri
           </div>
           {on === 'chat' && <div className={styles.chat}><Talk talk={talk} place="room" label="Room chat" empty="Nothing here yet. Everyone in the room can read this, also people who join later. It goes away with the room." onBlocked={lookAgain} /></div>}
           {/* The face is read from this picture, so it stays, out of sight, while you're in the chat. */}
-          <section aria-label="Your camera" className={on === 'you' ? undefined : styles.behind} aria-hidden={on !== 'you' || undefined}>
-            {on === 'you' && <h2>{real.on ? 'Everyone here sees this' : 'Only you see this'}</h2>}
+          <section aria-label="Your camera" className={you ? undefined : styles.behind} aria-hidden={!you || undefined}>
+            {you && <h2>{real.on ? 'Everyone here sees this' : 'Only you see this'}</h2>}
             <CameraView cam={cam} shown={real.on} />
-            {on === 'you' && (real.asking ? <RealCamera real={real} /> : <><div className={form.buttons}>
+            {you && (real.asking ? <RealCamera real={real} /> : <><div className={form.buttons}>
               {cam.live || cam.busy
                 ? <button type="button" className={ui.btn} onClick={cam.off}><VideoOff size={15} aria-hidden="true" />Turn camera off</button>
                 : <button type="button" className={ui.primary} onClick={() => void cam.on()}><Video size={15} aria-hidden="true" />Turn camera on</button>}
               {cam.live && <button type="button" className={ui.btn} onClick={cam.center}>Look straight, then recenter</button>}
-              <button type="button" className={ui.btn} onClick={() => navigate('/character')}>Change your character</button>
+              <button type="button" className={ui.btn} onClick={() => setDressing(true)}>Change your character</button>
             </div>
             {cam.live && <RealCamera real={real} />}
             <p className={form.note}>{real.on ? 'Switch back any time. Leaving the room or turning the camera off stops it too.' : cam.live ? 'The room sees your character do what you do. The picture never leaves this device.' : 'Your character can do what your face does. The picture never leaves this device.'}</p></>)}
           </section>
-          {on === 'you' && !cam.live && <section aria-label="Expressions"><h2>Or pull a face</h2><Faces skip="talk" /></section>}
+          {on === 'you' && dressing && <Dress who={{ ...who, top: { ...who.top, fill: top } }} done={() => setDressing(false)} />}
+          {you && !cam.live && <section aria-label="Expressions"><h2>Or pull a face</h2><Faces skip="talk" /></section>}
           {on === 'people' && <People userId={userId} room={room} left={left} note={m => note(m, at)} full={n >= ROOM_SIZE} tell={line.tell} />}
         </aside>
       </div>
       <Sees userId={userId} real={real.on} />
     </div>
+  );
+}
+
+/** Changing your character without leaving. Your own desk only shows your back, so the face is here. */
+function Dress({ who, done }: { who: ReturnType<typeof useCharacter>; done: () => void }) {
+  const top = useRef<HTMLHeadingElement>(null);
+  useEffect(() => top.current?.focus({ preventScroll: true }), []);
+  return (
+    <section className={styles.dress} aria-label="Change your character">
+      <div><h2 ref={top} tabIndex={-1}>Your character</h2><Saving who={who} /><button type="button" className={ui.primary} onClick={done}>Done</button></div>
+      <div>
+        <div className={styles.you}><Scene of={who.self.scene} /><Avatar live self={who.self} top={who.top.fill} title={`Your character: ${KINDS[who.self.kind]}`} /></div>
+        <Choose who={who} scene={false} />
+      </div>
+    </section>
   );
 }
 

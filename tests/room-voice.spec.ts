@@ -192,6 +192,7 @@ async function enter(page: Page, opts: { answer?: (action: string) => object | u
     if (url.pathname.includes('/auth/v1/')) return route.fulfill({ json: account });
     if (fn === 'settings') return route.fulfill({ json: { data: { onboardingCompleted: true, walkthroughCompleted: true, theme: 'light' } } });
     if (fn === 'rooms_home' || fn === 'room_act') return route.fulfill({ json: fn === 'rooms_home' ? { school: 'berkeley.edu', named: true, room: now, invites: [], rooms: [] } : { result: 'done', home: { school: 'berkeley.edu', named: true, room: null, invites: [], rooms: [] } } });
+    if (fn === 'friends_home') return route.fulfill({ json: { me: { username: 'jordan.k', name: 'Jordan', sharing: true }, invited: [], friends: [], asks: [], sent: [], unnamed: 0, blocked: [] } });
     if (fn === 'room_beat') { state.beats.push(req.postDataJSON()); return route.fulfill({ json: { result: 'done', room: now, voice: state.voice } }); }
     return route.fulfill({ json: req.headers().accept?.includes('vnd.pgrst.object') ? null : [] });
   });
@@ -364,4 +365,109 @@ test('in another tab, or refused at the start: it says so, and the room still wo
   result = 'moved';
   await page.reload();
   await expect(page.getByRole('button', { name: 'Use it here' })).toBeVisible();
+});
+
+// ── Changing your character, and other pages, without dropping out (2026-12-29) ──
+const go = (page: Page, name: string) => page.getByRole('group', { name: 'Together' }).getByRole('button', { name }).click();
+const count = (state: { asked: any[] }, action: string) => state.asked.filter(a => a.action === action).length;
+const closed = (page: Page) => lab(page, l => l.pcs.every((p: any) => p.connectionState === 'closed'));
+
+test('you change your character beside the room: nobody drops out, and the others get the one you settle on', async ({ page }) => {
+  const state = await enter(page);
+  await expect(mic(page)).toBeEnabled();
+  await mic(page).click();
+  await expect(mic(page)).toHaveText('Mic on');
+  await page.getByRole('button', { name: 'You', exact: true }).click();
+  await page.getByRole('button', { name: 'Change your character' }).click();
+  await expect(page).toHaveURL(/\/rooms$/);
+  const panel = page.getByRole('region', { name: 'Change your character' });
+  await expect(panel.getByRole('heading', { name: 'Your character' })).toBeFocused();
+  // The room's own places are on the room itself.
+  await expect(panel.getByRole('button', { name: 'Scene' })).toHaveCount(0);
+  const before = state.beats.length;
+  await panel.getByRole('button', { name: 'Duck' }).click();
+  await panel.getByRole('button', { name: 'Robot' }).click();
+  await expect(panel.getByRole('button', { name: 'Robot' })).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => state.beats.at(-1).p_character).toMatch(/^robot\./);
+  expect(state.beats.slice(before).some(b => b.p_character.startsWith('duck.'))).toBe(false);
+  // Nothing in the panel is cut off at its edge.
+  const edge = (await panel.boundingBox())!, dice = (await panel.getByRole('button', { name: 'Surprise me' }).boundingBox())!;
+  expect(dice.x + dice.width).toBeLessThanOrEqual(edge.x + edge.width - 16);
+  await panel.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByRole('button', { name: 'Change your character' })).toBeVisible();
+  await expect(mic(page)).toHaveText('Mic on');
+  expect([count(state, 'open'), await lab(page, l => l.pcs.at(-1).connectionState), await lab(page, l => l.mics[0].readyState)]).toEqual([1, 'connected', 'live']);
+});
+
+test('another page and back: still connected, nobody hears you there, and the mic is on again when you return', async ({ page }) => {
+  const state = await enter(page);
+  await expect(mic(page)).toBeEnabled();
+  await mic(page).click();
+  await expect(mic(page)).toHaveText('Mic on');
+  await go(page, 'Friends');
+  await expect(page.getByRole('heading', { name: 'Friends', exact: true })).toBeVisible();
+  await expect.poll(() => state.beats.at(-1).p_mic).toBe(false);
+  expect(await lab(page, l => [l.mics[0].readyState, l.senders[0].track === l.mics[0], l.pcs.at(-1).connectionState])).toEqual(['ended', false, 'connected']);
+  await go(page, 'Study rooms');
+  await expect(mic(page)).toHaveText('Mic on');
+  await expect.poll(() => state.beats.at(-1).p_mic).toBe(true);
+  expect([count(state, 'open'), count(state, 'mic'), await lab(page, l => l.mics.at(-1).readyState)]).toEqual([1, 1, 'live']);
+});
+
+test('a mic that was off stays off when you come back', async ({ page }) => {
+  await enter(page);
+  await expect(mic(page)).toBeEnabled();
+  await go(page, 'Friends');
+  await expect(page.getByRole('heading', { name: 'Friends', exact: true })).toBeVisible();
+  await go(page, 'Study rooms');
+  await expect(mic(page)).toBeEnabled();
+  await page.waitForTimeout(300);
+  await expect(mic(page)).toHaveText('Mic off');
+  expect(await lab(page, l => l.mics.length)).toBe(0);
+});
+
+test('away for longer than two minutes, it hangs up and stops saying you’re there', async ({ page }) => {
+  await page.clock.install();
+  const state = await enter(page);
+  await page.clock.runFor(2000);
+  await expect(mic(page)).toBeEnabled();
+  await go(page, 'Friends');
+  await page.clock.runFor(60_000);
+  expect(await closed(page)).toBe(false);
+  await page.clock.runFor(62_000);
+  await expect.poll(() => closed(page)).toBe(true);
+  const said = state.beats.length;
+  await page.clock.runFor(60_000);
+  expect(state.beats.length).toBe(said);
+});
+
+test('leaving hangs up at once, also when voice may not be used while you’re on another page', async ({ page }) => {
+  await page.clock.install();
+  const state = await enter(page);
+  await page.clock.runFor(2000);
+  await expect(mic(page)).toBeEnabled();
+  await go(page, 'Friends');
+  await page.clock.runFor(1000);
+  expect(await closed(page)).toBe(false);
+  state.voice = false;
+  await page.clock.runFor(16_000);
+  await expect.poll(() => closed(page)).toBe(true);
+  state.voice = true;
+  await go(page, 'Study rooms');
+  await page.clock.runFor(16_000);
+  await expect(mic(page)).toBeEnabled();
+  expect(await closed(page)).toBe(false);
+  await page.getByRole('button', { name: 'Leave' }).click();
+  await page.clock.runFor(1000);
+  await expect.poll(() => closed(page)).toBe(true);
+});
+
+test('logging out from another page hangs up', async ({ page }) => {
+  await enter(page);
+  await expect(mic(page)).toBeEnabled();
+  await go(page, 'Friends');
+  await expect(page.getByRole('heading', { name: 'Friends', exact: true })).toBeVisible();
+  expect(await closed(page)).toBe(false);
+  await page.getByRole('button', { name: 'Log out' }).click();
+  await expect.poll(() => closed(page).catch(() => true)).toBe(true);
 });

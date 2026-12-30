@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Video } from 'lucide-react';
 import type { CamState, useLine } from '../../lib/roomLine';
@@ -10,7 +10,7 @@ import styles from './Rooms.module.css';
 
 /** Ties your real camera on show to the camera itself: off with it, and your own desk shows what the others see. */
 export function useReal(cam: Camera, line: ReturnType<typeof useLine>) {
-  const { live, video } = cam, { setCam } = line, on = line.cam === 'on', [asked, setAsked] = useState(false);
+  const { live, status, video, on: start } = cam, { setCam, was } = line, on = line.cam === 'on', able = line.state === 'on', [asked, setAsked] = useState(false);
   useEffect(() => { if (!live) { setCam(null); setAsked(false); } }, [live, setCam]);
   useEffect(() => {
     const el = video.current;
@@ -18,12 +18,22 @@ export function useReal(cam: Camera, line: ReturnType<typeof useLine>) {
     cams.set('me', el);
     return () => { cams.delete('me'); };
   }, [on, video]);
+  const show = useCallback(() => { setAsked(false); const track = (video.current?.srcObject as MediaStream | null)?.getVideoTracks()[0]; if (track) setCam(track); }, [video, setCam]);
+  // Back from another page: the camera is as it was. Only this once: if it doesn't start, or they turn it off, showing their face is asked again.
+  const again = useRef<'' | 'wait' | 'go'>('');
+  useEffect(() => { if (was?.face) { again.current = was.cam ? 'wait' : ''; void start(); } }, [was, start]);
+  useEffect(() => {
+    if (!again.current) return;
+    if (status === 'asking' || status === 'loading') again.current = 'go';
+    else if (live && able) { again.current = ''; show(); }
+    else if (!live && again.current === 'go') again.current = '';
+  }, [status, live, able, show]);
   return {
-    on, state: line.cam, able: line.state === 'on',
+    on, state: line.cam, able,
     /** The question is on screen. */
     asking: live && !on && (asked || line.cam === 'starting' || line.cam === 'plan'),
     ask: () => setAsked(true),
-    show: () => { setAsked(false); const track = (video.current?.srcObject as MediaStream | null)?.getVideoTracks()[0]; if (track) setCam(track); },
+    show,
     hide: () => { setAsked(false); setCam(null); },
   };
 }
