@@ -133,6 +133,8 @@
 .desks b svg { margin-left: 4px; vertical-align: -1px; }
 .desks > [data-talking] { outline: 3px solid var(--accent-fill); outline-offset: 2px; }
 .desks small { font-size: var(--text-sm); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.desks [data-phone] { font-weight: 600; color: var(--text-primary); }
+.desks [data-phone] svg { margin-right: 4px; vertical-align: -2px; }
 /* What someone just wrote, for a few seconds. */
 .desks [data-says] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; white-space: normal; overflow-wrap: anywhere; text-align: left; font-size: var(--text-base); color: var(--text-primary); }
 .desks > [data-me] { background: var(--accent-fill); color: var(--on-accent); }
