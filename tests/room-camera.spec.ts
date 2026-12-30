@@ -219,6 +219,45 @@ test('turning the camera off or leaving stops the picture too', async ({ page })
   expect(await lab(page, l => [l.copies.length, l.copies.every((t: any) => t.readyState === 'ended')])).toEqual([2, true]);
 });
 
+const friends = (page: Page, name = 'Friends') => page.getByRole('group', { name: 'Together' }).getByRole('button', { name }).click();
+test('back from another page your real camera is as you left it; after you turn it off it asks again', async ({ page }) => {
+  const state = await enter(page);
+  await camera(page);
+  await button(page, 'Show my real camera').click();
+  await button(page, 'Show my camera').click();
+  await expect(page.getByText('Everyone here sees your real camera.')).toBeVisible();
+  await friends(page);
+  await expect(page.getByRole('heading', { name: 'Friends', exact: true })).toBeVisible();
+  await expect.poll(() => state.beats.at(-1).p_cam).toBe(false);
+  expect(await lab(page, l => [l.own.getTracks()[0].readyState, l.senders[0].track])).toEqual(['ended', null]);
+
+  await friends(page, 'Study rooms');
+  await expect(page.getByText('Everyone here sees your real camera.')).toBeVisible();
+  await expect.poll(() => state.beats.at(-1).p_cam).toBe(true);
+  expect([state.asked.filter(a => a.action === 'open').length, await lab(page, l => l.copies.at(-1).readyState)]).toEqual([1, 'live']);
+
+  await button(page, 'Camera on').click();
+  await button(page, 'You').click();
+  await button(page, 'Turn camera on').click();
+  await expect(button(page, 'Show my real camera')).toBeEnabled();
+  await page.waitForTimeout(300);
+  await expect(page.getByText('Everyone here sees your real camera.')).toHaveCount(0);
+  expect(await lab(page, l => l.copies.at(-1).readyState)).toBe('ended');
+});
+
+test('back from another page as your character, your face isn’t shown', async ({ page }) => {
+  const state = await enter(page);
+  await camera(page);
+  await friends(page);
+  await expect(page.getByRole('heading', { name: 'Friends', exact: true })).toBeVisible();
+  await friends(page, 'Study rooms');
+  await expect(button(page, 'Camera on')).toBeVisible();
+  await button(page, 'You').click();
+  await expect(button(page, 'Show my real camera')).toBeEnabled();
+  await page.waitForTimeout(300);
+  expect([state.asked.some(a => a.action === 'cam'), await lab(page, l => l.copies.length)]).toEqual([false, 0]);
+});
+
 test('someone on the free plan can show their real camera', async ({ page }) => {
   await enter(page, { status: 'free' });
   await camera(page);

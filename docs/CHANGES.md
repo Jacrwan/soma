@@ -9,6 +9,19 @@ still needed.
 
 ---
 
+## 2026-12-29 — Study rooms: change your character without leaving, and come back connected (branch room-character)
+
+- Reported by the owner: a friend changed their character during a call, which took them out of the room, and coming back took a while before the mic and camera worked again.
+- **"Change your character" opens beside the room** (the You tab), not on its own page. Voice, camera and face go on. The others get the look you settle on, half a second after your last pick, not each one you try. The picker is the same one as on Your character (`Character/Choose.tsx`), without the Scene tab: a room has its own places.
+- **Going to another page no longer hangs up.** You stay connected for two minutes (`keep` in `roomLine.ts`, `keepSeat` in `rooms.ts`). While you're away nobody hears or sees you and you hear nobody: the mic, the camera and the real picture are let go of, so the browser's sign goes out too. Back in the room, mic, camera and the real camera are on again as you left them, without setting up a new connection.
+- The real camera comes back only if it was on show when you went, and only once. If the camera doesn't start, or you turn it off, showing your face is asked again.
+- It hangs up at once when you leave, are removed, log out, another account signs in, or voice may not be used (the monthly limit). After two minutes it hangs up and stops saying you're there; the room lets go of the seat as before.
+- Measured in a real call between two browsers through Cloudflare. Before: the others had the voice back after 5.4 seconds and the camera after 5.2, and both had to be pressed on again by hand. After: voice 0.7 seconds, camera and face 0.8, by themselves.
+- What data costs while away counts towards the same limit as before.
+- Privacy says so, in the app and in `public/`.
+- Guard: tests/room-voice.spec.ts (from "you change your character beside the room"), tests/room-camera.spec.ts ("back from another page").
+- Setup: none. No database change.
+
 ## 2026-12-29 — Pages open whole, a password for Google accounts, and a polish of everything under "Together" (branch together-polish)
 
 - Asked for by the owner: logging in with email and password after signing up with Google, everything on a page appearing at once, and a fine-tuning of the new pages, starting with Messages.

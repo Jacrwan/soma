@@ -25,7 +25,8 @@
 .camera p:empty { display: none; }
 .camera[data-off] p { inset: 0; display: grid; place-items: center; align-content: center; gap: 6px; padding: 12px; background: none; color: var(--text-secondary); }
 
-.tabs { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 20px; }
+.tabs { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 20px; container-type: inline-size; }
+@container (max-width: 340px) { .tabs > button span { display: none; } }
 
 .kinds, .parts { list-style: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .kinds { grid-template-columns: repeat(3, minmax(0, 1fr)); }

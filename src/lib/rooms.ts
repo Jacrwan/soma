@@ -134,6 +134,8 @@ export type Report = { mic: boolean; cam: boolean; bytes: number };
 let again = async () => {};
 /** Someone said something changed: look now, not at the next check-in. Done once Soma has heard from this page and answered. */
 export const lookAgain = (): Promise<void> => { nudged.forEach(look => look()); return again(); };
+/** Whether Soma still has them in this room. */
+export const inRoom = (id: string) => typeof state === 'object' && state.home.room?.id === id;
 /** Who else looks then: the room's chat (messages.ts). */
 export const nudged = new Set<() => void>();
 
@@ -143,12 +145,14 @@ export const nudged = new Set<() => void>();
  * be used this month, and real cameras. `report` is null while this page isn't connected.
  */
 export function useBeat(character: string, onLate: (late: boolean) => void, report: () => Report | null, onVoice: (may: boolean, camera: boolean) => void) {
+  // A new look is sent by whoever asks next (lookAgain), without starting over.
+  useEffect(() => { worn = character; }, [character]);
   useEffect(() => {
     let live = true, missed = 0;
     const beat = async () => {
       const began = changes, said = report();
       try {
-        const { room, voice, camera, removed } = await ask('room_beat', { p_character: character, p_mic: said?.mic ?? null, p_bytes: said?.bytes ?? 0, p_cam: said?.cam ?? null });
+        const { room, voice, camera, removed } = await ask('room_beat', { p_character: worn, p_mic: said?.mic ?? null, p_bytes: said?.bytes ?? 0, p_cam: said?.cam ?? null });
         missed = 0;
         if (live) onVoice(voice === true, camera === true);
         if (live && began === changes && typeof state === 'object') got({ ...state.home, room: (room as Room | null) ?? null, removed: Array.isArray(removed) ? removed as string[] : [] });
@@ -164,7 +168,32 @@ export function useBeat(character: string, onLate: (late: boolean) => void, repo
     const seen = () => { if (document.visibilityState === 'visible') void beat(); };
     document.addEventListener('visibilitychange', seen);
     return () => { live = false; again = async () => {}; window.clearInterval(timer); document.removeEventListener('visibilitychange', seen); };
-  }, [character, onLate, report, onVoice]);
+  }, [onLate, report, onVoice]);
+}
+
+const HOLD_MS = 2 * 60_000;
+let worn = '';
+/**
+ * They went to another page without leaving the room: goes on saying "still
+ * here" for two minutes, so coming back is immediate (roomLine.ts). `said` hears
+ * when Soma knows their mic and camera are off, `over` when it ends: the time is
+ * up, they're not in the room anymore, or voice may not be used.
+ */
+export function keepSeat(room: string, report: () => Report | null, said: () => void, over: () => void): () => void {
+  let live = true;
+  const stop = () => { live = false; window.clearInterval(timer); window.clearTimeout(end); listeners.delete(look); };
+  const gone = () => { if (live) { stop(); over(); } }, look = () => { if (!inRoom(room)) gone(); };
+  const beat = async () => {
+    const now = report();
+    try {
+      const { room: here, voice } = await ask('room_beat', { p_character: worn, p_mic: false, p_bytes: now?.bytes ?? 0, p_cam: false });
+      if (voice !== true || (here as Room | null)?.id !== room) gone();
+    } catch { /* The next one tries again, and it's over in two minutes anyway. */ }
+  };
+  const timer = window.setInterval(() => void beat(), BEAT_MS), end = window.setTimeout(gone, HOLD_MS);
+  listeners.add(look);
+  void beat().then(() => { if (live) said(); });
+  return stop;
 }
 
 /** Keeps each person at the same desk while others come and go. Desk 0 is yours. */

@@ -163,7 +163,9 @@ function Privacy() {
             sent only while your mic is on. If you turn your camera on, your face is read on your own
             device to move your character: the picture and the measurements of your face stay there, and
             only a few numbers saying how the character moves are sent. The real picture is sent only if
-            you choose to show it, and stops when you switch back, turn the camera off or leave. We don't
+            you choose to show it, and stops when you switch back, turn the camera off or leave. On another
+            page of Soma, nobody in the room hears or sees you; if you come back to the room within two
+            minutes, your mic and camera are on again as you left them. We don't
             record or keep voices, pictures or movements, but others in the room could record their own
             screen. If someone reports a person in a room, we keep who, the room's name, the reason and
             what was written, and we see who reported it.
