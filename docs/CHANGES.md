@@ -9,6 +9,23 @@ still needed.
 
 ---
 
+## 2026-12-29 — Characters have real bodies, and do something at their desk (branch room-doing)
+
+- Asked for by the owner: keep the way characters move now, but have them look busy (reading, typing, writing). Then, on seeing the first version: research 3D bodies and how they move, because they didn't look right.
+- **What was wrong.** Shoulders sat almost at desk height, so there was no room for an upper arm; the body was one wide bell with loose forearms stuck to the front, which stretched to reach; only the head moved.
+- **The body** (`three/body.ts`): one surface from collar to cuff with real shoulders, elbows and wrists. Shoulders are narrower than the head and slope; elbows hang at desk height and bend about 90 degrees, as ergonomics guides describe for typing. Arms never stretch: far away, the shoulder reaches a little first, and then the hand stops short. A short neck shows when someone looks up. Hands have bending fingers (`three/paw.ts`). The same body is used everywhere, so Your character and the small pictures have it too, with the hands in the lap.
+- **The movement.** Eyes go first, then the head, and the upper body last and least. Hands set off slowly, are fastest halfway and stop slowly (minimum jerk, as measured in people), and go around things, not through them. A breath starts low, widens the chest and lifts the shoulders last. Every so often someone shifts their weight. The upper body leans over writing, and shows a fright or sadness too.
+- **The clothes were cut again** (2026-12-30, asked for by the owner: better fit, more natural, above all the puffer; `three/clothes.ts`). Sleeves are set in at the shoulder with a seam and end in a real cuff. Arms are slimmer and the shoulder turns with the arm. Folds sit only where cloth folds: inside a bent elbow, above the cuff, out from the armpit. The puffer has fewer, fuller channels with gathered stitching, a standing collar and a proper zip. The hoodie has a hood lying behind the neck, with cords through eyelets. The knit has small V stitches and a folded collar. The striped top has sharp stripes, a neckband and cuffs in its own color. The overalls are separate denim pieces, with a pocket, straps, stitching and buttons, over a shirt.
+- **The laptop faces the person using it.** It stood turned a little sideways.
+- **At the desk** they type in bursts with pauses and now and then use the trackpad; read line by line and turn the page by its corner; or write word by word with the pencil on the paper. About four minutes each. In between they close the laptop, put one thing away and take the next.
+- **Everyone sees the same.** What someone does comes from their username and the clock (`doing` in `Character/pose.ts`), so nothing is sent and nothing is stored. It is made up, not what the person is really doing; the camera telling that is a later step.
+- With the camera on, the character follows your face as before and the hands rest on the laptop. They also rest while someone is away, and for people whose device asks for less motion.
+- **The room is seen from a little higher**, so what's on the desks shows. On a phone your own desk is in the picture now; it was cut off.
+- A character's things appear together with the character, not a moment before.
+- Looked at in Chrome with a graphics chip, since the test browser has none: every character and outfit, all four backgrounds, 1440 and 390 wide, frame by frame through typing, writing, turning a page and changing over, and with cameras on. Six characters draw at 59 frames a second. Making a character takes about a tenth of a second longer, once.
+- Guard: tests/room-doing.spec.ts (arms bend and never stretch; eyes, head, then body; hands stay on the page).
+- Setup: none. No database change.
+
 ## 2026-12-29 — Every study room has a leader, and one background for everyone (branch room-leader)
 
 - Asked for by the owner: one background for the whole room, that only the leader can change, and a way to hand the lead over.

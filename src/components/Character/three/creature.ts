@@ -1,12 +1,17 @@
-import { Box3, CanvasTexture, CapsuleGeometry, CatmullRomCurve3, ClampToEdgeWrapping, Color, DoubleSide, Group, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, PlaneGeometry, RepeatWrapping, SphereGeometry, SRGBColorSpace, TorusGeometry, Vector3, type BufferGeometry, type Material, type Object3D } from 'three';
+import { Bone, Box3, CanvasTexture, CapsuleGeometry, CatmullRomCurve3, ClampToEdgeWrapping, Color, DoubleSide, Euler, Group, Matrix4, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, PlaneGeometry, Quaternion, RepeatWrapping, SkinnedMesh, SphereGeometry, SRGBColorSpace, TorusGeometry, Vector3, type BufferGeometry, type Material, type Object3D } from 'three';
 import { COLORS, type Self } from '../../../lib/character';
-import type { Face } from '../pose';
+import type { Face, Posture } from '../pose';
 import { egg, lch, sculpt, type RGB, type Shape } from './forge';
 import { gill, head as makeHead, nose, tone, visor, type Eye, type Head } from './heads';
 import { cage, head as skinOf } from './cage';
-import { CLOTH, buttons, hat as makeHat, headphones, outfit, stitches, strings, zip, type Piece } from './wear';
+import { BODY, HIP, bend, rig, skin } from './body';
+import { CREAM, buttons, cord, cut, denim, eyelets, goldwork, neckband, sew, zip } from './clothes';
+import { hat as makeHat, headphones, type Piece } from './wear';
+import { grips, joints, paw } from './paw';
 
-export type Creature = { root: Group; /** How tall it stands, ears and hat included, to frame it. */ top: number; pose: (f: Face, swing: number, time: number) => void; dispose: () => void };
+/** Puts a hand somewhere, the arm follows. -1 is the side at -x. `to` is where the fingers point, `up` the back of the hand, `curl` how far each finger is bent, from the thumb side, the thumb itself last. */
+export type Reach = (side: 1 | -1, at: Vector3, to: Vector3, up: Vector3, curl: number[]) => void;
+export type Creature = { root: Group; /** How tall it stands, ears and hat included, to frame it. */ top: number; pose: (f: Face, swing: number, time: number, posture?: Posture) => void; /** After `pose`, for someone at a desk. In the space their desk is in. */ reach: Reach; dispose: () => void };
 /** Shapes are the slow part, so each is sculpted once and shared. */
 const shapes = new Map<string, BufferGeometry>();
 const kept = (key: string, make: () => BufferGeometry) => { let g = shapes.get(key); if (!g) shapes.set(key, g = make()); return g; }, shaped = (key: string, make: () => Shape) => kept(key, () => sculpt(make()));
@@ -16,12 +21,15 @@ const canvas = (w: number, h: number, draw: (c: CanvasRenderingContext2D) => voi
   const t = new CanvasTexture(el); t.wrapS = t.wrapT = RepeatWrapping; t.anisotropy = 8; if (color) t.colorSpace = SRGBColorSpace; return t;
 };
 const bumps = new Map<string, CanvasTexture>();
-const weave = (of: 'knit' | 'fleece' | 'skin' | 'cotton' | 'nylon') => {
+const weave = (of: 'knit' | 'fleece' | 'skin' | 'cotton' | 'gather' | 'jumper') => {
   let t = bumps.get(of); if (t) return t;
   t = canvas(256, 256, c => {
     c.fillStyle = '#808080'; c.fillRect(0, 0, 256, 256);
     if (of === 'knit') { c.fillStyle = '#202020'; c.fillRect(0, 0, 256, 256); for (let y = -1; y < 9; y++) for (let x = 0; x < 8; x++) for (const s of [-1, 1]) { const cx = x * 32 + 16 + s * 7.5, cy = y * 32 + 16; const g = c.createRadialGradient(cx, cy, 1, cx, cy, 17); g.addColorStop(0, '#fff'); g.addColorStop(.6, '#aaa'); g.addColorStop(1, '#2020'); c.save(); c.translate(cx, cy); c.rotate(s * .42); c.translate(-cx, -cy); c.fillStyle = g; c.beginPath(); c.ellipse(cx, cy, 8, 19, 0, 0, 7); c.fill(); c.restore(); } return; }
-    if (of === 'nylon') { for (let i = 0; i < 150; i++) { const x = Math.random() * 256, y = Math.random() * 256, a = Math.random() * 7, l = 14 + Math.random() * 40; for (const [o, v] of [[0, 200], [3, 60]]) { c.strokeStyle = `rgba(${v},${v},${v},.22)`; c.lineWidth = 3 + Math.random() * 3; c.beginPath(); c.moveTo(x + o, y + o); c.quadraticCurveTo(x + Math.cos(a) * l * .5 + o + 6, y + Math.sin(a) * l * .5 + o, x + Math.cos(a) * l + o, y + Math.sin(a) * l + o); c.stroke(); } } for (let i = 0; i < 256; i += 3) { c.fillStyle = i % 6 ? '#ffffff16' : '#00000016'; c.fillRect(i, 0, 1, 256); c.fillRect(0, i, 256, 1); } return; }
+    // Columns of small Vs, the front of a plain knit.
+    if (of === 'jumper') { const d = c.createImageData(256, 256); for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) { const t = Math.abs((x / 32) % 1 * 2 - 1), v = Math.sin(((y / 32 + t * .6) % 1) * Math.PI) ** .6, g = 255 * Math.sin(Math.PI * Math.min(1, t * .94 + .03)) ** .6 * (.5 + .5 * v); d.data.set([g, g, g, 255], (y * 256 + x) * 4); } c.putImageData(d, 0, 0); return; }
+    // One stuffed channel: gathers run in from the stitching at its top and bottom and fade out where it's full.
+    if (of === 'gather') { for (let i = 0; i < 130; i++) { const x = Math.random() * 256, top = Math.random() < .5, l = 26 + Math.random() ** 2 * 90, w = 3 + Math.random() * 6, y0 = top ? 0 : 256, y1 = top ? l : 256 - l; for (const o of [-256, 0, 256]) { const g = c.createLinearGradient(0, y0, 0, y1), v = i % 2 ? 255 : 0; g.addColorStop(0, `rgba(${v},${v},${v},.34)`); g.addColorStop(1, `rgba(${v},${v},${v},0)`); c.strokeStyle = g; c.lineWidth = w; c.beginPath(); c.moveTo(x + o, y0); c.quadraticCurveTo(x + o, (y0 + y1) / 2, x + o + (Math.random() - .5) * 14, y1); c.stroke(); } } c.fillStyle = '#00000090'; c.fillRect(0, 0, 256, 3); c.fillRect(0, 253, 256, 3); return; }
     const n = of === 'cotton' ? 0 : of === 'fleece' ? 5200 : 1500; for (let i = 0; i < n; i++) { const v = 70 + Math.random() * 130; c.fillStyle = `rgba(${v},${v},${v},.5)`; c.beginPath(); c.arc(Math.random() * 256, Math.random() * 256, of === 'fleece' ? 1 + Math.random() * 2.4 : 2 + Math.random() * 5, 0, 7); c.fill(); }
     if (of === 'cotton') for (let i = 0; i < 256; i += 4) { c.fillStyle = i % 8 ? '#9a9a9a' : '#666'; c.fillRect(i, 0, 2, 256); c.fillStyle = i % 8 ? '#ffffff30' : '#00000030'; c.fillRect(0, i, 256, 2); }
   }); bumps.set(of, t); return t;
@@ -72,20 +80,44 @@ const LOOKS: Record<Piece['look'], () => MeshPhysicalMaterial> = {
   knit: () => bumped(paint({ roughness: .9, sheen: .6, sheenRoughness: .5 }), 'knit', 5, 1.7, 7), gloss: () => paint({ roughness: .28, clearcoat: .8, clearcoatRoughness: .12 }),
   metal: () => paint({ roughness: .22, metalness: 1 }), soft: () => paint({ roughness: .55, sheen: .4 }), wool: () => bumped(paint({ roughness: .95, sheen: .8, sheenRoughness: .55 }), 'fleece', 4, 4, 4), cloth: () => bumped(paint({ roughness: .85, sheen: .7, sheenRoughness: .45 }), 'cotton', 10, 6, 1.4),
 };
-const fabric = { fleece: () => bumped(paint({ roughness: .95, sheen: .8, sheenRoughness: .55 }), 'fleece', 7, 4.5, 4), knit: LOOKS.knit, cotton: LOOKS.cloth, puff: () => bumped(paint({ roughness: .74, sheen: .55, sheenRoughness: .4, envMapIntensity: .7 }), 'nylon', 3, 2, 1.6) };
+const jersey = () => bumped(paint({ roughness: .92, sheen: 1, sheenRoughness: .45 }), 'cotton', 14, 9, .7);
+const fabric: Record<Self['outfit'], () => MeshPhysicalMaterial> = {
+  hoodie: jersey, stripes: jersey, overalls: jersey, knit: () => bumped(paint({ roughness: .92, sheen: .8, sheenRoughness: .5 }), 'jumper', 6, 2, 3),
+  puffer: () => bumped(paint({ roughness: .48, sheen: .3, sheenRoughness: .4, clearcoat: .25, clearcoatRoughness: .5, envMapIntensity: .8 }), 'gather', 3, 1, 5),
+};
 
+const HAND = 1.18, LAP = [.12, .12, .12, .2];
 /** `fine` 1 is for one big character; 2 is lighter, for a room full. */
-export function creature(self: Self, school: RGB, fine: 1 | 2): Creature {
+export function creature(self: Self, school: RGB, fine: 1 | 2, atDesk = false): Creature {
   const [, L, C, H] = COLORS[self.color], k = tone(L / 100, C, H), step = fine === 1 ? .023 : .04, root = new Group(), skull = new Group(), mine: Material[] = [], key = `${self.kind}.${self.color}.${fine}`;
   const cloth = self.cloth === 'school' ? { base: school, light: school.map(n => n * 1.6 + .04) as RGB, dark: school.map(n => n * .55) as RGB, deep: school.map(n => n * .3) as RGB } : tone(COLORS[self.cloth][1] / 100, COLORS[self.cloth][2], COLORS[self.cloth][3]);
   const add = (to: Object3D, geo: BufferGeometry, mat: Material) => { mine.push(mat); const m = new Mesh(geo, mat); m.castShadow = m.receiveShadow = true; to.add(m); return m; };
   const h: Head = makeHead(self.kind, k, step); if (self.kind === 'frog' && self.hat === 'beanie') h.hat = { ...h.hat, y: .99, r: .66 };
   const warm = new Color(1, .5, .32);
-  const trunk = new Group(); trunk.position.y = self.kind === 'axolotl' ? .4 : self.kind === 'robot' ? .3 : .22; root.add(trunk);
-  const body = add(trunk, shaped(`${self.outfit}.${self.cloth}.${self.cloth === 'school' ? school : ''}.${fine}`, () => outfit(self.outfit, cloth, step * 1.25, (x, y, z) => egg(x, y + .2, z, 1.08, .92, .92))), fabric[CLOTH[self.outfit]]());
-  if (self.outfit === 'hoodie') add(trunk, shaped(`strings${fine}`, () => strings(step)), LOOKS.soft());
-  if (self.outfit === 'puffer') add(trunk, kept('zip', zip), LOOKS.metal());
-  if (self.outfit === 'overalls') { add(trunk, shaped(`buttons${fine}`, () => buttons(step)), LOOKS.metal()); add(trunk, kept('stitches', stitches), LOOKS.soft()); }
+  const trunk = new Group(); trunk.position.y = self.kind === 'axolotl' ? .26 : self.kind === 'robot' ? .3 : .22; root.add(trunk);
+  const fabricOf = sew(fabric[self.outfit](), self.outfit, cloth.base); mine.push(fabricOf);
+  const body = rig(kept(`${self.outfit}.${fine}`, () => cut(self.outfit, step * 1.15, fabricOf.bumpMap!.repeat.x, (x, y, z) => egg(x, y + .2, z, 1.08, .92, .92))), fabricOf, BODY);
+  // Sewn-on things go where the chest goes.
+  const chest = new Group(), sewn = new Group(); chest.position.set(...HIP); sewn.position.set(-HIP[0], -HIP[1], -HIP[2]); chest.add(sewn); trunk.add(body.mesh, ...body.bones, chest);
+  // A short neck, for when they look up.
+  const nape = add(sewn, new CapsuleGeometry(.34, .5, 8, 28), new MeshPhysicalMaterial({ color: new Color(...k.base), roughness: .62, sheen: .45, sheenRoughness: .55 })); nape.position.set(0, -1.12, -.04); nape.castShadow = false;
+  if (self.outfit === 'hoodie') { add(sewn, kept('cord', cord), LOOKS.soft()); add(sewn, kept('eyelets', eyelets), LOOKS.metal()); }
+  if (self.outfit === 'puffer') add(sewn, kept('zip', zip), LOOKS.gloss());
+  if (self.outfit === 'stripes' || self.outfit === 'overalls') { const m = jersey(); m.color.setRGB(...(self.outfit === 'stripes' ? cloth.base : CREAM)); add(sewn, kept(`neckband${fine}`, () => neckband(step)), m); }
+  if (self.outfit === 'overalls') { const m = bumped(paint({ roughness: .8, sheen: .5, sheenRoughness: .5 }), 'cotton', 3, 3, 1.6); m.color.setRGB(...cloth.base); add(sewn, kept('denim', denim), m); add(sewn, kept('buttons', buttons), LOOKS.metal()); add(sewn, kept('goldwork', goldwork), LOOKS.soft()); }
+  const places = joints(self.kind), hands = [1, -1].map(side => {
+    const g = new Group(), skinned = self.kind === 'robot' ? paint({ roughness: .5, metalness: .05, clearcoat: .25 }) : fleshy(bumped(paint({ roughness: .62, sheen: .45, sheenRoughness: .55 }), 'skin', 3, 3, .2), warm); mine.push(skinned);
+    const h = rig(kept(`paw.${key}`, () => skin(sculpt(paw(self.kind, k, step * .55)), 8, grips(self.kind))), skinned, places); g.scale.set(side * HAND, HAND, HAND); g.add(h.mesh, ...h.bones); trunk.add(g); return { g, bones: h.bones };
+  });
+  const spine = new Matrix4(), turned = new Quaternion(), wrist = new Vector3(), dir = new Vector3(), side_ = new Vector3(), back = new Vector3(), basis = new Matrix4(), knuckle = new Vector3();
+  const reach: Reach = (side, at, to, up, curl) => {
+    const { g, bones } = hands[side > 0 ? 0 : 1]; wrist.copy(at).sub(root.position).sub(trunk.position); const fore = bend(body.bones, side, wrist, spine, turned);
+    // A wrist only bends so far: past that the hand gives in and follows the forearm.
+    dir.copy(to).normalize(); const off = dir.angleTo(fore); if (off > 1.05) dir.lerp(fore, (off - 1.05) / off).normalize();
+    side_.crossVectors(dir, up).normalize(); back.crossVectors(side_, dir); g.position.copy(wrist); g.quaternion.setFromRotationMatrix(basis.makeBasis(side_, dir, back));
+    for (let i = 0; i < 3; i++) { const [a, b]: Bone[] = [bones[1 + i * 2], bones[2 + i * 2]], c = curl[i]; a.rotation.x = -c * 1.15; b.rotation.x = -c * 2.1; const p = places[1 + i * 2], q = places[2 + i * 2]; b.position.copy(knuckle.set(q[0] - p[0], q[1] - p[1], q[2] - p[2]).applyQuaternion(a.quaternion)).add(a.position); }
+    bones[7].rotation.set(-curl[3] * .5, 0, -curl[3] * .75);
+  };
   // The head turns about the neck, not its own middle.
   skull.position.y = -.85; root.add(skull); const face = new Group(); face.position.y = .85; skull.add(face);
   const hg = h.plan ? kept(key, () => skinOf(cage(h.plan!), fine === 1 ? 2 : 1, h.plan!.skull)) : shaped(key, () => h.shape), coat = h.plan ? hide(k, h.coat!, h.accent ?? lch(.79, .08, 15), warm) : paint({ roughness: .5, metalness: .05, clearcoat: .25, clearcoatRoughness: .4 }), headMesh = add(face, hg, coat);
@@ -146,14 +178,18 @@ export function creature(self: Self, school: RGB, fine: 1 | 2): Creature {
     const w = (44 + Math.abs(f.smile) * 22) * (1 - f.oh * .5), y = 238 + f.cry * Math.sin(time * 21) * 2, m = f.mouth * 42, X = 256 + gx * .5; c.beginPath();
     if (m > 4 && f.smile > .3 && f.wow < .5) { c.moveTo(X - w * .8, y - m * .5); c.quadraticCurveTo(X, y - m * .3, X + w * .8, y - m * .5); c.quadraticCurveTo(X, y + m * 2.6, X - w * .8, y - m * .5); c.fill(); c.stroke(); } else if (m > 4 && down < .4) { c.ellipse(X, y, w * .7, m, 0, 0, 7); c.fill(); } else if (m > 4) { c.moveTo(X - w * .8, y + m); c.quadraticCurveTo(X, y - m * 1.6 - 14, X + w * .8, y + m); c.quadraticCurveTo(X, y + m * .5, X - w * .8, y + m); c.fill(); c.stroke(); } else { c.moveTo(X - w, y - curve * 9); c.quadraticCurveTo(X, y + (down > .1 ? 0 : 10) + curve * 24, X + w, y - curve * 9); c.stroke(); } t.needsUpdate = true; };
 
-  const top0 = new Box3().setFromObject(skull).max.y;
+  const bent = new Euler(), unhip = new Matrix4().makeTranslation(-HIP[0], -HIP[1], -HIP[2]), neck = new Vector3(), lap = new Vector3(), palm = new Vector3(), over = new Vector3(), top0 = new Box3().setFromObject(skull).max.y;
   return {
-    root, top: top0,
-    pose(f, swing, time) {
-      const breath = Math.sin(time * 1.5) * .5 + .5;
-      body.scale.set(1 + breath * .008, 1 + breath * .006, 1 + breath * .02); root.position.y = breath * .012;
-      skull.rotation.set(f.nod * .42, f.turn * .78, -f.roll * .42 - f.turn * .05, 'YXZ'); skull.position.x = f.turn * .05 - f.roll * -.04; skull.position.z = .02 + f.nod * .05;
-      root.rotation.y = f.turn * .12; root.rotation.z = -f.roll * .04;
+    root, top: top0, reach,
+    pose(f, swing, time, posture = { lean: f.nod * .08, side: -f.roll * .04, twist: f.turn * .12, shrug: 0 }) {
+      // A breath starts low, widens the chest a moment later and lifts the shoulders last.
+      const air = (late: number) => Math.sin(time * 1.5 - late) * .5 + .5, { lean, side, twist, shrug } = posture;
+      turned.setFromEuler(bent.set(lean, twist, side, 'YXZ')); chest.position.set(HIP[0], HIP[1] + air(.9) * .016 + shrug * .1, HIP[2]); chest.quaternion.copy(turned); chest.scale.set(1 + air(.5) * .01, 1, 1 + air(.5) * .025);
+      chest.updateMatrix(); spine.copy(chest.matrix).multiply(unhip); body.bones[1].position.copy(chest.position); body.bones[1].quaternion.copy(turned); body.bones[1].scale.copy(chest.scale); body.bones[0].scale.set(1 + air(0) * .012, 1, 1 + air(0) * .03);
+      // The head rides on the chest, and stays more level than the chest does.
+      neck.set(f.turn * .05 + f.roll * .04, -.85 - trunk.position.y, .02 + f.nod * .05).applyMatrix4(spine); skull.position.copy(neck).add(trunk.position);
+      skull.rotation.set(f.nod * .42 + lean * .35, f.turn * .78 + twist * .2, -f.roll * .42 - f.turn * .05 + side * .5, 'YXZ');
+      if (!atDesk) for (const s of [1, -1] as const) reach(s, lap.set(s * .4, -2.62, .62).add(root.position).add(trunk.position), palm.set(-s * .5, -.2, 1), over.set(s * .2, 1, .2), LAP);
       // Crying shakes the lips a little.
       const mouth = Math.min(1, f.mouth) + f.cry * Math.sin(time * 21) * .035, down = Math.min(1, Math.max(f.sad, -f.smile, f.mad * .9)), ears = f.brow * .25 + f.sad * 1.1 + f.mad * .7;
       if (h.plan) {
@@ -180,6 +216,6 @@ export function creature(self: Self, school: RGB, fine: 1 | 2): Creature {
       top.rotation.z = swing * (self.hat === 'sprout' ? .5 : .08); if (hung[0] && self.hat === 'beanie') hung[0].position.x = -swing * .12;
       if (screen) draw(f, time);
     },
-    dispose() { for (const m of mine) { const b = (m as MeshPhysicalMaterial).bumpMap; b?.dispose(); m.dispose(); } for (const e of eyes) e.look.dispose(); root.removeFromParent(); },
+    dispose() { for (const m of mine) { const b = (m as MeshPhysicalMaterial).bumpMap; b?.dispose(); m.dispose(); } for (const e of eyes) e.look.dispose(); body.mesh.skeleton.dispose(); for (const { g } of hands) (g.children[0] as SkinnedMesh).skeleton.dispose(); root.removeFromParent(); },
   };
 }
