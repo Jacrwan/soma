@@ -82,9 +82,11 @@ export function wall(canvas: HTMLCanvasElement, place: Self['scene']) {
 export type Seat = { key: string; self: Self; top: string; who: 'me' | 'asleep' | number; /** They show their real camera, when it's there to show. */ cam?: boolean };
 type Spot = [x: number, y: number, z: number, turn: number];
 /** You at the front desk, five more on the steps behind. On a phone the steps go up instead of out. */
-const WIDE: Spot[] = [[0, -.62, 3.2, 0], [-5.35, .3, .2, .3], [5.35, .3, .2, -.3], [-3, 1.75, -1.9, .08], [3, 1.75, -1.9, -.08], [0, 3.2, -4.6, 0]];
-const TALL: Spot[] = [[0, -2.15, 3.2, 0], [-1.8, 1.75, -.2, .1], [1.8, 1.75, -.2, -.1], [-1.8, 5.2, -3.4, .08], [1.8, 5.2, -3.4, -.08], [0, 9, -6.6, 0]];
+const WIDE: Spot[] = [[0, -.62, 3.2, 0], [-5.35, .1, .2, .3], [5.35, .1, .2, -.3], [-3.1, 1.6, -2.4, .08], [3.1, 1.6, -2.4, -.08], [0, 3.1, -5.2, 0]];
+const TALL: Spot[] = [[0, -1.7, 3.2, 0], [-1.8, 1.3, -.2, .1], [1.8, 1.3, -.2, -.1], [-1.8, 4.1, -3.4, .08], [1.8, 4.1, -3.4, -.08], [0, 7.2, -6.6, 0]];
 export const SEATS = WIDE.length;
+/** High enough for elbows to rest at the desk, and just behind it. */
+const SEATED: [number, number, number] = [0, .3, -.25];
 
 /** A study room: six desks, empty until someone sits down. `label` says where each desk is on screen, 0 to 1. */
 export function room(canvas: HTMLCanvasElement, label: (at: { x: number; y: number }[]) => void) {
@@ -101,8 +103,8 @@ export function room(canvas: HTMLCanvasElement, label: (at: { x: number; y: numb
       const spots = tall ? TALL : WIDE; floor.lay(spots.filter(([, y], i) => y > 0 && spots.findIndex(s => s[1] === y) === i).map(([, y, z]) => ({ y, z })));
       shape = now; seats.forEach(({ g }, i) => { const [x, y, z, r] = spots[i]; g.position.set(x, y, z); g.rotation.y = r; });
       cam.aspect = w / h;
-      if (tall) { cam.position.set(0, 3.6, 22); cam.fov = 38; cam.lookAt(0, 2.75, 0); }
-      else { cam.position.set(0, 2.1, 19.5); cam.fov = Math.min(48, 2 * Math.atan(Math.tan(25.5 * Math.PI / 360) * Math.max(1, 1.62 / (w / h))) * 180 / Math.PI); cam.lookAt(0, .75, 0); }
+      if (tall) { cam.position.set(0, 7.6, 22); cam.fov = 38; cam.lookAt(0, 1.75, 0); }
+      else { cam.position.set(0, 5.2, 19.5); cam.fov = Math.min(48, 2 * Math.atan(Math.tan(27 * Math.PI / 360) * Math.max(1, 1.62 / (w / h))) * 180 / Math.PI); cam.lookAt(0, .35, 0); }
       cam.updateProjectionMatrix(); cam.updateMatrixWorld(); all.updateMatrixWorld(true);
       label(seats.map(({ g }) => { g.localToWorld(at.set(0, -2.5, 2.05)).project(cam); return { x: (at.x + 1) / 2, y: (1 - at.y) / 2 }; }));
     }
@@ -110,9 +112,9 @@ export function room(canvas: HTMLCanvasElement, label: (at: { x: number; y: numb
       const video = s.cam ? cams.get(s.cam) : undefined;
       if (s.tv && s.tv.video !== video) { s.g.remove(s.tv.root); s.tv.dispose(); s.tv = null; }
       if (video && !s.tv) s.g.add((s.tv = screen(video, s.cam === 'me')).root);
-      const real = !!s.tv?.on(t); if (s.tv) s.tv.root.visible = real; if (s.c) s.c.root.visible = !real; if (s.c?.arms) s.c.arms.root.visible = !real; s.own.root.visible = !!s.c && !real;
+      const real = !!s.tv?.on(t); if (s.tv) s.tv.root.visible = real; if (s.c) s.c.root.visible = !real; s.own.root.visible = !!s.c && !real;
     });
-    seats.forEach(({ c, p, own }, i) => { if (!own.root.visible) return; p.step(t, still()); c?.pose(p.now, p.swing, still() ? 0 : t / 1000 + i * 1.7); own.step(t, p.hands, c?.arms, still()); });
+    seats.forEach(({ c, p, own }, i) => { if (!own.root.visible) return; p.step(t, still()); if (!c) return; c.pose(p.now, p.swing, still() ? 0 : t / 1000 + i * 1.7, p.posture); own.step(t, p.hands, c.reach, still()); });
     const { scene } = set(place); scene.add(all); aim(w, h); renderer()!.gl.render(scene, cam); scene.remove(all); copy(canvas, w, h);
   } });
   return {
@@ -126,7 +128,7 @@ export function room(canvas: HTMLCanvasElement, label: (at: { x: number; y: numb
         const same = s.look.split(',')[0] === x?.key; s.look = look;
         const clear = () => { if (s.c) { s.g.remove(s.c.root); s.c.dispose(); s.c = null; } };
         if (!same) { clear(); s.own.fresh(); } // Someone else's seat now. A change of clothes keeps the old ones on until the new are ready.
-        if (x) void soon(() => { if (over || s.look !== look) return; const c = creature(x.self, oklch(x.top), i ? 2 : 1, true); clear(); s.c = c; s.g.add(c.root, c.arms!.root); });
+        if (x) void soon(() => { if (over || s.look !== look) return; const c = creature(x.self, oklch(x.top), i ? 2 : 1, true); clear(); s.c = c; c.root.position.set(...SEATED); s.g.add(c.root); });
       });
     },
     at(to: Self['scene']) { place = to; floor.look(to); },

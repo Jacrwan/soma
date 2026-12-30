@@ -15,22 +15,49 @@ export const me = { loud: () => 0, on: true, seen: null as Face | null, face: { 
 export type Act = 'talk' | 'smile' | 'wink' | 'gasp' | 'yawn' | 'sad' | 'cry' | 'mad';
 export const act = (a: Act) => { me.act = a; me.until = performance.now() + (({ talk: 2600, yawn: 2200, cry: 5000, sad: 2600, mad: 2200 } as Partial<Record<Act, number>>)[a] ?? 1600); };
 
-/** What someone left alone at their desk is busy with, and what their hands need to know: how far along the line, which row, whether the pencil is off the page, and how far a page has turned (0 while none does). */
+/** What someone left alone at their desk is busy with, and what their hands need to know: how far along the line, which row, whether the pencil is off the page, how far a page has turned (0 while none does), and whether the right hand is on the trackpad. */
 export type Doing = 'type' | 'read' | 'write';
-export type Hands = { what: Doing; busy: number; up: number; line: number; row: number; lift: number; flip: number };
+export type Hands = { what: Doing; busy: number; up: number; line: number; row: number; lift: number; flip: number; pad: number };
+/** How the upper body sits, in radians: leaning over the desk, to one side, turned; and shoulders raised, 0 to 1. */
+export type Posture = { lean: number; side: number; twist: number; shrug: number };
 const DOING: Doing[] = ['type', 'read', 'write'], SPELL = 4 * 60_000;
 /** A few minutes of one, then the next. Worked out from their name and the clock, so everyone in the room sees the same. */
 export function doing(name: string, at = Date.now()): Doing { let h = 7; for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0; return DOING[(h + Math.floor((at + h % SPELL) / SPELL)) % 3]; }
-/** Where they are in it. */
+/** Always the same number for the same moment, 0 to 1, but no pattern anyone would notice. */
+const chance = (n: number, seed: number) => { const x = Math.sin(n * 12.9898 + seed * 78.233 + 4.1) * 43758.5453; return x - Math.floor(x); };
+/** How a hand or a body gets from one place to another: off slowly, fastest halfway, and slowly to a stop (minimum jerk, as measured in people). */
+export const glide = (n: number) => { const t = c01(n); return t * t * t * (t * (t * 6 - 15) + 10); };
+const PAGE = 14, TURN = 2.2, LINES = 6;
+/** Where they are in it. Typing comes in bursts with a moment to think, reading line by line down a page, writing word by word. */
 export function pace(t: number, seed: number, what: Doing): Hands {
-  const s = t / 1000 + seed * 7.3, up = ramp(.7, .84, Math.sin(s * .37 + seed)), n = s / (what === 'write' ? 3.8 : what === 'read' ? 2.2 : 2.6), l = n % 1, back = ramp(.86, 1, l), rows = 7;
-  return { what, busy: what === 'type' ? 1 - up * .6 : 1 - up, up, line: l < .86 ? l / .86 : 1 - back, row: (Math.floor(n) % rows + back * (Math.floor(n) % rows === rows - 1 ? 1 - rows : 1)) / rows, lift: Math.sin(back * Math.PI), flip: what === 'read' ? ramp(12.4, 14, s % 14) % 1 : 0 };
+  const s = t / 1000 + seed * 7.3, up = glide(ramp(.7, .8, Math.sin(s * .37 + seed))), h: Hands = { what, busy: 1 - up, up, line: .5, row: 0, lift: 0, flip: 0, pad: 0 };
+  if (what === 'type') {
+    const n = Math.floor(s / 6.5), q = s / 6.5 - n, stop = .5 + chance(n, seed) * .38, on = Math.min(ramp(0, .03, q), 1 - ramp(stop, stop + .03, q)), l = (s / 2.6) % 1;
+    h.busy *= on; h.line = l; if (stop < .68 && chance(n, seed + 9) > .4) h.pad = glide(ramp(stop + .03, stop + .12, q)) * (1 - glide(ramp(.9, .99, q)));
+  } else if (what === 'read') {
+    const p = s % PAGE, l = p / (PAGE - TURN) * LINES; h.flip = p > PAGE - TURN ? (p - PAGE + TURN) / TURN : 0;
+    // Eyes hop along a line and rest between hops; they don't slide.
+    h.line = h.flip ? h.flip : Math.floor(l % 1 * 6) / 5; h.row = h.flip ? 1 - glide(h.flip) : Math.floor(l) / LINES;
+  } else {
+    const n = s / 4.6, l = n % 1, back = glide(ramp(.86, 1, l)), rows = 7, row = Math.floor(n) % rows, word = l < .86 ? (l / .86 * 5) % 1 : 0;
+    h.line = l < .86 ? l / .86 : 1 - back; h.row = (row + back * (row === rows - 1 ? 1 - rows : 1)) / rows; h.lift = Math.max(Math.sin(back * Math.PI), Math.sin(ramp(.8, 1, word) * Math.PI) * .3);
+  }
+  return h;
 }
-/** Someone at work: eyes on the screen, the page or the pencil, along a line and back, and now and then a look up. */
+/** Someone at work: eyes on the screen, the page or the pencil. Eyes do most of the looking; the head only comes along for the big moves, and now and then it looks up. */
 function work(t: number, seed: number, h: Hands): Face {
-  const f = study(t, seed), s = t / 1000 + seed * 7.3, x = h.line - .5, keys = h.what === 'type' ? ramp(.55, .8, Math.sin(s * .61 + seed * 3)) : 0, yawning = f.mouth;
-  const [nod, turn, gy] = h.what === 'type' ? [.14 + keys * .24, x * .14, .3 + keys * .35] : h.what === 'read' ? [.26, x * .2, .5] : [.42, .08 + x * .22, .62], on = 1 - h.up;
-  return { ...f, turn: f.turn * h.up + (turn + Math.sin(h.flip * Math.PI) * .12) * on, nod: -.05 * h.up + (nod + Math.sin(s * .8) * .04) * on, roll: Math.sin(s * .5) * .2 + (h.what === 'write' ? .22 : 0) * on, gx: x * (h.what === 'write' ? .5 : .7) * on, gy: gy * on - .1 * h.up, brow: yawning * .6 + h.up * .3 - keys * .1 };
+  const f = study(t, seed), s = t / 1000 + seed * 7.3, x = h.line - .5, on = 1 - h.up, yawning = f.mouth;
+  // Typing: mostly the screen, with a glance at the keys as a burst starts.
+  const keys = h.what === 'type' ? h.busy * ramp(.35, .7, Math.sin(s * .97 + seed * 3)) : 0, slow = Math.sin(s * .31 + seed * 5);
+  const [nod, turn, gy, roll] = h.what === 'type' ? [.2 + keys * .26 + h.pad * .05 + Math.sin(s * 7.1) * .012 * h.busy, x * .05 + slow * .05, .16 + keys * .28, slow * .1] : h.what === 'read' ? [.46 + h.row * .14, x * .08 + Math.sin(h.flip * Math.PI) * .1, .26 + h.row * .14, .06 + slow * .12] : [.62 + h.row * .08, -.04 + x * .12, .36, -.24 + slow * .08];
+  return { ...f, turn: f.turn * h.up + turn * on, nod: -.05 * h.up + nod * on, roll: roll * on + slow * .15 * h.up, gx: x * (h.what === 'write' ? .4 : .6) * on, gy: gy * on - .1 * h.up, brow: yawning * .6 + h.up * .3 - keys * .1 + (h.what === 'type' && !h.busy ? .08 : 0) };
+}
+/** Nobody sits perfectly still: every so often the weight goes to another spot, and stays there. */
+function settled(t: number, seed: number) { const s = t / 1000 / 9 + seed * .37, n = Math.floor(s), k = glide((s - n) / .16), at = (i: number) => chance(i, seed + 3) * 2 - 1; return at(n - 1) + (at(n) - at(n - 1)) * k; }
+/** The upper body for a face and what the hands do. It also carries feelings: shoulders drop when sad, and pull back at a fright. */
+function sit(t: number, seed: number, f: Face, h: Hands | null, still: boolean): Posture {
+  const on = h ? 1 - h.up : 0, over = h ? { type: .1, read: .09, write: .2 }[h.what] * on - h.up * .04 : 0, sway = still ? 0 : settled(t, seed);
+  return { lean: over + (h ? 0 : f.nod * .1) + f.sad * .07 + f.mad * .06 - f.wow * .1 + (still ? 0 : settled(t, seed + 11) * .02), side: -f.roll * .05 + sway * .035, twist: f.turn * .2 + (h?.what === 'write' ? .07 * on : 0) + (h ? -h.pad * .05 : 0) + sway * .03, shrug: c01(f.wow * .5 + (h ? h.busy * (h.what === 'type' ? .12 : 0) : 0) + (still ? 0 : f.cry * Math.max(0, Math.sin(t / 150)) * .4)) - f.sad * .35 };
 }
 /** Someone reading: eyes down, along a line and back, now and then a look up. */
 function study(t: number, seed: number): Face {
@@ -102,19 +129,22 @@ export function read(shapes: Record<string, number>, m: ArrayLike<number>, level
 const KEYS = (Object.keys(REST) as (keyof Face)[]).filter(k => k !== 'cry');
 /** Follows a face smoothly. Ears, gills and hats trail behind the head and swing past it: `swing`. `desk`: they sit at one, with their hands on something. */
 export function puppet(who: 'me' | 'asleep' | number, desk = false) {
-  const rest = (what: Doing): Hands => ({ what, busy: 0, up: 0, line: .5, row: 0, lift: 0, flip: 0 }); let hands = rest('type');
+  const rest = (what: Doing): Hands => ({ what, busy: 0, up: 0, line: .5, row: 0, lift: 0, flip: 0, pad: 0 }); let hands = rest('type');
+  const posture: Posture = { lean: 0, side: 0, twist: 0, shrug: 0 };
   const now: Face = { ...(who === 'asleep' ? ASLEEP : REST) }; let is = who, name = '', lag = 0, v = 0, last = 0, low = 0;
   // A camera can't see tears. Staying clearly sad for a moment brings them, and they dry when the face lets go.
   const well = (f: Face, dt: number) => { low = Math.max(0, Math.min(150, low + (f.sad > .55 ? dt : -dt * 2))); now.cry += (Math.max(f.cry, ramp(70, 130, low)) - now.cry) * Math.min(1, .05 * dt); };
-  return { now, be(w: typeof who, key = '') { is = w; name = key; }, get swing() { return now.turn - lag; }, get hands() { return hands; }, step(t: number, still: boolean) {
+  return { now, posture, be(w: typeof who, key = '') { is = w; name = key; }, get swing() { return now.turn - lag; }, get hands() { return hands; }, step(t: number, still: boolean) {
     const dt = Math.min(60, t - last || 16) / 16.7; last = t;
     // A face that stopped coming a moment ago isn't theirs any more: their camera is off, or they're in another tab. They go back to reading.
     const them = typeof is === 'number' ? others.get(name) : undefined, sent = them?.face && t - them.at < 1500 ? them.face : null;
     // With a camera on, only the face is known: the hands rest at the laptop.
     if (desk) hands = is === 'asleep' || sent || (is === 'me' && me.seen) ? rest('type') : still ? rest(doing(name)) : pace(t, is === 'me' ? 0 : is, doing(name));
     if (is === 'me') me.face = mine(t, still, desk ? hands : undefined);
-    const want = is === 'me' ? me.face : is === 'asleep' ? ASLEEP : still ? REST : sent ?? speak(desk ? work(t, is, hands) : study(t, is), them?.loud() ?? 0, t), quick = is === 'me' && me.seen ? .45 : sent ? .3 : .16;
-    for (const k of KEYS) now[k] += (want[k] - now[k]) * Math.min(1, (k === 'left' || k === 'right' || k === 'mouth' || k === 'oh' ? .75 : quick) * dt);
+    const want = is === 'me' ? me.face : is === 'asleep' ? ASLEEP : still ? REST : sent ?? speak(desk ? work(t, is, hands) : study(t, is), them?.loud() ?? 0, t), seen = is === 'me' && !!me.seen, quick = seen ? .45 : sent ? .3 : .11;
+    for (const k of KEYS) now[k] += (want[k] - now[k]) * Math.min(1, (k === 'left' || k === 'right' || k === 'mouth' || k === 'oh' ? .75 : k === 'gx' || k === 'gy' ? Math.max(.42, quick) : quick) * dt);
+    // Eyes go first, the head follows, and the body last and least.
+    const to = sit(t, typeof is === 'number' ? is : 0, now, desk && !sent && !seen && is !== 'asleep' ? hands : null, still || is === 'asleep'); for (const k of ['lean', 'side', 'twist', 'shrug'] as const) posture[k] += (to[k] - posture[k]) * Math.min(1, (sent || seen ? .12 : .055) * dt);
     well(want, dt); v = (v + (now.turn - lag) * .09 * dt) * .84 ** dt; lag += v * dt;
   } };
 }

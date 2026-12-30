@@ -1,5 +1,7 @@
 import { test, expect } from '@playwright/test';
-import { doing, me, others, pace, puppet, REST } from '../src/components/Character/pose';
+import { Bone, Matrix4, Quaternion, Vector3 } from 'three';
+import { ELBOW, FORE, SHOULDER, UPPER, bend } from '../src/components/Character/three/body';
+import { doing, glide, me, others, pace, puppet, REST } from '../src/components/Character/pose';
 
 /**
  * What characters do at their desk while no camera shows it (2026-12-29): type,
@@ -23,7 +25,7 @@ test('everyone gets all three, a few minutes each, not all changing at once', ()
 test('hands stay within reach of the page, and pages turn only while reading', () => {
   for (const what of ['type', 'read', 'write'] as const) {
     const all = Array.from({ length: 1500 }, (_, i) => pace(i * 40, 2, what));
-    for (const k of ['busy', 'up', 'line', 'row', 'lift', 'flip'] as const) { const of = all.map(h => h[k]); expect(Math.min(...of), `${what} ${k}`).toBeGreaterThanOrEqual(-1e-9); expect(Math.max(...of), `${what} ${k}`).toBeLessThanOrEqual(1 + 1e-9); }
+    for (const k of ['busy', 'up', 'line', 'row', 'lift', 'flip', 'pad'] as const) { const of = all.map(h => h[k]); expect(Math.min(...of), `${what} ${k}`).toBeGreaterThanOrEqual(-1e-9); expect(Math.max(...of), `${what} ${k}`).toBeLessThanOrEqual(1 + 1e-9); }
     expect(Math.max(...all.map(h => h.flip)) > .9).toBe(what === 'read');
   }
 });
@@ -59,6 +61,32 @@ test('away, with a camera on, or with motion turned off: the hands rest', () => 
   for (let t = 1000; t < 4000; t += 50) mine.step(t, false);
   me.seen = null;
   expect(mine.hands.busy).toBe(0); expect(mine.now.turn).toBeCloseTo(-.4, 1);
+});
+
+test('arms bend at the elbow and never stretch, wherever the hand has to go', () => {
+  const bones = Array.from({ length: 6 }, () => new Bone()), chest = new Matrix4(), straight = new Quaternion();
+  for (const side of [1, -1] as const) for (const [x, y, z] of [[.3, -2.35, .7], [.8, -2.2, 1], [-.3, -2.1, .8], [2.6, -2.4, 1.6], [.7, -1.7, .1], [.1, -5, 4]]) {
+    const at = new Vector3(x * side, y, z), want = at.clone(); bend(bones, side, at, chest, straight);
+    const [upper, fore] = side > 0 ? [bones[2], bones[3]] : [bones[4], bones[5]], shoulder = new Vector3(SHOULDER[0] * side, SHOULDER[1], SHOULDER[2]);
+    expect(upper.position.distanceTo(fore.position), 'upper arm').toBeCloseTo(UPPER, 5);
+    expect(fore.position.distanceTo(at), 'forearm').toBeCloseTo(FORE, 5);
+    expect(upper.position.distanceTo(shoulder), 'a shoulder only gives a little').toBeLessThanOrEqual(.17);
+    // Close enough to reach, the hand is exactly there, and the elbow hangs below the shoulder.
+    if (want.distanceTo(shoulder) < UPPER + FORE - .1 && want.distanceTo(shoulder) > .4) { expect(at.distanceTo(want)).toBeLessThan(1e-5); expect(fore.position.y).toBeLessThan(upper.position.y); }
+    // The bone turns the way the arm is drawn: its elbow lands on the next bone.
+    const drawn = new Vector3(ELBOW[0] * side, ELBOW[1], ELBOW[2]).sub(shoulder).applyQuaternion(upper.quaternion).add(upper.position); expect(drawn.distanceTo(fore.position)).toBeLessThan(1e-5);
+  }
+});
+
+test('eyes go first, then the head, and the body last', () => {
+  const p = puppet(2, true); p.be(2, 'mina'); let t = 100_000; const to = { face: { ...REST, turn: 1, gx: 1 }, at: 0, loud: () => 0 };
+  for (; t < 104_000; t += 16) p.step(t, true);
+  others.set('mina', to); const half: Record<string, number> = {}, twist = () => p.posture.twist / .2;
+  for (let i = 0; i < 400; i++, t += 16) { to.at = t; p.step(t, false); for (const [k, v] of [['eyes', p.now.gx], ['head', p.now.turn], ['body', twist()]] as const) if (v > .5 && !(k in half)) half[k] = i; }
+  others.clear();
+  expect(half.eyes).toBeLessThan(half.head); expect(half.head).toBeLessThan(half.body);
+  // Hands and bodies set off slowly and stop slowly.
+  expect(glide(.1)).toBeLessThan(.02); expect(glide(.9)).toBeGreaterThan(.98); expect(glide(.5)).toBeCloseTo(.5);
 });
 
 test('off a desk nothing changes: the character on its own page has no hands to move', () => {

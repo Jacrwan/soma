@@ -63,7 +63,7 @@ export function backdrop(place: Place): { group: Group; lights: Group; env: numb
 
 /** An empty desk. The front edge hides where a bust ends. What goes on it is in work.ts. */
 export function desk(width: number) {
-  const g = new Group(), top = wood('#b07a4b', .42);
+  const g = new Group(), top = wood('#b07a4b', .66);
   put(g, slab(width, .16, 1.9, .06), top, 0, 0, 0); put(g, slab(width - .2, 2.6, .12, .05), wood('#8f5d36', .5), 0, -1.38, .72);
   return g;
 }

@@ -2,6 +2,7 @@ import { BoxGeometry, BufferAttribute, BufferGeometry, ExtrudeGeometry, LatheGeo
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { ball, brick, carve, clamp, egg, join, lch, limb, mix, noise, smooth, type RGB, type Sdf, type Shape } from './forge';
+import { cuff, onArm, torso } from './body';
 import type { Self } from '../../../lib/character';
 import type { Head, tone } from './heads';
 
@@ -10,14 +11,12 @@ export type Cloth = 'fleece' | 'knit' | 'cotton' | 'puff';
 export const CLOTH: Record<Self['outfit'], Cloth> = { hoodie: 'fleece', knit: 'knit', stripes: 'cotton', overalls: 'cotton', puffer: 'puff' };
 const CREAM = lch(.93, .02, 85);
 
-/** Neck, shoulders and upper arms, down to where the desk or the frame cuts them off. */
-const torso: Sdf = (x, y, z) => { const a = Math.abs(x); let d = egg(x, y + 2.3, z, .98, 1.35, .68); d = join(d, limb(a, y, z, [.3, -1.32, -.02], [.92, -1.72, 0], .36, .34), .3); return join(d, limb(a, y, z, [.95, -1.76, 0], [1.1, -2.9, .22], .33, .27), .16); };
 const ring = (x: number, y: number, z: number, h: number, a: number, b: number, r: number, tip: number) => { const l = Math.hypot(x / a, z / b), s = (l - 1) * Math.min(a, b); return Math.hypot(s, y - h + z * tip) - r; };
 /** Cloth hangs in soft folds from the shoulders and bunches at the armpits. */
 const folds = (x: number, y: number, z: number) => { const a = Math.abs(x); return (Math.sin(y * 9 + a * 5 + noise(x * 2, y * 2, z * 2) * 5) * .026 * smooth(-1.4, -2, y) * smooth(.3, .85, a) + (noise(x * 2.6, y * 1.9, z * 2.6) - .5) * .13 * smooth(-1.25, -1.7, y) + Math.sin(a * 11 - y * 6 + noise(x * 3, y * 3, 2) * 4) * .014 * smooth(-1.5, -1.25, y) * smooth(-1, -1.15, y)); };
 
 const bib = (x: number, y: number) => Math.min(brick(x, y + 2.42, 0, .58, .58, 9, .1), brick(Math.abs(x) - .5 + (y + 1.8) * .16, y + 1.4, 0, .13, .62, 9, .05));
-const plain: Sdf = (x, y, z) => carve(torso(x, y, z), egg(x, y + .98, z - .04, .5, .3, .44), .06) - folds(x, y, z);
+const plain: Sdf = (x, y, z) => join(carve(torso(x, y, z), egg(x, y + .98, z - .04, .5, .3, .44), .06) - folds(x, y, z), cuff(x, y, z), .035);
 const denim: Sdf = (x, y, z) => join(plain(x, y, z), ring(x, y, z, -1.16, .56, .47, .07, .22), .03) - .045 * smooth(.03, -.03, bib(x, y));
 /** Where the front of a garment is, at this height. */
 const front = (d: Sdf, x: number, y: number) => { let a = -.2, b = 1.4; for (let i = 0; i < 18; i++) { const c = (a + b) / 2; if (d(x, y, c) < 0) a = c; else b = c; } return a; };
@@ -28,11 +27,11 @@ export const stitches = (): BufferGeometry => {
 };
 
 /** A down jacket: rows of stuffed channels, pulled tight at each line of stitching, a stand-up collar and a zip. */
-const ROW = .27, quilt = (x: number, y: number) => y + 1.13 + Math.sqrt(x * x + .03) * .16;
+const ROW = .27, quilt = (x: number, y: number, z: number) => { const { arm, down } = onArm(x, y, z), body = y + 1.13 + Math.sqrt(x * x + .03) * .16; return arm > .5 ? -down - .1 : body; };
 const puffer: Sdf = (x, y, z) => {
   let d = join(torso(x, y, z), ring(x, y, z, -1.1, .66, .57, .2, .12), .12); d = carve(d, egg(x, y + .9, z, .52, .4, .44), .08);
-  const s = Math.abs(Math.sin(quilt(x, y) * Math.PI / ROW)), t = Math.atan2(x, z), tuck = Math.exp(-((s / .42) ** 2)), pucker = Math.sin(t * 46 + noise(x * 6, y * 9, z * 6) * 7) * .009 * tuck + (noise(x * 3.4 + 5, y * 5, z * 3.4) - .5) * .05 * s;
-  return d - (Math.sqrt(s) - .55) * .1 - pucker + .05 * smooth(.09, .0, Math.abs(x)) * smooth(0, .2, z);
+  const s = Math.abs(Math.sin(quilt(x, y, z) * Math.PI / ROW)), t = Math.atan2(x, z), tuck = Math.exp(-((s / .42) ** 2)), pucker = Math.sin(t * 46 + noise(x * 6, y * 9, z * 6) * 7) * .009 * tuck + (noise(x * 3.4 + 5, y * 5, z * 3.4) - .5) * .05 * s;
+  d = join(d, cuff(x, y, z), .03); return d - (Math.sqrt(s) - .55) * .1 * (Math.abs(x) > 1 ? .8 : 1) - pucker + .05 * smooth(.09, .0, Math.abs(x)) * smooth(0, .2, z);
 };
 /** Its zip, laid along the front of the jacket wherever the front turns out to be. */
 export const zip = (): BufferGeometry => {
@@ -42,25 +41,16 @@ export const zip = (): BufferGeometry => {
 };
 
 export function outfit(of: Self['outfit'], k: Tone, step: number, above: Sdf): Shape {
-  const box: Shape['box'] = [-1.65, -2.75, -1.15, 1.65, -.6, 1.15], flat = (c: RGB) => () => c;
+  const box: Shape['box'] = [-1.75, -3.1, -1.15, 1.75, -.6, 1.15], flat = (c: RGB) => () => c;
   const roll = (x: number, y: number, z: number) => {
     let d = join(torso(x, y, z), ring(x, y, z, -1.12, .66, .56, .2, .3), .1); d = join(d, egg(x, y + 1.28, z + .62, .74, .5, .36), .16);
-    return carve(d, egg(x, y + 1, z - .02, .5, .32, .4), .1) - folds(x, y, z);
+    return join(carve(d, egg(x, y + 1, z - .02, .5, .32, .4), .1) - folds(x, y, z), cuff(x, y, z), .035);
   };
   if (of === 'hoodie') return { box, step, near: above, sdf: (x, y, z) => { const d = roll(x, y, z); return join(d, brick(x, y + 2.5, z - .7, .56 + (y + 2.5) * -.25, .34, .13, .06), .02); }, color: (x, y, z) => mix(k.base, k.dark, smooth(.03, -.02, egg(x, y + 1, z - .02, .56, .36, .46)) * .8) };
   if (of === 'knit') return { box, step, near: above, sdf: (x, y, z) => { let d = join(plain(x, y, z), ring(x, y, z, -1.08, .54, .46, .17, .1), .06); d = join(d, ring(x, y, z, -.92, .52, .44, .13, .08), .05); return d - Math.sin(Math.atan2(x, z) * 34) * .012 * smooth(-1.28, -1.16, y); }, color: flat(k.base) };
-  if (of === 'stripes') return { box, step: step * .55, near: above, sdf: (x, y, z) => join(plain(x, y, z), ring(x, y, z, -1.16, .56, .47, .07, .22), .03), color: (x, y, z) => { const s = Math.sin((y + z * .12 + Math.abs(x) * .22) * 19); return y > -1.24 - z * .22 && Math.hypot(x, z) < .68 ? k.base : mix(k.base, CREAM, smooth(-.2, .2, s)); } };
-  if (of === 'overalls') return { box, step: step * .62, near: above, sdf: denim, color: (x, y) => mix(k.base, CREAM, smooth(-.014, .014, bib(x, y))) };
-  return { box, step: step * .72, near: above, sdf: puffer, color: (x, y, z) => { const s = Math.abs(Math.sin(quilt(x, y) * Math.PI / ROW)); return mix(mix(k.dark, k.base, .35 + .65 * smooth(.02, .3, s)), k.deep, smooth(.05, .02, Math.abs(x)) * smooth(0, .2, z)); } };
-}
-
-/** A forearm along y, elbow at 0 and wrist at 1, in the same cloth as the top. */
-export function sleeve(of: Self['outfit'], k: Tone, step: number): Shape {
-  const arm: Sdf = (x, y, z) => limb(x, y, z, [0, .06, 0], [0, .84, 0], .29, .21), cuff = (h: number, a: number, r: number): Sdf => (x, y, z) => Math.hypot(Math.hypot(x, z) - a, y - h) - r;
-  const bunch: Sdf = (x, y, z) => arm(x, y, z) - (Math.sin(y * 17 + noise(x * 3, y * 3, z * 3) * 5) * .013 + (noise(x * 4, y * 3, z * 4) - .5) * .04), hem = cuff(.9, .15, .062);
-  const box: Shape['box'] = [-.42, -.34, -.42, .42, 1.06, .42];
-  if (of === 'puffer') return { box, step, sdf: (x, y, z) => join(arm(x, y, z) - (Math.sqrt(Math.abs(Math.sin(y * Math.PI / .26))) - .55) * .1, hem(x, y, z), .03), color: (_x, y) => mix(k.dark, k.base, .35 + .65 * smooth(.02, .3, Math.abs(Math.sin(y * Math.PI / .26)))) };
-  return { box, step, sdf: (x, y, z) => join(bunch(x, y, z), hem(x, y, z), .04), color: of === 'stripes' ? (_x, y) => mix(k.base, CREAM, smooth(-.2, .2, Math.sin(y * 19))) : of === 'overalls' ? () => CREAM : () => k.base };
+  if (of === 'stripes') return { box, step: step * .55, near: above, sdf: (x, y, z) => join(plain(x, y, z), ring(x, y, z, -1.16, .56, .47, .07, .22), .03), color: (x, y, z) => { const { arm, down } = onArm(x, y, z), s = Math.sin((arm > .5 ? -down * 1.05 - .1 : y + z * .12 + Math.abs(x) * .22) * 19); return y > -1.24 - z * .22 && Math.hypot(x, z) < .68 ? k.base : mix(k.base, CREAM, smooth(-.2, .2, s)); } };
+  if (of === 'overalls') return { box, step: step * .62, near: above, sdf: denim, color: (x, y, z) => mix(k.base, CREAM, Math.max(onArm(x, y, z).arm > .5 ? 1 : 0, smooth(-.014, .014, bib(x, y)))) };
+  return { box, step: step * .72, near: above, sdf: puffer, color: (x, y, z) => { const s = Math.abs(Math.sin(quilt(x, y, z) * Math.PI / ROW)); return mix(mix(k.dark, k.base, .35 + .65 * smooth(.02, .3, s)), k.deep, smooth(.05, .02, Math.abs(x)) * smooth(0, .2, z)); } };
 }
 
 /** Soft shapes are sculpted. Anything with a hard edge is built from exact curves instead, so the edge is clean at any size. */

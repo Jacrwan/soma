@@ -1,13 +1,16 @@
-import { Box3, CanvasTexture, CapsuleGeometry, CatmullRomCurve3, ClampToEdgeWrapping, Color, DoubleSide, Group, Matrix4, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, PlaneGeometry, RepeatWrapping, SphereGeometry, SRGBColorSpace, TorusGeometry, Vector3, type BufferGeometry, type Material, type Object3D } from 'three';
+import { Bone, Box3, CanvasTexture, CapsuleGeometry, CatmullRomCurve3, ClampToEdgeWrapping, Color, DoubleSide, Euler, Group, Matrix4, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, PlaneGeometry, Quaternion, RepeatWrapping, SkinnedMesh, SphereGeometry, SRGBColorSpace, TorusGeometry, Vector3, type BufferGeometry, type Material, type Object3D } from 'three';
 import { COLORS, type Self } from '../../../lib/character';
-import type { Face } from '../pose';
+import type { Face, Posture } from '../pose';
 import { egg, lch, sculpt, type RGB, type Shape } from './forge';
 import { gill, head as makeHead, nose, tone, visor, type Eye, type Head } from './heads';
 import { cage, head as skinOf } from './cage';
-import { CLOTH, buttons, hat as makeHat, headphones, outfit, sleeve, stitches, strings, zip, type Piece } from './wear';
-import { paw } from './paw';
+import { BODY, HIP, bend, dress, rig, skin, weaveArms } from './body';
+import { CLOTH, buttons, hat as makeHat, headphones, outfit, stitches, strings, zip, type Piece } from './wear';
+import { grips, joints, paw } from './paw';
 
-export type Creature = { root: Group; /** How tall it stands, ears and hat included, to frame it. */ top: number; pose: (f: Face, swing: number, time: number) => void; /** For someone at a desk: puts a hand somewhere, the arm follows. -1 is the side at -x. `to` is where the fingers point, `up` is the back of the hand. */ arms?: { root: Group; reach: (side: 1 | -1, at: Vector3, to: Vector3, up: Vector3) => void }; dispose: () => void };
+/** Puts a hand somewhere, the arm follows. -1 is the side at -x. `to` is where the fingers point, `up` the back of the hand, `curl` how far each finger is bent, from the thumb side, the thumb itself last. */
+export type Reach = (side: 1 | -1, at: Vector3, to: Vector3, up: Vector3, curl: number[]) => void;
+export type Creature = { root: Group; /** How tall it stands, ears and hat included, to frame it. */ top: number; pose: (f: Face, swing: number, time: number, posture?: Posture) => void; /** After `pose`, for someone at a desk. In the space their desk is in. */ reach: Reach; dispose: () => void };
 /** Shapes are the slow part, so each is sculpted once and shared. */
 const shapes = new Map<string, BufferGeometry>();
 const kept = (key: string, make: () => BufferGeometry) => { let g = shapes.get(key); if (!g) shapes.set(key, g = make()); return g; }, shaped = (key: string, make: () => Shape) => kept(key, () => sculpt(make()));
@@ -75,32 +78,37 @@ const LOOKS: Record<Piece['look'], () => MeshPhysicalMaterial> = {
 };
 const fabric = { fleece: () => bumped(paint({ roughness: .95, sheen: .8, sheenRoughness: .55 }), 'fleece', 7, 4.5, 4), knit: LOOKS.knit, cotton: LOOKS.cloth, puff: () => bumped(paint({ roughness: .74, sheen: .55, sheenRoughness: .4, envMapIntensity: .7 }), 'nylon', 3, 2, 1.6) };
 
+const HAND = 1.18, LAP = [.12, .12, .12, .2];
 /** `fine` 1 is for one big character; 2 is lighter, for a room full. */
-export function creature(self: Self, school: RGB, fine: 1 | 2, withArms = false): Creature {
+export function creature(self: Self, school: RGB, fine: 1 | 2, atDesk = false): Creature {
   const [, L, C, H] = COLORS[self.color], k = tone(L / 100, C, H), step = fine === 1 ? .023 : .04, root = new Group(), skull = new Group(), mine: Material[] = [], key = `${self.kind}.${self.color}.${fine}`;
   const cloth = self.cloth === 'school' ? { base: school, light: school.map(n => n * 1.6 + .04) as RGB, dark: school.map(n => n * .55) as RGB, deep: school.map(n => n * .3) as RGB } : tone(COLORS[self.cloth][1] / 100, COLORS[self.cloth][2], COLORS[self.cloth][3]);
   const add = (to: Object3D, geo: BufferGeometry, mat: Material) => { mine.push(mat); const m = new Mesh(geo, mat); m.castShadow = m.receiveShadow = true; to.add(m); return m; };
   const h: Head = makeHead(self.kind, k, step); if (self.kind === 'frog' && self.hat === 'beanie') h.hat = { ...h.hat, y: .99, r: .66 };
   const warm = new Color(1, .5, .32);
-  const trunk = new Group(); trunk.position.y = self.kind === 'axolotl' ? .4 : self.kind === 'robot' ? .3 : .22; root.add(trunk);
-  const body = add(trunk, shaped(`${self.outfit}.${self.cloth}.${self.cloth === 'school' ? school : ''}.${fine}`, () => outfit(self.outfit, cloth, step * 1.25, (x, y, z) => egg(x, y + .2, z, 1.08, .92, .92))), fabric[CLOTH[self.outfit]]());
-  if (self.outfit === 'hoodie') add(trunk, shaped(`strings${fine}`, () => strings(step)), LOOKS.soft());
-  if (self.outfit === 'puffer') add(trunk, kept('zip', zip), LOOKS.metal());
-  if (self.outfit === 'overalls') { add(trunk, shaped(`buttons${fine}`, () => buttons(step)), LOOKS.metal()); add(trunk, kept('stitches', stitches), LOOKS.soft()); }
-  // Forearms and hands. They belong to the desk more than to the body: a hand stays where it is while the shoulders sway.
-  let arms: Creature['arms'];
-  if (withArms) {
-    const limbs = [1, -1].map(side => {
-      const arm = new Group(), hand = new Group(), wool = fabric[CLOTH[self.outfit]](); wool.bumpMap!.repeat.set(2, wool.bumpMap!.repeat.y * .6); add(arm, shaped(`sleeve.${self.outfit}.${self.cloth}.${self.cloth === 'school' ? school : ''}.${fine}`, () => sleeve(self.outfit, cloth, step)), wool);
-      const m = add(hand, shaped(`paw.${key}`, () => paw(self.kind, k, step * .6)), self.kind === 'robot' ? paint({ roughness: .5, metalness: .05, clearcoat: .25 }) : fleshy(bumped(paint({ roughness: .62, sheen: .45, sheenRoughness: .55 }), 'skin', 3, 3, .2), warm)); m.scale.x = side;
-      return { arm, hand };
-    }), all = new Group(), from = new Vector3(), dir = new Vector3(), x = new Vector3(), z = new Vector3(), m = new Matrix4(), Y = new Vector3(0, 1, 0); for (const l of limbs) all.add(l.arm, l.hand);
-    arms = { root: all, reach(side, at, to, up) {
-      const { arm, hand } = limbs[side > 0 ? 0 : 1]; root.updateMatrix(); from.set(side * 1, trunk.position.y - 1.95, .06).applyMatrix4(root.matrix);
-      dir.copy(at).sub(from); const far = dir.length(); arm.position.copy(from); arm.quaternion.setFromUnitVectors(Y, dir.divideScalar(far)); arm.scale.y = far;
-      dir.copy(to).normalize(); x.crossVectors(dir, up).normalize(); z.crossVectors(x, dir); hand.position.copy(at); hand.quaternion.setFromRotationMatrix(m.makeBasis(x, dir, z));
-    } };
-  }
+  const trunk = new Group(); trunk.position.y = self.kind === 'axolotl' ? .26 : self.kind === 'robot' ? .3 : .22; root.add(trunk);
+  const fabricOf = fabric[CLOTH[self.outfit]](), dressed = `${self.outfit}.${self.cloth}.${self.cloth === 'school' ? school : ''}.${fine}`; mine.push(fabricOf);
+  const body = rig(kept(dressed, () => dress(weaveArms(sculpt(outfit(self.outfit, cloth, step * 1.25, (x, y, z) => egg(x, y + .2, z, 1.08, .92, .92))), fabricOf.bumpMap!.repeat.x))), fabricOf, BODY);
+  // Sewn-on things go where the chest goes.
+  const chest = new Group(), sewn = new Group(); chest.position.set(...HIP); sewn.position.set(-HIP[0], -HIP[1], -HIP[2]); chest.add(sewn); trunk.add(body.mesh, ...body.bones, chest);
+  // A short neck, for when they look up.
+  const nape = add(sewn, new CapsuleGeometry(.34, .5, 8, 28), new MeshPhysicalMaterial({ color: new Color(...k.base), roughness: .62, sheen: .45, sheenRoughness: .55 })); nape.position.set(0, -1.12, -.04); nape.castShadow = false;
+  if (self.outfit === 'hoodie') add(sewn, shaped(`strings${fine}`, () => strings(step)), LOOKS.soft());
+  if (self.outfit === 'puffer') add(sewn, kept('zip', zip), LOOKS.metal());
+  if (self.outfit === 'overalls') { add(sewn, shaped(`buttons${fine}`, () => buttons(step)), LOOKS.metal()); add(sewn, kept('stitches', stitches), LOOKS.soft()); }
+  const places = joints(self.kind), hands = [1, -1].map(side => {
+    const g = new Group(), skinned = self.kind === 'robot' ? paint({ roughness: .5, metalness: .05, clearcoat: .25 }) : fleshy(bumped(paint({ roughness: .62, sheen: .45, sheenRoughness: .55 }), 'skin', 3, 3, .2), warm); mine.push(skinned);
+    const h = rig(kept(`paw.${key}`, () => skin(sculpt(paw(self.kind, k, step * .55)), 8, grips(self.kind))), skinned, places); g.scale.set(side * HAND, HAND, HAND); g.add(h.mesh, ...h.bones); trunk.add(g); return { g, bones: h.bones };
+  });
+  const spine = new Matrix4(), turned = new Quaternion(), wrist = new Vector3(), dir = new Vector3(), side_ = new Vector3(), back = new Vector3(), basis = new Matrix4(), knuckle = new Vector3();
+  const reach: Reach = (side, at, to, up, curl) => {
+    const { g, bones } = hands[side > 0 ? 0 : 1]; wrist.copy(at).sub(root.position).sub(trunk.position); const fore = bend(body.bones, side, wrist, spine, turned);
+    // A wrist only bends so far: past that the hand gives in and follows the forearm.
+    dir.copy(to).normalize(); const off = dir.angleTo(fore); if (off > 1.05) dir.lerp(fore, (off - 1.05) / off).normalize();
+    side_.crossVectors(dir, up).normalize(); back.crossVectors(side_, dir); g.position.copy(wrist); g.quaternion.setFromRotationMatrix(basis.makeBasis(side_, dir, back));
+    for (let i = 0; i < 3; i++) { const [a, b]: Bone[] = [bones[1 + i * 2], bones[2 + i * 2]], c = curl[i]; a.rotation.x = -c * 1.15; b.rotation.x = -c * 2.1; const p = places[1 + i * 2], q = places[2 + i * 2]; b.position.copy(knuckle.set(q[0] - p[0], q[1] - p[1], q[2] - p[2]).applyQuaternion(a.quaternion)).add(a.position); }
+    bones[7].rotation.set(-curl[3] * .5, 0, -curl[3] * .75);
+  };
   // The head turns about the neck, not its own middle.
   skull.position.y = -.85; root.add(skull); const face = new Group(); face.position.y = .85; skull.add(face);
   const hg = h.plan ? kept(key, () => skinOf(cage(h.plan!), fine === 1 ? 2 : 1, h.plan!.skull)) : shaped(key, () => h.shape), coat = h.plan ? hide(k, h.coat!, h.accent ?? lch(.79, .08, 15), warm) : paint({ roughness: .5, metalness: .05, clearcoat: .25, clearcoatRoughness: .4 }), headMesh = add(face, hg, coat);
@@ -161,14 +169,18 @@ export function creature(self: Self, school: RGB, fine: 1 | 2, withArms = false)
     const w = (44 + Math.abs(f.smile) * 22) * (1 - f.oh * .5), y = 238 + f.cry * Math.sin(time * 21) * 2, m = f.mouth * 42, X = 256 + gx * .5; c.beginPath();
     if (m > 4 && f.smile > .3 && f.wow < .5) { c.moveTo(X - w * .8, y - m * .5); c.quadraticCurveTo(X, y - m * .3, X + w * .8, y - m * .5); c.quadraticCurveTo(X, y + m * 2.6, X - w * .8, y - m * .5); c.fill(); c.stroke(); } else if (m > 4 && down < .4) { c.ellipse(X, y, w * .7, m, 0, 0, 7); c.fill(); } else if (m > 4) { c.moveTo(X - w * .8, y + m); c.quadraticCurveTo(X, y - m * 1.6 - 14, X + w * .8, y + m); c.quadraticCurveTo(X, y + m * .5, X - w * .8, y + m); c.fill(); c.stroke(); } else { c.moveTo(X - w, y - curve * 9); c.quadraticCurveTo(X, y + (down > .1 ? 0 : 10) + curve * 24, X + w, y - curve * 9); c.stroke(); } t.needsUpdate = true; };
 
-  const top0 = new Box3().setFromObject(skull).max.y;
+  const bent = new Euler(), unhip = new Matrix4().makeTranslation(-HIP[0], -HIP[1], -HIP[2]), neck = new Vector3(), lap = new Vector3(), palm = new Vector3(), over = new Vector3(), top0 = new Box3().setFromObject(skull).max.y;
   return {
-    root, top: top0, arms,
-    pose(f, swing, time) {
-      const breath = Math.sin(time * 1.5) * .5 + .5;
-      body.scale.set(1 + breath * .008, 1 + breath * .006, 1 + breath * .02); root.position.y = breath * .012;
-      skull.rotation.set(f.nod * .42, f.turn * .78, -f.roll * .42 - f.turn * .05, 'YXZ'); skull.position.x = f.turn * .05 - f.roll * -.04; skull.position.z = .02 + f.nod * .05;
-      root.rotation.y = f.turn * .12; root.rotation.z = -f.roll * .04;
+    root, top: top0, reach,
+    pose(f, swing, time, posture = { lean: f.nod * .08, side: -f.roll * .04, twist: f.turn * .12, shrug: 0 }) {
+      // A breath starts low, widens the chest a moment later and lifts the shoulders last.
+      const air = (late: number) => Math.sin(time * 1.5 - late) * .5 + .5, { lean, side, twist, shrug } = posture;
+      turned.setFromEuler(bent.set(lean, twist, side, 'YXZ')); chest.position.set(HIP[0], HIP[1] + air(.9) * .016 + shrug * .1, HIP[2]); chest.quaternion.copy(turned); chest.scale.set(1 + air(.5) * .01, 1, 1 + air(.5) * .025);
+      chest.updateMatrix(); spine.copy(chest.matrix).multiply(unhip); body.bones[1].position.copy(chest.position); body.bones[1].quaternion.copy(turned); body.bones[1].scale.copy(chest.scale); body.bones[0].scale.set(1 + air(0) * .012, 1, 1 + air(0) * .03);
+      // The head rides on the chest, and stays more level than the chest does.
+      neck.set(f.turn * .05 + f.roll * .04, -.85 - trunk.position.y, .02 + f.nod * .05).applyMatrix4(spine); skull.position.copy(neck).add(trunk.position);
+      skull.rotation.set(f.nod * .42 + lean * .35, f.turn * .78 + twist * .2, -f.roll * .42 - f.turn * .05 + side * .5, 'YXZ');
+      if (!atDesk) for (const s of [1, -1] as const) reach(s, lap.set(s * .4, -2.62, .62).add(root.position).add(trunk.position), palm.set(-s * .5, -.2, 1), over.set(s * .2, 1, .2), LAP);
       // Crying shakes the lips a little.
       const mouth = Math.min(1, f.mouth) + f.cry * Math.sin(time * 21) * .035, down = Math.min(1, Math.max(f.sad, -f.smile, f.mad * .9)), ears = f.brow * .25 + f.sad * 1.1 + f.mad * .7;
       if (h.plan) {
@@ -195,6 +207,6 @@ export function creature(self: Self, school: RGB, fine: 1 | 2, withArms = false)
       top.rotation.z = swing * (self.hat === 'sprout' ? .5 : .08); if (hung[0] && self.hat === 'beanie') hung[0].position.x = -swing * .12;
       if (screen) draw(f, time);
     },
-    dispose() { for (const m of mine) { const b = (m as MeshPhysicalMaterial).bumpMap; b?.dispose(); m.dispose(); } for (const e of eyes) e.look.dispose(); root.removeFromParent(); arms?.root.removeFromParent(); },
+    dispose() { for (const m of mine) { const b = (m as MeshPhysicalMaterial).bumpMap; b?.dispose(); m.dispose(); } for (const e of eyes) e.look.dispose(); body.mesh.skeleton.dispose(); for (const { g } of hands) (g.children[0] as SkinnedMesh).skeleton.dispose(); root.removeFromParent(); },
   };
 }
