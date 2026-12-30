@@ -4,6 +4,7 @@
  * sees of another. Voices and moving faces go through roomLine.ts.
  */
 import { useEffect, useSyncExternalStore } from 'react';
+import { lastSeen, remember } from './lastSeen';
 
 export const ROOM_SIZE = 6;
 export type Mate = {
@@ -44,7 +45,14 @@ const isHome = (v: unknown): v is RoomsHome => !!v && typeof v === 'object' && [
 // One copy for the sidebar and the page, so they agree and ask once.
 let owner = '', state: RoomsState = 'loading', changes = 0, busy = false;
 const listeners = new Set<() => void>();
-const set = (next: RoomsState) => { state = next; listeners.forEach(l => l()); };
+const set = (next: RoomsState) => {
+  state = next;
+  // While you're in a room there's no list to come back to: it opens when Soma has answered.
+  if (typeof next === 'object') remember(owner, 'rooms', next.home.room ? undefined : next.home);
+  listeners.forEach(l => l());
+};
+/** The list as it was last time, until the answer is here. */
+const before = (): RoomsState => { const kept = lastSeen<RoomsHome>('rooms'); return isHome(kept?.value) ? { home: kept!.value, at: kept!.at, lost: '', removed: false } : 'loading'; };
 const got = (home: RoomsHome, left = false) => {
   const was = typeof state === 'object' ? state : null, now = was?.home.room;
   changes++;
@@ -77,7 +85,7 @@ export function useRooms(userId: string): RoomsState {
   const now = useSyncExternalStore(l => { listeners.add(l); return () => { listeners.delete(l); }; }, () => owner === userId ? state : 'loading');
   useEffect(() => {
     // Another account, or none: the last one's rooms go first.
-    if (owner !== userId) { owner = userId; changes++; set('loading'); }
+    if (owner !== userId) { owner = userId; changes++; state = userId ? before() : 'loading'; listeners.forEach(l => l()); }
     if (!userId) return;
     void loadRooms();
     const seen = () => { if (document.visibilityState === 'visible') void loadRooms(); };

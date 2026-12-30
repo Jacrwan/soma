@@ -5,6 +5,7 @@ import { MESSAGE_MAX, REASONS, linked, reportMessage, type Message, type Place, 
 import { useDoing } from '../Friends/FriendsPage';
 import face from '../Friends/Friends.module.css';
 import ui from '../shared/ui.module.css';
+import Waiting from '../shared/Waiting';
 import styles from './Messages.module.css';
 
 const day = (d: Date) => {
@@ -15,7 +16,7 @@ export const clock = (d: Date) => d.toLocaleTimeString('en-US', { hour: 'numeric
 const Words = ({ text }: { text: string }) => <>{linked(text).map((p, i) => p.href ? <a key={i} href={p.href} target="_blank" rel="noopener noreferrer nofollow">{p.text}</a> : <Fragment key={i}>{p.text}</Fragment>)}</>;
 
 /** A conversation and the box to write in: with a friend, or with everyone in a room. */
-export default function Talk({ talk, place, label, empty, cannot, onBlocked }: { talk: Said; place: Place; label: string; empty: string; cannot?: string; onBlocked?: () => void }) {
+export default function Talk({ talk, place, label, empty, me, cannot, onBlocked }: { talk: Said; place: Place; label: string; empty: string; /** Your own name, for your letter. In a room each message has it. */ me?: string; cannot?: string; onBlocked?: () => void }) {
   const list = useRef<HTMLDivElement>(null), end = useRef(true), [behind, setBehind] = useState(false);
   const [menu, setMenu] = useState<number | null>(null), [loading, setLoading] = useState(false);
   const { messages, unsent } = talk, last = messages[messages.length - 1]?.id, first = messages[0]?.id;
@@ -37,7 +38,7 @@ export default function Talk({ talk, place, label, empty, cannot, onBlocked }: {
     <div className={styles.talk}>
       <div className={styles.list} ref={list} onScroll={scrolled} role="log" aria-label={label} tabIndex={0}>
         {talk.more && <button type="button" className={ui.textBtn} disabled={loading} onClick={() => void older()}>{loading ? 'Loading…' : 'Show earlier messages'}</button>}
-        {talk.state === 'loading' ? <p className={styles.empty}>Loading the messages…</p>
+        {talk.state === 'loading' ? <div className={styles.empty}><Waiting label="Loading the messages…" rows={3} /></div>
           : talk.state === 'failed' ? <p role="alert" className={styles.empty}>Couldn’t load the messages. <button type="button" className={ui.textBtn} onClick={talk.look}>Try again</button></p>
           : !messages.length && !unsent.length && <p className={styles.empty}>{empty}</p>}
         {messages.map((m, i) => {
@@ -45,7 +46,7 @@ export default function Talk({ talk, place, label, empty, cannot, onBlocked }: {
           const starts = fresh || prev.mine !== m.mine || prev.username !== m.username || +at - +before > 5 * 60_000;
           return <Fragment key={m.id}>
             {fresh && (place === 'direct' || i > 0) && <p className={styles.day}>{day(at)}</p>}
-            <One m={m} name={m.mine ? 'You' : m.name ?? talk.person?.name ?? ''} who={m.username ?? talk.person?.username ?? ''} at={at} starts={starts} place={place}
+            <One m={m} name={m.mine ? 'You' : m.name ?? talk.person?.name ?? ''} letter={m.mine ? m.name ?? me ?? 'You' : m.name ?? talk.person?.name ?? ''} who={m.username ?? talk.person?.username ?? ''} at={at} starts={starts} place={place}
               open={menu === m.id} setOpen={o => setMenu(o ? m.id : null)} unsay={() => talk.unsay(m.id)} onBlocked={onBlocked} />
           </Fragment>;
         })}
@@ -62,14 +63,14 @@ export default function Talk({ talk, place, label, empty, cannot, onBlocked }: {
   );
 }
 
-function One({ m, name, who, at, starts, place, open, setOpen, unsay, onBlocked }: { m: Message; name: string; who: string; at: Date; starts: boolean; place: Place; open: boolean; setOpen: (o: boolean) => void; unsay: () => Promise<void>; onBlocked?: () => void }) {
+function One({ m, name, letter, who, at, starts, place, open, setOpen, unsay, onBlocked }: { m: Message; name: string; letter: string; who: string; at: Date; starts: boolean; place: Place; open: boolean; setOpen: (o: boolean) => void; unsay: () => Promise<void>; onBlocked?: () => void }) {
   const { doing, error, run } = useDoing(), [reported, setReported] = useState(false), row = useRef<HTMLDivElement>(null);
   // The choices open under the message, which may be the last one on screen.
   useEffect(() => { if (open) row.current?.scrollIntoView({ block: 'nearest' }); }, [open, reported]);
   const report = (why: Reason) => void run('report', async () => { await reportMessage(place, m.id, why); setReported(true); });
   return (
     <div className={styles.one} ref={row} data-starts={starts || undefined} data-open={open || undefined}>
-      {starts && <span className={face.face} aria-hidden="true">{[...name][0]?.toUpperCase()}</span>}
+      {starts && <span className={face.face} aria-hidden="true">{[...letter][0]?.toUpperCase()}</span>}
       <div className={styles.said}>
         {starts ? <p className={styles.by}><b>{name}</b><time dateTime={m.at}>{clock(at)}</time></p> : <span className={styles.hidden}>{name}, {clock(at)}</span>}
         <p className={styles.text} dir="auto"><Words text={m.text} /></p>
@@ -100,7 +101,7 @@ function Write({ label, off, say }: { label: string; off: boolean; say: (text: s
   // Enter sends. While choosing a character in Korean, Chinese or Japanese it only picks it.
   const key = (e: KeyboardEvent) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); go(); } };
   return (
-    <form className={styles.write} onSubmit={go}>
+    <form className={styles.write} data-chat onSubmit={go}>
       <textarea ref={box} rows={1} value={text} maxLength={MESSAGE_MAX} onChange={e => setText(e.target.value)} onKeyDown={key} aria-label={`Write: ${label}`} placeholder="Write a message" enterKeyHint="send" />
       {left < 100 && <small aria-live="polite">{left}</small>}
       <button className={`${ui.primary} ${styles.send}`} disabled={!text.trim() || off} aria-label="Send"><SendHorizontal size={16} aria-hidden="true" /></button>

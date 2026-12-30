@@ -4,6 +4,7 @@
  * tasks, email and account id never reach the browser.
  */
 import { useEffect, useSyncExternalStore } from 'react';
+import { lastSeen, remember } from './lastSeen';
 
 export type Person = { username: string; name: string };
 export type Friend = Person & {
@@ -36,7 +37,18 @@ const isHome = (v: unknown): v is Home => !!v && typeof v === 'object' && ['frie
 // One copy for the sidebar, the page and the widget, so they agree and ask once.
 let owner = '', state: FriendsState = 'loading', changes = 0, busy = false;
 const listeners = new Set<() => void>();
-const set = (next: FriendsState) => { state = next; listeners.forEach(l => l()); };
+const set = (next: FriendsState) => {
+  state = next;
+  if (typeof next === 'object') remember(owner, 'friends', next.home);
+  listeners.forEach(l => l());
+};
+/** The page as it was last time, until the answer is here. Who was studying a while ago isn't news. */
+function before(): FriendsState {
+  const kept = lastSeen<Home>('friends');
+  if (!kept || !isHome(kept.value)) return 'loading';
+  const fresh = Date.now() - kept.at < 2 * POLL_MS;
+  return { at: kept.at, home: fresh ? kept.value : { ...kept.value, friends: kept.value.friends.map(f => ({ ...f, studying: null })) } };
+}
 const got = (home: Home) => { changes++; set({ home, at: Date.now() }); };
 
 async function client() { return (await import('./supabase')).supabase; }
@@ -63,7 +75,7 @@ export function useFriends(userId: string, live = false): FriendsState {
   const now = useSyncExternalStore(l => { listeners.add(l); return () => { listeners.delete(l); }; }, () => owner === userId ? state : 'loading');
   useEffect(() => {
     // Another account, or none: the last one's friends go first.
-    if (owner !== userId) { owner = userId; changes++; set('loading'); if (userId) void loadFriends(); }
+    if (owner !== userId) { owner = userId; changes++; state = userId ? before() : 'loading'; listeners.forEach(l => l()); if (userId) void loadFriends(); }
     else if (userId && (live || typeof state !== 'object')) void loadFriends();
     if (!userId) return;
     const seen = () => { if (document.visibilityState === 'visible') void loadFriends(); };

@@ -75,7 +75,7 @@ export default function RoomView({ userId, room, at, self, top }: { userId: stri
           <Desks place={place} kind={KINDS[self.kind]}
             seats={[{ key: 'me', self, top, who: 'me', cam: real.on }, ...people.map((p, i): Seat | null => p && { key: p.username, self: readSelf(p.character) ?? FIRST, top: schoolTop(p.school), who: p.away ? 'asleep' : i + 1, cam: !!p.cam && !p.away && line.state === 'on' })]}
             labels={[me, ...people.map(p => p && { who: p.username, name: p.name, note: note(p, at), cam: !!p.cam && !p.away && line.state === 'on', says: wrote[p.username], mic: !!p.mic && line.state === 'on', talking: talking.includes(p.username) })]} />
-          <div className={`${form.seg} ${styles.where}`} role="group" aria-label="Where the room is">{(Object.keys(SCENES) as Self['scene'][]).map(id => <button key={id} type="button" aria-pressed={place === id} onClick={() => setPlace(id)}>{SCENES[id]}</button>)}</div>
+          <div className={`${ui.seg} ${styles.where}`} role="group" aria-label="Where the room is">{(Object.keys(SCENES) as Self['scene'][]).map(id => <button key={id} type="button" aria-pressed={place === id} onClick={() => setPlace(id)}>{SCENES[id]}</button>)}</div>
           <div className={styles.voice}>
             <div>
               <button type="button" className={ui.btn} aria-pressed={mic} disabled={line.state !== 'on' || line.mic === 'asking'} onClick={() => line.setMic(!mic)}>{mic ? <Mic size={16} aria-hidden="true" /> : <MicOff size={16} aria-hidden="true" />}{mic ? 'Mic on' : 'Mic off'}</button>
@@ -88,7 +88,7 @@ export default function RoomView({ userId, room, at, self, top }: { userId: stri
           </div>
         </div>
         <aside className={styles.side}>
-          <div className={form.seg} role="group" aria-label="Beside the room">
+          <div className={ui.seg} role="group" aria-label="Beside the room">
             {(talk.state === 'closed' ? TABS.slice(1) : TABS).map(([id, name]) => <button key={id} type="button" aria-pressed={on === id} onClick={() => setTab(id)}>{name}{id === 'chat' && unread > 0 && <b aria-label={`, ${unread} new`}>{unread}</b>}</button>)}
           </div>
           {on === 'chat' && <div className={styles.chat}><Talk talk={talk} place="room" label="Room chat" empty="Nothing here yet. Everyone in the room can read this, also people who join later. It goes away with the room." onBlocked={lookAgain} /></div>}

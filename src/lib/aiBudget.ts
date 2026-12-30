@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { account, lastSeen, remember } from './lastSeen';
 
 /**
  * How much of this month's Soma a student has used (api/_budget.ts). Shown as
@@ -39,13 +40,19 @@ export async function buyTopup(returnPath: '/dashboard' | '/ai' | '/settings') {
   window.location.assign(url);
 }
 
-/** The student's budget, kept fresh after replies and top-ups. Null while loading or on error. */
+/** As it was last time, for the meter. Not when it was used up or its month is over: asking Soma never pauses on an old answer. */
+function before(): AiBudget | null {
+  const b = lastSeen<AiBudget>('budget')?.value ?? null;
+  return b && !budgetUsedUp(b) && !('resetsAt' in b && Date.parse(b.resetsAt) < Date.now()) ? b : null;
+}
+
+/** The student's budget, kept fresh after replies and top-ups. Null on error, and the first time it loads. */
 export function useAiBudget(enabled = true): AiBudget | null {
-  const [budget, setBudget] = useState<AiBudget | null>(null);
+  const [budget, setBudget] = useState<AiBudget | null>(() => enabled ? before() : null);
   useEffect(() => {
     if (!enabled) return;
     let alive = true;
-    const load = () => { fetchAiBudget().then(b => { if (alive) setBudget(b); }).catch(() => { if (alive) setBudget(null); }); };
+    const load = () => { const who = account(); fetchAiBudget().then(b => { remember(who, 'budget', b); if (alive) setBudget(b); }).catch(() => { if (alive) setBudget(null); }); };
     load();
     // Back from Stripe: the webhook may land a moment after the redirect.
     const back = new URLSearchParams(window.location.search).get('topup') === 'done';

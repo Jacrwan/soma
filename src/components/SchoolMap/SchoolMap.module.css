@@ -18,10 +18,7 @@
 .score .news + .news { border-top: 0; margin-top: 0; padding-top: 0; }
 .news b { font-weight: 600; color: var(--text-primary); }
 
-.views { position: absolute; right: 20px; top: 20px; display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-tertiary); }
-.views button { height: 30px; padding: 0 12px; border: 1px solid transparent; border-radius: var(--r-sm); background: none; color: var(--text-secondary); font: inherit; font-size: var(--text-base); font-weight: 500; white-space: nowrap; }
-.views button:hover { color: var(--text-primary); }
-.views [aria-pressed='true'] { border-color: var(--border); background: var(--bg); color: var(--text-primary); font-weight: 600; }
+.field > .views { position: absolute; right: 20px; top: 20px; border: 1px solid var(--border); }
 .zoom { position: absolute; right: 20px; top: 66px; display: grid; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg); overflow: hidden; }
 .zoom button { display: grid; place-items: center; width: 36px; height: 36px; border: 0; background: none; color: var(--text-primary); }
 .zoom button + button { border-top: 1px solid var(--border); }
@@ -59,8 +56,8 @@
   .map { position: relative; inset: auto; order: 1; height: 400px; }
   .score { position: static; width: auto; padding: 14px 16px 10px; border: 0; border-radius: 0; }
   .score .news { margin-top: 0; padding-top: 5px; border: 0; }
-  .views { position: static; order: 2; margin: 10px 16px; }
-  .views button { flex: 1; height: 40px; padding: 0 6px; }
+  .field > .views { position: static; order: 2; margin: 10px 16px; }
+  .field > .views button { flex: 1; padding: 0 6px; }
   .zoom { top: 12px; right: 12px; }
   .zoom button { width: 44px; height: 44px; }
   .play { flex-wrap: wrap; padding: 10px 16px; }

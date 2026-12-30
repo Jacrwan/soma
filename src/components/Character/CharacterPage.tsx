@@ -63,7 +63,7 @@ export default function CharacterPage() {
 
         <section aria-label="Change your character">
           <div className={styles.tabs}>
-            <div className={styles.seg} role="group" aria-label="Part to change">{TABS.map(t => <button key={t} type="button" aria-pressed={tab === t} onClick={() => setTab(t)}>{t}</button>)}</div>
+            <div className={ui.seg} role="group" aria-label="Part to change">{TABS.map(t => <button key={t} type="button" aria-pressed={tab === t} onClick={() => setTab(t)}>{t}</button>)}</div>
             <button type="button" className={ui.btn} onClick={() => dress(shuffle())} aria-label="Surprise me" title="Surprise me"><Shuffle size={15} aria-hidden="true" /><span>Surprise me</span></button>
           </div>
           {tab === 'Character' && <>

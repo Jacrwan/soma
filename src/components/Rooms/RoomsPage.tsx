@@ -10,6 +10,7 @@ import form from '../Friends/Friends.module.css';
 import PageHeader from '../shared/PageHeader';
 import frame from '../shared/PageHeader.module.css';
 import ui from '../shared/ui.module.css';
+import Waiting from '../shared/Waiting';
 import RoomView from './RoomView';
 import RoomTimer from './RoomTimer';
 import { schoolTop } from './top';
@@ -33,7 +34,7 @@ export default function RoomsPage({ userId, accountName }: { userId: string; acc
           : !state.home.named ? <NeedsName accountName={accountName} />
           : <Lobby home={state.home} school={state.home.school} lost={state.lost} removed={state.removed} self={self} top={schoolTop(state.home.school)} />
         : state === 'failed' ? <p role="alert" className={form.note}>Couldn’t load the rooms. <button type="button" className={ui.textBtn} onClick={() => void loadRooms()}>Try again</button></p>
-        : <p role="status" className={form.note}>{state === 'loading' ? 'Loading the rooms…' : 'Study rooms aren’t open yet. Come back soon.'}</p>}
+        : state === 'loading' ? <Waiting label="Loading the rooms…" /> : <p role="status" className={form.note}>Study rooms aren’t open yet. Come back soon.</p>}
     </div>
   );
 }
@@ -116,7 +117,7 @@ function Make({ at, self, top }: { at: string; self: Self; top: string }) {
       <form className={form.form} onSubmit={make}>
         <label>What are you studying?<span className={form.field}><input value={name} onChange={e => setName(e.target.value)} maxLength={40} placeholder="CS 61A midterm" autoComplete="off" /></span></label>
         {classes.length > 0 && <div className={styles.classes} role="group" aria-label="Your classes">{classes.map(c => <button key={c} type="button" className={ui.btn} aria-pressed={name === c} onClick={() => setName(c)}>{c}</button>)}</div>}
-        <div className={form.seg} role="group" aria-label="Who can join">
+        <div className={ui.seg} role="group" aria-label="Who can join">
           <button type="button" aria-pressed={open} onClick={() => setOpen(true)}>Anyone at {at}</button>
           <button type="button" aria-pressed={!open} onClick={() => setOpen(false)}>Only people invited</button>
         </div>

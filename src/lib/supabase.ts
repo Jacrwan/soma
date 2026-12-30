@@ -2,6 +2,9 @@ import { createClient } from '@supabase/supabase-js'
 import { mayUseUrlSession } from './urlSession'
 import { createDemoClient } from '../demo/client'
 
+/** Here from an emailed password link. Noted as the address is read: Supabase says it only once, often before the app listens. */
+export const passwordLink = { opened: false }
+
 // `npm run demo` (and the lighter `npm run promo`) swaps in seeded, in-memory
 // data for screen recordings.
 export const supabase = import.meta.env.MODE === 'demo' || import.meta.env.MODE === 'promo'
@@ -19,6 +22,7 @@ export const supabase = import.meta.env.MODE === 'demo' || import.meta.env.MODE 
             history.replaceState(null, '', location.pathname)
             setTimeout(() => window.alert('That link is for another Soma account. Log out first, then open it again.'), 0)
           }
+          if (may && params.type === 'recovery') passwordLink.opened = true
           return may
         },
       },

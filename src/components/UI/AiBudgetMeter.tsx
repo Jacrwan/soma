@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { buyTopup, type AiBudget } from '../../lib/aiBudget';
 import { TOPUP_PRICE } from '../../lib/pricing';
+import ui from '../shared/ui.module.css';
 import styles from './AiBudgetMeter.module.css';
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
@@ -36,7 +37,7 @@ export default function AiBudgetMeter({ budget, returnPath, offerAlways = false 
           : <>{label}: {budget.percent}% used · {when}</>}
         {toppedUp && !out && <> · Top-up added, thanks.</>}
       </p>
-      {offer && <button type="button" className={styles.topup} disabled={busy} onClick={() => void topUp()}>{busy ? 'Opening checkout…' : `Add more Soma · ${TOPUP_PRICE}`}</button>}
+      {offer && <button type="button" className={`${ui.btn} ${styles.topup}`} disabled={busy} onClick={() => void topUp()}>{busy ? 'Opening checkout…' : `Add more Soma · ${TOPUP_PRICE}`}</button>}
       {error && <p role="alert" className={styles.line}>{error}</p>}
     </div>
   );

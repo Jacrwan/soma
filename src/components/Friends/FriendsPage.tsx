@@ -3,10 +3,11 @@ import { useNavigate } from 'react-router-dom';
 import { Check, Copy, MessageSquare, MoreHorizontal, Search, Share2, UserPlus, Users } from 'lucide-react';
 import { act, canPickContacts, dropLink, findPerson, keptLink, loadFriends, pickContacts, saveMe, studyLine, useFriends, type Action, type Contact, type Found, type Friend, type Home } from '../../lib/friends';
 import { useChats } from '../../lib/messages';
-import { inviteLink, loadReferralStatus, type ReferralStatus } from '../../lib/referrals';
+import { inviteLink, lastReferralStatus, loadReferralStatus, type ReferralStatus } from '../../lib/referrals';
 import PageHeader from '../shared/PageHeader';
 import frame from '../shared/PageHeader.module.css';
 import ui from '../shared/ui.module.css';
+import Waiting from '../shared/Waiting';
 import FriendRow, { School } from './FriendRow';
 import styles from './Friends.module.css';
 
@@ -27,7 +28,7 @@ export default function FriendsPage({ userId, accountName }: { userId: string; a
           ? <>{link && <FromLink code={link} onDone={done} />}<Main userId={userId} home={state.home} me={state.home.me} at={state.at} /></>
           : <Setup home={state.home} fromLink={!!link} accountName={accountName} />
         : state === 'failed' ? <p role="alert" className={styles.note}>Couldn’t load your friends. <button type="button" className={ui.textBtn} onClick={() => void loadFriends()}>Try again</button></p>
-        : <p role="status" className={styles.note}>{state === 'loading' ? 'Loading your friends…' : 'Friends isn’t open yet. Come back soon.'}</p>}
+        : state === 'loading' ? <Waiting label="Loading your friends…" /> : <p role="status" className={styles.note}>Friends isn’t open yet. Come back soon.</p>}
     </div>
   );
 }
@@ -102,8 +103,7 @@ function Main({ userId, home, me, at }: { userId: string; home: Home; me: NonNul
   const writes = typeof useChats(userId) === 'object';
   const go = (action: Action, who: string) => run(`${action} ${who}`, () => act(action, who));
   return (
-    <div className={styles.cols}>
-      <Add home={home} me={me} />
+    <div className={styles.cols} data-new={!home.friends.length && !home.asks.length || undefined}>
       <section>
         {home.asks.length > 0 && <div className={styles.inbox}>
           <h2>{home.asks.length === 1 ? 'Wants to be friends' : 'Want to be friends'}</h2>
@@ -127,6 +127,7 @@ function Main({ userId, home, me, at }: { userId: string; home: Home; me: NonNul
           <ul>{home.blocked.map(p => <li key={p.username}><FriendRow person={p} line={`@${p.username}`}><button type="button" className={ui.textBtn} disabled={!!doing} onClick={() => void go('unblock', p.username)} aria-label={`Unblock ${p.name}`}>Unblock</button></FriendRow></li>)}</ul>
         </>}
       </section>
+      <Add home={home} me={me} />
     </div>
   );
 }
@@ -161,18 +162,18 @@ function Sharing({ me }: { me: NonNullable<Home['me']> }) {
 type Way = 'user' | 'link' | 'contacts';
 function Add({ home, me }: { home: Home; me: NonNullable<Home['me']> }) {
   const [way, setWay] = useState<Way>('user'), [editing, setEditing] = useState(false);
-  const [invite, setInvite] = useState<ReferralStatus | null | 'failed'>(null);
+  const [invite, setInvite] = useState<ReferralStatus | null | 'failed'>(lastReferralStatus);
   const asked = useRef(false);
   useEffect(() => {
     if (way === 'user' || asked.current) return;
     asked.current = true;
-    loadReferralStatus().then(setInvite).catch(() => setInvite('failed'));
+    loadReferralStatus().then(setInvite).catch(() => setInvite(was => was ?? 'failed'));
   }, [way]);
   const ways = ([['user', 'Username'], ['link', 'Invite link'], ['contacts', 'Contacts']] as const).filter(([id]) => id !== 'contacts' || canPickContacts());
   return (
     <section>
       <h2>Add a friend</h2>
-      <div className={styles.seg} role="group" aria-label="How to add">{ways.map(([id, name]) => <button key={id} type="button" aria-pressed={way === id} onClick={() => setWay(id)}>{name}</button>)}</div>
+      <div className={ui.seg} role="group" aria-label="How to add">{ways.map(([id, name]) => <button key={id} type="button" aria-pressed={way === id} onClick={() => setWay(id)}>{name}</button>)}</div>
       <div className={styles.way}>
         {way === 'user' ? <ByUsername home={home} onLink={() => setWay('link')} />
           : !invite ? <p role="status" className={styles.note}>Loading your link…</p>

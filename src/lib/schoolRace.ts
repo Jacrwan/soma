@@ -4,6 +4,7 @@
  * own time; nobody else's time ever reaches the browser.
  */
 import { useEffect, useState } from 'react';
+import { lastSeen, remember } from './lastSeen';
 import { SCHOOL_COLORS } from './schoolColors';
 import { schoolName, type Rival } from './schoolTeam';
 
@@ -87,7 +88,7 @@ async function ask(): Promise<RaceState> {
 
 /** The race, read again when a session is saved, on coming back to the tab, and once a minute while it's in view. */
 export function useRace(userId: string): [RaceState, () => void] {
-  const [state, setState] = useState<RaceState>('loading');
+  const [state, setState] = useState<RaceState>(() => { const kept = lastSeen<Race>('race')?.value; return kept ? { race: kept } : 'loading'; });
   const [again, setAgain] = useState(0);
   useEffect(() => {
     let live = true, busy = false, stale = false;
@@ -97,6 +98,7 @@ export function useRace(userId: string): [RaceState, () => void] {
       const next = await ask();
       busy = false;
       if (!live) return;
+      if (typeof next === 'object') remember(userId, 'race', next.race); else if (next === 'closed') remember(userId, 'race', undefined);
       // A failed refresh keeps what's on the page.
       setState(was => next === 'failed' && typeof was === 'object' ? was : next);
       if (stale) { stale = false; void load(); }

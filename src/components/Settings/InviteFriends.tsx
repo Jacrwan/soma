@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { FRIENDS_NEEDED, ReferralsNotSetUpError, inviteLink, loadReferralStatus, type ReferralReward, type ReferralStatus } from '../../lib/referrals';
+import { FRIENDS_NEEDED, ReferralsNotSetUpError, inviteLink, lastReferralStatus, loadReferralStatus, type ReferralReward, type ReferralStatus } from '../../lib/referrals';
 import styles from './InviteFriends.module.css';
 
 /**
@@ -20,7 +20,7 @@ function rewardLine(r: ReferralReward): string {
 }
 
 export default function InviteFriends() {
-  const [status, setStatus] = useState<ReferralStatus | null>(null);
+  const [status, setStatus] = useState<ReferralStatus | null>(lastReferralStatus);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -53,7 +53,7 @@ export default function InviteFriends() {
         You can earn one free week every 2 months.
       </p>
 
-      {error && <p role="alert" className={styles.note}>{error}</p>}
+      {error && !status && <p role="alert" className={styles.note}>{error}</p>}
       {!status && !error && <p className={styles.note}>Loading your link…</p>}
 
       {status && (

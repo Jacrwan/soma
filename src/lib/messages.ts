@@ -4,6 +4,7 @@
  */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Person } from './friends';
+import { lastSeen, remember } from './lastSeen';
 import { nudged } from './rooms';
 
 export const MESSAGE_MAX = 1000;
@@ -27,7 +28,14 @@ async function client() { return (await import('./supabase')).supabase; }
 // One copy of the list for the sidebar and the page, so they agree and ask once.
 let owner = '', state: ChatsState = 'loading', busy = false;
 const listeners = new Set<() => void>();
-const set = (next: ChatsState) => { state = next; listeners.forEach(l => l()); };
+const set = (next: ChatsState) => {
+  state = next;
+  // Who and when, never what was written.
+  if (typeof next === 'object') remember(owner, 'chats', { ...next.home, chats: next.home.chats.map(c => ({ ...c, last: { ...c.last, text: '' } })) });
+  listeners.forEach(l => l());
+};
+/** The list as it was last time, until the answer is here. */
+const before = (): ChatsState => { const kept = lastSeen<ChatsHome>('chats')?.value; return Array.isArray(kept?.chats) ? { home: kept } : 'loading'; };
 
 export async function loadChats(): Promise<void> {
   if (busy || !owner) return;
@@ -50,7 +58,7 @@ export function useChats(userId: string, live = false): ChatsState {
   const now = useSyncExternalStore(l => { listeners.add(l); return () => { listeners.delete(l); }; }, () => owner === userId ? state : 'loading');
   useEffect(() => {
     // Another account, or none: the last one's messages go first.
-    if (owner !== userId) { owner = userId; set('loading'); }
+    if (owner !== userId) { owner = userId; opened.clear(); state = userId ? before() : 'loading'; listeners.forEach(l => l()); }
     if (!userId) return;
     void loadChats();
     const seen = () => { if (document.visibilityState === 'visible') void loadChats(); };
@@ -102,9 +110,13 @@ export type Talk = {
   unsay: (id: number) => Promise<void>; older: () => Promise<void>; look: () => void;
 };
 
+type Shown = Pick<Talk, 'state' | 'messages' | 'person' | 'can' | 'more'>;
+/** Conversations opened since the page loaded, so going back to one shows it at once. Only in memory, like every message. */
+const opened = new Map<string, Shown>();
+
 /** One conversation, while it's on screen: with a friend by username, or null for the room you're in. */
 export function useTalk(who: string | null, onSaid?: () => void): Talk {
-  const [now, setNow] = useState<Pick<Talk, 'state' | 'messages' | 'person' | 'can' | 'more'>>({ state: 'loading', messages: [], person: null, can: true, more: false });
+  const [now, setNow] = useState<Shown>(() => (who && opened.get(who)) || { state: 'loading', messages: [], person: null, can: true, more: false });
   const [unsent, setUnsent] = useState<Unsent[]>([]);
   // One request at a time, so an answer never undoes a newer one.
   const line = useRef<Promise<unknown>>(Promise.resolve()), waiting = useRef(0), mark = useRef<string | undefined>(undefined), live = useRef(true);
@@ -115,6 +127,8 @@ export function useTalk(who: string | null, onSaid?: () => void): Talk {
     line.current = p.catch(() => {});
     return p;
   }, []);
+
+  useEffect(() => { if (who) { if (now.state === 'on') opened.set(who, now); else opened.delete(who); } }, [who, now]);
 
   const got = useCallback((a: Answer) => {
     if (!live.current || a.result === 'same') return;

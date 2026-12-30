@@ -3,6 +3,7 @@ import {
   CANVAS_CHANGED, EXTENSION_STORE_URL, connectPendingSites, deepSyncStatus, disconnectCanvasSite, extensionPresent,
   pendingCanvasSites, requestSync,
 } from '../../lib/canvasExtension';
+import { account, lastSeen, remember } from '../../lib/lastSeen';
 import { formatDateTime } from '../../lib/timeFormat';
 import styles from './SettingsTab.module.css';
 
@@ -17,16 +18,20 @@ import styles from './SettingsTab.module.css';
 export default function CanvasDeepSyncRow() {
   const [sites, setSites] = useState(deepSyncStatus);
   const [pending, setPending] = useState(pendingCanvasSites);
-  const [present, setPresent] = useState(extensionPresent);
+  // The extension takes a moment to say it's here: until then, whether it was last time.
+  const [present, setPresent] = useState(() => !!extensionPresent() || !!lastSeen('extension')?.value);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [syncing, setSyncing] = useState(false);
   const [note, setNote] = useState('');
 
   useEffect(() => {
-    const refresh = () => { setSites(deepSyncStatus()); setPending(pendingCanvasSites()); setPresent(extensionPresent()); };
+    const who = account(), here = () => { setPresent(!!extensionPresent()); remember(who, 'extension', !!extensionPresent()); };
+    const refresh = () => { setSites(deepSyncStatus()); setPending(pendingCanvasSites()); if (extensionPresent()) here(); };
+    refresh();
+    const settled = window.setTimeout(here, 3000);
     window.addEventListener(CANVAS_CHANGED, refresh);
-    return () => window.removeEventListener(CANVAS_CHANGED, refresh);
+    return () => { window.clearTimeout(settled); window.removeEventListener(CANVAS_CHANGED, refresh); };
   }, []);
 
   async function disconnect(host: string) {

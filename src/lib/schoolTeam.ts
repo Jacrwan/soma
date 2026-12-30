@@ -2,6 +2,7 @@
  * The school-team waitlist (api/_schoolTeam.ts, school_waitlist_migration.sql).
  * A school email gets a 6-digit code; typing it in joins. Works signed out.
  */
+import { lastSeen, remember } from './lastSeen';
 import { pendingCode } from './referrals';
 
 export type SchoolCount = { school: string; people: number };
@@ -76,9 +77,14 @@ export async function myTeam(userId: string): Promise<Membership | null | undefi
     const { supabase } = await import('./supabase');
     const { data, error } = await supabase.from('school_waitlist').select('school,email').eq('user_id', userId).order('joined_at', { ascending: false }).limit(1);
     if (error || !Array.isArray(data)) return undefined;
-    return data[0] ? { school: String(data[0].school), email: String(data[0].email) } : null;
+    const team = data[0] ? { school: String(data[0].school), email: String(data[0].email) } : null;
+    remember(userId, 'team', team);
+    return team;
   } catch { return undefined; }
 }
+
+/** The same, as it was last time. Undefined: never asked here. */
+export const lastTeam = () => lastSeen<Membership | null>('team')?.value;
 
 // Someone who joined without an account: this browser remembers the school, never the address.
 const JOINED_KEY = 'soma_team_school';

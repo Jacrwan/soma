@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
-import { friendlyError } from '../../lib/errors';
+import { friendlyError, passwordError, TAKEN } from '../../lib/errors';
 import { pendingCode } from '../../lib/referrals';
 import styles from './AuthScreen.module.css';
 
@@ -40,14 +40,14 @@ export default function AuthScreen({ initialMode = 'login' }: { initialMode?: 'l
       const { error } = await supabase.auth.resetPasswordForEmail(email, {
         redirectTo: `${window.location.origin}/settings`,
       });
-      if (error) setError(emailError(error.code) ?? friendlyError('auth'));
-      else setNotice('Check your email for a password reset link.');
+      if (error) setError(passwordError(error.code) ?? friendlyError('auth'));
+      else setNotice('Check your email for a link to set your password.');
     } else if (mode === 'login') {
       const { error } = await supabase.auth.signInWithPassword({ email, password });
       if (error?.code === 'email_not_confirmed') {
         setError('Confirm your email first: open the link we sent you.');
         setResendTo(email);
-      } else if (error) setError(friendlyError('auth'));
+      } else if (error) setError(error.code === 'invalid_credentials' ? 'That email and password don’t match. If you signed up with Google, use the button above, or set a password with the link here.' : friendlyError('general'));
     } else {
       // The confirmation link comes back to this site (not Supabase's Site URL),
       // carrying the invite code, so a friend who confirms on another device or
@@ -61,10 +61,10 @@ export default function AuthScreen({ initialMode = 'login' }: { initialMode?: 'l
           data: ref ? { ref } : undefined,
         },
       });
-      if (error) setError(emailError(error.code) ?? friendlyError('auth'));
+      if (error) setError(passwordError(error.code) ?? friendlyError('auth'));
       // With email confirmation on, an address that already has an account comes
       // back as a user with no identities, and no email is sent.
-      else if (data.user && data.user.identities?.length === 0) setError('That email already has an account. Log in instead, or reset your password.');
+      else if (data.user && data.user.identities?.length === 0) setError(TAKEN);
       else if (!data.session) {
         setNotice(`We sent a confirmation link to ${email}. Open it to finish signing up (check spam too).`);
         setResendTo(email);
@@ -84,7 +84,7 @@ export default function AuthScreen({ initialMode = 'login' }: { initialMode?: 'l
       email: resendTo,
       options: { emailRedirectTo: `${window.location.origin}/dashboard${ref ? `?ref=${ref}` : ''}` },
     });
-    if (error) setError(emailError(error.code) ?? 'Couldn’t send the email. Please try again in a minute.');
+    if (error) setError(passwordError(error.code) ?? 'Couldn’t send the email. Please try again in a minute.');
     else setNotice(`Sent again to ${resendTo}. It can take a minute; check spam too.`);
     setResending(false);
   }
@@ -139,7 +139,7 @@ export default function AuthScreen({ initialMode = 'login' }: { initialMode?: 'l
 
           {isReset ? (
             <p className={styles.resetHint}>
-              Enter the email on your account and we'll send you a link to set a new password.
+              Enter the email on your account and we’ll send you a link to set a password. It works for accounts made with Google too.
             </p>
           ) : (
             <>
@@ -196,7 +196,7 @@ export default function AuthScreen({ initialMode = 'login' }: { initialMode?: 'l
                 className={styles.forgotLink}
                 onClick={() => switchMode('reset')}
               >
-                Forgot password?
+                Forgot password, or never set one?
               </button>
             )}
 
@@ -244,13 +244,4 @@ export default function AuthScreen({ initialMode = 'login' }: { initialMode?: 'l
       </div>
     </div>
   );
-}
-
-/** What to tell the student when Supabase won't send an email, by its error code. */
-function emailError(code: string | undefined): string | null {
-  if (code === 'over_email_send_rate_limit') return 'Too many emails were sent just now. Please wait a few minutes and try again, or continue with Google.';
-  if (code === 'email_address_invalid') return 'That email address can’t receive mail. Please check it.';
-  if (code === 'weak_password') return 'Please choose a stronger password (at least 6 characters).';
-  if (code === 'user_already_exists' || code === 'email_exists') return 'That email already has an account. Log in instead, or reset your password.';
-  return null;
 }

@@ -10,18 +10,20 @@ import styles from './SettingsTab.module.css';
 /** The Canvas calendar link: connect it, read it now, or disconnect it. */
 export default function CanvasLinkRow() {
   const [, reread] = useState(0);
+  // The link itself comes from the account; until it's here, what this browser read from it says enough.
+  const [known, setKnown] = useState(() => !!storage.getCanvasFeedLink());
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<'check' | 'disconnect' | null>(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
     const refresh = () => reread(n => n + 1);
-    void storage.whenTokensLoaded().then(refresh);
+    void storage.whenTokensLoaded().then(() => { setKnown(true); refresh(); });
     window.addEventListener(CANVAS_CHANGED, refresh);
     return () => window.removeEventListener(CANVAS_CHANGED, refresh);
   }, []);
 
-  const link = storage.getCanvasFeedLink(), feed = link ? getFeed() : null;
+  const link = storage.getCanvasFeedLink() || (!known && !!getFeed()), feed = link ? getFeed() : null;
 
   async function check() {
     setBusy('check'); setError('');
@@ -55,11 +57,11 @@ export default function CanvasLinkRow() {
         <div className={styles.integrationActions}>
           {link ? (
             <>
-              <button className={styles.connectBtn} onClick={() => void check()} disabled={busy !== null}>{busy === 'check' ? 'Reading…' : 'Check now'}</button>
-              <button className={styles.disconnectBtn} onClick={() => void disconnect()} disabled={busy !== null}>{busy === 'disconnect' ? 'Disconnecting…' : 'Disconnect'}</button>
+              <button className={styles.connectBtn} onClick={() => void check()} disabled={busy !== null || !known}>{busy === 'check' ? 'Reading…' : 'Check now'}</button>
+              <button className={styles.disconnectBtn} onClick={() => void disconnect()} disabled={busy !== null || !known}>{busy === 'disconnect' ? 'Disconnecting…' : 'Disconnect'}</button>
             </>
           ) : (
-            <button className={styles.connectBtn} aria-expanded={open} onClick={() => setOpen(v => !v)}>{open ? 'Cancel' : 'Add link'}</button>
+            <button className={styles.connectBtn} disabled={!known} aria-expanded={open} onClick={() => setOpen(v => !v)}>{open ? 'Cancel' : 'Add link'}</button>
           )}
         </div>
       </div>

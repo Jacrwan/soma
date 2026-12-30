@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { Check } from 'lucide-react';
-import { joinWithCode, loadCounts, myTeam, rememberedTeam, rememberTeam, RIVALS, schoolName, sendCode, sideOf, type SchoolCount } from '../../lib/schoolTeam';
+import { joinWithCode, lastTeam, loadCounts, myTeam, rememberedTeam, rememberTeam, RIVALS, schoolName, sendCode, sideOf, type SchoolCount } from '../../lib/schoolTeam';
+import { remember } from '../../lib/lastSeen';
 import styles from './TeamPage.module.css';
 
 const RESEND_AFTER = 60;
@@ -13,11 +14,13 @@ const RESEND_AFTER = 60;
  */
 export default function TeamPage({ user }: { user: User | null }) {
   const [email, setEmail] = useState('');
-  const [sentTo, setSentTo] = useState('');
+  // What this browser knows already, so the page opens on it; read again below.
+  const [known] = useState(() => user ? lastTeam() : rememberedTeam());
+  const [sentTo, setSentTo] = useState(known?.email ?? '');
   const [code, setCode] = useState('');
-  const [school, setSchool] = useState('');
+  const [school, setSchool] = useState(known?.school ?? '');
   // Until we know whether this person has joined already, neither the form nor the answer.
-  const [checking, setChecking] = useState(true);
+  const [checking, setChecking] = useState(known === undefined);
   const [counts, setCounts] = useState<SchoolCount[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -38,10 +41,11 @@ export default function TeamPage({ user }: { user: User | null }) {
     void (userId ? myTeam(userId) : Promise.resolve(rememberedTeam())).then(t => {
       if (!live) return;
       if (t) { setSchool(t.school); setSentTo(t.email ?? ''); }
+      else if (t === null && known) { setSchool(''); setSentTo(''); }
       setChecking(false);
     });
     return () => { live = false; };
-  }, [userId]);
+  }, [userId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!wait) return;
     const id = window.setTimeout(() => setWait(w => w - 1), 1000);
@@ -68,7 +72,7 @@ export default function TeamPage({ user }: { user: User | null }) {
       const joined = await joinWithCode(sentTo, digits);
       justJoined.current = true;
       setSchool(joined);
-      if (!user) rememberTeam(joined);
+      if (user) remember(user.id, 'team', { school: joined, email: sentTo }); else rememberTeam(joined);
       void loadCounts().then(setCounts);
     } catch (e) { setError((e as Error).message); codeBox.current?.select(); }
     finally { setBusy(false); }

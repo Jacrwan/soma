@@ -26,10 +26,6 @@
 .camera[data-off] p { inset: 0; display: grid; place-items: center; align-content: center; gap: 6px; padding: 12px; background: none; color: var(--text-secondary); }
 
 .tabs { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 20px; }
-.seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--r-md); background: var(--bg-tertiary); }
-.seg button { height: 32px; padding: 0 12px; border: 1px solid transparent; border-radius: var(--r-sm); background: none; color: var(--text-secondary); font: inherit; font-size: var(--text-base); font-weight: 500; white-space: nowrap; }
-.seg button:hover { color: var(--text-primary); }
-.seg [aria-pressed='true'] { border-color: var(--border); background: var(--bg); color: var(--text-primary); font-weight: 600; }
 
 .kinds, .parts { list-style: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .kinds { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -55,7 +51,6 @@
   .stage { aspect-ratio: 1 / .8; }
   .try[data-cam] { grid-template-columns: 132px minmax(0, 1fr); }
   .tabs > button span { display: none; }
-  .seg button { height: 36px; padding: 0 10px; }
   .parts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .faces button { flex: 1; padding: 0 8px; }
 }

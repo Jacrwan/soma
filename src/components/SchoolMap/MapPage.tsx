@@ -7,6 +7,7 @@ import { land, mapSeason, ownersAt, simulate, type MapSeason } from '../../lib/s
 import { dayLabel, hoursLabel, mySeason, raceNow, useRace, waitingLines, type Race } from '../../lib/schoolRace';
 import { schoolName, type Rival } from '../../lib/schoolTeam';
 import MapView, { viewsFor, type View } from './MapView';
+import ui from '../shared/ui.module.css';
 import styles from './SchoolMap.module.css';
 
 const many = (n: number, word: string) => `${hoursLabel(n)} ${word}${n === 1 ? '' : 's'}`;
@@ -96,7 +97,7 @@ function Field({ race, season: latest }: { race: Race; season: MapSeason }) {
           <p className={styles.news}>{news}</p>
           {waiting.length > 0 && <p className={styles.news}>{waiting.join(' ')}</p>}
         </section>
-        <div className={styles.views} role="group" aria-label="Show">
+        <div className={`${ui.seg} ${styles.views}`} role="group" aria-label="Show">
           {viewsFor(season.campuses).map(([id, label]) => <button key={id} type="button" aria-pressed={view === id} onClick={() => setView(id)}>{label}</button>)}
         </div>
       </div>
