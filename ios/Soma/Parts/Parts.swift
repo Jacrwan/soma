@@ -7,6 +7,9 @@ import SwiftUI
 struct TabTop<Actions: View, Under: View>: View {
     @Environment(\.palette) private var palette
     let title: String
+    /// A screen over the tabs: a way out where You would be.
+    var over = false
+    @Environment(AppModel.self) private var model
     @ViewBuilder var actions: Actions
     @ViewBuilder var under: Under
     var body: some View {
@@ -15,7 +18,7 @@ struct TabTop<Actions: View, Under: View>: View {
                 Text(title).font(.dm(28, .semibold, relativeTo: .largeTitle)).tracking(-0.5).lineLimit(1).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
                 actions
-                YouButton()
+                if over { TopButton(name: "Close", icon: "xmark") { model.showSoma = false } } else { YouButton() }
             }
             .frame(minHeight: 44)
             under
@@ -29,8 +32,8 @@ struct TabTop<Actions: View, Under: View>: View {
     }
 }
 extension View {
-    func tabTop(_ title: String, @ViewBuilder actions: () -> some View = { EmptyView() }, @ViewBuilder under: () -> some View = { EmptyView() }) -> some View {
-        let top = TabTop(title: title, actions: actions, under: under)
+    func tabTop(_ title: String, over: Bool = false, @ViewBuilder actions: () -> some View = { EmptyView() }, @ViewBuilder under: () -> some View = { EmptyView() }) -> some View {
+        let top = TabTop(title: title, over: over, actions: actions, under: under)
         return safeAreaInset(edge: .top, spacing: 0) { top }.toolbar(.hidden, for: .navigationBar)
     }
 }

@@ -6,8 +6,8 @@
 	<key>SomaSupabaseHost</key><string>$(SOMA_SUPABASE_HOST)</string>
 	<key>SomaSupabaseKey</key><string>$(SOMA_SUPABASE_KEY)</string>
 	<key>SomaSiteHost</key><string>somastudy.app</string>
-	<key>NSMicrophoneUsageDescription</key><string>So you can dictate to Soma, and talk in study rooms. Your microphone is off until you turn it on.</string>
-	<key>NSSpeechRecognitionUsageDescription</key><string>Turns what you say into text in the message box when you dictate to Soma.</string>
+	<key>NSMicrophoneUsageDescription</key><string>So you can talk to Soma, and talk in study rooms. Your microphone is off until you turn it on.</string>
+	<key>NSSpeechRecognitionUsageDescription</key><string>Turns what you say to Soma into text.</string>
 	<key>NSCameraUsageDescription</key><string>So your character can follow your face and hands in a study room. The picture stays on your phone unless you choose to show your real camera.</string>
 	<key>ITSAppUsesNonExemptEncryption</key><false/>
 	<key>CFBundleURLTypes</key><array><dict>

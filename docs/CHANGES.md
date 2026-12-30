@@ -9,6 +9,19 @@ still needed.
 
 ---
 
+## 2026-12-30 — iPhone app: the Soma button in the middle of the tab bar (branch ios-soma-button)
+
+- Asked for by the owner. The tabs are Today, Work, the Soma button, Focus, Together. Ask Soma isn't a tab any more: it opens over the tab you're on, and Close goes back there.
+- **With Premium** (trials count, the website's `hasAIAccess`): a tap opens Ask Soma. Holding it for 0.4 s listens, with a buzz, a ring that follows your voice, and the words as they're heard; letting go sends them as a new chat. A call or a locked phone while holding sends nothing. Hearing nothing sends nothing and says so. The first hold only answers the phone's own question about the microphone.
+- **Without:** a tap opens a short New task sheet (title, course, due, estimated time, Save). The task is in Work at once, and in Today either on the plan or under **Just added**. Holding shows "Talk to Soma with Premium", in words only, because an app may not point at paying somewhere else.
+- When the plan can't be checked, the button keeps doing what it did last time, and a student never checked before is treated as paying: the server still decides what's answered. The last answer is kept on the phone per account and cleared at log out (`TalkModel.premium`, `forget`).
+- **The bar is drawn by the app** (`ios/Soma/Views/TabBar.swift`), because Apple's can't hold a raised button. The button is 60 points, a third of it above the bar. `BottomRoom` in RootView gives every page behind the tabs that room the way iOS does for its own bar. Don't replace it with `safeAreaInset` on the tab's page: pages opened from another page don't get that, and a chat's message box ends up behind the bar (guard: DemoTests.testInnerPagesClearTheBar).
+- **Fixed: allowing speech recognition closed the app.** The phone answers that question away from the main thread, and the answer was handled as if it were on it. It would have happened the first time anyone used the microphone in Ask Soma too (`Dictation.speech`; guard: testFirstHoldAsksForTheMicrophone).
+- **Fixed:** the running timer covered the message box in a chat. Same cause and guard as the room above.
+- Words said before a pause are kept when the phone starts over after it (`Heard`; guard: HeardTests).
+- Tests changed on purpose: they find the tabs in the app's own bar instead of Apple's, and the accessibility check opens Ask Soma from the button. What they guard is the same. New: the button's place on every tab and size of phone, the last row clear of it, tap, hold, first permission, and a free student's task and prompt.
+- Setup: none. No migration.
+
 ## 2026-12-30 — iPhone app: everything Soma does, in the app (branch ios-app)
 
 - Asked for by the owner: on a phone the app is the main way to use Soma, so nothing in it sends a student to the website. The first part had today's plan and the timer; now it has the rest. Terms and Privacy open as pages inside the app.

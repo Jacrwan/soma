@@ -10,6 +10,8 @@ import SomaKit
     private(set) var deadlines: Deadlines?
     private(set) var grades: [CourseGrade]?
     var problem: String?
+    /// The task they just made, which Today shows however far off it's due.
+    var added: String?
     /// Something is being saved and placed.
     private(set) var busy = 0
     @ObservationIgnored private let core: SomaCore
@@ -17,7 +19,7 @@ import SomaKit
     @ObservationIgnored var say: (Toast) -> Void = { _ in }
 
     init(core: SomaCore) { self.core = core }
-    func forget() { tasks = nil; deadlines = nil; grades = nil; problem = nil; page = .tasks }
+    func forget() { tasks = nil; deadlines = nil; grades = nil; problem = nil; added = nil; page = .tasks }
 
     private func attempt(_ run: () async throws -> Void) async {
         do { try await run(); problem = nil }
@@ -70,11 +72,11 @@ import SomaKit
         busy += 1; defer { busy -= 1 }
         do {
             let next: Work = try await core.ask("taskSave", draft)
-            tasks = next; changed()
+            tasks = next; if draft.id == nil { added = next.saved }; changed()
             let at = next.all.first { $0.id == next.saved }?.sittings.first?.start
             say(Toast(words: at.map { "Saved. Next up \(Say.when($0))." } ?? "Saved"))
             Tap.good()
-            if deadlines != nil { Task { await loadDeadlines() } }
+            Task { await loadDeadlines() }
             return nil
         } catch { return (error as? SomaError ?? .failed("")).errorDescription }
     }

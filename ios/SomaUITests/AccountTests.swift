@@ -237,7 +237,7 @@ import XCTest
         app.buttons["Skip for now"].tap()
         XCTAssert(app.buttons["Start using Soma"].waitForExistence(timeout: 10))
         app.buttons["Start using Soma"].tap()
-        XCTAssert(app.tabBars.buttons["Today"].waitForExistence(timeout: 20))
+        XCTAssert(app.somaTabs.buttons["Today"].waitForExistence(timeout: 20))
         try await eventually("set up") { $0.tables.settings.first?.data.onboardingCompleted == true }
         shot("new-account-today")
     }

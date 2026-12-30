@@ -70,11 +70,11 @@ import XCTest
         app.buttons["Resume"].tap()
 
         // It stays in sight on the other tabs, and leads back.
-        app.tabBars.buttons["Today"].tap()
+        app.somaTabs.buttons["Today"].tap()
         XCTAssert(app.buttons["Pause"].waitForExistence(timeout: 3))
         sleep(1)
         shot("running-today")
-        app.tabBars.buttons["Focus"].tap()
+        app.somaTabs.buttons["Focus"].tap()
         app.buttons["Finish"].tap()
 
         // Soma asks; it never decides the work is done.
@@ -122,7 +122,7 @@ import XCTest
             app?.terminate()
             open(["-demo", "-appearance", look, "-colors", colors]); waitForPlan(); sleep(1)
             shot("today-\(colors.prefix(8))-\(look)")
-            app.tabBars.buttons["Focus"].tap(); sleep(1); shot("choose-\(colors.prefix(8))-\(look)")
+            app.somaTabs.buttons["Focus"].tap(); sleep(1); shot("choose-\(colors.prefix(8))-\(look)")
             app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Start focus'")).firstMatch.tap()
             XCTAssert(app.buttons["Pause"].waitForExistence(timeout: 5)); sleep(1)
             shot("focus-\(colors.prefix(8))-\(look)")
@@ -132,7 +132,7 @@ import XCTest
     func testLargeText() throws {
         launch("-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"); waitForPlan(); sleep(1)
         shot("large-today")
-        app.tabBars.buttons["Focus"].tap()
+        app.somaTabs.buttons["Focus"].tap()
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Start focus'")).firstMatch.tap()
         XCTAssert(app.buttons["Finish"].waitForExistence(timeout: 5))
         XCTAssert(app.buttons["Finish"].isHittable)
@@ -147,11 +147,13 @@ import XCTest
 // A row that's only read, half under the tab bar, isn't something to press.
         func audit() throws { try app.performAccessibilityAudit(for: checks) { $0.auditType == .hitRegion && $0.element?.elementType == .other } }
         try audit()
-        for tab in ["Work", "Together", "Ask Soma"] { app.tabBars.buttons[tab].tap(); sleep(2); try audit() }
+        for tab in ["Work", "Together"] { app.somaTabs.buttons[tab].tap(); sleep(2); try audit() }
+        soma.tap(); sleep(2); try audit()
+        app.buttons["Close"].firstMatch.tap(); sleep(1)
         app.buttons["You"].firstMatch.tap(); sleep(1)
         try audit()
         app.buttons["Done"].firstMatch.tap(); sleep(1)
-        app.tabBars.buttons["Focus"].tap(); sleep(1)
+        app.somaTabs.buttons["Focus"].tap(); sleep(1)
         try audit()
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Start focus'")).firstMatch.tap(); sleep(1)
         try audit()
@@ -177,6 +179,117 @@ import XCTest
         }
     }
 
+    // MARK: The Soma button
+
+    private var soma: XCUIElement { app.somaTabs.buttons["Ask Soma"] }
+    private var adds: XCUIElement { app.somaTabs.buttons["Add a task"] }
+
+    /// Same place and size on every tab, a third of it above the bar, and never over a page's last row.
+    func testSomaButtonStaysPut() {
+        launch(); waitForPlan()
+        XCTAssertEqual(app.somaTabs.buttons.allElementsBoundByIndex.sorted { $0.frame.midX < $1.frame.midX }.map(\.label), ["Today", "Work", "Ask Soma", "Focus", "Together"])
+        let at = soma.frame, today = app.somaTabs.buttons["Today"].frame
+        XCTAssertEqual(at.midX, app.windows.firstMatch.frame.midX, accuracy: 1)
+        XCTAssertEqual((today.minY - at.minY) / at.height, 1.0 / 3, accuracy: 0.04)
+        wait(for: [expectation(for: NSPredicate(format: "value == '4 new'"), evaluatedWith: app.somaTabs.buttons["Together"])], timeout: 10)
+        for tab in ["Work", "Focus", "Together", "Today"] { app.somaTabs.buttons[tab].tap(); XCTAssertEqual(soma.frame, at, tab); XCTAssert(app.somaTabs.buttons[tab].isSelected) }
+        let last = app.staticTexts["Buy blue books for the midterm"]
+        for _ in 0..<8 where !last.exists || last.frame.maxY > at.minY { app.swipeUp() }
+        sleep(1)
+        XCTAssertLessThan(last.frame.maxY, at.minY)
+        shot("last-row")
+        // The tab that's open goes back up.
+        app.somaTabs.buttons["Today"].tap()
+        XCTAssert(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'planned'")).firstMatch.waitForExistence(timeout: 3)); sleep(1)
+        XCTAssert(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'planned'")).firstMatch.isHittable)
+    }
+
+    /// A page opened from a tab keeps clear of the bar too, with the timer running above it.
+    func testInnerPagesClearTheBar() {
+        launch(); waitForPlan()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Start focus'")).firstMatch.tap()
+        XCTAssert(app.buttons["Pause"].waitForExistence(timeout: 5))
+        app.somaTabs.buttons["Together"].tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Messages'")).firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Jordan'")).firstMatch.tap()
+        let box = app.descendants(matching: .any).matching(NSPredicate(format: "placeholderValue == 'Message Jordan'")).firstMatch
+        XCTAssert(box.waitForExistence(timeout: 8)); sleep(1)
+        XCTAssertLessThan(box.frame.maxY, app.buttons["Pause"].frame.minY)
+        shot("chat-with-timer")
+        box.tap(); sleep(1)
+        XCTAssertGreaterThan(app.keyboards.firstMatch.frame.minY, box.frame.maxY)
+        XCTAssertLessThan(app.keyboards.firstMatch.frame.minY - box.frame.maxY, 90, "No gap where the bar was")
+        shot("chat-typing")
+    }
+
+    /// The longest list there is, all the way down.
+    func testTheLastTaskClearsTheButton() {
+        launch("-open", "work/tasks"); sleep(4)
+        XCTAssert(soma.waitForExistence(timeout: 10))
+        for _ in 0..<9 { app.swipeUp(velocity: .fast) }
+        sleep(2)
+        let low = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Mark '")).allElementsBoundByIndex.map(\.frame.maxY).max() ?? .infinity
+        XCTAssertLessThanOrEqual(low, soma.frame.minY)
+        shot("work-end")
+    }
+
+    func testTapOpensAskSoma() {
+        launch(); waitForPlan(); sleep(2)
+        app.somaTabs.buttons["Work"].tap(); soma.tap()
+        XCTAssert(app.textFields["Message Soma"].firstMatch.waitForExistence(timeout: 8) || app.textViews["Message Soma"].exists)
+        shot("ask-soma")
+        app.buttons["Close"].firstMatch.tap()
+        XCTAssert(app.somaTabs.buttons["Work"].waitForExistence(timeout: 4)); XCTAssert(app.somaTabs.buttons["Work"].isSelected, "Back where they were")
+    }
+
+    /// Held: it listens, and letting go sends what was said.
+    func testHoldToTalk() {
+        launch("-says", "What is due soon"); waitForPlan(); sleep(2)
+        soma.press(forDuration: 2.5)
+        XCTAssert(app.descendants(matching: .any).matching(NSPredicate(format: "label == 'You: What is due soon'")).firstMatch.waitForExistence(timeout: 10))
+        shot("said")
+    }
+
+    /// The first time, the phone asks. Nothing is recorded by that hold.
+    func testFirstHoldAsksForTheMicrophone() {
+        app = XCUIApplication(); app.resetAuthorizationStatus(for: .microphone)
+        launch(); waitForPlan(); sleep(2)
+        soma.press(forDuration: 0.8)
+        let phone = XCUIApplication(bundleIdentifier: "com.apple.springboard"), ready = app.staticTexts["Ready. Hold Soma, talk, then let go."]
+        XCTAssert(phone.alerts.firstMatch.waitForExistence(timeout: 8))
+        shot("asks")
+        for _ in 0..<10 where !ready.exists { let yes = phone.alerts.buttons.matching(NSPredicate(format: "label IN {'Allow', 'OK'}")).firstMatch; if yes.waitForExistence(timeout: 1) { yes.tap() } }
+        XCTAssert(ready.waitForExistence(timeout: 4))
+        shot("ready")
+        XCTAssert(soma.exists, "Not listening")
+    }
+
+    /// Without Premium: a tap adds a task, there at once in Today and Work, and a hold says what Premium would do.
+    func testFreeStudent() {
+        launch("-free"); waitForPlan()
+        XCTAssert(adds.waitForExistence(timeout: 10))
+        adds.tap()
+        let title = app.textFields["What do you have to do?"].firstMatch, box = title.waitForExistence(timeout: 4) ? title : app.textViews["What do you have to do?"].firstMatch
+        XCTAssertFalse(app.buttons["Save"].isEnabled)
+        box.typeText("Read chapter nine")
+        app.buttons["Calculus III"].firstMatch.tap()
+        XCTAssert(app.staticTexts["Due"].exists && app.staticTexts["Estimated time"].exists)
+        XCTAssertFalse(app.buttons["Priority, days and steps"].exists)
+        shot("quick-task")
+        app.buttons["Save"].tap()
+        XCTAssert(app.staticTexts["Just added"].waitForExistence(timeout: 10) || app.staticTexts["Read chapter nine"].exists)
+        XCTAssert(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Read chapter nine'")).firstMatch.exists)
+        shot("added-today")
+        app.somaTabs.buttons["Work"].tap()
+        XCTAssert(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Read chapter nine'")).firstMatch.waitForExistence(timeout: 5))
+        shot("added-work")
+        adds.press(forDuration: 0.8)
+        XCTAssert(app.staticTexts["Talk to Soma with Premium"].waitForExistence(timeout: 4))
+        sleep(1); shot("offer")
+        app.buttons["See your plan"].tap()
+        XCTAssert(app.staticTexts["Your plan"].firstMatch.waitForExistence(timeout: 6))
+    }
+
     func testSignIn() {
         launch("-signedout")
         app.buttons["I have an account"].tap()
@@ -187,4 +300,9 @@ import XCTest
         XCTAssert(app.buttons["Log in"].isEnabled)
         shot("signin")
     }
+}
+
+extension XCUIApplication {
+    /// The app draws its own tab bar, which Xcode doesn't know as one.
+    @MainActor var somaTabs: XCUIElement { descendants(matching: .any).matching(identifier: "tabs").firstMatch }
 }

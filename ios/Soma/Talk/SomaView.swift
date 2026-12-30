@@ -4,7 +4,7 @@ import MessageUI
 import SomaKit
 import SwiftUI
 
-/// Ask Soma: say what's going on, and accept what it would do about it.
+/// Ask Soma: say what's going on, and accept what it would do about it. Opened by the button in the middle of the tab bar.
 struct SomaView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var palette
@@ -16,6 +16,7 @@ struct SomaView: View {
 
     var body: some View {
         @Bindable var talk = model.talk
+        @Bindable var model = model
         NavigationStack {
             ScrollViewReader { scroll in
                 ScrollView {
@@ -36,16 +37,22 @@ struct SomaView: View {
             }
             .background(Color(palette.background).ignoresSafeArea())
             .safeAreaInset(edge: .bottom, spacing: 0) { if talk.ready?.access != "off" { box } }
-            .tabTop("Ask Soma") {
+            .tabTop("Ask Soma", over: true) {
                 TopButton(name: "Your chats", icon: "clock.arrow.circlepath") { chats = true }
                 TopButton(name: "New chat", icon: "square.and.pencil") { withAnimation(.snappy) { talk.startNew() }; typing = true }.disabled(talk.talk == nil).opacity(talk.talk == nil ? 0.4 : 1)
             }
         }
         .sheet(isPresented: $chats) { ChatsSheet() }
+        .sheet(isPresented: $model.showCanvas) { CanvasLinkSheet() }
         .sheet(item: $mail) { MailSheet(email: $0).ignoresSafeArea() }
         .sheet(item: $event) { EventSheet(event: $0).ignoresSafeArea() }
         .task { await talk.load() }
-        .onChange(of: model.question, initial: true) { if let q = model.question { model.question = nil; talk.startNew(); Task { await talk.send(q) } } }
+        .onChange(of: model.question, initial: true) { 
+            guard let q = model.question else { return }
+            model.question = nil
+            // Still answering the last one: this waits in the box rather than getting lost.
+            if talk.asking { talk.draft = q } else { talk.startNew(); Task { await talk.send(q) } }
+        }
         .onDisappear { dictation.stop() }
     }
 
