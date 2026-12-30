@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { watch, type Thing } from '../src/components/Character/doing';
+import { watch, type Part, type Thing } from '../src/components/Character/doing';
 import { REST, doing, me, others, puppet, type Doing } from '../src/components/Character/pose';
 
 /**
@@ -33,6 +33,42 @@ test('nobody is shown on a phone that only lies there, or that it isn’t sure o
   // Put down in view, it counts for a little while and then no more.
   const w = watch(); run(w, 1000, 5, i => [thing('phone', sway(i))]);
   expect(run(w, 1000 + 5 * 700, 40, () => [thing('phone')]).at(-1)).toBe('type');
+});
+
+/** Looks where the watcher asks to. The phone is seen only in the parts it's in, and stands in the same place in the whole picture. */
+function follow(w: ReturnType<typeof watch>, looks: number, at: (i: number) => { x: number; y: number }, sure: (near: number) => number, nod: number) {
+  const said: (Doing | null)[] = [], parts: Part[] = [];
+  for (let i = 0; i < looks; i++) {
+    const p = w.where(), { x, y } = at(i), t = 1000 + i * 700; parts.push(p);
+    w.look(x > p.x && x < p.x + p.w && y > p.y && y < p.y + p.w ? [{ is: 'phone', sure: sure(1 / p.w), x, y, size: .02 }] : [], t); said.push(w.now(nod, t + 10));
+  }
+  return { said, parts };
+}
+
+test('it looks closer at the bottom of the picture, where a phone is mostly held, and then closer at the phone', () => {
+  const { parts } = follow(watch(), 6, () => ({ x: 2, y: 2 }), () => 0, 0);
+  expect(new Set(parts.map(p => p.w)), 'the whole picture and parts of it').toEqual(new Set([1, .625]));
+  for (const x of [.05, .35, .5, .65, .95]) expect(parts.some(p => p.w < 1 && x > p.x && x < p.x + p.w && p.y + p.w === 1), `closer at ${x}`).toBe(true);
+  // Too small to be sure of from afar, clear from closer up: held low in the left corner.
+  const { said, parts: then } = follow(watch(), 9, i => ({ x: .2 + i % 4 * .01, y: .93 }), near => near > 1 ? .7 : .4, 0);
+  expect(said.indexOf('phone')).toBeGreaterThan(0); expect(said.indexOf('phone')).toBeLessThanOrEqual(6); expect(said.at(-1)).toBe('phone');
+  const near = then.filter(p => p.w === .5); expect(near.length).toBeGreaterThan(2);
+  for (const p of near) { expect(p.x).toBeGreaterThanOrEqual(0); expect(p.y + p.w).toBeLessThanOrEqual(1); expect(p.x + p.w).toBeGreaterThan(.23); }
+});
+
+test('head down over a phone it is never quite sure of: it takes longer, but it shows; not with the head up', () => {
+  const low = (i: number) => ({ x: .5 + i % 4 * .01, y: .9 });
+  const down = follow(watch(), 12, low, () => .42, .7).said; expect(down.at(-1)).toBe('phone'); expect(down.slice(0, 2)).not.toContain('phone');
+  expect(follow(watch(), 12, low, () => .42, 0).said).not.toContain('phone');
+  // Lying still, half covered by a notebook, while they write.
+  expect(follow(watch(), 30, () => ({ x: .5, y: .9 }), () => .8, .9).said).not.toContain('phone');
+});
+
+test('a phone that dips below the picture is still in their hands while they look down, not once they look up', () => {
+  const w = watch(); run(w, 1000, 5, i => [thing('phone', sway(i), { y: .8 })], .7);
+  const said = run(w, 1000 + 5 * 700, 40, () => [], .7); expect(said.slice(0, 14).every(d => d === 'phone')).toBe(true); expect(said.at(-1), 'not for ever').toBe('write');
+  const v = watch(); run(v, 1000, 5, i => [thing('phone', sway(i), { y: .8 })], .7);
+  expect(run(v, 1000 + 5 * 700, 8, () => [], 0).at(-1)).toBe('type');
 });
 
 test('a book in the hands is reading, books on the shelf behind are not', () => {
@@ -107,7 +143,7 @@ test('in a room, the camera panel says up front that a phone shows, and what the
   await expect(now, 'put away').toHaveCount(0, { timeout: 12_000 });
   await expect(page.locator('[data-me] small')).toHaveText('Timer off');
   await page.getByRole('button', { name: 'What others see' }).click();
-  await expect(page.getByText('your character does what you do: your face, and whether you’re on your laptop, a book or your phone. A red alert shows while you’re on your phone.')).toBeVisible();
+  await expect(page.getByText('your character does what you do: your face, and whether you’re on your laptop, a book or your phone. A red exclamation mark shows over your head when you’re on your phone.')).toBeVisible();
 });
 
 test('turning the camera off stops the finder, and Your character never starts it', async ({ page }) => {

@@ -185,10 +185,15 @@ test('the exclamation mark shows over someone on their phone, inside the picture
     mark.step(1000, false, top, cam, false, false); expect(mark.root.visible).toBe(false);
     for (let t = 1000; t < 3000; t += 16) mark.step(t, true, top, cam, false, false);
     expect(mark.root.visible).toBe(true); expect(mark.root.scale.x).toBeGreaterThan(.5);
-    const high = seat.localToWorld(mark.root.position.clone().add(new Vector3(0, .33, 0))).project(cam).y; expect(high, `top of the mark, seat at ${y}, hat ${top}`).toBeLessThan(1);
+    const high = seat.localToWorld(mark.root.position.clone().add(new Vector3(0, .35, 0))).project(cam).y; expect(high, `top of the mark, seat at ${y}, hat ${top}`).toBeLessThan(1);
     for (let t = 3000; t < 4000; t += 16) mark.step(t, false, top, cam, false, false);
     expect(mark.root.visible).toBe(false);
   }
+  // Slowly round its upright line, and gone after a minute and a half, even if they never put it down. Picked up again, it's back.
+  { const mark = alert(), seat = new Object3D(); seat.add(mark.root); const turn = () => mark.root.children[0].rotation.y; let t = 0; const go = (until: number, up: boolean) => { for (; t <= until; t += 50) mark.step(t, up, 1.6, cam, false, false); };
+    go(2000, true); const a = turn(); go(4000, true); expect(turn() - a).toBeGreaterThan(1.5); expect(turn() - a).toBeLessThan(4);
+    go(89_000, true); expect(mark.root.visible).toBe(true); go(91_000, true); expect(mark.root.visible).toBe(false); go(200_000, true); expect(mark.root.visible).toBe(false);
+    go(201_000, false); go(202_000, true); expect(mark.root.visible).toBe(true); }
   // Asked for less motion: there at once, and it doesn't move.
   const mark = alert(), seat = new Object3D(); seat.add(mark.root); mark.step(1000, true, 1.6, cam, false, true); const at = mark.root.position.clone(); mark.step(5000, true, 1.6, cam, false, true);
   expect(mark.root.visible).toBe(true); expect(mark.root.position.distanceTo(at)).toBe(0);

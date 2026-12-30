@@ -267,7 +267,7 @@ function Sees({ userId, real }: { userId: string; real: boolean }) {
     <div className={styles.sees}>
       <h2>In this room</h2>
       <p><Eye size={17} aria-hidden="true" /><span><b>They can see</b> {real && 'you, through your real camera, and '}your name, username, school and character{sharing ? ', and your subject and time while your timer runs.' : '. Your subject and time are hidden, as you chose in Friends.'}</span></p>
-      <p><Smartphone size={17} aria-hidden="true" /><span><b>With your camera on,</b> your character does what you do: your face, and whether you’re on your laptop, a book or your phone. A red alert shows while you’re on your phone. {!real && 'The picture stays on your device.'}</span></p>
+      <p><Smartphone size={17} aria-hidden="true" /><span><b>With your camera on,</b> your character does what you do: your face, and whether you’re on your laptop, a book or your phone. A red exclamation mark shows over your head when you’re on your phone. {!real && 'The picture stays on your device.'}</span></p>
       <p><Mic size={17} aria-hidden="true" /><span><b>They can hear</b> you only while your mic is on. It starts off, and nothing is recorded.</span></p>
       <p><EyeOff size={17} aria-hidden="true" /><span><b>They can’t see</b> {!real && 'your face or your room, '}your tasks, your grades or your email.</span></p>
     </div>
