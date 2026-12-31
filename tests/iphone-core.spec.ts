@@ -156,6 +156,38 @@ test('pushed back from the Lock Screen: a quarter of an hour, or to Soma’s nex
   expect(await ask('blockLater', 'gone', date, 15)).toEqual({ error: 'changed_elsewhere' });
 });
 
+test('the evening: a streak that could end, and one thing to move off a day with a lot', async ({ page }) => {
+  const { state, ask } = await app(page, { studyWindow: { start: '09:00', end: '22:00' }, schedule: { maxPerDay: 0 } });
+  const day = (n: number) => { const d = new Date(`${date}T12:00:00`); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+  const on = (n: number, time: string) => new Date(`${day(n)}T${time}:00`).toISOString();
+  const work = (id: string, text: string, from: string, to: string, minutes: number, more: Row = {}) => {
+    state.tables.todos.push({ id, user_id: user.id, text, subject_id: 'biology', status: 'nothing', date: day(1), estimated_minutes: minutes, ...more });
+    state.tables.todo_sessions.push({ id: `${id}-slot`, user_id: user.id, todo_id: id, date: day(1), start_time: on(1, from), end_time: on(1, to) });
+  };
+  work('essay', 'Essay draft', '09:00', '12:00', 180, { due_date: day(1), kind: 'homework' });
+  work('cards', 'Flashcards', '13:00', '14:30', 90);
+  await ask('open');
+  type Nights = { streak: { days: number; today: boolean }; evenings: { day: string; minutes: number; due: string[]; first: { title: string; at: string } | null; offer: { id: string; title: string; to: string } | null }[] };
+  let n = (await ask('nights')).ok as Nights;
+  expect(n.streak).toEqual({ days: 0, today: false });
+  expect(n.evenings.map(e => e.day)).toEqual([day(1), day(2), day(3)]);
+  expect(n.evenings[0]).toMatchObject({ minutes: 270, due: ['Essay draft'], first: { title: 'Essay draft', at: on(1, '09:00') }, offer: null });
+
+  // Studied the last three days, not today. And now tomorrow is a lot.
+  for (const back of [-1, -2, -3]) state.tables.timer_sessions.push({ id: `s${back}`, user_id: user.id, date: day(back), subject_id: 'biology', task_text: 'Cell review', start_time: on(back, '10:00'), end_time: on(back, '11:00'), duration_seconds: 3600 });
+  work('notes', 'Rewrite notes', '15:00', '16:00', 60);
+  await page.evaluate(() => window.dispatchEvent(new Event('soma_insights_changed')));
+  n = (await ask('nights')).ok as Nights;
+  expect(n.streak).toEqual({ days: 3, today: false });
+  // Never what's due that day; and it lands on another day.
+  const offer = n.evenings[0].offer!;
+  expect(n.evenings[0].minutes).toBe(330);
+  expect(['Flashcards', 'Rewrite notes']).toContain(offer.title);
+  expect(+new Date(offer.to)).toBeGreaterThanOrEqual(+new Date(on(2, '00:00')));
+  // Saying yes puts it where the note said.
+  expect(await ask('blockLater', offer.id, day(1), null, true)).toEqual({ ok: { start: offer.to } });
+});
+
 test('setup saves as it goes, and an account from before it never sees it', async ({ page }) => {
   const { state, ask } = await app(page, { onboardingCompleted: undefined });
   expect((await ask('setup')).ok).toMatchObject({ done: false, step: 1, birthYear: null });

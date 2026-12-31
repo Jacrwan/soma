@@ -9,6 +9,19 @@ still needed.
 
 ---
 
+## 2026-12-31 — iPhone app: a look at tomorrow, a word before a streak ends, and one offer to turn them on (branch app-nudges)
+
+- **A look at tomorrow**, at 9 PM: how much there is to study, what's due and what comes first. On a day with five hours or more left, it asks about one thing: "That's a lot. Move Flashcards to Friday, 3:00 PM?" **Move it** works from the notification (hold it to see the buttons). Nothing moves without a yes.
+  - What it offers (`src/native/nights.ts`): the least urgent block that day that isn't pinned, isn't started, isn't one of several that go in order, and still fits before its deadline on a day that stays lighter for it. Saying yes looks again, so if the plan changed since, the answer says where it really went (`blockLater`, `another`).
+- **Your streak**, at 8 PM, only with three days or more in a row and nothing logged yet that day. Three wordings, another each day. None of them says they haven't studied, because the phone may not know yet about time logged on the website. Same count as Insights. Starting the timer takes that evening's note away.
+- Both are set on the phone ahead of time (tomorrow's look for three evenings, the streak for one), so they arrive on time, unlike the news from Together. Someone who stops opening Soma stops getting them.
+- **One offer on Today:** "Want a nudge when it's time to study?" turns on Time to study, the look at tomorrow and the streak in one tap. It shows only when nothing was ever chosen, there's a study block coming up, and Soma has no question of its own there. "No thanks" is for good on that account and phone.
+- **Changed:** the answer after pressing a button on a notification ("Moved to 3:15 PM") used to go straight to Notification Center, where nobody saw it. It now shows, without a sound.
+- Guards: SomaKit `NightsTests`; `iphone-core.spec.ts` "the evening"; app `testInTheEvening` (all of it, and Move it from the notification), `testTheOfferOnToday`.
+- **Tests changed:** `testNewsFromTogether` may press a switch again. When the computer froze for 1.2 seconds, the finger-up came late on two phones at once and iOS took the tap for a hold; the raw touches were logged to be sure it wasn’t the app. It still has to see the switch change. `room-layout.spec.ts` "Focus asks for a subject" failed on master too: its cleanup cleared the timer while the open page saved it again. It now leaves the page first; every check in it is the same.
+- Checked: every app test passes on three phones, SomaKit 42. The eight app tests that only pass earlier in the day passed after midnight, on master and here. Website: 1466 passed, 9 skipped, 19 failed in the big run on a busy computer; every one passes on its own.
+- Setup: none.
+
 ## 2026-12-30 — iPhone app: the website's icons, Buddy in a circle, and notifications (branch app-notifications)
 
 - **Icons:** every icon inside the app is now the website's own set (Lucide), made from the installed `lucide-react` by `ios/design/icons/make.mjs` into `ios/Shared/Icons.xcassets`. Use `Icon("name")`; a name that isn't there stops a debug build. They follow text size and weight. The Home Screen icon is the same picture in light and dark mode.

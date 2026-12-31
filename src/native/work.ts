@@ -148,7 +148,7 @@ const ofTodo: Record<Todo['status'], Status> = { nothing: 'not_started', in_prog
 const toTodo: Record<Status, Todo['status']> = { not_started: 'nothing', in_progress: 'in_progress', done: 'done' };
 const PLATFORM = { gradescope: 'Gradescope', webassign: 'WebAssign' } as const;
 
-function deadlineList(todos: Todo[]) {
+export function deadlineList(todos: Todo[]) {
   const subjects = storage.getSubjects(), byId = new Map(subjects.map(s => [s.id, s])), marks = storage.getAssignmentStatus(), cleared = storage.getClearedAssignments();
   const all = storage.getCachedIcalAssignments(), courseOf = (a: { courseId: number; courseName: string }) => subjectForCourse(subjects, a.courseId, a.courseName);
   const shown = [...all, ...undatedWork().filter(a => !all.some(x => x.id === a.id))].filter(a => !courseOf(a)?.archived);

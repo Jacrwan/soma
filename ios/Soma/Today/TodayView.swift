@@ -93,7 +93,7 @@ struct TodayView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     if !day.work.isEmpty { DayBar(day: day, ahead: !isToday) }
                     if plan.calendarFailed { Problem(words: "Your calendar couldn’t be read, so classes may be missing.") }
-                    if isToday { NeedsYou(open: { sheet = $0 }) }
+                    if isToday { NeedsYou(open: { sheet = $0 }); NudgeOffer(now: context.date) }
                     if timeline { DayTimeline(day: day, now: context.date, isToday: isToday, open: { sheet = .block($0) }, add: { sheet = .new(event: false, at: $0) }) }
                     else { list(day, isToday: isToday, now: context.date).geometryGroup() }
                     if isToday { Changed(open: { sheet = .moves }) }

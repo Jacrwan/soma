@@ -50,6 +50,31 @@ struct NeedsYou: View {
     }
 }
 
+/// Notifications, offered once, where the work they're about is. Not beside something that needs an answer, and not without a block to be nudged for.
+struct NudgeOffer: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.palette) private var palette
+    let now: Date
+    @State private var busy = false
+    var body: some View {
+        let c = model.today2.changes
+        if model.reminders.offers, let c, c.loose.isEmpty, c.ahead == nil, model.plan?.days.prefix(2).contains(where: { $0.work.contains { !$0.done && ($0.start ?? .distantPast) > now } }) == true {
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Want a nudge when it’s time to study?").font(.dm(16, .semibold)).fixedSize(horizontal: false, vertical: true)
+                    Text("On your Lock Screen, with buttons to start or move it. In the evening, a look at tomorrow, and a word before a streak ends.").font(.dm(14)).foregroundStyle(Color(palette.secondary)).fixedSize(horizontal: false, vertical: true)
+                }
+                Flow {
+                    Button("Turn on") { busy = true; Task { let ok = await model.reminders.accept(); busy = false; model.nudged(ok) } }.buttonStyle(SolidButton(small: true))
+                    Button("No thanks") { withAnimation(.snappy(duration: 0.3)) { model.reminders.decide() } }.buttonStyle(SoftButton(small: true))
+                }
+            }
+            .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 10).frame(maxWidth: .infinity, alignment: .leading).background(Color(palette.now), in: .rect(cornerRadius: 16))
+            .accessibilityElement(children: .contain).disabled(busy)
+        }
+    }
+}
+
 /// Side by side while they fit, then on the next line.
 struct Flow: Layout {
     var space: CGFloat = 8

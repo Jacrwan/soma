@@ -66,6 +66,7 @@ import SwiftUI
     /// Check-offs on their way: a plan read before one is saved would undo it on screen.
     @ObservationIgnored private var saving = 0
     @ObservationIgnored private var lastRefresh = Date.distantPast
+    @ObservationIgnored private var nightly: Task<Void, Never>?
 
     static func launch() -> AppModel {
         #if DEBUG
@@ -96,11 +97,11 @@ import SwiftUI
         timer.courseFor = { [weak self] id in self?.plan?.courses.first { $0.id == id } }
         timer.onSaved = { [weak self] in Task { await self?.load() } }
         // What they just started doesn't also ask to be started.
-        timer.onStarted = { [weak self] in guard let self else { return }; reminders.plan(plan, running: timer.session?.task) }
+        timer.onStarted = { [weak self] in guard let self else { return }; reminders.plan(plan, running: timer.session?.task); reminders.studying() }
         reminders.school = { [weak self] in self?.school }
         reminders.clock = { [weak self] in self?.clock($0) ?? "" }
         reminders.act = { [weak self] in await self?.answer($0, $1) ?? .no("") }
-        reminders.open = { [weak self] in self?.come(to: $0) }
+        reminders.open = { [weak self] in self?.come(to: $0, day: $1) }
         // Read while the app is in the background, nobody saw it.
         together.saw = { [weak self] in if self?.scene == .active { self?.reminders.saw($0) } }
         work.changed = { [weak self] in Task { await self?.load() } }
@@ -119,6 +120,8 @@ import SwiftUI
         if ProcessInfo.processInfo.arguments.contains("-quick") { launching = false }
         if ProcessInfo.processInfo.arguments.contains("-slow") { slow = true; Task { try? await Task.sleep(for: .seconds(8)); slow = false } }
         if let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-rush") { reminders.rush = Double(ProcessInfo.processInfo.arguments[i + 1]) }
+        // Nothing decided yet about notifications.
+        if ProcessInfo.processInfo.arguments.contains("-offer") { reminders.clear() }
         if account == nil, ProcessInfo.processInfo.arguments.contains("-signedout") { phase = .signedOut }
         if account == nil, let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-colors") { demoColors = ProcessInfo.processInfo.arguments[i + 1] }
         if account == nil, let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-open") { start(at: ProcessInfo.processInfo.arguments[i + 1]) }
@@ -259,7 +262,7 @@ import SwiftUI
             // The first picture just appears; a later one slides to its place.
             withAnimation(plan == nil ? nil : .snappy(duration: 0.3)) { today2.show(changes); plan = next }
             problem = nil
-            reminders.plan(next, running: timer.session?.task)
+            reminders.plan(next, running: timer.session?.task); nightsSoon()
         } catch SomaError.signedOut { if visit == self.visit { await signInEnded() } }
         catch { if visit == self.visit, phase == .ready { problem = (error as? SomaError ?? .failed("")).errorDescription } }
     }
@@ -305,6 +308,11 @@ import SwiftUI
 
     // MARK: Notifications
 
+    /// They took the offer on Today.
+    func nudged(_ ok: Bool) {
+        toast = Toast(words: ok ? "On. Change them any time in You, Notifications." : "Notifications for Soma are off in your iPhone’s Settings.")
+        if ok { reminders.plan(plan, running: timer.session?.task); Task { await setNights() } }
+    }
     /// A button on the Lock Screen or in a notification. The app may not be on screen.
     private func answer(_ what: StudyPress, _ s: StudyTime) async -> Reminders.Answer {
         guard phase == .ready else { return .no("Open Soma and sign in first.") }
@@ -316,14 +324,30 @@ import SwiftUI
         }
         struct Moved: Decodable { var start: Date }
         do {
-            let to: Moved = try await core.ask("blockLater", s.id, s.day, what == .push ? 15 : Int?.none)
+            let to: Moved = try await core.ask("blockLater", s.id, s.day, what == .push ? 15 : Int?.none, what == .day)
             await load()
             return .moved("Moved to \(Moment.day(to.start) == Moment.day(Date()) ? "" : "\(Say.day(to.start)), ")\(clock(to.start))")
         } catch { return .no(DayModel.words(error)) }
     }
-    private func come(to place: News.Place?) {
+    private func come(to place: News.Place?, day at: String?) {
         showYou = false; showSoma = false
-        switch place { case .friends: together.page = .friends; tab = .together; case .race: together.page = .race; tab = .together; case nil: tab = .today }
+        switch place { case .friends: together.page = .friends; tab = .together; case .race: together.page = .race; tab = .together; case .day, nil: tab = .today; if let at, plan?.day(at) != nil { day = at } }
+    }
+    /// What the evening's notifications say, once things hold still: a load often follows another.
+    private func nightsSoon() {
+        nightly?.cancel()
+        guard reminders.streak || reminders.tomorrow else { return }
+        nightly = Task { try? await Task.sleep(for: .seconds(2)); if !Task.isCancelled { await setNights() } }
+    }
+    func setNights() async {
+        guard phase == .ready else { return }
+        guard reminders.streak || reminders.tomorrow else { reminders.nights(nil, plan: nil); return }
+        // They may leave right after turning one on: iOS gives a few seconds to finish.
+        let hold = UIApplication.shared.beginBackgroundTask(); defer { UIApplication.shared.endBackgroundTask(hold) }
+        let visit = visit
+        // Not read: what was set last stays.
+        guard let n: Nights = try? await core.ask("nights"), visit == self.visit else { return }
+        reminders.nights(n, plan: plan, studying: timer.session != nil)
     }
     /// iOS woke the app for a moment: is the plan still what the phone thinks, and is there news?
     func glance() async {
@@ -331,6 +355,7 @@ import SwiftUI
         guard phase == .ready, scene != .active else { return }
         core.forgetSettings()
         await load()
+        await setNights()
         if reminders.friends, timer.session == nil, var f: Friends = try? await core.ask("friends") {
             #if DEBUG
             // Tests: the made-up student's clock always says midday.

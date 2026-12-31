@@ -54,9 +54,9 @@ async function blockSave(c: Change) {
 }
 /**
  * From the Lock Screen, when its time comes: some minutes later, or, with none given, Soma's next open time after it.
- * They asked for it, so it stays there like a time set by hand. Answers with where it went.
+ * `another`: not before the next day. They asked for it, so it stays there like a time set by hand. Answers with where it went.
  */
-async function blockLater(id: string, date: string, minutes: number | null) {
+async function blockLater(id: string, date: string, minutes: number | null, another = false) {
   const userId = await account(), was = dayOf(date), now = new Date(), s = await readPlan(userId, today(), Math.min(was, 0), 8);
   const block = s.blocks.find(b => String(b.id) === id && b.day === was);
   if (!block?.time || block.external || block.state === 'Completed') throw new Error('changed_elsewhere');
@@ -65,7 +65,7 @@ async function blockLater(id: string, date: string, minutes: number | null) {
   let start = new Date(Math.ceil((later(at(from)) + (minutes ?? 0) * 60_000) / step) * step);
   if (minutes === null) {
     const todo = s.todos.find(t => t.id === block.todoId), due = todo && deadlineOf(todo);
-    const open = firstOpen(userId, { ...s, blocks: s.blocks.filter(b => b !== block) }, today(), to - from, due ? +dueMoment(due) : Infinity, new Date(later(at(to))));
+    const open = firstOpen(userId, { ...s, blocks: s.blocks.filter(b => b !== block) }, today(), to - from, due ? +dueMoment(due) : Infinity, new Date(later(at(another ? 1440 : to))));
     if (!open) throw say('There’s no open time left for it. Open Soma to pick one.');
     start = open.start;
   }

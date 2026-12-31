@@ -17,7 +17,8 @@ struct StudyAttributes: ActivityAttributes {
     var clock: String
 }
 
-enum StudyPress: String, Sendable { case start, push, later }
+/// `day`: to another day. Only in the evening's look at tomorrow.
+enum StudyPress: String, Sendable { case start, push, later, day }
 
 /// A button on that card. It runs inside the app, without opening it.
 struct StudyIntent: LiveActivityIntent {
