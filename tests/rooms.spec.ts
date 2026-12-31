@@ -215,3 +215,28 @@ test('it fits a phone, in and out of a room', async ({ page }) => {
   expect(await over()).toBeLessThanOrEqual(0);
   await expect(button(page, 'Leave')).toBeInViewport();
 });
+
+test('the people in a room look up when you reach for it, by mouse or keyboard, and stay up while you’re let in', async ({ page }) => {
+  const state = await setup(page, { ...empty, rooms: [{ id: 'r1', name: 'CS 61A midterm', count: 2, friends: [], characters: [CAT, CAT] }, { id: 'r2', name: 'Math 54', count: 1, friends: [], characters: [CAT] }] });
+  let answer = () => {};
+  await page.route('**/rpc/room_join', async r => { await new Promise<void>(go => { answer = go; }); state.home = { ...empty, room: room([mina]) as never }; await r.fulfill({ json: { result: 'done', home: state.home } }); });
+  await page.goto('/rooms');
+  const row = page.getByRole('listitem').filter({ hasText: 'CS 61A midterm' }), other = page.getByRole('listitem').filter({ hasText: 'Math 54' });
+  const up = (of: typeof row) => of.locator('[class*="window"] div canvas').evaluateAll(all => all.map(c => Math.round(new DOMMatrix(getComputedStyle(c).transform).f)));
+  await expect.poll(() => up(row)).toEqual([9, 9]);
+  await row.hover();
+  await expect.poll(() => up(row)).toEqual([0, 0]);
+  expect(await up(other)).toEqual([9]);
+  await page.mouse.move(2, 2);
+  await expect.poll(() => up(row)).toEqual([9, 9]);
+  const join = button(page, 'Join CS 61A midterm'), size = await join.boundingBox();
+  await join.focus();
+  await expect.poll(() => up(row)).toEqual([0, 0]);
+  await page.keyboard.press('Enter');
+  const joining = button(page, 'Joining CS 61A midterm');
+  await expect(joining).toBeDisabled();
+  expect((await joining.boundingBox())!.width).toBe(size!.width);
+  await expect.poll(() => up(row)).toEqual([0, 0]);
+  answer();
+  await expect(page.getByRole('heading', { name: 'CS 61A midterm' })).toBeVisible();
+});

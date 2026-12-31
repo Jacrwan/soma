@@ -2,6 +2,7 @@ import { useEffect, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import { dayLabel, gapLine, hoursLabel, leftLine, mySeason, myWeek, raceColors, raceNow, score, timeLabel, useRace, waitingLines, type Race } from '../../lib/schoolRace';
 import { loadCounts, schoolName, type SchoolCount } from '../../lib/schoolTeam';
+import { Roll } from '../shared/Motion';
 import PageHeader from '../shared/PageHeader';
 import frame from '../shared/PageHeader.module.css';
 import Pull from './Pull';
@@ -98,7 +99,7 @@ function Mine({ race, week, of, total }: { race: Race; week?: Race['weeks'][numb
   return (
     <section>
       <h2>What you added</h2>
-      <p className={styles.you}><b>{timeLabel(seconds)}</b> this {of}</p>
+      <p className={styles.you}><b><Roll>{timeLabel(seconds)}</Roll></b> this {of}</p>
       {seconds > 0 ? share > 0 && <p>{share < .1 ? 'Under 0.1' : share.toFixed(1).replace(/\.0$/, '')}% of {school}’s hours.</p>
         : <p>{race.next_day ? <><Link to="/dashboard">Start the focus timer</Link> to add your first hour for {school}.</> : `No hours from you in ${race.season}.`}</p>}
     </section>

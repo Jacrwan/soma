@@ -4,8 +4,8 @@
 
 .pull { display: grid; gap: 8px; }
 .pullTop { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: var(--text-base); font-weight: 600; }
-.pullTop span:first-child { color: var(--home); }
-.pullTop span:last-child { color: var(--away); text-align: right; }
+.pullTop > span:first-child { color: var(--home); }
+.pullTop > span:last-child { color: var(--away); text-align: right; }
 .pullTop b { display: block; font-size: var(--text-2xl); letter-spacing: -.03em; line-height: 1.05; font-variant-numeric: tabular-nums; color: var(--text-primary); }
 /* The even split sits in the middle of the gap: each side gives up half of it. */
 .pullBar { position: relative; display: flex; gap: 6px; height: 12px; }

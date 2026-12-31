@@ -7,6 +7,7 @@ import { useCharacter } from '../../lib/useCharacter';
 import Avatar, { Scene } from '../Character/Avatar';
 import { MeForm, useDoing } from '../Friends/FriendsPage';
 import form from '../Friends/Friends.module.css';
+import { Doing } from '../shared/Motion';
 import PageHeader from '../shared/PageHeader';
 import frame from '../shared/PageHeader.module.css';
 import ui from '../shared/ui.module.css';
@@ -81,7 +82,7 @@ function Lobby({ home, school, lost, removed, self, top }: { home: RoomsHome; sc
         <h2>Open at {at}</h2>
         {error && <p role="alert" className={form.error}>{error}</p>}
         {home.rooms.length
-          ? <ul>{home.rooms.slice(0, all ? undefined : SHOWN).map(r => <Row key={r.id} room={r} school={school} place={self.scene} busy={!!doing} onJoin={() => join(r.id)} />)}</ul>
+          ? <ul>{home.rooms.slice(0, all ? undefined : SHOWN).map(r => <Row key={r.id} room={r} school={school} place={self.scene} busy={!!doing} going={doing === r.id} onJoin={() => join(r.id)} />)}</ul>
           : <p className={form.note}>Nobody has a room open right now. Make one, and people at {at} can sit down with you.</p>}
         {!all && home.rooms.length > SHOWN && <button type="button" className={ui.btn} onClick={() => setAll(true)}>Show {home.rooms.length - SHOWN} more</button>}
       </section>
@@ -91,16 +92,16 @@ function Lobby({ home, school, lost, removed, self, top }: { home: RoomsHome; sc
 }
 
 const names = (list: string[]) => list.length < 3 ? list.join(' and ') : `${list.slice(0, 2).join(', ')} and ${list.length - 2} more friends`;
-function Row({ room, school, place, busy, onJoin }: { room: Listed; school: string; place: Self['scene']; busy: boolean; onJoin: () => void }) {
+function Row({ room, school, place, busy, going, onJoin }: { room: Listed; school: string; place: Self['scene']; busy: boolean; going: boolean; onJoin: () => void }) {
   const full = room.count >= ROOM_SIZE;
   return (
-    <li className={styles.row}>
+    <li className={styles.row} data-going={going || undefined}>
       <div className={styles.window} aria-hidden="true"><Scene of={place} /><div>{room.characters.slice(0, 3).map((c, i) => <Avatar key={i} self={readSelf(c) ?? FIRST} top={schoolTop(school)} />)}</div></div>
       <div className={styles.what}>
         <h3>{room.name}</h3>
         <p>{room.count} of {ROOM_SIZE} here{room.friends.length > 0 && <>, with <b>{names(room.friends)}</b></>}</p>
       </div>
-      <button type="button" className={ui.btn} disabled={busy || full} onClick={onJoin} aria-label={full ? `${room.name} is full` : `Join ${room.name}`}>{full ? 'Full' : 'Join'}</button>
+      <button type="button" className={ui.btn} disabled={busy || full} onClick={onJoin} aria-label={going ? `Joining ${room.name}` : full ? `${room.name} is full` : `Join ${room.name}`}>{full ? 'Full' : <Doing busy={going} working="Joining…">Join</Doing>}</button>
     </li>
   );
 }
@@ -122,7 +123,7 @@ function Make({ at, self, top }: { at: string; self: Self; top: string }) {
           <button type="button" aria-pressed={!open} onClick={() => setOpen(false)}>Only people invited</button>
         </div>
         {error && <p role="alert" className={form.error}>{error}</p>}
-        <div className={form.buttons}><button className={ui.primary} disabled={!!doing || !name.trim()}>{doing ? 'Opening…' : 'Open the room'}</button></div>
+        <div className={form.buttons}><button className={ui.primary} disabled={!!doing || !name.trim()}><Doing busy={!!doing} working="Opening…">Open the room</Doing></button></div>
       </form>
       <p className={form.note}>Up to {ROOM_SIZE} people. It closes by itself once everyone has left.</p>
     </section>

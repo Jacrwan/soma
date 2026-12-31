@@ -250,6 +250,55 @@ private struct AddFriend: View {
 
 // MARK: - Your school's team
 
+/// The check for being on a team. Just joined, it lands and draws itself, and paper in the school's colors flies once.
+private struct Joined: View {
+    @Environment(\.palette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var still
+    let id: String, fresh: Bool
+    @State private var drawn = false
+    private var colors: [OKLCH] {
+        switch id {
+        case "berkeley.edu": [OKLCH(48, 0.13, 255), OKLCH(80, 0.15, 82), OKLCH(70, 0.11, 250)]
+        case "stanford.edu": [OKLCH(47, 0.165, 22), OKLCH(72, 0.13, 22), OKLCH(78, 0.06, 75)]
+        default: [OKLCH(52, 0.19, 264), OKLCH(72, 0.12, 262), OKLCH(80, 0.08, 262)]
+        }
+    }
+    var body: some View {
+        let on = drawn || !fresh || still
+        DrawnCheck(on: on, size: 22, weight: 3.2).foregroundStyle(Color(palette.onFill)).frame(width: 52, height: 52).background(Color(palette.fill), in: .circle)
+            .scaleEffect(on ? 1 : 0.4).animation(.spring(duration: 0.45, bounce: 0.4), value: on)
+            .background { if fresh && !still { Paper(colors: colors.map { Color($0) }) } }
+            .accessibilityHidden(true).onAppear { drawn = true }
+    }
+}
+/// A handful of paper, thrown once from the middle of where it's put.
+private struct Paper: View {
+    private struct Bit { let x = Double.random(in: -50...330), y = Double.random(in: -330 ... -60), turn = Double.random(in: -9...9), wait = Double.random(in: 0.08...0.18), long = Bool.random() }
+    let colors: [Color]
+    @State private var bits = (0..<30).map { _ in Bit() }
+    @State private var start = Date()
+    @State private var over = false
+    var body: some View {
+        if !over {
+            TimelineView(.animation) { now in
+                Canvas { ctx, size in
+                    for (i, b) in bits.enumerated() {
+                        let t = now.date.timeIntervalSince(start) - b.wait
+                        guard t > 0 else { continue }
+                        var c = ctx
+                        // It slows sideways as paper does, and falls.
+                        c.translateBy(x: size.width / 2 + b.x * (1 - exp(-2.2 * t)) / 1.5, y: size.height / 2 + b.y * t + 330 * t * t)
+                        c.rotate(by: .radians(b.turn * t)); c.opacity = max(0, min(1, (1.7 - t) / 0.5))
+                        c.fill(Path(CGRect(x: -4, y: -4, width: b.long ? 5 : 8, height: b.long ? 13 : 8)), with: .color(colors[i % colors.count]))
+                    }
+                }
+            }
+            .frame(width: 800, height: 1000).allowsHitTesting(false)
+            .task { try? await Task.sleep(for: .seconds(2)); over = true }
+        }
+    }
+}
+
 struct TeamPage: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var palette
@@ -261,6 +310,8 @@ struct TeamPage: View {
     @State private var problem: String?
     @State private var wrong = 0
     @State private var another = false
+    /// Just now, not on coming back to the page.
+    @State private var fresh = false
     @State private var counts: [Race.Other] = []
     @FocusState private var typing: Bool
 
@@ -277,15 +328,15 @@ struct TeamPage: View {
 
     private func joined(_ team: Together.Team) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Image(systemName: "checkmark").font(.system(size: 22, weight: .bold)).foregroundStyle(Color(palette.onFill)).frame(width: 52, height: 52).background(Color(palette.fill), in: .circle).accessibilityHidden(true)
+            Joined(id: team.school, fresh: fresh)
             Text("You’re on the \(team.name) team.").font(.dm(28, .semibold, relativeTo: .title)).tracking(-0.6)
             Text("Every hour on Soma’s timer counts for \(team.name)\(model.together.home?.open?.race == true ? "." : " once the race opens.")\(team.email.map { " You joined with \($0)." } ?? "")").font(.dm(16)).foregroundStyle(Color(palette.secondary))
             crowd
-            Button("Join with another email") { another = true; sent = nil; email = ""; code = "" }.buttonStyle(TextButton())
+            Button("Join with another email") { another = true; fresh = false; sent = nil; email = ""; code = "" }.buttonStyle(TextButton())
         }
     }
     @ViewBuilder private var crowd: some View {
-        if !counts.isEmpty { Group2 { ForEach(counts, id: \.name) { c in if c.name != counts.first?.name { Line() }; HStack { Text(c.name).font(.dm(16)); Spacer(); Text("\(c.people.formatted()) people").font(.dm(15)).monospacedDigit().foregroundStyle(Color(palette.secondary)) }.padding(.horizontal, 16).frame(minHeight: 48) } }.padding(.top, 6) }
+        if !counts.isEmpty { Group2 { ForEach(counts, id: \.name) { c in if c.name != counts.first?.name { Line() }; HStack { Text(c.name).font(.dm(16)); Spacer(); Text("\(c.people.formatted()) people").font(.dm(15)).monospacedDigit().contentTransition(.numericText()).foregroundStyle(Color(palette.secondary)) }.padding(.horizontal, 16).frame(minHeight: 48) } }.padding(.top, 6) }
     }
 
     private var ask: some View {
@@ -296,7 +347,7 @@ struct TeamPage: View {
             }
             if let problem { Problem(words: problem) }
             Labeled(title: "School email", note: "At another school? Join with its email. The schools with the most people get added first. Your email is used for this competition only.") {
-                TextField("you@berkeley.edu", text: $email).keyboardType(.emailAddress).textContentType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled().focused($typing).submitLabel(.send).onSubmit { send(email) }.modifier(InputBox(on: typing)).modifier(Shake(times: wrong))
+                TextField("School email", text: $email, prompt: Text(verbatim: "you@berkeley.edu")).keyboardType(.emailAddress).textContentType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled().focused($typing).submitLabel(.send).onSubmit { send(email) }.modifier(InputBox(on: typing)).modifier(Shake(times: wrong))
             }
             Button { send(email) } label: { Doing(busy: busy, words: "Email me a code") }.buttonStyle(FillButton()).disabled(busy || !email.contains("@"))
             crowd
@@ -319,7 +370,8 @@ struct TeamPage: View {
                 Button("Use another email") { sent = nil; code = ""; problem = nil }.buttonStyle(TextButton())
             }
         }
-        .onAppear { typing = true }
+        // The email's box held the keyboard until a moment ago, and both share `typing`: let go first, then take it.
+        .task { typing = false; try? await Task.sleep(for: .milliseconds(80)); typing = true }
         .task(id: wait) { if wait > 0 { try? await Task.sleep(for: .seconds(1)); if !Task.isCancelled { wait -= 1 } } }
     }
     private func send(_ to: String) {
@@ -330,6 +382,6 @@ struct TeamPage: View {
     private func join(_ to: String) {
         guard !busy else { return }
         busy = true; problem = nil
-        Task { do { try await model.together.join(to, code: code); another = false; sent = nil } catch { problem = TogetherModel.words(error); if Shake.fits(error) { wrong += 1 }; code = "" }; busy = false }
+        Task { do { try await model.together.join(to, code: code); fresh = true; another = false; sent = nil; if let now: [Race.Other] = try? await model.core.ask("teamCounts") { withAnimation(.snappy(duration: 0.6)) { counts = now } } } catch { problem = TogetherModel.words(error); if Shake.fits(error) { wrong += 1 }; code = "" }; busy = false }
     }
 }

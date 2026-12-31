@@ -133,16 +133,21 @@ struct Face: View {
 
 /// A character standing in its place, for a card.
 struct Portrait: View {
+    @Environment(\.accessibilityReduceMotion) private var still
     let looks: [String], top: String, scene: String
+    /// In the list of rooms: they look up, one after another, while you're being let in. Nil elsewhere: they stand still.
+    var up: Bool?
     var body: some View {
         GeometryReader { box in
             ZStack(alignment: .bottom) {
                 Color(scene == "night" ? OKLCH(28, 0.04, 275) : OKLCH(78, 0.04, 70))
                 if let wall = Studio.shared.pictures["scene:\(scene)"] { Image(uiImage: wall).resizable().scaledToFill().frame(width: box.size.width, height: box.size.height).blur(radius: 1.5).clipped() }
                 HStack(spacing: -box.size.height * 0.22) {
-                    ForEach(Array(looks.prefix(3).enumerated()), id: \.offset) { _, look in
-                        Group { if let p = Studio.shared.pictures[Studio.key(look, top, 400)] { Image(uiImage: p).resizable().scaledToFit().transition(.opacity) } else { Color.clear } }
+                    ForEach(Array(looks.prefix(3).enumerated()), id: \.offset) { i, look in
+                        Group { if let p = Studio.shared.pictures[Studio.key(look, top, 400)] { Image(uiImage: p).resizable().scaledToFit().transition(still || up == nil ? .opacity : .offset(y: 18).combined(with: .opacity)) } else { Color.clear } }
                             .frame(width: min(box.size.height, box.size.width / CGFloat(max(1, min(3, looks.count))) * 1.25), height: box.size.height * 0.95, alignment: .bottom)
+                            .scaleEffect(up == true && !still ? 1.06 : 1, anchor: .bottom).offset(y: up == false && !still ? box.size.height * 0.06 : 0)
+                            .animation(still ? nil : .spring(duration: 0.4, bounce: 0.35).delay(Double(i) * 0.05), value: up)
                             .task(id: look) { Studio.shared.want(look, top, 400) }
                     }
                 }
