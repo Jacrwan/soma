@@ -9,6 +9,19 @@ still needed.
 
 ---
 
+## 2026-12-30 — Race hours that roll, faces that look up, and one celebration, website and app (branch motion-3)
+
+- Part 3 of 3 of the owner's motion briefs. The race and rooms stay hidden on the live site until `SCHOOL_RACE=on` and `ROOMS=on`. `/team` is already open to everyone, so the celebration is live as soon as this is.
+- **Race hours roll** from the total that was on the page to the new one (`Roll` in website `shared/Motion.tsx`; the system's own in the app). They never count up from zero: nobody ever had those numbers. On the leaderboard, the Rivalry week widget, "What you added", and how many people are on each team. The digits are drawn by CSS, so the page's text and what a screen reader says is the plain number. DM Sans has no equal-width digits, so each strip knows its digit's width.
+- **Faces in rooms:** the people in a room look up when you reach for it (mouse, or keyboard on Join) and stay up while you're let in. In the app, while Join works. In the room, a name comes up at its desk when that person sits down. Nothing suggests anyone is doing something they aren't.
+- **Joining your school's team** is the one celebration in Soma (`Burst`; app `Joined`, `Paper`): the check lands and draws itself, and paper in the school's colors flies once. Not on coming back, and not with less motion.
+- "Join" and "Open the room" keep their size while they work.
+- **App, found on the way:** after "Email me a code", the code box wasn't selected, so nobody could type without tapping it first. The example school email was blue like a link. Changing "Week" to "Season" cut the word off for a moment.
+- **Left out on purpose:** a tilting map card, a glow when the lead changes, and paper for taking land. One celebration stays special.
+- Guards: `school-race.spec.ts` (rolls, never from zero, nothing beside it moves, less motion), `school-team.spec.ts` (once, not on coming back, less motion), `rooms.spec.ts` (looks up by mouse and keyboard, button keeps its size), app `testJoinATeam` (types the code without a tap).
+- VERIFICATION
+- Setup: none.
+
 ## 2026-12-30 — Buttons that show they're working, wrong fields, Undo, loose ends, website and app (branch motion-2)
 
 - Part 2 of 3 of the owner's motion briefs. Same rule as part 1: a movement follows something true, and none delays a save.

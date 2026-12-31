@@ -35,7 +35,8 @@ struct RacePage: View {
                 }
                 Spacer(minLength: 0)
                 if r.week != nil {
-                    Menu { Picker("Show", selection: $whole.animation(.snappy)) { Text("This week").tag(false); Text(r.season).tag(true) } } label: { HStack(spacing: 4) { Text(whole ? "Season" : "Week"); Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .semibold)) }.font(.dm(14, .semibold)).foregroundStyle(Color(palette.accent)).frame(minHeight: 44).contentShape(.rect) }
+                    // As wide as its longer word either way: iOS keeps the old width while the menu closes, and cut "Season" off.
+                    Menu { Picker("Show", selection: $whole.animation(.snappy)) { Text("This week").tag(false); Text(r.season).tag(true) } } label: { HStack(spacing: 4) { Text("Season").hidden().overlay(alignment: .trailing) { Text(whole ? "Season" : "Week") }; Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .semibold)) }.font(.dm(14, .semibold)).foregroundStyle(Color(palette.accent)).frame(minHeight: 44).contentShape(.rect) }
                         .accessibilityLabel("Showing \(whole ? "the season" : "this week")")
                 }
             }
@@ -51,7 +52,7 @@ struct RacePage: View {
         case .in:
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(p.minutes == 0 ? "You haven’t added time yet" : "You added \(Length.short(minutes: p.minutes))").font(.dm(16, .semibold)).monospacedDigit()
+                    Text(p.minutes == 0 ? "You haven’t added time yet" : "You added \(Length.short(minutes: p.minutes))").font(.dm(16, .semibold)).monospacedDigit().contentTransition(.numericText()).animation(.snappy(duration: 0.6), value: p.minutes)
                     Text(p.minutes == 0 ? "Start the timer and it counts for \(r.schools[0].name)." : p.share >= 0.1 ? "\(p.share.formatted(.number.precision(.fractionLength(p.share < 10 ? 1 : 0))))% of \(r.schools[0].name)’s hours" : "It counts for \(r.schools[0].name).").font(.dm(13)).foregroundStyle(Color(palette.secondary))
                 }
                 Spacer(minLength: 0)
@@ -145,7 +146,7 @@ struct Tug: View {
             HStack(alignment: .firstTextBaseline) {
                 ForEach(Array(schools.enumerated()), id: \.offset) { i, s in
                     VStack(alignment: i == 0 ? .leading : .trailing, spacing: 0) {
-                        Text(score.map { $0[i].formatted() } ?? "–").font(.dm(34, .semibold, relativeTo: .largeTitle)).monospacedDigit().tracking(-1).contentTransition(.numericText())
+                        Text(score.map { $0[i].formatted() } ?? "–").font(.dm(34, .semibold, relativeTo: .largeTitle)).monospacedDigit().tracking(-1).contentTransition(still ? .identity : .numericText())
                         Text(s.name).font(.dm(14, .semibold)).foregroundStyle(Color(s.tint.ink(dark: dark)))
                     }
                     if i == 0 { Spacer() }
@@ -164,7 +165,8 @@ struct Tug: View {
         }
         .accessibilityElement(children: .ignore).accessibilityLabel(score.map { "\(schools[0].name) \($0[0]) hours, \(schools[1].name) \($0[1]) hours" } ?? "No hours yet")
         .onAppear { withAnimation(.easeOut(duration: 0.7)) { out = true } }
-        .animation(.easeOut(duration: 0.4), value: share)
+        // From the total that was here to the new one, never up from zero.
+        .animation(still ? nil : .snappy(duration: 0.6), value: score).animation(.easeOut(duration: 0.4), value: share)
     }
 }
 

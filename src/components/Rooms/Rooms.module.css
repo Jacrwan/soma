@@ -8,6 +8,12 @@
 .window { position: relative; flex: none; width: 176px; height: 92px; border-radius: var(--r-md); overflow: hidden; }
 .window > div { position: absolute; inset: 0; display: flex; justify-content: center; align-items: end; }
 .window > div canvas { flex: none; width: 74px; margin: 0 -9px; }
+/* The people in a room look up when you reach for it, one after another, and stay up while you're let in. */
+.window > div canvas { transform: translateY(9px); transform-origin: 50% 100%; transition: transform 380ms cubic-bezier(.3, 1.45, .5, 1); }
+.window > div canvas:nth-child(2) { transition-delay: 45ms; }
+.window > div canvas:nth-child(3) { transition-delay: 90ms; }
+@media (hover: hover) { .row:hover .window > div canvas { transform: scale(1.05); } }
+.row:is(:focus-within, [data-going]) .window > div canvas { transform: scale(1.05); }
 .what { flex: 1; min-width: 0; }
 .what h3 { margin: 0; font-size: var(--text-lg); font-weight: 600; line-height: 1.3; color: var(--text-primary); overflow-wrap: anywhere; }
 .what p { margin: 2px 0 0; font-size: var(--text-base); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
@@ -148,6 +154,9 @@
 .desks canvas[data-of='cafe'] { background: #cdb08a; }
 .desks canvas[data-of='studio'] { background: #b9c3dc; }
 .desks > p { position: absolute; margin: 0; padding: 4px 12px; max-width: 30%; translate: -50% -50%; border-radius: 6px; background: var(--bg); color: var(--text-primary); text-align: center; font-size: var(--text-md); line-height: 1.3; }
+/* Someone sat down: their name comes up at their desk. */
+.desks > p { animation: sit 380ms cubic-bezier(.16, 1, .3, 1) backwards; }
+@keyframes sit { from { opacity: 0; transform: translateY(10px); } }
 .desks b, .desks small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .desks b { font-weight: 600; }
 .desks b svg { margin-left: 4px; vertical-align: -1px; }
@@ -211,3 +220,4 @@
   /* Your head fills the bottom of the picture here, and your timer is right under it. */
   .desks:not([data-flat]) > [data-me] { display: none; }
 }
+@media (prefers-reduced-motion: reduce) { .window > div canvas { transition: none; } .row .window.window > div canvas { transform: none; } .desks > p { animation: none; } }

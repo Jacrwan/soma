@@ -36,7 +36,22 @@
 }
 @keyframes pass { to { -webkit-mask-position: 0 0; mask-position: 0 0; } }
 
+/* Digits that roll. Each is a strip of ten with one showing; the strip is drawn here, so the page's text stays the plain number. */
+.roll { position: relative; white-space: nowrap; }
+.said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.digits { display: inline-flex; line-height: 1.15; letter-spacing: 0; user-select: none; }
+.digits i { display: flex; justify-content: center; height: 1.15em; margin-right: -.018em; font-style: normal; white-space: pre; text-align: center; overflow-y: clip; transition: width 650ms var(--move-out) var(--after, 0ms); }
+.digits i::before { display: block; }
+.digits [data-is]::before { content: attr(data-is); }
+.digits [data-digit]::before { content: '0\A 1\A 2\A 3\A 4\A 5\A 6\A 7\A 8\A 9'; transform: translateY(calc(var(--to) * -1.15em)); transition: transform 650ms var(--move-out) var(--after); }
+
+/* Joining a school's team, once. */
+.burst { position: absolute; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; }
+.burst i { position: absolute; left: -4px; top: -4px; width: 8px; height: 8px; border-radius: 1px; opacity: 0; }
+.burst [data-long] { height: 13px; width: 5px; }
+
 @media (prefers-reduced-motion: reduce) {
+  .digits i, .digits [data-digit]::before { transition: none; }
   .swap > *, .check path, .box, .box::after, .doing > span { transition: none; }
   .swap > [data-off] { transform: none; filter: none; }
 }

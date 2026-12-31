@@ -187,3 +187,42 @@ for (const width of [390, 1440]) test(`nothing runs off the page at ${width}`, a
   await expect(page.getByRole('heading', { name: 'Week by week' })).toBeVisible();
   expect(await page.evaluate(() => { const m = document.querySelector('main')!; return Math.max(document.documentElement.scrollWidth - innerWidth, m.scrollWidth - m.clientWidth); })).toBeLessThanOrEqual(0);
 });
+
+/** What the rolling digits show, read from where each strip stands, beside the plain text underneath. */
+const shown = (page: Page) => page.locator('[class*="pullTop"] b').evaluateAll(all => all.map(b => {
+  const digits = [...b.querySelectorAll<HTMLElement>('[aria-hidden] > i')].map(i => i.dataset.is ?? String(Math.round(-new DOMMatrix(getComputedStyle(i, '::before').transform).f / i.getBoundingClientRect().height)));
+  return [digits.join(''), b.textContent];
+}));
+
+test('the hours roll from what was there to the new total, never up from zero', async ({ page }) => {
+  let now = race();
+  await setup(page, () => ({ json: now }));
+  await page.addInitScript(() => {
+    // Every number the first strip stops on or passes, from its first frame.
+    const w = window as unknown as { passed: number[] }; w.passed = [];
+    const look = () => { const i = document.querySelector('[class*="pullTop"] b [data-digit]'); if (i) w.passed.push(-new DOMMatrix(getComputedStyle(i, '::before').transform).f / i.getBoundingClientRect().height); requestAnimationFrame(look); }; look();
+  });
+  await page.goto('/leaderboard');
+  await expect.poll(() => shown(page)).toEqual([['1,388h', '1,388h'], ['1,421h', '1,421h']]);
+  expect(await page.evaluate(() => new Set((window as unknown as { passed: number[] }).passed.map(n => n.toFixed(2))).size)).toBe(1);
+  const bar = await page.locator('[class*="pullBar"]').boundingBox();
+  now = race({ weeks: race().weeks.map((w, i) => i === 2 ? { ...w, hours: { [B]: 1402, [S]: 1421 } } : w) });
+  await page.evaluate(() => window.dispatchEvent(new Event('soma_insights_changed')));
+  await expect(page.getByRole('heading', { name: /Stanford leads by 19 hours/ })).toBeVisible();
+  await expect.poll(() => shown(page)).toEqual([['1,402h', '1,402h'], ['1,421h', '1,421h']]);
+  expect(await page.locator('[class*="pullBar"]').boundingBox()).toEqual(bar);   // Nothing around it moves.
+  // The hours keep the page's own color, not their school's.
+  expect(await page.locator('[class*="pullTop"] b [aria-hidden]').evaluateAll(all => all.map(d => getComputedStyle(d).color === getComputedStyle(document.querySelector('h1')!).color))).toEqual([true, true]);
+});
+
+test('with less motion the new hours are just there', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  let now = race();
+  await setup(page, () => ({ json: now }));
+  await page.goto('/leaderboard');
+  await expect(page.getByRole('heading', { name: /leads by 33/ })).toBeVisible();
+  now = race({ weeks: race().weeks.map((w, i) => i === 2 ? { ...w, hours: { [B]: 1402, [S]: 1421 } } : w) });
+  await page.evaluate(() => window.dispatchEvent(new Event('soma_insights_changed')));
+  await expect(page.getByRole('heading', { name: /leads by 19/ })).toBeVisible();
+  expect((await shown(page))[0]).toEqual(['1,402h', '1,402h']);
+});

@@ -187,6 +187,25 @@ import XCTest
         }
     }
 
+    /// A school email, a wrong code, then the right one: you're on the team, and nothing thrown for it stands in the way.
+    func testJoinATeam() {
+        open(["-demo", "-quick", "-appearance", "light", "-open", "together/team"])
+        let another = app.buttons["Join with another email"]
+        XCTAssert(another.waitForExistence(timeout: 30)); another.tap()
+        let email = app.textFields.firstMatch
+        XCTAssert(email.waitForExistence(timeout: 5)); email.tap(); email.typeText("maya@berkeley.edu")
+        app.buttons["Email me a code"].tap()
+        let code = app.textFields["Code"]
+        XCTAssert(code.waitForExistence(timeout: 5)); sleep(1)
+        code.typeText("999999")   // Ready to type, without a tap.
+        XCTAssert(app.staticTexts["That code isn’t right. Check the email and try again."].waitForExistence(timeout: 5))
+        code.tap(); code.typeText("123456")
+        XCTAssert(app.staticTexts["You’re on the Berkeley team."].waitForExistence(timeout: 8))
+        sleep(1); shot("joined")
+        another.tap()
+        XCTAssert(app.buttons["Email me a code"].waitForExistence(timeout: 3))
+    }
+
     // MARK: Opening
 
     /// The book, until the plan is there; then it opens and is gone, and the page behind it works.

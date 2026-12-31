@@ -82,7 +82,7 @@ struct RoomsPage: View {
     private func card(_ room: Rooms.Room, _ r: Rooms) -> some View {
         let full = room.count >= r.size
         return VStack(spacing: 0) {
-            Portrait(looks: room.characters, top: r.top, scene: model.look.flatMap(Look.init)?[.scene] ?? "library").frame(height: 148)
+            Portrait(looks: room.characters, top: r.top, scene: model.look.flatMap(Look.init)?[.scene] ?? "library", up: busy == room.id).frame(height: 148)
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(room.name).font(.dm(17, .semibold)).lineLimit(1)

@@ -35,7 +35,11 @@
 .join h2 { font-size: clamp(27px, 2.3vw, 36px); font-weight: 600; letter-spacing: -.03em; line-height: 1.12; text-wrap: balance; }
 .join h2:focus { outline: none; }
 /* Joined: said before a word is read. */
-.badge { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: var(--ink); color: oklch(30% .06 262); }
+.badge { position: relative; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: var(--ink); color: oklch(30% .06 262); }
+/* Just joined: it lands, the check draws, and paper flies once. */
+.badge[data-new] { animation: land 460ms cubic-bezier(.3, 1.45, .5, 1); }
+.badge path { stroke-width: 2.5; }
+@keyframes land { from { transform: scale(.4); opacity: 0; } }
 .join p { color: var(--dim); text-wrap: pretty; }
 .join strong { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
 .join label { margin: 10px 0 -8px; font-size: var(--text-md); font-weight: 500; }
@@ -78,4 +82,4 @@
   .join { max-width: none; padding: 30px var(--edge) 40px; }
   .button { width: 100%; }
 }
-@media (prefers-reduced-motion: reduce) { .page, .blue, .plain, .pitch::before, .top::before { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { .badge[data-new] { animation: none; } .page, .blue, .plain, .pitch::before, .top::before { transition: none !important; } }

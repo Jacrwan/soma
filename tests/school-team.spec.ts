@@ -267,3 +267,27 @@ test('someone without an account is remembered on this browser, by school only',
   await expect(page.getByRole('heading', { name: 'You’re on the Stanford team.' })).toBeVisible();
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('tree@');
 });
+
+const paper = (page: Page) => page.locator('[class*="burst"]');
+test('joining is celebrated once: not on coming back, and without paper when less motion is asked for', async ({ page }) => {
+  await server(page, open([{ school: 'berkeley.edu', people: 14 }]));
+  const join = async () => {
+    await page.getByLabel('School email').fill('oski@berkeley.edu'); await page.getByLabel('School email').press('Enter');
+    await page.getByLabel('Code', { exact: true }).fill('123456');
+    await expect(page.getByRole('heading', { name: 'You’re on the Berkeley team.' })).toBeFocused();
+  };
+  const flying = () => paper(page).evaluate(b => b.getAnimations({ subtree: true }).length);
+  await page.goto('/team');
+  await join();
+  expect(await flying()).toBeGreaterThan(10);
+  await expect.poll(flying, { timeout: 4000 }).toBe(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'You’re on the Berkeley team.' })).toBeVisible();
+  await expect(paper(page)).toHaveCount(0);
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.getByRole('button', { name: 'Join with another email' }).click();
+  await join();
+  expect(await flying()).toBe(0);
+});

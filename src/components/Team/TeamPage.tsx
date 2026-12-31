@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { User } from '@supabase/supabase-js';
-import { Check } from 'lucide-react';
 import { joinWithCode, lastTeam, loadCounts, myTeam, rememberedTeam, rememberTeam, RIVALS, schoolName, sendCode, sideOf, type SchoolCount } from '../../lib/schoolTeam';
 import { remember } from '../../lib/lastSeen';
 import { shake, Typo } from '../../lib/typo';
-import { Doing } from '../shared/Motion';
+import { Burst, Doing, DrawnCheck, Roll } from '../shared/Motion';
 import styles from './TeamPage.module.css';
 
 const RESEND_AFTER = 60;
+/** On the page each side fills with its own colour. */
+const PAPER: Record<string, string[]> = { 'berkeley.edu': ['oklch(98% .006 265)', 'oklch(80% .15 82)', 'oklch(72% .1 250)'], 'stanford.edu': ['oklch(98% .006 265)', 'oklch(74% .13 22)', 'oklch(86% .04 75)'] };
+const PLAIN = ['oklch(98% .006 265)', 'oklch(76% .11 262)', 'oklch(86% .06 262)'];
 
 /**
  * Join your school's team (2026-12-28): a school email, then the code sent to
@@ -54,8 +56,8 @@ export default function TeamPage({ user }: { user: User | null }) {
     return () => window.clearTimeout(id);
   }, [wait]);
   // Read out on joining; not to someone who only came back to the page.
-  const justJoined = useRef(false);
-  useEffect(() => { if (school && justJoined.current) { justJoined.current = false; done.current?.focus(); } }, [school]);
+  const [justJoined, setJustJoined] = useState(false), [drawn, setDrawn] = useState(false);
+  useEffect(() => { if (school && justJoined) { done.current?.focus(); setDrawn(true); } }, [school, justJoined]);
   useEffect(() => { if (sentTo && !school) codeBox.current?.focus(); }, [sentTo, school]);
 
   const side = school ? (school in RIVALS ? school : 'other') : sideOf(sentTo || email);
@@ -72,7 +74,7 @@ export default function TeamPage({ user }: { user: User | null }) {
     setBusy(true); setError('');
     try {
       const joined = await joinWithCode(sentTo, digits);
-      justJoined.current = true;
+      setJustJoined(true);
       setSchool(joined);
       if (user) remember(user.id, 'team', { school: joined, email: sentTo }); else rememberTeam(joined);
       void loadCounts().then(setCounts);
@@ -99,20 +101,20 @@ export default function TeamPage({ user }: { user: User | null }) {
           <h1>Who studies more, Berkeley or Stanford?</h1>
           <p>Soma is starting a competition between schools. Every hour you study with Soma’s timer counts for yours. It opens early 2027.</p>
           {counts.length > 0 && <ul className={styles.counts} aria-label="People on each team">
-            {counts.slice(0, 5).map(c => <li key={c.school}><b>{c.people.toLocaleString('en-US')}</b> {schoolName(c.school)}</li>)}
+            {counts.slice(0, 5).map(c => <li key={c.school}><b><Roll>{c.people.toLocaleString('en-US')}</Roll></b> {schoolName(c.school)}</li>)}
           </ul>}
         </section>
 
         <section className={styles.join} aria-live="polite">
           {checking ? null : school ? <>
-            <span className={styles.badge}><Check size={26} strokeWidth={2.5} aria-hidden="true" /></span>
+            <span className={styles.badge} data-new={justJoined || undefined}><DrawnCheck on={drawn || !justJoined} size={28} />{justJoined && <Burst colors={PAPER[school] ?? PLAIN} />}</span>
             <h2 ref={done} tabIndex={-1}>You’re on the {schoolName(school)} team.</h2>
             <p>You’ve joined, and there’s nothing else to do. {people ? `You’re one of ${people.toLocaleString('en-US')}. ` : ''}We’ll email {sentTo || 'you'} when it opens.</p>
             {user ? <a className={styles.button} href="/dashboard">Back to Soma</a> : <>
               <p>Soma plans your week from your classes. It’s free, and your team’s hours will come from its timer.</p>
               <a className={styles.button} href="/signup">Make a free account</a>
             </>}
-            <div className={styles.small}><button type="button" onClick={() => { setSchool(''); setSentTo(''); setEmail(''); setCode(''); setWait(0); }}>Join with another email</button></div>
+            <div className={styles.small}><button type="button" onClick={() => { setJustJoined(false); setDrawn(false); setSchool(''); setSentTo(''); setEmail(''); setCode(''); setWait(0); }}>Join with another email</button></div>
           </> : sentTo ? <form onSubmit={(e: FormEvent) => { e.preventDefault(); if (code.length === 6) void join(code); else { setError('The code is 6 digits.'); shake(codeBox.current); } }} noValidate>
             <h2>Check your email</h2>
             <p>We sent a 6-digit code to <strong>{sentTo}</strong>. It works for 10 minutes.</p>
