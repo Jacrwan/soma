@@ -14,6 +14,7 @@ import type { Todo } from '../../types';
 import { SkeletonBlock, SkeletonPage } from '../UI/Skeleton';
 import { matches, placeTodo, readFilter, saveFilter, statusOf, tagsOf, undatedRows, type ListFilter, type ListRow, type ListTag } from '../../lib/taskList';
 import PageHeader from '../shared/PageHeader';
+import { checkbox } from '../shared/Motion';
 import ui from '../shared/ui.module.css';
 import frame from '../shared/PageHeader.module.css';
 import styles from './TasksTab.module.css';
@@ -107,6 +108,7 @@ export default function TasksTab({ userId }: { userId: string }) {
   const [details, setDetails] = useState<Todo | null>(null);
   // The task just checked off, as it was, for Undo.
   const [undo, setUndo] = useState<Todo | null>(null);
+  const [unsaved, setUnsaved] = useState(0);
   // "+ Add task": the Task details popup, empty (2026-11-17, replacing the add row).
   const [adding, setAdding] = useState(false);
   const [filter, setFilterState] = useState<ListFilter>(() => readFilter(userId));
@@ -160,7 +162,8 @@ export default function TasksTab({ userId }: { userId: string }) {
     if (busy) return;
     setBusy(true); setError(''); setStatus('');
     try { await work(); await after(message); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Could not save. Please retry.'); }
+    // Not saved: a box they just checked is empty again.
+    catch (e) { setError(e instanceof Error ? e.message : 'Could not save. Please retry.'); setUnsaved(n => n + 1); }
     finally { setBusy(false); }
   }
 
@@ -263,7 +266,7 @@ export default function TasksTab({ userId }: { userId: string }) {
                       if (e.key === 'ArrowDown' && i < tasks.length - 1) { e.preventDefault(); moveTo(t.todo.id, i + 2); }
                     }}
                   ><GripVertical size={15} /></button>
-                  <input type="checkbox" className={styles.check} aria-label={`Done: ${t.todo.text}`} disabled={busy} onChange={() => void finish(t)} />
+                  <input key={unsaved} type="checkbox" className={checkbox} aria-label={`Done: ${t.todo.text}`} disabled={busy} onChange={() => void finish(t)} />
                   <span className={styles.dot} style={{ background: subject?.color ?? 'var(--text-muted)' }} />
                   <div className={styles.info}>
                     <button type="button" className={styles.title} aria-label={`Details: ${t.todo.text}`} onClick={() => setDetails(t.todo)}>{t.todo.text}</button>
@@ -321,7 +324,7 @@ export default function TasksTab({ userId }: { userId: string }) {
               return (
                 <li key={r.todo.id} className={styles.row}>
                   <div className={styles.rowMain}>
-                    <input type="checkbox" className={styles.check} aria-label={`Done: ${r.todo.text}`} disabled={busy} onChange={() => void act(async () => { await setTaskStatus(userId, snapshot, r.todo, 'done'); }, `Done: “${r.todo.text}”.`)} />
+                    <input key={unsaved} type="checkbox" className={checkbox} aria-label={`Done: ${r.todo.text}`} disabled={busy} onChange={() => void act(async () => { await setTaskStatus(userId, snapshot, r.todo, 'done'); }, `Done: “${r.todo.text}”.`)} />
                     <span className={styles.dot} style={{ background: subject?.color ?? 'var(--text-muted)' }} />
                     <div className={styles.info}>
                       <button type="button" className={styles.title} aria-label={`Details: ${r.todo.text}`} onClick={() => setDetails(r.todo)}>{r.todo.text}</button>

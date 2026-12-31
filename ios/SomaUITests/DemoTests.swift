@@ -34,9 +34,10 @@ import XCTest
         _ = app.buttons["Leave it"].waitForExistence(timeout: 6); sleep(1)
         let title = String(firstOpen.label.dropFirst(5).dropLast(5))
         firstOpen.tap()
-        // Done work may fold into Earlier, which opens with a tap.
+        // It's checked where it stands, and a moment later folds into Earlier, which opens with a tap.
         let done = app.buttons["Done: \(title)"], earlier = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Earlier'")).firstMatch
-        if !done.waitForExistence(timeout: 2) { earlier.tap() }
+        sleep(2)
+        if !done.exists { earlier.tap() }
         XCTAssert(done.waitForExistence(timeout: 5))
         sleep(2)   // Saved, and the plan read again: it must still be done.
         XCTAssert(done.exists)

@@ -9,6 +9,7 @@ import SwiftUI
     enum Shelf<T: Equatable & Sendable>: Equatable, Sendable {
         case waiting, closed, failed(String), on(T)
         var value: T? { if case .on(let v) = self { v } else { nil } }
+        var waiting: Bool { self == .waiting }
     }
     var page: Page = .friends
     private(set) var home: Together?

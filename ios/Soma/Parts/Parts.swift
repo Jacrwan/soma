@@ -182,7 +182,8 @@ struct CheckMark: View {
         Button(action: action) {
             ZStack {
                 Circle().strokeBorder(Color(hex: color), lineWidth: 2)
-                if done { Circle().fill(Color(hex: color)); Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.white) }
+                Circle().fill(Color(hex: color)).opacity(done ? 1 : 0).animation(.easeOut(duration: 0.12), value: done)
+                DrawnCheck(on: done, size: 11).foregroundStyle(.white)
             }
             .frame(width: 22, height: 22).frame(width: 44, height: 44).contentShape(.rect)
         }
@@ -321,11 +322,12 @@ struct Nothing: View {
     }
 }
 
-/// The shape of a list while it loads, held still.
+/// The shape of a list while it loads. A quick load never shows it.
 struct WaitingRows: View {
     @Environment(\.palette) private var palette
     let words: String
     var rows = 5
+    @State private var shown = false
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             ForEach(0..<rows, id: \.self) { i in
@@ -338,7 +340,8 @@ struct WaitingRows: View {
                 }
             }
         }
-        .padding(16).frame(maxWidth: .infinity, alignment: .leading).modifier(Surface())
+        .modifier(Shimmer()).padding(16).frame(maxWidth: .infinity, alignment: .leading).modifier(Surface())
+        .opacity(shown ? 1 : 0).task { try? await Task.sleep(for: .seconds(0.25)); withAnimation(.easeOut(duration: 0.2)) { shown = true } }
         .accessibilityElement(children: .ignore).accessibilityLabel(words)
     }
 }

@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SwiftUI
 import SomaKit
 
 /// Tasks, deadlines and grades: what's on screen, and every change to it. The rules are the website's (src/native/work.ts).
@@ -37,21 +38,31 @@ import SomaKit
     struct Act: Encodable { var `do`: String, id: String; var priority: Priority?, minutes: Int?, sitting: String?, start: Date?, on: Bool?, to: Int? }
 
     /// Shown at once where that's possible, saved, then the whole list as Soma placed it.
-    private func act(_ a: Act, saying words: String? = nil, undo: Toast? = nil, at once: (inout Work) -> Void = { _ in }) async {
+    private func act(_ a: Act, saying words: String? = nil, undo: Toast? = nil, after beat: Duration? = nil, at once: @escaping (inout Work) -> Void = { _ in }) async {
         let before = tasks
-        if var now = tasks { once(&now); tasks = now }
+        // Saving starts now either way; only what's on screen waits for a `beat`.
+        func show() { if var now = tasks { once(&now); tasks = now } }
+        var later: Task<Void, Never>?
+        if let beat { later = Task { try? await Task.sleep(for: beat); withAnimation(.snappy(duration: 0.3)) { show() } } } else { show() }
         busy += 1
         do {
-            let next: Work = try await core.ask("taskAct", a)
+            let answer: Result<Work, any Error>
+            do { answer = .success(try await core.ask("taskAct", a)) } catch { answer = .failure(error) }
+            await later?.value
+            let next = try answer.get()
             busy -= 1; problem = nil
             if busy == 0 { tasks = next }
             if let note = next.note { say(Toast(words: note)) } else if let undo { say(undo) } else if let words { say(Toast(words: words)) }
             changed()
         } catch { busy -= 1; tasks = before; problem = (error as? SomaError ?? .failed("")).errorDescription }
     }
+    /// Being checked off: still in its place while its check draws.
+    private(set) var finishing: Set<String> = []
     func done(_ t: WorkTask) async {
+        guard finishing.insert(t.id).inserted else { return }
+        defer { finishing.remove(t.id) }
         Tap.done(); cheer()
-        await act(Act(do: "done", id: t.id), undo: Toast(words: "Done: \(t.title)", undo: ("Undo", { [weak self] in Task { await self?.act(Act(do: "undo", id: t.id), saying: "Back on your list") } }))) { w in w.dated.removeAll { $0.id == t.id }; w.undated.removeAll { $0.id == t.id } }
+        await act(Act(do: "done", id: t.id), undo: Toast(words: "Done: \(t.title)", undo: ("Undo", { [weak self] in Task { await self?.act(Act(do: "undo", id: t.id), saying: "Back on your list") } })), after: .seconds(0.5)) { w in w.dated.removeAll { $0.id == t.id }; w.undated.removeAll { $0.id == t.id } }
     }
     func set(_ priority: Priority?, for t: WorkTask) async { await act(Act(do: "priority", id: t.id, priority: priority), saying: priority.map { "\($0.name) priority" } ?? "Soma decides the priority") { w in
         for i in w.dated.indices where w.dated[i].id == t.id { w.dated[i].priority = priority }

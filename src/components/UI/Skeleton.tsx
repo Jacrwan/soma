@@ -1,3 +1,5 @@
+import { useLayoutEffect, useRef } from 'react';
+import { reveal } from '../../lib/reveal';
 import styles from './Skeleton.module.css';
 
 interface SkeletonBlockProps {
@@ -30,10 +32,15 @@ export function SkeletonBlock({ width = '100%', height = 14, borderRadius = 6 }:
  * `label` says what is loading, since these mount on different pages.
  */
 export function SkeletonPage({ label, children }: { label: string; children: React.ReactNode }) {
+  const bars = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = bars.current, since = performance.now();
+    return () => { if (el) reveal(el, since); };
+  }, []);
   return (
     <>
       <p role="status" aria-live="polite" className={styles.srOnly}>{label}</p>
-      <div aria-hidden="true" data-testid="skeleton">{children}</div>
+      <div ref={bars} aria-hidden="true" data-testid="skeleton">{children}</div>
     </>
   );
 }

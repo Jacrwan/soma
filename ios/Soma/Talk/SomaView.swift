@@ -179,10 +179,12 @@ private struct Thinking: View {
             HStack(spacing: 12) {
                 // Reading the plan.
                 Buddy(size: 28, open: true)
-                Text(t < 6 ? "Looking at your plan" : t < 16 ? "Working it out" : "Still working, this is a big one").font(.dm(14)).foregroundStyle(Color(palette.secondary)).contentTransition(.opacity)
+                // Only what's known: it hasn't answered yet.
+                Text(t < 16 ? "Thinking" : "Still thinking. Big plans can take a minute.").font(.dm(14)).foregroundStyle(Color(palette.secondary)).contentTransition(.opacity).modifier(Shimmer())
             }
         }
         .frame(minHeight: 36).accessibilityElement(children: .ignore).accessibilityLabel("Soma is thinking")
+        .onAppear { UIAccessibility.post(notification: .announcement, argument: "Soma is thinking") }
     }
 }
 

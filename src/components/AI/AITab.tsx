@@ -19,6 +19,7 @@ import { SkeletonBlock, SkeletonPage } from '../UI/Skeleton';
 import TrialSetupModal from '../Trial/TrialSetupModal';
 import PageHeader from '../shared/PageHeader';
 import frame from '../shared/PageHeader.module.css';
+import { Shimmer } from '../shared/Motion';
 import styles from './AITab.module.css';
 import { MONTHLY_PRICE, SEMESTER_PRICE, TRIAL_DAYS } from '../../lib/pricing';
 import AiBudgetMeter from '../UI/AiBudgetMeter';
@@ -236,12 +237,8 @@ function ThinkingIndicator() {
   return (
     <div className={`${styles.messageRow} ${styles.assistantRow}`}>
       <div className={`${styles.bubble} ${styles.assistantBubble} ${styles.thinkingBubble}`}>
-        <span className={styles.thinkingDots}>
-          <span className={styles.thinkingDot} />
-          <span className={styles.thinkingDot} />
-          <span className={styles.thinkingDot} />
-        </span>
-        <span className={styles.thinkingTimer}>{timeStr}</span>
+        <span role="status"><Shimmer>Thinking…</Shimmer></span>
+        <span className={styles.thinkingTimer} aria-hidden="true">{timeStr}</span>
       </div>
     </div>
   );

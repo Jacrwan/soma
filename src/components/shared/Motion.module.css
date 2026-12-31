@@ -1,0 +1,35 @@
+/* The few movements Soma uses, the same everywhere (2026-12-30). Speeds and curves: --move-* in index.css.
+   Each one follows a state that already changed. With less motion, the state just changes. */
+
+/* One icon turns into the other, in the same place. */
+.swap { display: inline-grid; place-items: center; }
+.swap > * { grid-area: 1 / 1; transition: opacity var(--move-quick) var(--move-out), transform var(--move) var(--move-spring), filter var(--move-quick) var(--move-out); }
+.swap > [data-off] { opacity: 0; transform: scale(.5); filter: blur(3px); }
+
+/* A check that draws itself. Already done when the page opens: it's just there. */
+.check path { stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset var(--move-slow) var(--move-out); }
+.check[data-on] path { stroke-dashoffset: 0; }
+.check:not([data-on]) { position: absolute; visibility: hidden; }
+
+/* A checkbox whose check draws itself: the browser's own box, with our look. */
+.box { appearance: none; position: relative; display: inline-grid; place-items: center; width: 16px; height: 16px; margin: 0; border: 1.5px solid color-mix(in oklch, var(--text-muted), var(--bg) 25%); border-radius: var(--r-xs); background: var(--bg); flex-shrink: 0; cursor: pointer; transition: background var(--move-quick), border-color var(--move-quick); }
+.box::after { content: ''; width: 12px; height: 12px; background: var(--on-accent); clip-path: inset(0 100% 0 0); transition: clip-path var(--move) var(--move-out) 40ms;
+  -webkit-mask: var(--check) center / contain no-repeat; mask: var(--check) center / contain no-repeat;
+  --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E"); }
+.box:hover:not(:disabled) { border-color: var(--accent); }
+.box:checked { border-color: var(--accent-fill); background: var(--accent-fill); }
+.box:checked::after { clip-path: inset(0); }
+.box:disabled { cursor: default; }
+.box:disabled:not(:checked) { opacity: .55; }
+@media (forced-colors: active) { .box { appearance: auto; } .box::after { content: none; } }
+
+/* Light passes over the words while the work goes on, and stops with it. */
+@media (prefers-reduced-motion: no-preference) {
+  .shimmer { -webkit-mask: linear-gradient(100deg, #000 35%, rgb(0 0 0 / .35) 50%, #000 65%) 100% 0 / 300% 100%; mask: linear-gradient(100deg, #000 35%, rgb(0 0 0 / .35) 50%, #000 65%) 100% 0 / 300% 100%; animation: pass 1.9s linear infinite; }
+}
+@keyframes pass { to { -webkit-mask-position: 0 0; mask-position: 0 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .swap > *, .check path, .box, .box::after { transition: none; }
+  .swap > [data-off] { transform: none; filter: none; }
+}

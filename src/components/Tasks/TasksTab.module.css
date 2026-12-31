@@ -264,7 +264,6 @@
 .handle:disabled { display: none; }
 @media (hover: none) { .handle { opacity: 1; left: -20px; } }
 
-.check { width: 16px; height: 16px; margin: 0; accent-color: var(--accent-fill); flex-shrink: 0; cursor: pointer; }
 .row:hover::after { content: ''; position: absolute; inset: 0 -8px; z-index: -1; border-radius: var(--r-md); background: color-mix(in oklch, var(--bg-tertiary) 50%, transparent); }
 .row { isolation: isolate; }
 .row:has(.handle):hover::after { left: -28px; }

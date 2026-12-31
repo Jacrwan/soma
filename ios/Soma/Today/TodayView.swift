@@ -107,7 +107,7 @@ struct TodayView: View {
     private func list(_ day: PlanDay, isToday: Bool, now: Date) -> some View {
         let next = isToday ? day.next(at: now) : nil
         // As on the website: what's behind you folds away, whether or not it got done.
-        let earlier = isToday ? day.blocks.filter { $0.id != next?.id && ($0.done || ($0.end ?? .distantFuture) <= now) } : []
+        let earlier = isToday ? day.blocks.filter { $0.id != next?.id && (($0.done && !model.settling.contains($0.id)) || ($0.end ?? .distantFuture) <= now) } : []
         let rest = day.blocks.filter { b in !earlier.contains { $0.id == b.id } }
         return VStack(alignment: .leading, spacing: 0) {
             if !earlier.isEmpty {

@@ -9,6 +9,22 @@ still needed.
 
 ---
 
+## 2026-12-30 — A few movements that show what just happened, website and app (branch motion)
+
+- From the owner's two briefs on transitions and loading, with "we can't overdo it". This is part 1 of 3. Each movement follows something that already changed, and none delays a save. With less motion, things just change.
+- **Shared pieces:** website `shared/Motion.tsx` (`Swap`, `DrawnCheck`, `Shimmer`, `checkbox`), speeds in `index.css` (`--move-*`), `lib/reveal.ts`. App: `Parts/Motion.swift`, the same set. No new package.
+- **Checks draw themselves:** plan blocks, habits, task boxes, task steps, reading lists; in the app, every round check and habits.
+- **A plan block's check now shows the moment it's pressed.** It used to wait for the save, about a second with nothing happening and the button still there. If the save fails, the check goes away and the message says why. The Tasks page's boxes do the same (a failed save used to leave the box checked).
+- **App:** a checked block keeps its place for 0.8 s, then folds into Earlier; a checked task stays half a second, then leaves the list. The save starts at once either way.
+- **Play and pause** turn into each other: timer, rooms, map.
+- **Placeholders** come into focus as the page they stood for (website `SkeletonPage`; app Insights and Together). Not when they showed for less than a fifth of a second. Tall pages only fade, since blurring them is slow on phones. The app's placeholder now sweeps, and waits a quarter second before it shows.
+- **While Soma works:** "Planning…" and "Thinking…" with light passing over. The app used to say "Looking at your plan", then "Working it out", on a clock, not because it knew. Now it says "Thinking", and after 16 seconds that it's still thinking.
+- **Left out on purpose:** tilting cards, a gooey plus button, hourglass, cradle, orbit, blob and infinity loaders (they show nothing true), and a fanned stack for loose ends (one at a time is the owner's choice).
+- Guards: `motion.spec.ts` (drawn before the save returns, gone if it fails, keyboard, reveal leaves nothing behind, less motion).
+- Test changed on purpose: app `testCheckOffAndBack` waits two seconds before opening Earlier, because the block now folds a moment later.
+- Verification: build passes; website suite 1462 passed, 9 skipped, 9 failed on the busy full run. On a calm rerun eight of the nine pass. `ai-load-limit.spec.ts` still fails now and then (either of its two tests), and does the same on master: an old timing problem, not touched. Every app test passed; SomaKit 33 passed.
+- Setup: none.
+
 ## 2026-12-30 — iPhone app: Insights instead of Focus, and a finished block no longer disappears (branch app-insights-tab)
 
 - From the owner's first try on their own iPhone.
