@@ -85,9 +85,9 @@ struct DayTimeline: View {
             Button(action: open) {
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 5) {
-                        if block.done { Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(color) }
+                        if block.done { Icon("check").font(.system(size: 10, weight: .bold)).foregroundStyle(color) }
                         Text(block.title).font(.dm(height < 30 ? 12 : 14, .semibold)).lineLimit(height < 62 ? 1 : 2).strikethrough(quiet)
-                        if block.pinned == true { Image(systemName: "pin.fill").font(.system(size: 9)).foregroundStyle(Color(palette.secondary)) }
+                        if block.pinned == true { Icon("pin-fill").font(.system(size: 9)).foregroundStyle(Color(palette.secondary)) }
                     }
                     if height >= 44 { Text(at.map(model.clock) ?? "\(block.start.map(model.clock) ?? "") to \(block.end.map(model.clock) ?? "")").font(.dm(12)).foregroundStyle(Color(palette.secondary)).lineLimit(1) }
                 }

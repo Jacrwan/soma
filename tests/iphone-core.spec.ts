@@ -136,6 +136,26 @@ test('a block moved on the phone moves on the website, and removing it keeps the
   expect(state.tables.todos).toHaveLength(1);
 });
 
+test('pushed back from the Lock Screen: a quarter of an hour, or to Soma’s next open time', async ({ page }) => {
+  const { state, ask } = await app(page, { studyWindow: { start: '09:00', end: '22:00' } });
+  state.tables.todos.push({ id: 'lab', user_id: user.id, text: 'Lab report', subject_id: 'biology', status: 'nothing', date, estimated_minutes: 60 });
+  state.tables.todo_sessions.push({ id: 'lab-slot', user_id: user.id, todo_id: 'lab', date, start_time: iso('10:00'), end_time: iso('11:00') });
+  await page.clock.setFixedTime(new Date(`${date}T09:02:00`));
+  await ask('open');
+  // From now, on a five-minute mark, and as long as it was.
+  expect(await ask('blockLater', 'slot', date, 15)).toEqual({ ok: { start: iso('09:20') } });
+  expect(state.tables.todo_sessions.find(s => s.id === 'slot')).toMatchObject({ start_time: iso('09:20'), end_time: iso('10:05') });
+  // Rescheduled: after the time it had, and clear of the other work.
+  const answer = await ask('blockLater', 'slot', date, null);
+  expect(answer.error).toBeUndefined();
+  const at = (answer.ok as { start: string }).start;
+  const lab = state.tables.todo_sessions.find(s => s.id === 'lab-slot')!, moved = state.tables.todo_sessions.find(s => s.id === 'slot')!;
+  expect(moved.start_time).toBe(at);
+  expect(+new Date(at)).toBeGreaterThanOrEqual(+new Date(iso('10:05')));
+  expect(+new Date(at) >= +new Date(lab.end_time as string) || +new Date(moved.end_time as string) <= +new Date(lab.start_time as string)).toBe(true);
+  expect(await ask('blockLater', 'gone', date, 15)).toEqual({ error: 'changed_elsewhere' });
+});
+
 test('setup saves as it goes, and an account from before it never sees it', async ({ page }) => {
   const { state, ask } = await app(page, { onboardingCompleted: undefined });
   expect((await ask('setup')).ok).toMatchObject({ done: false, step: 1, birthYear: null });

@@ -37,7 +37,7 @@ struct CharacterView: View {
         }
         .frame(height: 280).clipped()
         .overlay(alignment: .bottomTrailing) {
-            Button { surprise(w) } label: { Label("Surprise me", systemImage: "dice").font(.dm(14, .semibold)).padding(.horizontal, 14).frame(minHeight: 40).background(Color(palette.card), in: .capsule).frame(minHeight: 44).contentShape(.rect) }.buttonStyle(.plain).padding(12)
+            Button { surprise(w) } label: { Label("Surprise me", image: "shuffle").font(.dm(14, .semibold)).padding(.horizontal, 14).frame(minHeight: 40).background(Color(palette.card), in: .capsule).frame(minHeight: 44).contentShape(.rect) }.buttonStyle(.plain).padding(12)
         }
         .task(id: look[.scene]) { Studio.shared.wantScene(look[.scene]) }
         .accessibilityElement(children: .contain).accessibilityLabel("Your character: \(w.kinds.first { $0.id == look[.kind] }?.name ?? "")")

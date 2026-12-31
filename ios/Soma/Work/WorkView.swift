@@ -47,7 +47,7 @@ private struct TasksPage: View {
             if let words = work.problem { Problem(words: words, action: ("Try again", { Task { await work.loadTasks() } })).plainRow() }
             if let tasks = work.tasks {
                 let dated = tasks.dated.filter(fits), undated = tasks.undated.filter(fits)
-                if tasks.all.isEmpty { Nothing(icon: "checklist", title: "Nothing to do", words: "Add something you have to do and Soma finds time for it before it’s due.", action: ("Add a task", add)).plainRow() }
+                if tasks.all.isEmpty { Nothing(icon: "list-todo", title: "Nothing to do", words: "Add something you have to do and Soma finds time for it before it’s due.", action: ("Add a task", add)).plainRow() }
                 else {
                     filters(tasks).plainRow()
                     if dated.isEmpty && undated.isEmpty { Text("Nothing here with this filter.").font(.dm(15)).foregroundStyle(Color(palette.secondary)).padding(.vertical, 12).plainRow() }
@@ -67,19 +67,19 @@ private struct TasksPage: View {
             HStack(spacing: 8) {
                 Menu {
                     Picker("Show", selection: $show) { Text("Everything").tag("all"); Text("Has a time").tag("scheduled"); Text("No time yet").tag("none"); Text("Missed").tag("missed") }
-                } label: { label(["all": "Everything", "scheduled": "Has a time", "none": "No time yet", "missed": "Missed"][show]!, "line.3.horizontal.decrease", on: show != "all") }
+                } label: { label(["all": "Everything", "scheduled": "Has a time", "none": "No time yet", "missed": "Missed"][show]!, "list-filter", on: show != "all") }
                 Menu {
                     Picker("Course", selection: $course) { Text("All courses").tag(String?.none); ForEach(tasks.courses) { Text($0.name).tag(String?.some($0.id)) } }
-                } label: { label(tasks.courses.first { $0.id == course }?.name ?? "All courses", "book", on: course != nil) }
+                } label: { label(tasks.courses.first { $0.id == course }?.name ?? "All courses", "book-open", on: course != nil) }
                 if tasks.dated.count > 1 {
-                    Button { withAnimation(.snappy) { ordering.toggle(); if ordering { course = nil; show = "all" } } } label: { label(ordering ? "Done ordering" : "Change order", ordering ? "checkmark" : "arrow.up.arrow.down", on: ordering) }
+                    Button { withAnimation(.snappy) { ordering.toggle(); if ordering { course = nil; show = "all" } } } label: { label(ordering ? "Done ordering" : "Change order", ordering ? "check" : "arrow-up-down", on: ordering) }
                 }
             }
         }
         .scrollIndicators(.hidden).scrollClipDisabled().buttonStyle(.plain)
     }
     private func label(_ name: String, _ icon: String, on: Bool) -> some View {
-        HStack(spacing: 6) { Image(systemName: icon).font(.system(size: 12, weight: .semibold)); Text(name).font(.dm(14, .medium)).lineLimit(1) }
+        HStack(spacing: 6) { Icon(icon).font(.system(size: 12, weight: .semibold)); Text(name).font(.dm(14, .medium)).lineLimit(1) }
             .foregroundStyle(Color(on ? palette.onFill : palette.text)).padding(.horizontal, 13).frame(minHeight: 36).background(Color(on ? palette.fill : palette.raised), in: .capsule).frame(minHeight: 44).contentShape(.rect)
     }
 
@@ -127,7 +127,7 @@ struct TaskRow: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(task.title).font(.dm(16, .medium)).multilineTextAlignment(.leading).lineLimit(3)
                         Text(about).font(.dm(13)).foregroundStyle(Color(palette.secondary)).lineLimit(2).multilineTextAlignment(.leading)
-                        if let p = plan { Label(p.words, systemImage: p.icon).font(.dm(13, .medium)).foregroundStyle(Color(p.bad ? palette.danger : palette.secondary)).labelStyle(TightLabel()).lineLimit(1) }
+                        if let p = plan { Label(p.words, image: p.icon).font(.dm(13, .medium)).foregroundStyle(Color(p.bad ? palette.danger : palette.secondary)).labelStyle(TightLabel()).lineLimit(1) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Bars(level: task.level, set: task.priority != nil).padding(.top, 4)
@@ -137,13 +137,13 @@ struct TaskRow: View {
             .buttonStyle(.plain).disabled(ordering).accessibilityHint("Opens its details")
         }
         .padding(.leading, 4).padding(.trailing, 16).frame(minHeight: 60)
-        .swipeActions(edge: .leading) { Button { Task { await model.work.done(task) } } label: { Label("Done", systemImage: "checkmark") }.tint(Color(palette.success)) }
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) { if model.canFocus(task) { Button { model.focus(on: task) } label: { Label("Focus", systemImage: "play.fill") }.tint(Color(palette.fill)) } }
+        .swipeActions(edge: .leading) { Button { Task { await model.work.done(task) } } label: { Label("Done", image: "check") }.tint(Color(palette.success)) }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) { if model.canFocus(task) { Button { model.focus(on: task) } label: { Label("Focus", image: "play") }.tint(Color(palette.fill)) } }
         .contextMenu {
-            if model.canFocus(task) { Button { model.focus(on: task) } label: { Label("Focus on it", systemImage: "play") } }
-            Button { Task { await model.work.done(task) } } label: { Label("Mark done", systemImage: "checkmark.circle") }
-            Menu { PriorityPick(task: task) } label: { Label("Priority", systemImage: "chart.bar") }
-            if !task.managed && task.sittings.isEmpty { Button { Task { await model.work.schedule(task) } } label: { Label("Find time for it", systemImage: "calendar.badge.plus") } }
+            if model.canFocus(task) { Button { model.focus(on: task) } label: { Label("Focus on it", image: "play") } }
+            Button { Task { await model.work.done(task) } } label: { Label("Mark done", image: "circle-check") }
+            Menu { PriorityPick(task: task) } label: { Label("Priority", image: "chart-column") }
+            if !task.managed && task.sittings.isEmpty { Button { Task { await model.work.schedule(task) } } label: { Label("Find time for it", image: "calendar-plus") } }
         }
     }
 
@@ -155,12 +155,12 @@ struct TaskRow: View {
         return parts.joined(separator: " · ")
     }
     private var plan: (words: String, icon: String, bad: Bool)? {
-        if task.short > 0 { return ("\(Length.short(minutes: task.short)) doesn’t fit\(task.finishBy.map { " by \(Say.day($0))" } ?? "")", "exclamationmark.triangle", true) }
+        if task.short > 0 { return ("\(Length.short(minutes: task.short)) doesn’t fit\(task.finishBy.map { " by \(Say.day($0))" } ?? "")", "triangle-alert", true) }
         if let next = task.sittings.first { return ("\(Say.capital(Say.day(next.start))), \(Say.clock(next.start))\(task.sittings.count > 1 ? " and \(task.sittings.count - 1) more" : "")", next.pinned ? "pin" : "clock", false) }
         switch task.status {
-        case .missed: return ("Missed\(task.statusAt.map { " \(Say.day($0))" } ?? "")", "arrow.uturn.forward", true)
+        case .missed: return ("Missed\(task.statusAt.map { " \(Say.day($0))" } ?? "")", "redo-2", true)
         case .none where task.due == nil: return nil
-        case .none: return (task.left == 0 ? "Its time is all in" : task.managed ? "Waiting for open time" : "Not scheduled", "clock.badge.questionmark", false)
+        case .none: return (task.left == 0 ? "Its time is all in" : task.managed ? "Waiting for open time" : "Not scheduled", "clock-alert", false)
         case .scheduled: return nil
         }
     }
@@ -219,7 +219,7 @@ private struct DeadlinesPage: View {
     }
 
     @ViewBuilder private func empty(_ d: Deadlines) -> some View {
-        Nothing(icon: "calendar.badge.clock", title: "Nothing due", words: d.canvas ? "Canvas has nothing coming up. Work you add with a due date shows here too." : "Connect Canvas and every due date shows up here, or add your own.", action: d.canvas ? nil : ("Connect Canvas", { linking = true }))
+        Nothing(icon: "calendar-clock", title: "Nothing due", words: d.canvas ? "Canvas has nothing coming up. Work you add with a due date shows here too." : "Connect Canvas and every due date shows up here, or add your own.", action: d.canvas ? nil : ("Connect Canvas", { linking = true }))
     }
 
     @ViewBuilder private func content(_ d: Deadlines) -> some View {
@@ -236,9 +236,9 @@ private struct DeadlinesPage: View {
         }
         .scrollIndicators(.hidden).scrollClipDisabled()
         if !done, !d.changes.isEmpty { changes(d.changes) }
-        if !d.canvas { Button { linking = true } label: { Row(title: "Connect Canvas", detail: "Your due dates come in by themselves") { Image(systemName: "link").foregroundStyle(Color(palette.accent)) } tail: { Chevron() } }.buttonStyle(RowPress()).modifier(Surface()) }
+        if !d.canvas { Button { linking = true } label: { Row(title: "Connect Canvas", detail: "Your due dates come in by themselves") { Icon("link-2").foregroundStyle(Color(palette.accent)) } tail: { Chevron() } }.buttonStyle(RowPress()).modifier(Surface()) }
         let days = d.days(course: course, done: done)
-        if days.isEmpty { Nothing(icon: done ? "tray" : "checkmark.circle", title: done ? "Nothing finished yet" : "All done", words: done ? "What you check off shows here." : "There’s nothing left to hand in.") }
+        if days.isEmpty { Nothing(icon: done ? "list-todo" : "circle-check", title: done ? "Nothing finished yet" : "All done", words: done ? "What you check off shows here." : "There’s nothing left to hand in.") }
         ForEach(days) { day in
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -269,7 +269,7 @@ private struct DeadlinesPage: View {
     private func changes(_ list: [Deadlines.Change]) -> some View {
         VStack(spacing: 0) {
             Button { withAnimation(.snappy(duration: 0.25)) { news.toggle() } } label: {
-                Row(title: "\(list.count) change\(list.count == 1 ? "" : "s") on Canvas this week") { Image(systemName: "bell").foregroundStyle(Color(palette.accent)) } tail: { Image(systemName: "chevron.down").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color(palette.muted)).rotationEffect(.degrees(news ? 180 : 0)) }
+                Row(title: "\(list.count) change\(list.count == 1 ? "" : "s") on Canvas this week") { Icon("bell").foregroundStyle(Color(palette.accent)) } tail: { Icon("chevron-down").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color(palette.muted)).rotationEffect(.degrees(news ? 180 : 0)) }
             }
             .buttonStyle(RowPress()).accessibilityValue(news ? "Open" : "Closed")
             if news {
@@ -292,11 +292,11 @@ private struct DeadlinesPage: View {
             .padding(.vertical, 11).frame(maxWidth: .infinity, alignment: .leading)
             if let due = i.due { Text(late ? due.formatted(.dateTime.month(.abbreviated).day()) : i.allDay ? "" : Say.clock(due)).font(.dm(13)).monospacedDigit().foregroundStyle(Color(late ? palette.danger : palette.secondary)).padding(.top, 13) }
             Menu {
-                if i.taskId == nil, i.status != .done { Button { making = i } label: { Label("Find time for it", systemImage: "calendar.badge.plus") } }
-                if i.exam, i.status != .done { Button { model.ask("Plan my review for “\(i.title)” in \(i.course)\(i.due.map { ", on \($0.formatted(.dateTime.weekday(.wide).month(.wide).day()))" } ?? "").") } label: { Label("Plan my review", systemImage: "sparkles") } }
+                if i.taskId == nil, i.status != .done { Button { making = i } label: { Label("Find time for it", image: "calendar-plus") } }
+                if i.exam, i.status != .done { Button { model.ask("Plan my review for “\(i.title)” in \(i.course)\(i.due.map { ", on \($0.formatted(.dateTime.weekday(.wide).month(.wide).day()))" } ?? "").") } label: { Label("Plan my review", image: "sparkles") } }
                 Picker("Where it stands", selection: Binding(get: { i.status }, set: { s in Task { await work.set(s, for: i) } })) { ForEach(Deadlines.Item.Status.allCases, id: \.self) { Text($0.name).tag($0) } }
-                if let url = i.url { Link(destination: url) { Label("Open in \(i.from ?? "the browser")", systemImage: "arrow.up.right.square") } }
-            } label: { Image(systemName: "ellipsis").font(.system(size: 15, weight: .semibold)).foregroundStyle(Color(palette.muted)).frame(width: 40, height: 44).contentShape(.rect) }
+                if let url = i.url { Link(destination: url) { Label("Open in \(i.from ?? "the browser")", image: "external-link") } }
+            } label: { Icon("ellipsis").font(.system(size: 15, weight: .semibold)).foregroundStyle(Color(palette.muted)).frame(width: 40, height: 44).contentShape(.rect) }
                 .accessibilityLabel("More for \(i.title)")
         }
         .padding(.leading, 4).padding(.trailing, 4)
@@ -318,11 +318,11 @@ private struct GradesPage: View {
                 if let words = work.problem { Problem(words: words, action: ("Try again", { Task { await work.loadGrades() } })) }
                 if let all = work.grades {
                     let starred = all.filter(\.starred), shown = starred.isEmpty ? all : starred, rest = starred.isEmpty ? [] : all.filter { !$0.starred }
-                    if all.isEmpty { Nothing(icon: "graduationcap", title: "No courses yet", words: "Add your courses in You, and each one’s grade shows here.") }
+                    if all.isEmpty { Nothing(icon: "graduation-cap", title: "No courses yet", words: "Add your courses in You, and each one’s grade shows here.") }
                     else {
                         Group2(nil, note: starred.isEmpty && all.count > 1 ? "Hold a course to star it. Only starred ones stay at the top." : nil) { ForEach(shown) { c in if c.id != shown.first?.id { Line() }; row(c) } }
                         if !rest.isEmpty {
-                            Button { withAnimation(.snappy(duration: 0.25)) { others.toggle() } } label: { HStack(spacing: 8) { Text(others ? "Hide the others" : "\(rest.count) other course\(rest.count == 1 ? "" : "s")"); Image(systemName: "chevron.down").font(.system(size: 12, weight: .semibold)).rotationEffect(.degrees(others ? 180 : 0)) } }.buttonStyle(TextButton())
+                            Button { withAnimation(.snappy(duration: 0.25)) { others.toggle() } } label: { HStack(spacing: 8) { Text(others ? "Hide the others" : "\(rest.count) other course\(rest.count == 1 ? "" : "s")"); Icon("chevron-down").font(.system(size: 12, weight: .semibold)).rotationEffect(.degrees(others ? 180 : 0)) } }.buttonStyle(TextButton())
                             if others { Group2 { ForEach(rest) { c in if c.id != rest.first?.id { Line() }; row(c) } } }
                         }
                     }
@@ -351,7 +351,7 @@ private struct GradesPage: View {
             .padding(.horizontal, 16).padding(.vertical, 14).contentShape(.rect)
         }
         .buttonStyle(RowPress())
-        .contextMenu { Button { Task { await model.work.star(c) } } label: { Label(c.starred ? "Unstar" : "Star", systemImage: c.starred ? "star.slash" : "star") } }
+        .contextMenu { Button { Task { await model.work.star(c) } } label: { Label(c.starred ? "Unstar" : "Star", image: c.starred ? "star-off" : "star") } }
         .accessibilityLabel("\(c.name), \(c.big.map { "\($0) \(c.small ?? "")" } ?? "no scores yet")")
     }
 }

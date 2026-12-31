@@ -34,12 +34,12 @@ struct TodayView: View {
         }
         .background(Color(palette.background).ignoresSafeArea())
         .tabTop(title) {
-            TopButton(name: timeline ? "Show as a list" : "Show by the hour", icon: timeline ? "list.bullet" : "calendar.day.timeline.left") { withAnimation(.snappy(duration: 0.25)) { timeline.toggle() } }
+            TopButton(name: timeline ? "Show as a list" : "Show by the hour", icon: timeline ? "list" : "calendar-days") { withAnimation(.snappy(duration: 0.25)) { timeline.toggle() } }
             Menu {
-                Button { sheet = .task("") } label: { Label("Task", systemImage: "checkmark.circle"); Text("Soma finds time for it") }
-                Button { sheet = .new(event: false, at: nil) } label: { Label("Study block", systemImage: "book"); Text("At a time you pick") }
-                Button { sheet = .new(event: true, at: nil) } label: { Label("Event", systemImage: "calendar"); Text("A class, shift or appointment") }
-            } label: { Image(systemName: "plus").font(.system(size: 19, weight: .semibold)).frame(width: 44, height: 44).contentShape(.rect) }
+                Button { sheet = .task("") } label: { Label("Task", image: "circle-check"); Text("Soma finds time for it") }
+                Button { sheet = .new(event: false, at: nil) } label: { Label("Study block", image: "book-open"); Text("At a time you pick") }
+                Button { sheet = .new(event: true, at: nil) } label: { Label("Event", image: "calendar"); Text("A class, shift or appointment") }
+            } label: { Icon("plus").font(.system(size: 19, weight: .semibold)).frame(width: 44, height: 44).contentShape(.rect) }
                 .accessibilityLabel("Add to your plan")
         } under: { DayStrip() }
         .refreshable { await model.load(); await model.today2.load() }
@@ -207,7 +207,7 @@ private struct Earlier: View {
         let words = work.isEmpty ? "\(blocks.count) class\(blocks.count == 1 ? "" : "es") or events" : [done > 0 ? "\(done) done" : nil, left > 0 ? "\(left) not finished" : nil].compactMap { $0 }.joined(separator: ", ")
         Button { withAnimation(.snappy(duration: 0.25)) { open.toggle() } } label: {
             HStack(spacing: 8) {
-                Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).rotationEffect(.degrees(open ? 90 : 0))
+                Icon("chevron-right").font(.system(size: 12, weight: .semibold)).rotationEffect(.degrees(open ? 90 : 0))
                 Text("Earlier: \(words)").font(.dm(14)); Spacer(minLength: 0)
             }
             .foregroundStyle(Color(palette.secondary)).padding(.horizontal, 16).frame(minHeight: 48).contentShape(.rect)
@@ -230,13 +230,13 @@ struct PlanRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 4) {
-            if block.event { Image(systemName: "calendar").font(.system(size: 15)).foregroundStyle(Color(palette.muted)).frame(width: 44, height: 48).accessibilityHidden(true) }
+            if block.event { Icon("calendar").font(.system(size: 15)).foregroundStyle(Color(palette.muted)).frame(width: 44, height: 48).accessibilityHidden(true) }
             else { CheckMark(done: block.done, color: block.color, name: block.title) { Task { await model.check(block, done: !block.done) } }.frame(height: 48).disabled(!block.canCheck) }
             Button(action: open) {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 5) {
                         Text(when).font(.dm(12, isNext ? .semibold : .regular)).foregroundStyle(Color(isNext ? palette.accent : palette.muted))
-                        if block.pinned == true { Image(systemName: "pin.fill").font(.system(size: 9)).foregroundStyle(Color(palette.muted)).accessibilityLabel("Pinned") }
+                        if block.pinned == true { Icon("pin-fill").font(.system(size: 9)).foregroundStyle(Color(palette.muted)).accessibilityLabel("Pinned") }
                     }
                     Text(block.title).font(.dm(16, block.event ? .regular : .medium)).foregroundStyle(Color(block.event || block.done ? palette.secondary : palette.text)).multilineTextAlignment(.leading)
                         .strikethrough(block.done || skipped, color: Color(palette.muted)).fixedSize(horizontal: false, vertical: true)
@@ -251,12 +251,12 @@ struct PlanRow: View {
         .padding(.leading, 4).padding(.trailing, 8)
         .background(Color(palette.now).opacity(isNext ? 1 : 0))
         .contextMenu {
-            if canFocus { Button { model.focus(on: block) } label: { Label("Start focus", systemImage: "play.fill") } }
-            if block.canCheck { Button { Task { await model.check(block, done: !block.done) } } label: { Label(block.done ? "Not done yet" : "Done", systemImage: block.done ? "circle" : "checkmark.circle") } }
-            Button(action: open) { Label(block.event ? "Open" : "Change time", systemImage: "clock") }
-            if !block.event, block.start != nil, !block.done { Button { run { await model.today2.pin(block, block.pinned != true) } } label: { Label(block.pinned == true ? "Let Soma move it" : "Pin to this time", systemImage: block.pinned == true ? "pin.slash" : "pin") } }
-            if block.event, block.mine != true || skipped { Button { run { await model.today2.skip(block, !skipped) } } label: { Label(skipped ? "I’m going after all" : "Not going", systemImage: skipped ? "arrow.uturn.backward" : "calendar.badge.minus") } }
-            if !block.event { Button(role: .destructive) { run { await model.today2.remove(block, task: false) } } label: { Label("Take off the plan", systemImage: "minus.circle") } }
+            if canFocus { Button { model.focus(on: block) } label: { Label("Start focus", image: "play") } }
+            if block.canCheck { Button { Task { await model.check(block, done: !block.done) } } label: { Label(block.done ? "Not done yet" : "Done", image: block.done ? "circle" : "circle-check") } }
+            Button(action: open) { Label(block.event ? "Open" : "Change time", image: "clock") }
+            if !block.event, block.start != nil, !block.done { Button { run { await model.today2.pin(block, block.pinned != true) } } label: { Label(block.pinned == true ? "Let Soma move it" : "Pin to this time", image: block.pinned == true ? "pin-off" : "pin") } }
+            if block.event, block.mine != true || skipped { Button { run { await model.today2.skip(block, !skipped) } } label: { Label(skipped ? "I’m going after all" : "Not going", image: skipped ? "undo-2" : "calendar-minus") } }
+            if !block.event { Button(role: .destructive) { run { await model.today2.remove(block, task: false) } } label: { Label("Take off the plan", image: "circle-minus") } }
         }
     }
     private func run(_ act: @escaping () async -> String?) { Task { model.today2.problem = await act() } }
@@ -264,7 +264,7 @@ struct PlanRow: View {
     private var canFocus: Bool { !block.event && !block.done && block.subjectId != nil && (Moment.day(now) == block.day) }
     private var focus: some View {
         Button { if running { model.openTimer() } else { model.focus(on: block) } } label: {
-            Image(systemName: running ? "timer" : "play.fill").font(.system(size: 14, weight: .semibold))
+            Icon(running ? "timer" : "play").font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(Color(isNext || running ? palette.onFill : palette.text))
                 .frame(width: 36, height: 36)
                 .background { if isNext || running { Circle().fill(Color(palette.fill)) } else { Circle().strokeBorder(Color(palette.border)) } }

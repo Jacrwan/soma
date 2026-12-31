@@ -15,7 +15,12 @@ import XCTest
         app.launchArguments = arguments + ["-todayTimeline", "NO"]
         app.launch()
         // Xcode's first launch on a simulator sometimes loses the arguments, which shows as the way the app opens when nobody asks it to be quick.
-        if arguments.contains("-quick"), opening.waitForExistence(timeout: 1) { app.terminate(); app.launch() }
+        // So does a card on the Lock Screen: iOS may have started the app by itself just then.
+        for _ in 0..<4 where lost(arguments) { app.terminate(); sleep(2); app.launch() }
+    }
+    /// Opened slowly, or on the sign-up page nobody asked for.
+    private func lost(_ arguments: [String]) -> Bool {
+        (arguments.contains("-quick") && opening.waitForExistence(timeout: 1)) || (arguments.contains("-demo") && !arguments.contains("-signedout") && (app.buttons["Create account"].exists || app.buttons["Continue with Google"].exists))
     }
     private var opening: XCUIElement { app.descendants(matching: .any).matching(identifier: "launch").firstMatch }
     private func shot(_ name: String) {
@@ -113,6 +118,55 @@ import XCTest
         XCTAssert(app.buttons["Resume"].waitForExistence(timeout: 8))
     }
 
+    // MARK: Notifications
+
+    private var phone: XCUIApplication { XCUIApplication(bundleIdentifier: "com.apple.springboard") }
+    private func allow() { let yes = phone.buttons["Allow"]; if yes.waitForExistence(timeout: 4) { yes.tap() } }
+    private func lock() { XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton")); sleep(1); XCUIDevice.shared.press(.home) }
+
+    /// Its time comes while the phone is locked: put it off, then start it, without opening the app.
+    func testTimeToStudyOnTheLockScreen() {
+        launch("-notices", "-rush", "25", "-open", "you/notifications")
+        let start = app.buttons["When it starts"]
+        XCTAssert(start.waitForExistence(timeout: 30)); sleep(2)
+        app.buttons["Off"].firstMatch.tap(); start.tap(); allow(); sleep(1)
+        shot("notifications")
+        lock()
+        let push = phone.buttons["Push back 15 minutes"]
+        XCTAssert(push.waitForExistence(timeout: 40)); sleep(1); shot("card")
+        push.tap()
+        XCTAssert(phone.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'Moved to'")).firstMatch.waitForExistence(timeout: 15)); shot("card-moved")
+        // The next one is due a few seconds later.
+        let focus = phone.buttons["Start focus"]
+        sleep(12); XCTAssert(focus.waitForExistence(timeout: 40)); sleep(1); shot("card-next")
+        focus.firstMatch.tap()
+        XCTAssert(phone.buttons["Pause"].waitForExistence(timeout: 10)); sleep(1); shot("card-started")
+        XCTAssertFalse(focus.exists)
+        app.activate()
+        XCTAssert(app.buttons["Pause"].waitForExistence(timeout: 8))
+    }
+
+    /// News from Together, as iOS would let the app look for it. Pressing one opens its page.
+    func testNewsFromTogether() {
+        news(on: "A friend is studying", off: "is losing land", says: "are studying", name: "friends")
+        news(on: "is losing land", off: "A friend is studying", says: "is coming for your land", name: "land")
+    }
+    private func news(on: String, off: String, says: String, name: String) {
+        app?.terminate()
+        launch("-notices", "-glance", "-open", "you/notifications")
+        func row(_ words: String) -> XCUIElement { app.switches.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch }
+        XCTAssert(row(on).waitForExistence(timeout: 30)); XCTAssert(row(off).waitForExistence(timeout: 15))
+        for (r, want) in [(row(off), "0"), (row(on), "1")] where r.value as? String != want { r.switches.firstMatch.tap(); if want == "1" { allow() }; sleep(1); XCTAssertEqual(r.value as? String, want) }
+        shot("news-settings-\(name)")
+        XCUIDevice.shared.press(.home)
+        let note = phone.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", says)).firstMatch
+        XCTAssert(note.waitForExistence(timeout: 20)); shot("news-\(name)")
+        note.tap()
+        XCTAssert(app.wait(for: .runningForeground, timeout: 10))
+        XCTAssert(app.somaTabs.buttons["Together"].waitForExistence(timeout: 10)); XCTAssert(app.somaTabs.buttons["Together"].isSelected)
+        XCTAssert(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name == "land" ? "Race" : "Friends")).firstMatch.isSelected); sleep(1); shot("news-\(name)-page")
+    }
+
     func testColors() {
         launch(); waitForPlan()
         app.buttons["You"].firstMatch.tap()
@@ -177,7 +231,7 @@ import XCTest
             ("today/moves", "What changed"), ("today/habits", "Habits"), ("today/block", "On your plan"), ("work/deadlines", "Deadlines"), ("work/grades", "Organic Chemistry"),
             ("together/race", "Berkeley leads"), ("together/rooms", "Orgo midterm"), ("together/friends", "Jordan"), ("together/messages", "Jordan"), ("together/map", "The map"), ("together/chat", "Jordan"),
             ("room/chat", "Orgo midterm"), ("room/work", "Orgo midterm"),
-            ("insights", "By course"), ("you/friends", "Friends and privacy"), ("you/invites", "Invite friends"), ("you/courses", "Calculus III"), ("you/hours", "Study hours"), ("you/reminders", "Reminders"),
+            ("insights", "By course"), ("you/friends", "Friends and privacy"), ("you/invites", "Invite friends"), ("you/courses", "Calculus III"), ("you/hours", "Study hours"), ("you/notifications", "Notifications"),
             ("you/canvas", "Canvas"), ("you/calendars", "Fall 2026 Classes"), ("you/memory", "What Soma remembers"), ("you/plan", "Your plan"), ("you/looks", "Stanford"), ("you/account", "Account"), ("you/help", "Help"),
         ]
         for p in pages {

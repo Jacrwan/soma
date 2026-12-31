@@ -41,8 +41,8 @@ struct SomaView: View {
             .background(Color(palette.background).ignoresSafeArea())
             .safeAreaInset(edge: .bottom, spacing: 0) { VStack(spacing: 0) { if talk.ready?.access != "off" { box }; RunningBars() }.background(Color(palette.background)) }
             .tabTop("Ask Soma", over: true) {
-                TopButton(name: "Your chats", icon: "clock.arrow.circlepath") { chats = true }
-                TopButton(name: "New chat", icon: "square.and.pencil") { withAnimation(.snappy) { talk.startNew() }; typing = true }.disabled(talk.talk == nil).opacity(talk.talk == nil ? 0.4 : 1)
+                TopButton(name: "Your chats", icon: "history") { chats = true }
+                TopButton(name: "New chat", icon: "square-pen") { withAnimation(.snappy) { talk.startNew() }; typing = true }.disabled(talk.talk == nil).opacity(talk.talk == nil ? 0.4 : 1)
             }
         }
         .sheet(isPresented: $chats) { ChatsSheet() }
@@ -71,12 +71,12 @@ struct SomaView: View {
             VStack(spacing: 0) {
                 ForEach(model.talk.ready?.starters ?? ["Plan my week", "What’s due soon?", "Help me focus today"], id: \.self) { s in
                     if s != model.talk.ready?.starters.first, s != "Plan my week" { Line() }
-                    Button { Task { await model.talk.send(s) } } label: { Row(title: s) { EmptyView() } tail: { Image(systemName: "arrow.up").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color(palette.accent)) } }.buttonStyle(RowPress())
+                    Button { Task { await model.talk.send(s) } } label: { Row(title: s) { EmptyView() } tail: { Icon("arrow-up").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color(palette.accent)) } }.buttonStyle(RowPress())
                 }
             }
             .modifier(Surface()).padding(.top, 4)
             if model.talk.ready?.canvas == false {
-                Button { model.showCanvas = true } label: { Label("Connect Canvas so Soma sees your assignments", systemImage: "link") }.buttonStyle(TextButton())
+                Button { model.showCanvas = true } label: { Label("Connect Canvas so Soma sees your assignments", image: "link-2") }.buttonStyle(TextButton())
             }
         }
         .padding(.top, 16)
@@ -96,7 +96,7 @@ struct SomaView: View {
                 Words(text: m.words)
                 if !m.offers.isEmpty { Offers(message: m) }
                 ForEach(m.emails, id: \.subject) { e in
-                    ready("envelope", "Email\(e.to.isEmpty ? "" : " to \(e.to)")", e.subject, e.why ?? e.body, "Open the email") { MFMailComposeViewController.canSendMail() ? mail = e : e.link.map { UIApplication.shared.open($0) } }
+                    ready("mail", "Email\(e.to.isEmpty ? "" : " to \(e.to)")", e.subject, e.why ?? e.body, "Open the email") { MFMailComposeViewController.canSendMail() ? mail = e : e.link.map { UIApplication.shared.open($0) } }
                 }
                 ForEach(m.events, id: \.title) { e in ready("calendar", e.when, e.title, e.details ?? "", "Add to calendar") { event = e } }
             }
@@ -106,7 +106,7 @@ struct SomaView: View {
     /// Something for them to send or add themselves.
     private func ready(_ icon: String, _ over: String, _ title: String, _ words: String, _ action: String, _ run: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label(over, systemImage: icon).font(.dm(13, .medium)).foregroundStyle(Color(palette.secondary)).lineLimit(1)
+            Label(over, image: icon).font(.dm(13, .medium)).foregroundStyle(Color(palette.secondary)).lineLimit(1)
             Text(title).font(.dm(16, .semibold))
             if !words.isEmpty { Text(words).font(.dm(14)).foregroundStyle(Color(palette.secondary)).lineLimit(4) }
             Button(action, action: run).buttonStyle(SolidButton(small: true))
@@ -130,10 +130,10 @@ struct SomaView: View {
                     .padding(.leading, 16).padding(.vertical, 13).accessibilityLabel("Message Soma")
                 Button {
                     if dictation.listening { dictation.stop() } else { Task { await dictation.start(after: talk.draft) { talk.draft = $0 } } }
-                } label: { Image(systemName: dictation.listening ? "stop.fill" : "mic").font(.system(size: 17, weight: .medium)).foregroundStyle(Color(dictation.listening ? palette.danger : palette.secondary)).symbolEffect(.pulse, isActive: dictation.listening).frame(width: 42, height: 48).contentShape(.rect) }
+                } label: { Icon(dictation.listening ? "square" : "mic").font(.system(size: 17, weight: .medium)).foregroundStyle(Color(dictation.listening ? palette.danger : palette.secondary)).symbolEffect(.pulse, isActive: dictation.listening).frame(width: 42, height: 48).contentShape(.rect) }
                     .disabled(out).accessibilityLabel(dictation.listening ? "Stop dictating" : "Dictate")
                 Button { dictation.stop(); let words = talk.draft; Task { await talk.send(words) } } label: {
-                    Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(Color(empty || talk.asking ? palette.muted : palette.onFill)).frame(width: 34, height: 34).background(Color(empty || talk.asking ? palette.raised : palette.fill), in: .circle).frame(width: 46, height: 48).contentShape(.rect)
+                    Icon("arrow-up").font(.system(size: 16, weight: .bold)).foregroundStyle(Color(empty || talk.asking ? palette.muted : palette.onFill)).frame(width: 34, height: 34).background(Color(empty || talk.asking ? palette.raised : palette.fill), in: .circle).frame(width: 46, height: 48).contentShape(.rect)
                 }
                 .disabled(empty || talk.asking || out).accessibilityLabel("Send")
             }
@@ -199,7 +199,7 @@ private struct Offers: View {
             ForEach(message.offers) { o in
                 if o.id != message.offers.first?.id { Line(inset: 48) }
                 HStack(spacing: 12) {
-                    Image(systemName: o.icon).font(.system(size: 11, weight: .bold)).foregroundStyle(.white).frame(width: 22, height: 22).background(Color(hex: o.color), in: .circle).opacity(o.state == .dismissed || o.state == .gone ? 0.4 : 1).accessibilityHidden(true)
+                    Icon(o.icon).font(.system(size: 11, weight: .bold)).foregroundStyle(.white).frame(width: 22, height: 22).background(Color(hex: o.color), in: .circle).opacity(o.state == .dismissed || o.state == .gone ? 0.4 : 1).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(o.title).font(.dm(15, .medium)).lineLimit(3)
                         Text([o.when, o.note].compactMap { $0 }.joined(separator: " · ")).font(.dm(13)).foregroundStyle(Color(palette.secondary))
@@ -209,12 +209,12 @@ private struct Offers: View {
                     case .open:
                         if model.talk.saving.contains(o.id) { ProgressView().frame(width: 88) } else {
                             HStack(spacing: 0) {
-                                Button { Task { await model.talk.answer(message, [o.id], accept: false) } } label: { Image(systemName: "xmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color(palette.secondary)).frame(width: 44, height: 48).contentShape(.rect) }.accessibilityLabel("Dismiss: \(o.title)")
-                                Button { Task { await model.talk.answer(message, [o.id], accept: true) } } label: { Image(systemName: "checkmark").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(palette.onFill)).frame(width: 36, height: 36).background(Color(palette.fill), in: .circle).frame(width: 44, height: 48).contentShape(.rect) }.accessibilityLabel("Accept: \(o.title)")
+                                Button { Task { await model.talk.answer(message, [o.id], accept: false) } } label: { Icon("x").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color(palette.secondary)).frame(width: 44, height: 48).contentShape(.rect) }.accessibilityLabel("Dismiss: \(o.title)")
+                                Button { Task { await model.talk.answer(message, [o.id], accept: true) } } label: { Icon("check").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(palette.onFill)).frame(width: 36, height: 36).background(Color(palette.fill), in: .circle).frame(width: 44, height: 48).contentShape(.rect) }.accessibilityLabel("Accept: \(o.title)")
                             }
                             .buttonStyle(.plain).disabled(busy)
                         }
-                    case .accepted: Label("Done", systemImage: "checkmark").font(.dm(13, .semibold)).foregroundStyle(Color(palette.success)).labelStyle(TightLabel())
+                    case .accepted: Label("Done", image: "check").font(.dm(13, .semibold)).foregroundStyle(Color(palette.success)).labelStyle(TightLabel())
                     case .dismissed: Text("Dismissed").font(.dm(13)).foregroundStyle(Color(palette.muted))
                     case .gone: Text("Expired").font(.dm(13)).foregroundStyle(Color(palette.muted))
                     }
@@ -238,7 +238,7 @@ private struct ChatsSheet: View {
         SheetFrame(title: "Your chats", leave: "Close") {
             List {
                 if let list = model.talk.list {
-                    if list.isEmpty { Nothing(icon: "bubble.left.and.text.bubble.right", title: "No chats yet", words: "What you ask Soma, here or on a computer, is kept here.").plainRow() }
+                    if list.isEmpty { Nothing(icon: "message-square", title: "No chats yet", words: "What you ask Soma, here or on a computer, is kept here.").plainRow() }
                     ForEach(list) { c in
                         Button { Task { await model.talk.open(c.id); dismiss() } } label: {
                             Row(title: c.title, detail: Say.capital(Say.when(c.at))) { EmptyView() } tail: { Tick(on: c.id == model.talk.talk?.id) }

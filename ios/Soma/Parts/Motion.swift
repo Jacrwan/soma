@@ -23,7 +23,7 @@ struct PlayPause: View {
     @Environment(\.accessibilityReduceMotion) private var still
     let playing: Bool
     var body: some View {
-        Image(systemName: playing ? "pause.fill" : "play.fill").contentTransition(still ? .identity : .symbolEffect(.replace)).animation(still ? nil : .snappy(duration: 0.25), value: playing)
+        Icon(playing ? "pause" : "play").contentTransition(still ? .identity : .symbolEffect(.replace)).animation(still ? nil : .snappy(duration: 0.25), value: playing)
     }
 }
 

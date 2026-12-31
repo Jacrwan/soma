@@ -105,7 +105,7 @@ struct MovesSheet: View {
                 VStack(alignment: .leading, spacing: 20) {
                     if let words = today.problem { Problem(words: words) }
                     let moves = today.changes?.moves ?? []
-                    if moves.isEmpty { Nothing(icon: "calendar.badge.checkmark", title: "Nothing moved", words: "When a class lands on your study time or something isn’t finished, Soma moves it and says so here.") }
+                    if moves.isEmpty { Nothing(icon: "calendar-check", title: "Nothing moved", words: "When a class lands on your study time or something isn’t finished, Soma moves it and says so here.") }
                     ForEach(days(moves), id: \.name) { d in
                         Group2(d.name) {
                             ForEach(d.moves) { m in
@@ -239,7 +239,7 @@ struct HabitsCard: View {
     var body: some View {
         if let h = model.today2.habits {
             if h.items.isEmpty {
-                Button(action: edit) { Row(title: "Start a habit", detail: "Gym, sleep, a daily review: tap it off each day") { Image(systemName: "repeat").foregroundStyle(Color(palette.accent)) } tail: { Chevron() } }.buttonStyle(RowPress()).modifier(Surface())
+                Button(action: edit) { Row(title: "Start a habit", detail: "Gym, sleep, a daily review: tap it off each day") { Icon("repeat").foregroundStyle(Color(palette.accent)) } tail: { Chevron() } }.buttonStyle(RowPress()).modifier(Surface())
             } else {
                 Group2(title: "Habits") { Button("Edit", action: edit).buttonStyle(TextButton()).frame(height: 24).accessibilityLabel("Edit habits") } rows: { ForEach(h.items) { i in if i.id != h.items.first?.id { Line() }; row(i, h.week) } }
             }
@@ -304,9 +304,9 @@ struct HabitsSheet: View {
                                 HStack(spacing: 0) {
                                     Row(title: i.title, detail: i.perWeek == 7 ? "Every day" : "\(i.perWeek) time\(i.perWeek == 1 ? "" : "s") a week") { EmptyView() } tail: { EmptyView() }
                                     Menu {
-                                        Button { editing = i.id; title = i.title; times = i.perWeek; naming = true } label: { Label("Change", systemImage: "pencil") }
-                                        Button(role: .destructive) { Task { problem = await model.today2.remove(habit: i.id); if editing == i.id { clear() } } } label: { Label("Remove", systemImage: "trash") }
-                                    } label: { Image(systemName: "ellipsis").foregroundStyle(Color(palette.muted)).frame(width: 48, height: 48).contentShape(.rect) }.accessibilityLabel("More for \(i.title)")
+                                        Button { editing = i.id; title = i.title; times = i.perWeek; naming = true } label: { Label("Change", image: "pencil") }
+                                        Button(role: .destructive) { Task { problem = await model.today2.remove(habit: i.id); if editing == i.id { clear() } } } label: { Label("Remove", image: "trash-2") }
+                                    } label: { Icon("ellipsis").foregroundStyle(Color(palette.muted)).frame(width: 48, height: 48).contentShape(.rect) }.accessibilityLabel("More for \(i.title)")
                                 }
                             }
                         }
@@ -339,15 +339,15 @@ struct BrainDump: View {
                 HStack(spacing: 6) {
                     TextField("What’s on your mind?", text: $text, axis: .vertical).font(.dm(16)).lineLimit(1...5).focused($writing).submitLabel(.done)
                         .onChange(of: text) { _, t in if t.hasSuffix("\n") { text = String(t.dropLast()); add() } }.padding(.vertical, 13)
-                    if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { Button(action: add) { Image(systemName: "arrow.up.circle.fill").font(.system(size: 28)).foregroundStyle(Color(palette.fill)).frame(width: 44, height: 44) }.buttonStyle(.plain).disabled(busy).accessibilityLabel("Keep it") }
+                    if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { Button(action: add) { Icon("circle-arrow-up-fill").font(.system(size: 28)).foregroundStyle(Color(palette.fill)).frame(width: 44, height: 44) }.buttonStyle(.plain).disabled(busy).accessibilityLabel("Keep it") }
                 }
                 .padding(.leading, 16).padding(.trailing, 6).frame(minHeight: 50)
                 ForEach(items) { i in
                     Line()
                     HStack(spacing: 0) {
                         Text(i.text).font(.dm(15)).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading)
-                        Button { task(i) } label: { Image(systemName: "calendar.badge.plus").font(.system(size: 16)).foregroundStyle(Color(palette.accent)).frame(width: 44, height: 44).contentShape(.rect) }.accessibilityLabel("Make “\(i.text)” a task")
-                        Button { Task { await model.today2.drop(i) } } label: { Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color(palette.muted)).frame(width: 44, height: 44).contentShape(.rect) }.accessibilityLabel("Clear “\(i.text)”")
+                        Button { task(i) } label: { Icon("calendar-plus").font(.system(size: 16)).foregroundStyle(Color(palette.accent)).frame(width: 44, height: 44).contentShape(.rect) }.accessibilityLabel("Make “\(i.text)” a task")
+                        Button { Task { await model.today2.drop(i) } } label: { Icon("x").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color(palette.muted)).frame(width: 44, height: 44).contentShape(.rect) }.accessibilityLabel("Clear “\(i.text)”")
                     }
                     .padding(.leading, 16).padding(.trailing, 4).buttonStyle(.plain)
                 }

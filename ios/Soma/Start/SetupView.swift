@@ -54,11 +54,11 @@ struct SetupView: View {
 
     private var top: some View {
         HStack(spacing: 12) {
-            Button { if let b = step.before { go(to: b, back: true) } } label: { Image(systemName: "chevron.left").font(.system(size: 17, weight: .semibold)).frame(width: 44, height: 44).contentShape(.rect) }
+            Button { if let b = step.before { go(to: b, back: true) } } label: { Icon("chevron-left").font(.system(size: 17, weight: .semibold)).frame(width: 44, height: 44).contentShape(.rect) }
                 .buttonStyle(.plain).opacity(step.before == nil || step == .ready ? 0 : 1).disabled(step.before == nil || step == .ready || busy).accessibilityLabel("Back")
             Meter(share: Double(step.place + 1) / Double(Step.allCases.count), height: 5).animation(.snappy, value: step)
                 .accessibilityHidden(false).accessibilityElement().accessibilityLabel("Step \(step.place + 1) of \(Step.allCases.count)")
-            Menu { Button("Log out", role: .destructive) { Task { await model.signOut() } } } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(.rect) }.accessibilityLabel("More")
+            Menu { Button("Log out", role: .destructive) { Task { await model.signOut() } } } label: { Icon("ellipsis").frame(width: 44, height: 44).contentShape(.rect) }.accessibilityLabel("More")
         }
         .foregroundStyle(Color(palette.secondary)).padding(.horizontal, 8)
     }
@@ -94,11 +94,11 @@ struct SetupView: View {
             VStack(alignment: .leading, spacing: 24) {
                 Button { dressing = true } label: {
                     Portrait(looks: model.look.map { [$0] } ?? [], top: model.together.top, scene: model.look.flatMap(Look.init)?[.scene] ?? "library").frame(height: 260).clipShape(.rect(cornerRadius: 22))
-                        .overlay(alignment: .bottomTrailing) { Label("Make it yours", systemImage: "pencil").font(.dm(14, .semibold)).foregroundStyle(Color(palette.text)).padding(.horizontal, 14).frame(minHeight: 40).background(Color(palette.card), in: .capsule).padding(12) }
+                        .overlay(alignment: .bottomTrailing) { Label("Make it yours", image: "pencil").font(.dm(14, .semibold)).foregroundStyle(Color(palette.text)).padding(.horizontal, 14).frame(minHeight: 40).background(Color(palette.card), in: .capsule).padding(12) }
                 }
                 .buttonStyle(.plain).accessibilityLabel("Change your character")
                 title("You’re all set", "This is you in Soma. Your friends see your character when you study together, and it follows your face if you turn your camera on.")
-                Group2 { SwitchRow(title: "Remind me when it’s time to study", detail: "A nudge from this phone before each block.", on: Binding(get: { model.reminders.lead != nil }, set: { on in Task { _ = await model.reminders.set(on ? 5 : nil) } })) }
+                Group2 { SwitchRow(title: "Remind me when it’s time to study", detail: "A nudge from this phone before each block.", on: Binding(get: { model.reminders.lead != nil }, set: { on in Task { _ = await model.reminders.set(lead: on ? 5 : nil) } })) }
             }
             .task { if model.together.wardrobe == nil { await model.together.loadWardrobe() } }
         }

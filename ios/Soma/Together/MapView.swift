@@ -28,7 +28,7 @@ struct MapPage: View {
             else { ProgressView("Drawing the map").font(.dm(15)).frame(maxHeight: .infinity) }
         }
         .background(Color(palette.background).ignoresSafeArea()).innerBar("The map")
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { rules = true } label: { Image(systemName: "questionmark.circle") }.accessibilityLabel("How land is won") } }
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { rules = true } label: { Icon("circle-question-mark") }.accessibilityLabel("How land is won") } }
         .sheet(isPresented: $rules) {
             SheetFrame(title: "How land is won", leave: "Done") { ScrollView { VStack(alignment: .leading, spacing: 18) {
                 Points(["Every hour a school studies claims one tile, spreading out from campus. A tile is 5 miles across.", "Each school grows around the other, so it also spreads away from its rival.", "When a week ends, the school with more hours in it takes tiles along the border. A bigger win takes more.", "A boxed-in school wins border tiles back when its rival holds more land than its hours earned.", "The tiles around a campus can never be taken."])

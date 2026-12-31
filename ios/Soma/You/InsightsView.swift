@@ -21,7 +21,7 @@ struct InsightsView: View {
                 if let problem { Problem(words: problem, action: ("Try again", { Task { await load(fresh: true) } })) }
                 if let d = data {
                     Group { if d.any { weekPart(d); if !d.courses.isEmpty { coursePart(d) }; monthPart(d); if d.hours.contains(where: { $0 > 0 }) { hourPart(d) }; if !d.guesses.isEmpty { guessPart(d) } }
-                    else { Nothing(icon: "chart.bar", title: "Nothing to show yet", words: "Start the timer on something you planned. Your hours, your best times and your courses show up here.", action: ("Open today", { model.tab = .today })) } }.transition(.arrive)
+                    else { Nothing(icon: "chart-column", title: "Nothing to show yet", words: "Start the timer on something you planned. Your hours, your best times and your courses show up here.", action: ("Open today", { model.tab = .today })) } }.transition(.arrive)
                 } else if problem == nil { WaitingRows(words: "Loading your insights", rows: 6).transition(.opacity) }
             }
             .padding(.horizontal, 16).padding(.vertical, 18)
@@ -66,7 +66,7 @@ struct InsightsView: View {
             .frame(height: 170)
             if d.streak > 0 {
                 HStack(spacing: 8) {
-                    Image(systemName: "flame.fill").foregroundStyle(Color(palette.accent)).accessibilityHidden(true)
+                    Icon("flame").foregroundStyle(Color(palette.accent)).accessibilityHidden(true)
                     Text("\(d.streak) day\(d.streak == 1 ? "" : "s") in a row").font(.dm(15, .semibold))
                     if d.atRisk { Text("Study today to keep it").font(.dm(14)).foregroundStyle(Color(palette.secondary)) }
                 }
@@ -78,8 +78,8 @@ struct InsightsView: View {
     private func full(_ day: String) -> String { (Moment.noon(of: day) ?? Date()).formatted(.dateTime.weekday(.wide).month(.abbreviated).day()) }
     private func step(back: @escaping () -> Void, on: Bool, ahead: @escaping () -> Void) -> some View {
         HStack(spacing: 0) {
-            Button(action: back) { Image(systemName: "chevron.left").frame(width: 44, height: 44).contentShape(.rect) }.accessibilityLabel("Earlier")
-            Button(action: ahead) { Image(systemName: "chevron.right").frame(width: 44, height: 44).contentShape(.rect) }.disabled(!on).opacity(on ? 1 : 0.3).accessibilityLabel("Later")
+            Button(action: back) { Icon("chevron-left").frame(width: 44, height: 44).contentShape(.rect) }.accessibilityLabel("Earlier")
+            Button(action: ahead) { Icon("chevron-right").frame(width: 44, height: 44).contentShape(.rect) }.disabled(!on).opacity(on ? 1 : 0.3).accessibilityLabel("Later")
         }
         .font(.system(size: 15, weight: .semibold)).foregroundStyle(Color(palette.accent)).buttonStyle(.plain)
     }

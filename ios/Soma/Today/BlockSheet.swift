@@ -86,8 +86,8 @@ struct BlockSheet: View {
 
     private func quick(_ b: PlanBlock) -> some View {
         HStack(spacing: 10) {
-            if !b.done, b.subjectId != nil { Button { dismiss(); model.focus(on: b) } label: { Label("Focus", systemImage: "play.fill").frame(maxWidth: .infinity) }.buttonStyle(SolidButton()) }
-            if b.canCheck { Button { dismiss(); Task { await model.check(b, done: !b.done) } } label: { Label(b.done ? "Not done yet" : "Done", systemImage: b.done ? "circle" : "checkmark") }.buttonStyle(SoftButton(wide: true)) }
+            if !b.done, b.subjectId != nil { Button { dismiss(); model.focus(on: b) } label: { Label("Focus", image: "play").frame(maxWidth: .infinity) }.buttonStyle(SolidButton()) }
+            if b.canCheck { Button { dismiss(); Task { await model.check(b, done: !b.done) } } label: { Label(b.done ? "Not done yet" : "Done", image: b.done ? "circle" : "check") }.buttonStyle(SoftButton(wide: true)) }
         }
     }
 
@@ -115,7 +115,7 @@ struct BlockSheet: View {
 
     private func calendar(_ b: PlanBlock) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            if let s = b.start, let e = b.end { Label("\(Say.capital(Say.day(s))), \(Say.clock(s)) to \(Say.clock(e))", systemImage: "clock").font(.dm(16)) }
+            if let s = b.start, let e = b.end { Label("\(Say.capital(Say.day(s))), \(Say.clock(s)) to \(Say.clock(e))", image: "clock").font(.dm(16)) }
             Text("From your calendar. Change it there and Soma follows.").font(.dm(14)).foregroundStyle(Color(palette.secondary))
             Button { run { await model.today2.skip(b, b.skipped != true) } } label: { Text(b.skipped == true ? "I’m going after all" : "Not going") }.buttonStyle(SoftButton(wide: true)).disabled(busy)
             if b.skipped != true { Text("Soma can plan study in that time instead.").font(.dm(13)).foregroundStyle(Color(palette.muted)) }

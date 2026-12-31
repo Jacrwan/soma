@@ -36,7 +36,7 @@ struct RacePage: View {
                 Spacer(minLength: 0)
                 if r.week != nil {
                     // As wide as its longer word either way: iOS keeps the old width while the menu closes, and cut "Season" off.
-                    Menu { Picker("Show", selection: $whole.animation(.snappy)) { Text("This week").tag(false); Text(r.season).tag(true) } } label: { HStack(spacing: 4) { Text("Season").hidden().overlay(alignment: .trailing) { Text(whole ? "Season" : "Week") }; Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .semibold)) }.font(.dm(14, .semibold)).foregroundStyle(Color(palette.accent)).frame(minHeight: 44).contentShape(.rect) }
+                    Menu { Picker("Show", selection: $whole.animation(.snappy)) { Text("This week").tag(false); Text(r.season).tag(true) } } label: { HStack(spacing: 4) { Text("Season").hidden().overlay(alignment: .trailing) { Text(whole ? "Season" : "Week") }; Icon("chevrons-up-down").font(.system(size: 10, weight: .semibold)) }.font(.dm(14, .semibold)).foregroundStyle(Color(palette.accent)).frame(minHeight: 44).contentShape(.rect) }
                         .accessibilityLabel("Showing \(whole ? "the season" : "this week")")
                 }
             }
@@ -71,7 +71,7 @@ struct RacePage: View {
     private var mapCard: some View {
         Button { go(.map) } label: {
             HStack(spacing: 14) {
-                Image(systemName: "map").font(.system(size: 20, weight: .medium)).foregroundStyle(Color(palette.accent)).frame(width: 28)
+                Icon("map").font(.system(size: 20, weight: .medium)).foregroundStyle(Color(palette.accent)).frame(width: 28)
                 VStack(alignment: .leading, spacing: 2) { Text("The map").font(.dm(16, .medium)); Text("Every hour takes a piece of land").font(.dm(13)).foregroundStyle(Color(palette.secondary)) }
                 Spacer(minLength: 0); Chevron()
             }
@@ -100,7 +100,7 @@ struct RacePage: View {
     private func rules(_ r: Race) -> some View {
         VStack(alignment: .leading, spacing: 24) {
             Group2 {
-                Button { withAnimation(.snappy(duration: 0.25)) { counts.toggle() } } label: { Row(title: "What counts", lead: { EmptyView() }, tail: { Image(systemName: "chevron.down").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color(palette.muted)).rotationEffect(.degrees(counts ? 180 : 0)) }) }.buttonStyle(RowPress()).accessibilityValue(counts ? "Open" : "Closed")
+                Button { withAnimation(.snappy(duration: 0.25)) { counts.toggle() } } label: { Row(title: "What counts", lead: { EmptyView() }, tail: { Icon("chevron-down").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color(palette.muted)).rotationEffect(.degrees(counts ? 180 : 0)) }) }.buttonStyle(RowPress()).accessibilityValue(counts ? "Open" : "Closed")
                 if counts {
                     VStack(alignment: .leading, spacing: 12) {
                         Points(["Time on Soma’s timer, once you stop it. Time you type in yourself doesn’t count here.", "Up to 4 hours in one session and 10 hours in one day, so a timer left on can’t win a week.", "Days when both schools are in session, starting when you join your team.", "Other people see each school’s total, never your own time."])

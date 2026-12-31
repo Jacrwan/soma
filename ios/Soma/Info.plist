@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 	<key>NSSupportsLiveActivities</key><true/>
+	<key>UIBackgroundModes</key><array><string>fetch</string></array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key><array><string>app.somastudy.look</string></array>
 	<key>UILaunchScreen</key><dict><key>UIColorName</key><string>LaunchBackground</string></dict>
 	<key>UIAppFonts</key><array><string>DMSans.ttf</string></array>
 	<key>SomaSupabaseHost</key><string>$(SOMA_SUPABASE_HOST)</string>

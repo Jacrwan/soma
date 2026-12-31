@@ -1,11 +1,11 @@
 import SomaKit
 import SwiftUI
 
-/// The four tabs in a pill of glass over the page, and Buddy beside it. He opens Ask Soma and listens while he's held;
+/// The four tabs in a pill of glass over the page, and Buddy beside it in a circle of the same glass (the owner asked for it back, 2026-12-30). He opens Ask Soma and listens while he's held;
 /// without Premium he adds a task, and holding him says what Premium would do.
 struct SomaTabBar: View {
-    /// The pill, Buddy, the space on each side of him, and what's kept free above them so a page's last row never touches either.
-    static let height: CGFloat = 58, buddy: CGFloat = 30, beside: CGFloat = 13, above: CGFloat = 10
+    /// The pill and the circle, Buddy in it, the space between them, and what's kept free above them so a page's last row never touches either.
+    static let height: CGFloat = 58, buddy: CGFloat = 30, between: CGFloat = 8, above: CGFloat = 10
 
     @Environment(AppModel.self) private var model
     @Environment(FocusTimer.self) private var timer
@@ -26,19 +26,19 @@ struct SomaTabBar: View {
     private var onTimer: Bool { model.tab == .focus && timer.showing != nil }
 
     var body: some View {
-        HStack(spacing: 0) {
+        let glass = Glass(color: Color(onTimer ? palette.focus : scheme == .dark ? palette.raised : palette.card), line: Color(onTimer ? palette.onFill : palette.border).opacity(onTimer ? 0.2 : 1))
+        HStack(spacing: Self.between) {
             HStack(spacing: 0) {
-                tab(.today, "Today", "checklist")
-                tab(.work, "Work", "tray.full")
-                tab(.insights, "Insights", "chart.bar")
-                tab(.together, "Together", "person.2", count: model.together.news)
+                tab(.today, "Today", "layout-dashboard")
+                tab(.work, "Work", "list-todo")
+                tab(.insights, "Insights", "chart-column")
+                tab(.together, "Together", "users", count: model.together.news)
             }
-            .padding(.horizontal, 6).frame(height: Self.height).modifier(Glass(color: Color(onTimer ? palette.focus : scheme == .dark ? palette.raised : palette.card), line: Color(onTimer ? palette.onFill : palette.border).opacity(onTimer ? 0.2 : 1)))
-            // The place to press is larger than he is, and stays put while he moves.
+            .padding(.horizontal, 6).frame(height: Self.height).modifier(glass)
             Buddy(size: Self.buddy, open: state == .on, happy: happy, awake: scene == .active && !model.showSoma, bright: onTimer && model.school != .stanford)
-                .frame(width: Self.buddy + Self.beside * 2, height: Self.height).overlay { press }
+                .frame(width: Self.height, height: Self.height).modifier(glass).overlay { press }
         }
-        .padding(.leading, 16).padding(.trailing, 16 - Self.beside + 2)
+        .padding(.horizontal, 16)
         .overlay(alignment: .top) { if state != .off { hearing.frame(height: 0, alignment: .bottom).offset(y: -14).transition(.opacity) } }
         .accessibilityElement(children: .contain).accessibilityIdentifier("tabs")
         .animation(.easeOut(duration: 0.18), value: state)
@@ -55,7 +55,7 @@ struct SomaTabBar: View {
         let on = model.tab == tab
         return Button { if on { BackToTop.go() } else { model.tab = tab } } label: {
             VStack(spacing: 3) {
-                Image(systemName: icon).symbolVariant(on ? .fill : .none).font(.system(size: 20, weight: .medium)).frame(height: 24)
+                Icon(icon).font(.system(size: 20, weight: on ? .semibold : .regular)).frame(height: 24)
                     .overlay(alignment: .topTrailing) { if count > 0 { Badge(count: count).fixedSize().offset(x: 11, y: -5) } }
                 Text(name).font(.dm(11, on ? .semibold : .medium)).lineLimit(1)
             }
@@ -63,7 +63,7 @@ struct SomaTabBar: View {
             .foregroundStyle(Color(onTimer ? (on ? palette.onFill : palette.focusSecondary) : on ? palette.accent : palette.secondary))
             .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(.rect)
         }
-        .buttonStyle(.plain).accessibilityShowsLargeContentViewer { Label(name, systemImage: icon) }
+        .buttonStyle(.plain).accessibilityShowsLargeContentViewer { Label(name, image: icon) }
         .accessibilityLabel(name).accessibilityValue(count > 0 ? "\(count) new" : "").accessibilityAddTraits(on ? [.isSelected] : [])
         .accessibilitySortPriority(tab == .today ? 5 : tab == .work ? 4 : tab == .insights ? 3 : 2)
     }

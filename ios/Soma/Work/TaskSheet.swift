@@ -141,7 +141,7 @@ struct TaskSheet: View {
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 16).padding(.vertical, 10).contentShape(.rect)
                     }
                     .accessibilityHint("Change when")
-                    Button { Task { await model.work.pin(s, !s.pinned, of: t) } } label: { Image(systemName: s.pinned ? "pin.fill" : "pin").font(.system(size: 16, weight: .semibold)).foregroundStyle(Color(s.pinned ? palette.accent : palette.muted)).frame(width: 48, height: 48).contentShape(.rect) }
+                    Button { Task { await model.work.pin(s, !s.pinned, of: t) } } label: { Icon(s.pinned ? "pin-fill" : "pin").font(.system(size: 16, weight: .semibold)).foregroundStyle(Color(s.pinned ? palette.accent : palette.muted)).frame(width: 48, height: 48).contentShape(.rect) }
                         .accessibilityLabel(s.pinned ? "Pinned. Let Soma move it" : "Pin it to this time")
                 }
                 .buttonStyle(.plain)
@@ -153,7 +153,7 @@ struct TaskSheet: View {
 
     @ViewBuilder private var advanced: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Button { withAnimation(.snappy(duration: 0.25)) { more.toggle() } } label: { HStack(spacing: 8) { Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).rotationEffect(.degrees(more ? 90 : 0)); Text("Priority, days and steps") } }.buttonStyle(TextButton()).accessibilityValue(more ? "Open" : "Closed")
+            Button { withAnimation(.snappy(duration: 0.25)) { more.toggle() } } label: { HStack(spacing: 8) { Icon("chevron-right").font(.system(size: 13, weight: .semibold)).rotationEffect(.degrees(more ? 90 : 0)); Text("Priority, days and steps") } }.buttonStyle(TextButton()).accessibilityValue(more ? "Open" : "Closed")
             if more {
                 Labeled(title: "Priority", note: draft.priority == nil ? live.map { "Soma goes by \($0.why)." } ?? "Soma goes by the due date, what it’s worth and your grade." : draft.priority == .high ? "Goes as early as it can, unless something else would be late." : nil) {
                     HStack(spacing: 6) {
@@ -179,7 +179,7 @@ struct TaskSheet: View {
             if let v = value.wrappedValue, let d = Moment.noon(of: v) {
                 HStack(spacing: 2) {
                     DatePicker(name, selection: Binding(get: { d }, set: { value.wrappedValue = Moment.day($0) }), in: Calendar.current.startOfDay(for: Date())..., displayedComponents: .date).labelsHidden()
-                    Button { value.wrappedValue = nil } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Color(palette.muted)).frame(width: 32, height: 44) }.buttonStyle(.plain).accessibilityLabel("Clear \(name.lowercased())")
+                    Button { value.wrappedValue = nil } label: { Icon("circle-x-fill").foregroundStyle(Color(palette.muted)).frame(width: 32, height: 44) }.buttonStyle(.plain).accessibilityLabel("Clear \(name.lowercased())")
                 }
             } else { Button { value.wrappedValue = Moment.day(name == "From" ? Date() : due) } label: { Text("\(name) any day") }.buttonStyle(SoftButton(small: true)) }
         }
@@ -187,7 +187,7 @@ struct TaskSheet: View {
 
     private func foot(_ t: WorkTask) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            if model.canFocus(t) { Button { dismiss(); model.focus(on: t) } label: { Label("Focus on it now", systemImage: "play.fill") }.buttonStyle(SoftButton(wide: true)).padding(.bottom, 6) }
+            if model.canFocus(t) { Button { dismiss(); model.focus(on: t) } label: { Label("Focus on it now", image: "play") }.buttonStyle(SoftButton(wide: true)).padding(.bottom, 6) }
             if t.managed { Button("Stop scheduling it") { Task { await model.work.schedule(t, false) } }.buttonStyle(TextButton()) }
             Button("Delete task") { deleting = true }.buttonStyle(TextButton(danger: true))
                 .confirmationDialog("Delete “\(t.title)” for good?", isPresented: $deleting, titleVisibility: .visible) { Button("Delete task", role: .destructive) { dismiss(); Task { await model.work.delete(t) } } } message: { Text("It comes off your plan and your list. Time you already studied stays in Insights.") }
@@ -219,21 +219,21 @@ private struct StepsEditor: View {
                         ForEach(steps.indices, id: \.self) { i in
                             if i > 0 { Line() }
                             HStack(spacing: 6) {
-                                Button { steps[i].done.toggle() } label: { Image(systemName: steps[i].done ? "checkmark.circle.fill" : "circle").font(.system(size: 21)).foregroundStyle(Color(steps[i].done ? palette.accent : palette.muted)).frame(width: 36, height: 44) }.accessibilityLabel(steps[i].done ? "Step \(i + 1) is done" : "Mark step \(i + 1) done")
+                                Button { steps[i].done.toggle() } label: { Icon(steps[i].done ? "circle-check-fill" : "circle").font(.system(size: 21)).foregroundStyle(Color(steps[i].done ? palette.accent : palette.muted)).frame(width: 36, height: 44) }.accessibilityLabel(steps[i].done ? "Step \(i + 1) is done" : "Mark step \(i + 1) done")
                                 TextField("Step \(i + 1)", text: $steps[i].title).font(.dm(16)).focused($field, equals: steps[i].id).submitLabel(.next).onSubmit { if i == steps.count - 1 { add() } else { field = steps[i + 1].id } }
                                 Menu { ForEach([10, 15, 20, 30, 45, 60, 90, 120, 180], id: \.self) { m in Button(Length.short(minutes: m)) { steps[i].minutes = m } } } label: { Text(Length.short(minutes: steps[i].minutes)).font(.dm(14, .semibold)).foregroundStyle(Color(palette.accent)).frame(minWidth: 44, minHeight: 44) }.accessibilityLabel("Length of step \(i + 1), \(Length.spoken(minutes: steps[i].minutes))")
                                 Menu {
-                                    if i > 0 { Button { steps.swapAt(i, i - 1) } label: { Label("Move up", systemImage: "arrow.up") } }
-                                    if i < steps.count - 1 { Button { steps.swapAt(i, i + 1) } label: { Label("Move down", systemImage: "arrow.down") } }
-                                    Button(role: .destructive) { steps.remove(at: i) } label: { Label("Remove", systemImage: "trash") }
-                                } label: { Image(systemName: "ellipsis").foregroundStyle(Color(palette.muted)).frame(width: 36, height: 44) }.accessibilityLabel("More for step \(i + 1)")
+                                    if i > 0 { Button { steps.swapAt(i, i - 1) } label: { Label("Move up", image: "arrow-up") } }
+                                    if i < steps.count - 1 { Button { steps.swapAt(i, i + 1) } label: { Label("Move down", image: "arrow-down") } }
+                                    Button(role: .destructive) { steps.remove(at: i) } label: { Label("Remove", image: "trash-2") }
+                                } label: { Icon("ellipsis").foregroundStyle(Color(palette.muted)).frame(width: 36, height: 44) }.accessibilityLabel("More for step \(i + 1)")
                             }
                             .padding(.leading, 8).padding(.trailing, 4).buttonStyle(.plain)
                         }
                     }
                     .modifier(Surface(radius: 12))
                 }
-                Button { if steps.isEmpty, !parts.isEmpty { steps = parts } else { add() } } label: { Label(steps.isEmpty && !parts.isEmpty ? "Name its \(parts.count) sittings" : "Add a step", systemImage: "plus") }.buttonStyle(TextButton())
+                Button { if steps.isEmpty, !parts.isEmpty { steps = parts } else { add() } } label: { Label(steps.isEmpty && !parts.isEmpty ? "Name its \(parts.count) sittings" : "Add a step", image: "plus") }.buttonStyle(TextButton())
             }
         }
     }

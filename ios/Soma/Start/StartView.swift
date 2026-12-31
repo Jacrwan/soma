@@ -116,7 +116,7 @@ private struct EmailSheet: View {
                 HStack(spacing: 0) {
                     Group { if shown { TextField("Password", text: $password).textInputAutocapitalization(.never).autocorrectionDisabled() } else { SecureField("Password", text: $password) } }
                         .textContentType(page == .signUp ? .newPassword : .password).focused($field, equals: .password).submitLabel(.go).onSubmit(go)
-                    Button { shown.toggle() } label: { Image(systemName: shown ? "eye.slash" : "eye").foregroundStyle(Color(palette.muted)).frame(width: 44, height: 24).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel(shown ? "Hide password" : "Show password")
+                    Button { shown.toggle() } label: { Icon(shown ? "eye-off" : "eye").foregroundStyle(Color(palette.muted)).frame(width: 44, height: 24).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel(shown ? "Hide password" : "Show password")
                 }
                 .modifier(InputBox(on: field == .password))
                 if page == .signUp { Text("At least 6 characters.").font(.dm(13)).foregroundStyle(Color(palette.muted)).frame(maxWidth: .infinity, alignment: .leading) }
@@ -134,10 +134,10 @@ private struct EmailSheet: View {
 
     private func wait(_ p: AccountClient.Pending) -> some View {
         VStack(alignment: .leading, spacing: 18) {
-            Image(systemName: "envelope.badge").font(.system(size: 40, weight: .medium)).foregroundStyle(Color(palette.accent)).accessibilityHidden(true)
+            Icon("mail").font(.system(size: 40, weight: .medium)).foregroundStyle(Color(palette.accent)).accessibilityHidden(true)
             Text("We sent a link to \(p.email)").font(.dm(24, .semibold, relativeTo: .title2)).tracking(-0.4).fixedSize(horizontal: false, vertical: true)
             Text(p.kind == .signUp ? "Open it on this iPhone and you’re in. It can take a minute, and it may be in spam." : "Open it on this iPhone to pick a new password. It can take a minute, and it may be in spam.").font(.dm(16)).foregroundStyle(Color(palette.secondary)).fixedSize(horizontal: false, vertical: true)
-            if let note { Label(note, systemImage: "checkmark.circle.fill").font(.dm(14, .medium)).foregroundStyle(Color(palette.success)) }
+            if let note { Label(note, image: "circle-check-fill").font(.dm(14, .medium)).foregroundStyle(Color(palette.success)) }
             if let mail = URL(string: "message://"), UIApplication.shared.canOpenURL(mail) { Button("Open Mail") { UIApplication.shared.open(mail) }.buttonStyle(FillButton()) }
             if p.kind == .signUp, !password.isEmpty { Button { Task { await tryAgain(quiet: false) } } label: { Doing(busy: busy, words: "I opened it", filled: false) }.buttonStyle(SoftButton(wide: true)).disabled(busy) }
             HStack {
