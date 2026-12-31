@@ -252,8 +252,8 @@ struct HabitsCard: View {
                     Button { Task { await model.today2.toggle(i, d) } } label: {
                         ZStack {
                             Circle().fill(Color(on ? palette.fill : palette.raised).opacity(later ? 0.5 : 1)).overlay { if d == today, !on { Circle().strokeBorder(Color(palette.accent), lineWidth: 1.5) } }
-                            if on { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(Color(palette.onFill)) }
-                            else { Text(name.formatted(.dateTime.weekday(.narrow))).font(.system(size: 12, weight: .medium)).foregroundStyle(Color(later ? palette.muted : palette.secondary)) }
+                            DrawnCheck(on: on).foregroundStyle(Color(palette.onFill))
+                            if !on { Text(name.formatted(.dateTime.weekday(.narrow))).font(.system(size: 12, weight: .medium)).foregroundStyle(Color(later ? palette.muted : palette.secondary)) }
                         }
                         .frame(width: 32, height: 32).frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
                     }

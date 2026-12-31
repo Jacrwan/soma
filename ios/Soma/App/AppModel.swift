@@ -257,9 +257,9 @@ import SwiftUI
 
     /// Shown at once, then saved. If it can't be, it goes back and says so.
     func check(_ block: PlanBlock, done: Bool) async {
-        guard block.canCheck, set(block, done) else { return }
+        guard block.canCheck, withAnimation(.snappy(duration: 0.25), { set(block, done) }) else { return }
         UIImpactFeedbackGenerator(style: done ? .medium : .light).impactOccurred()
-        if done { cheers += 1 }
+        if done { cheers += 1; settle(block.id) }
         saving += 1
         var failure: String?
         do { try await core.check(block, done: done) }
@@ -269,6 +269,12 @@ import SwiftUI
         if failure == nil, saving == 0 { _ = try? await core.refresh() }
         await load(); await today2.loadChanges()
         if let failure { problem = failure }
+    }
+    /// Checked off a moment ago: it keeps its place while its check draws, then folds into Earlier.
+    private(set) var settling: Set<String> = []
+    private func settle(_ id: String) {
+        settling.insert(id)
+        Task { try? await Task.sleep(for: .seconds(0.8)); withAnimation(.snappy(duration: 0.3)) { _ = settling.remove(id) } }
     }
     private func set(_ block: PlanBlock, _ done: Bool) -> Bool {
         guard let d = plan?.days.firstIndex(where: { $0.date == block.day }), let b = plan?.days[d].blocks.firstIndex(where: { $0.id == block.id }) else { return false }

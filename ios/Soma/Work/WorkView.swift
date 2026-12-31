@@ -121,7 +121,7 @@ struct TaskRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 4) {
-            CheckMark(done: false, color: task.color, name: task.title) { Task { await model.work.done(task) } }.disabled(ordering)
+            CheckMark(done: model.work.finishing.contains(task.id), color: task.color, name: task.title) { Task { await model.work.done(task) } }.disabled(ordering)
             Button(action: open) {
                 HStack(alignment: .top, spacing: 8) {
                     VStack(alignment: .leading, spacing: 3) {

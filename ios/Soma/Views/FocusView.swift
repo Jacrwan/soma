@@ -42,7 +42,7 @@ private struct Running: View {
             if let words = timer.problem { Label(words, systemImage: "wifi.slash").font(.dm(14)).foregroundStyle(Color(palette.focusSecondary)).padding(.top, 12) }
             Spacer(minLength: 24)
             (size.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))) {
-                Button { Task { await timer.toggle() } } label: { Label(session.isPaused ? "Resume" : "Pause", systemImage: session.isPaused ? "play.fill" : "pause.fill").frame(maxWidth: .infinity, minHeight: 58).background(Color(palette.onFill), in: .rect(cornerRadius: 14)).foregroundStyle(Color(OKLCH(22, 0.008, 265))) }
+                Button { Task { await timer.toggle() } } label: { Label { Text(session.isPaused ? "Resume" : "Pause") } icon: { PlayPause(playing: !session.isPaused) }.frame(maxWidth: .infinity, minHeight: 58).background(Color(palette.onFill), in: .rect(cornerRadius: 14)).foregroundStyle(Color(OKLCH(22, 0.008, 265))) }
                 Button { Task { await timer.finish() } } label: { Label("Finish", systemImage: "checkmark").frame(maxWidth: .infinity, minHeight: 58).background(Color(palette.onFill).opacity(0.16), in: .rect(cornerRadius: 14)) }
             }
             .font(.dm(17, .semibold)).buttonStyle(.plain)

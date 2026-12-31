@@ -69,7 +69,7 @@ struct MapPage: View {
             }
             if m.weeks > 0 {
                 HStack(spacing: 4) {
-                    Button { playing.toggle() } label: { Image(systemName: playing ? "pause.fill" : "play.fill").font(.system(size: 18, weight: .semibold)).foregroundStyle(Color(palette.accent)).frame(width: 44, height: 44).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel(playing ? "Pause" : "Play the season")
+                    Button { playing.toggle() } label: { PlayPause(playing: playing).font(.system(size: 18, weight: .semibold)).foregroundStyle(Color(palette.accent)).frame(width: 44, height: 44).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel(playing ? "Pause" : "Play the season")
                     Slider(value: Binding(get: { week }, set: { playing = false; week = $0 }), in: 0...Double(m.weeks)).tint(Color(palette.fill)).accessibilityLabel("Week").accessibilityValue(m.title(at: week))
                 }
             }

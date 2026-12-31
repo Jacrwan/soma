@@ -1,4 +1,5 @@
 import { ChevronRight, X } from 'lucide-react';
+import { checkbox } from '../shared/Motion';
 import ui from '../shared/ui.module.css';
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
@@ -91,7 +92,7 @@ export default function ReadingLists({ subjects, docs }: { subjects: Subject[]; 
                       return (
                         <li key={item.id} className={item.doneAt ? styles.done : undefined}>
                           <label>
-                            <input type="checkbox" aria-label={`Read ${item.label}${item.title ? ` ${item.title}` : ''}`} checked={!!item.doneAt} onChange={() => void toggle(item)} />
+                            <input type="checkbox" className={checkbox} aria-label={`Read ${item.label}${item.title ? ` ${item.title}` : ''}`} checked={!!item.doneAt} onChange={() => void toggle(item)} />
                             <strong>{item.label}</strong>
                             <span>{item.title}</span>
                           </label>

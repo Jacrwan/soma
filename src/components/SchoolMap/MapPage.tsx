@@ -7,6 +7,7 @@ import { land, mapSeason, ownersAt, simulate, type MapSeason } from '../../lib/s
 import { dayLabel, hoursLabel, mySeason, raceNow, useRace, waitingLines, type Race } from '../../lib/schoolRace';
 import { schoolName, type Rival } from '../../lib/schoolTeam';
 import MapView, { viewsFor, type View } from './MapView';
+import { Swap } from '../shared/Motion';
 import ui from '../shared/ui.module.css';
 import styles from './SchoolMap.module.css';
 
@@ -108,7 +109,7 @@ function Field({ race, season: latest }: { race: Race; season: MapSeason }) {
       </div>
       {weeks > 0 && (
         <div className={styles.play}>
-          <button type="button" className={styles.go} onClick={() => setPlaying(p => !p)}>{playing ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}{playing ? 'Pause' : 'Play the season'}</button>
+          <button type="button" className={styles.go} onClick={() => setPlaying(p => !p)}><Swap on={playing}><Pause size={16} /><Play size={16} /></Swap>{playing ? 'Pause' : 'Play the season'}</button>
           <button type="button" aria-label="Back to the start" title="Back to the start" onClick={() => { setPlaying(false); setAt(0); }}><RotateCcw size={16} aria-hidden="true" /></button>
           <input type="range" min={0} max={weeks} step={.05} value={week} aria-label="Week" aria-valuetext={heading} style={{ '--at': `${week / weeks * 100}%` } as CSSProperties}
             onChange={e => { const v = +e.target.value; setPlaying(false); setAt(v >= weeks ? null : v); }}

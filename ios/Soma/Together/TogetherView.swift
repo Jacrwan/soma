@@ -51,12 +51,15 @@ struct ShelfView<T: Codable & Equatable & Sendable, Content: View>: View {
     let shelf: TogetherModel.Shelf<T>, loading: String, closed: String, again: () async -> Void
     @ViewBuilder let content: (T) -> Content
     var body: some View {
+        Group {
         switch shelf {
-        case .on(let v): content(v)
-        case .waiting: WaitingRows(words: loading)
+        case .on(let v): content(v).transition(.arrive)
+        case .waiting: WaitingRows(words: loading).transition(.opacity)
         case .closed: Nothing(icon: "clock", title: "Not open yet", words: closed)
         case .failed(let words): Problem(words: words, action: ("Try again", { Task { await again() } }))
         }
+        }
+        .animation(.smooth(duration: 0.3), value: shelf.waiting)
     }
 }
 

@@ -183,12 +183,6 @@
   background: transparent;
 }
 
-.steps input[type=checkbox] {
-  width: 16px;
-  height: 16px;
-  accent-color: var(--accent);
-}
-
 .x {
   display: inline-grid;
   place-items: center;
@@ -302,10 +296,6 @@
 .panel .row input[type=date],
 .panel .row input[type=time] {
   width: auto;
-}
-
-.panel .steps input[type=checkbox] {
-  margin: 0;
 }
 
 .panel .steps select {

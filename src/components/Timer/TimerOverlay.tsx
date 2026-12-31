@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Pause, Play, Square } from 'lucide-react';
 import { useTimerContext } from '../../contexts/TimerContext';
 import PausedFor from './PausedFor';
+import { Swap } from '../shared/Motion';
 import styles from './TimerOverlay.module.css';
 
 function fmtElapsed(secs: number) {
@@ -253,7 +254,7 @@ export default function TimerOverlay({ pill = true }: { pill?: boolean }) {
           aria-label={running ? 'Pause focus' : 'Resume focus'}
           onClick={() => running ? ctx.pauseSession() : ctx.resumeSession()}
         >
-          {running ? <Pause size={14} /> : <Play size={14} />}
+          <Swap on={running}><Pause size={14} /><Play size={14} /></Swap>
         </button>
         <button
           className={`${styles.pillBtn} ${styles.pillStop}`}

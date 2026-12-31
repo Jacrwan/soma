@@ -6,6 +6,7 @@ import { saveTaskDetails } from '../../lib/taskSave';
 import { autoPriority, dueMoment, priorityWhy, type Priority } from '../../lib/taskScheduler';
 import { parseLength, type TaskStep } from '../../lib/taskDetails';
 import type { Todo, TodoSession } from '../../types';
+import { checkbox } from '../shared/Motion';
 import styles from './TaskDetail.module.css';
 import panelStyles from '../DashboardV2/DashboardV2.module.css';
 
@@ -242,7 +243,7 @@ export default function TaskDetail({ userId, target, subjects, sessions, guess, 
                 onDragStart={e => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', s.id); const li = e.currentTarget.closest('li'); if (li) e.dataTransfer.setDragImage(li, 12, 12); setDrag(s.id); }}
                 onDragEnd={() => setDrag(null)}
                 onKeyDown={e => { if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return; e.preventDefault(); moveStep(s.id, i + (e.key === 'ArrowUp' ? -1 : 1)); requestAnimationFrame(() => (e.target as HTMLElement).focus()); }}><GripVertical size={14} aria-hidden="true" /></button>
-              <input type="checkbox" aria-label={`Step ${i + 1} done`} checked={!!s.done} onChange={e => setStep(s.id, { done: e.target.checked || undefined })} />
+              <input type="checkbox" className={checkbox} aria-label={`Step ${i + 1} done`} checked={!!s.done} onChange={e => setStep(s.id, { done: e.target.checked || undefined })} />
               <input type="text" aria-label={`Step ${i + 1}`} placeholder={`Step ${i + 1}, e.g. Problems 1–3`} value={s.title} maxLength={120} onChange={e => setStep(s.id, { title: e.target.value })} />
               <LengthInput label={`Step ${i + 1} length`} value={s.minutes} onChange={m => setStep(s.id, { minutes: m })} />
               <button type="button" className={styles.x} aria-label={`Remove step ${i + 1}`} onClick={() => setSteps(list => list.filter(x => x.id !== s.id))}><X size={14} /></button>

@@ -20,9 +20,9 @@ struct InsightsView: View {
             VStack(alignment: .leading, spacing: 28) {
                 if let problem { Problem(words: problem, action: ("Try again", { Task { await load(fresh: true) } })) }
                 if let d = data {
-                    if d.any { weekPart(d); if !d.courses.isEmpty { coursePart(d) }; monthPart(d); if d.hours.contains(where: { $0 > 0 }) { hourPart(d) }; if !d.guesses.isEmpty { guessPart(d) } }
-                    else { Nothing(icon: "chart.bar", title: "Nothing to show yet", words: "Start the timer on something you planned. Your hours, your best times and your courses show up here.", action: ("Open today", { model.tab = .today })) }
-                } else if problem == nil { WaitingRows(words: "Loading your insights", rows: 6) }
+                    Group { if d.any { weekPart(d); if !d.courses.isEmpty { coursePart(d) }; monthPart(d); if d.hours.contains(where: { $0 > 0 }) { hourPart(d) }; if !d.guesses.isEmpty { guessPart(d) } }
+                    else { Nothing(icon: "chart.bar", title: "Nothing to show yet", words: "Start the timer on something you planned. Your hours, your best times and your courses show up here.", action: ("Open today", { model.tab = .today })) } }.transition(.arrive)
+                } else if problem == nil { WaitingRows(words: "Loading your insights", rows: 6).transition(.opacity) }
             }
             .padding(.horizontal, 16).padding(.vertical, 18)
         }

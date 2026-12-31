@@ -137,7 +137,7 @@ private struct RoomTimerStrip: View {
                 }
                 Spacer(minLength: 6)
                 Clock(session: s).font(.dm(20, .semibold)).tracking(-0.5)
-                Button { Task { await timer.toggle() } } label: { Image(systemName: s.isPaused ? "play.fill" : "pause.fill").font(.system(size: 16, weight: .semibold)).frame(width: 44, height: 44).contentShape(.rect) }.accessibilityLabel(s.isPaused ? "Resume" : "Pause")
+                Button { Task { await timer.toggle() } } label: { PlayPause(playing: !s.isPaused).font(.system(size: 16, weight: .semibold)).frame(width: 44, height: 44).contentShape(.rect) }.accessibilityLabel(s.isPaused ? "Resume" : "Pause")
                 Button { Task { await timer.finish() } } label: { Image(systemName: "stop.fill").font(.system(size: 16, weight: .semibold)).frame(width: 44, height: 44).contentShape(.rect) }.accessibilityLabel("Finish")
             }
             .buttonStyle(.plain).padding(.leading, 16).padding(.trailing, 4).frame(minHeight: 52).background(Color(palette.raised), in: .rect(cornerRadius: 14)).padding(.horizontal, 4)
@@ -338,7 +338,7 @@ private struct WorkInRoom: View {
                                     ForEach(all ? rest : Array(rest.prefix(5))) { t in
                                         if t.id != rest.first?.id { Line(inset: 48) }
                                         HStack(spacing: 4) {
-                                            CheckMark(done: false, color: t.color, name: t.title) { Task { await model.work.done(t) } }
+                                            CheckMark(done: model.work.finishing.contains(t.id), color: t.color, name: t.title) { Task { await model.work.done(t) } }
                                             VStack(alignment: .leading, spacing: 2) { Text(t.title).font(.dm(16, .medium)).lineLimit(2); about(t) }.frame(maxWidth: .infinity, alignment: .leading)
                                             if timer.session == nil { Button { focus(t) } label: { Image(systemName: "play.fill").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color(palette.accent)).frame(width: 44, height: 44).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Focus: \(t.title)") }
                                         }

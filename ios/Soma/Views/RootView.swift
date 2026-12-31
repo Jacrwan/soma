@@ -144,7 +144,7 @@ struct RunningBars: View {
                         .frame(minHeight: 48).contentShape(.rect)
                     }
                     .accessibilityIdentifier("Open the timer").accessibilityHint("Opens the timer")
-                    Button { Task { await timer.toggle() } } label: { Image(systemName: s.isPaused ? "play.fill" : "pause.fill").font(.system(size: 17, weight: .semibold)).frame(width: 44, height: 44) }
+                    Button { Task { await timer.toggle() } } label: { PlayPause(playing: !s.isPaused).font(.system(size: 17, weight: .semibold)).frame(width: 44, height: 44) }
                         .accessibilityLabel(s.isPaused ? "Resume" : "Pause")
                 }
                 .buttonStyle(.plain)

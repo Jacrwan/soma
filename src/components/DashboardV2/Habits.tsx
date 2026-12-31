@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { dayKey, doneThisWeek, habitId, toggleDay, weekDays, MAX_HABITS, type Habits as HabitList } from '../../lib/habits';
 import { HABITS_CHANGED, loadHabits, localHabits, saveHabits } from '../../lib/habitsStore';
+import { DrawnCheck } from '../shared/Motion';
 import dash from './DashboardV2.module.css';
 import styles from './Habits.module.css';
 
@@ -82,7 +83,7 @@ export default function Habits() {
             return (
               <li key={h.id} className={styles.habit}>
                 <button type="button" className={`${styles.today}${doneToday ? ` ${styles.on}` : ''}`} aria-pressed={doneToday} aria-label={`${h.title}: done today`}
-                  onClick={() => void store(toggleDay(habits, h.id, today, now))}>{doneToday && <Check size={13} />}</button>
+                  onClick={() => void store(toggleDay(habits, h.id, today, now))}><DrawnCheck on={doneToday} size={13} /></button>
                 <span className={styles.name}>{h.title}</span>
                 <span className={styles.dots} role="group" aria-label={`${h.title} this week`}>
                   {week.map((d, i) => {
