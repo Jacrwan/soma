@@ -14,17 +14,25 @@ import UserNotifications
     /// A friend started studying; their school is behind for the week.
     private(set) var friends = UserDefaults.standard.bool(forKey: "reminders.friends")
     private(set) var land = UserDefaults.standard.bool(forKey: "reminders.land")
-    var on: Bool { lead != nil || friends || land }
+    /// In the evening: a streak that could end, and a look at tomorrow.
+    private(set) var streak = UserDefaults.standard.bool(forKey: "reminders.streak")
+    private(set) var tomorrow = UserDefaults.standard.bool(forKey: "reminders.tomorrow")
+    var on: Bool { lead != nil || friends || land || streak || tomorrow }
+    /// They turned something on or off, or answered the offer on Today, so it isn't made again.
+    private(set) var decided = UserDefaults.standard.bool(forKey: "reminders.decided")
+    /// Whether Today may offer them.
+    var offers: Bool { real && !decided && !on }
 
     enum Answer { case started, moved(String), no(String) }
     @ObservationIgnored var act: (StudyPress, StudyTime) async -> Answer = { _, _ in .no("") }
-    @ObservationIgnored var open: (News.Place?) -> Void = { _ in }
+    @ObservationIgnored var open: (News.Place?, String?) -> Void = { _, _ in }
     @ObservationIgnored var school: () -> ColorSchool? = { nil }
     @ObservationIgnored var clock: (Date) -> String = { _ in "" }
 
     @ObservationIgnored private let real: Bool
     @ObservationIgnored private var said = UserDefaults.standard.data(forKey: "reminders.said").flatMap { try? JSONDecoder().decode(News.Said.self, from: $0) } ?? News.Said()
     @ObservationIgnored private var work: Task<Void, Never>?
+    @ObservationIgnored private var evening: Task<Void, Never>?
     /// Cards whose button is being answered: they say how it went before they leave.
     @ObservationIgnored private var pressed: Set<String> = []
     /// Tests: the next block is due this many seconds after it's first seen.
@@ -32,8 +40,8 @@ import UserNotifications
     @ObservationIgnored private var rushed: [String: Date] = [:]
     @ObservationIgnored private var calendar = Calendar.current
     nonisolated static let look = "app.somastudy.look"
-    nonisolated private static let prefix = "block."
-    private enum Name { static let study = "study" }
+    nonisolated private static let prefix = "block.", night = "night."
+    private enum Name { static let study = "study", night = "night" }
 
     /// The made-up student never sets one.
     init(real: Bool) {
@@ -46,6 +54,9 @@ import UserNotifications
             UNNotificationAction(identifier: StudyPress.start.rawValue, title: "Start focus", options: [.foreground]),
             UNNotificationAction(identifier: StudyPress.push.rawValue, title: "Push back 15 minutes"),
             UNNotificationAction(identifier: StudyPress.later.rawValue, title: "Reschedule"),
+        ], intentIdentifiers: []), UNNotificationCategory(identifier: Name.night, actions: [
+            UNNotificationAction(identifier: StudyPress.day.rawValue, title: "Move it"),
+            UNNotificationAction(identifier: "keep", title: "Leave it there"),
         ], intentIdentifiers: [])])
         StudyIntent.act = { [weak self] in await self?.press($0, $1) }
     }
@@ -58,22 +69,41 @@ import UserNotifications
         return (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) ?? false
     }
     func set(lead minutes: Int?) async -> Bool {
+        decide()
         if minutes != nil, !(await allowed()) { return false }
         lead = minutes; UserDefaults.standard.set(minutes, forKey: "reminders.lead"); return true
     }
     func set(friends on: Bool) async -> Bool {
+        decide()
         if on, !(await allowed()) { return false }
         friends = on; UserDefaults.standard.set(on, forKey: "reminders.friends"); return true
     }
     func set(land on: Bool) async -> Bool {
+        decide()
         if on, !(await allowed()) { return false }
         land = on; UserDefaults.standard.set(on, forKey: "reminders.land"); return true
     }
+    func set(streak on: Bool) async -> Bool {
+        decide()
+        if on, !(await allowed()) { return false }
+        streak = on; UserDefaults.standard.set(on, forKey: "reminders.streak"); return true
+    }
+    func set(tomorrow on: Bool) async -> Bool {
+        decide()
+        if on, !(await allowed()) { return false }
+        tomorrow = on; UserDefaults.standard.set(on, forKey: "reminders.tomorrow"); return true
+    }
+    /// The offer on Today: the three about their own day, in one tap.
+    func accept() async -> Bool {
+        guard await set(lead: lead ?? 0) else { return false }
+        _ = await set(streak: true); return await set(tomorrow: true)
+    }
+    func decide() { decided = true; UserDefaults.standard.set(true, forKey: "reminders.decided") }
     /// Signed out: nothing of theirs rings, or stays on the Lock Screen.
     func clear() {
-        lead = nil; friends = false; land = false; said = News.Said()
-        for k in ["lead", "friends", "land", "said"] { UserDefaults.standard.removeObject(forKey: "reminders.\(k)") }
-        plan(nil)
+        lead = nil; friends = false; land = false; streak = false; tomorrow = false; decided = false; said = News.Said()
+        for k in ["lead", "friends", "land", "streak", "tomorrow", "decided", "said"] { UserDefaults.standard.removeObject(forKey: "reminders.\(k)") }
+        plan(nil); nights(nil, plan: nil)
         if real { UNUserNotificationCenter.current().removeAllDeliveredNotifications() }
     }
 
@@ -156,6 +186,44 @@ import UserNotifications
         }
     }
 
+    // MARK: The evening
+
+    /// `study`: the block "Move it" would move.
+    private struct Evening: Sendable { var id: String, at: Date, note: Nights.Note, day: String?, study: Data? }
+    /// The streak at eight, a look at tomorrow at nine, set a few evenings ahead. Read again whenever the plan was, so what's said is still so.
+    func nights(_ n: Nights?, plan: Plan?, studying: Bool = false) {
+        guard real else { return }
+        var notes: [Evening] = []
+        func add(_ id: String, _ at: Date, _ note: Nights.Note, day: String? = nil, study: Data? = nil) {
+            // Tests: a few seconds from now, one after the other.
+            notes.append(Evening(id: Self.night + id, at: rush.map { Date().addingTimeInterval($0 * Double(notes.count + 1)) } ?? at, note: note, day: day, study: study))
+        }
+        if let n, streak, let at = n.streakEnds(now: Date(), studying: studying) { add("streak", at, n.streakNote(on: at)) }
+        if let n, tomorrow { for e in n.evenings {
+            // Without the block at hand there's nothing to move, so no question either.
+            let study = e.offer.flatMap { o in plan?.day(e.day)?.blocks.first { $0.id == o.id } }.flatMap(StudyTime.init), info = study.flatMap { try? JSONEncoder().encode($0) }
+            var e = e; if info == nil { e.offer = nil }
+            guard let at = Nights.time(before: e), at > Date() || rush != nil, let note = Nights.note(e, clock: clock, weekday: { $0.formatted(.dateTime.weekday(.wide)) }) else { continue }
+            add(e.day, at, note, day: e.day, study: info)
+        } }
+        let before = evening
+        evening = Task { [notes] in await before?.value; await Self.set(notes) }
+    }
+    /// They started: tonight's word about the streak isn't needed. It comes back with the next read if nothing was logged.
+    func studying() { if real { UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [Self.night + "streak"]); UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [Self.night + "streak"]) } }
+    private nonisolated static func set(_ notes: [Evening]) async {
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(night) })
+        for n in notes {
+            let c = UNMutableNotificationContent()
+            c.title = n.note.title; c.body = n.note.body; c.sound = .default; c.threadIdentifier = Name.night; c.interruptionLevel = .active
+            if let day = n.day { c.userInfo = ["place": News.Place.day.rawValue, "day": day] }
+            if let study = n.study { c.userInfo["study"] = study; c.categoryIdentifier = Name.night }
+            let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: n.at)
+            try? await center.add(UNNotificationRequest(identifier: n.id, content: c, trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)))
+        }
+    }
+
     // MARK: News from Together
 
     /// Ask iOS to wake the app for a look. It decides when: often for an app that's opened often, hours apart for one that isn't.
@@ -182,9 +250,10 @@ import UserNotifications
         keep()
         await post(n.id, n.title, n.body, info: ["place": n.place.rawValue])
     }
+    /// `quiet`: the answer to a button they just pressed. Shown, without a sound.
     private func post(_ id: String, _ title: String, _ body: String, info: [String: String] = [:], quiet: Bool = false) async {
         let c = UNMutableNotificationContent()
-        c.title = title; c.body = body; c.userInfo = info; c.sound = quiet ? nil : .default; c.interruptionLevel = quiet ? .passive : .active
+        c.title = title; c.body = body; c.userInfo = info; c.sound = quiet ? nil : .default; c.interruptionLevel = .active
         try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: c, trigger: nil))
     }
 
@@ -195,12 +264,13 @@ import UserNotifications
     /// With the handler, not async: iOS takes the app's picture when this ends, and stops the app if that isn't on the main thread.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive r: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {
         let info = r.notification.request.content.userInfo, study = (info["study"] as? Data).flatMap { try? JSONDecoder().decode(StudyTime.self, from: $0) }
-        let action = r.actionIdentifier, place = (info["place"] as? String).flatMap(News.Place.init)
+        let action = r.actionIdentifier, place = (info["place"] as? String).flatMap(News.Place.init), day = info["day"] as? String
         nonisolated(unsafe) let done = done
-        Task { @MainActor in await answered(action, study, place); done() }
+        Task { @MainActor in await answered(action, study, place, day); done() }
     }
-    private func answered(_ action: String, _ study: StudyTime?, _ place: News.Place?) async {
-        guard let study, let what = StudyPress(rawValue: action) else { open(place); return }
+    private func answered(_ action: String, _ study: StudyTime?, _ place: News.Place?, _ day: String?) async {
+        guard action != "keep" else { return }
+        guard let study, let what = StudyPress(rawValue: action) else { open(place, day); return }
         switch await act(what, study) {
         case .started: break
         case .moved(let words): await post("moved.\(study.id)", study.title, words, quiet: true)

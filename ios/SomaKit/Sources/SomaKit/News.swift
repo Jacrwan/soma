@@ -3,7 +3,7 @@ import Foundation
 /// What's worth a notification from Together, and in which words. Only true things: who is studying comes from their own
 /// timer and sharing, the hours from the race itself.
 public struct News: Equatable, Sendable {
-    public enum Place: String, Codable, Sendable { case friends, race }
+    public enum Place: String, Codable, Sendable { case friends, race, day }
     public var id: String, title: String, body: String, place: Place
 
     /// What was already said, so nothing is said twice. Kept on the phone.

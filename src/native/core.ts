@@ -25,6 +25,7 @@ import './work';
 import './talk';
 import './together';
 import './day';
+import './nights';
 import './you';
 
 type Block = {

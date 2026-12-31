@@ -236,6 +236,10 @@ private struct NotificationsPage: View {
                 PickRow("Off", on: r.lead == nil) { pick(nil) }
                 ForEach([0, 5, 10, 15], id: \.self) { m in Line(); PickRow(m == 0 ? "When it starts" : "\(m) minutes before", on: r.lead == m) { pick(m) } }
             }
+            Group2("In the evening", note: "Set on this iPhone for the next three evenings. They stop if you don’t open Soma for a while.") {
+                SwitchRow(title: "A look at tomorrow", detail: "At \(evening(21)): how much there is and what’s due. When it’s a lot, one thing Soma could move.", on: Binding(get: { r.tomorrow }, set: { v in turn { let ok = await r.set(tomorrow: v); await model.setNights(); return ok } })); Line()
+                SwitchRow(title: "Your streak", detail: "At \(evening(20)), when you haven’t studied yet and three days or more would end.", on: Binding(get: { r.streak }, set: { v in turn { let ok = await r.set(streak: v); await model.setNights(); return ok } }))
+            }
             Group2("Together", note: "None between 11 PM and 8 AM. Your iPhone looks for these every so often, so they can come a little late.") {
                 SwitchRow(title: "A friend is studying", detail: "Only friends who show you when they study. Three a day at most.", on: Binding(get: { r.friends }, set: { v in turn { await r.set(friends: v) } }))
                 // The race isn't open yet, or they have no side in it.
@@ -245,6 +249,7 @@ private struct NotificationsPage: View {
         }
         .onAppear { wakes = UIApplication.shared.backgroundRefreshStatus == .available }
     }
+    private func evening(_ hour: Int) -> String { model.settings.timeFormat == "24h" ? "\(hour):00" : "\(hour - 12) PM" }
     private func turn(_ set: @escaping () async -> Bool) { Task { refused = !(await set()) } }
     private func pick(_ lead: Int?) { turn { let ok = await r.set(lead: lead); r.plan(model.plan, running: model.timer.session?.task); return ok } }
     private func settings(_ page: String) { if let u = URL(string: page) { UIApplication.shared.open(u) } }

@@ -122,6 +122,11 @@ import XCTest
 
     private var phone: XCUIApplication { XCUIApplication(bundleIdentifier: "com.apple.springboard") }
     private func allow() { let yes = phone.buttons["Allow"]; if yes.waitForExistence(timeout: 4) { yes.tap() } }
+    /// A computer that’s busy for a second lets go too late, and iOS takes that for a hold, not a tap (seen on two phones at the same moment). So it may press again.
+    private func flip(_ row: XCUIElement, to want: String) {
+        for _ in 0..<3 where row.value as? String != want { row.switches.firstMatch.tap(); if want == "1" { allow() }; sleep(1) }
+        XCTAssertEqual(row.value as? String, want)
+    }
     private func lock() { XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton")); sleep(1); XCUIDevice.shared.press(.home) }
 
     /// Its time comes while the phone is locked: put it off, then start it, without opening the app.
@@ -156,7 +161,7 @@ import XCTest
         launch("-notices", "-glance", "-open", "you/notifications")
         func row(_ words: String) -> XCUIElement { app.switches.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch }
         XCTAssert(row(on).waitForExistence(timeout: 30)); XCTAssert(row(off).waitForExistence(timeout: 15))
-        for (r, want) in [(row(off), "0"), (row(on), "1")] where r.value as? String != want { r.switches.firstMatch.tap(); if want == "1" { allow() }; sleep(1); XCTAssertEqual(r.value as? String, want) }
+        for (r, want) in [(row(off), "0"), (row(on), "1")] { flip(r, to: want) }
         shot("news-settings-\(name)")
         XCUIDevice.shared.press(.home)
         let note = phone.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", says)).firstMatch
@@ -165,6 +170,49 @@ import XCTest
         XCTAssert(app.wait(for: .runningForeground, timeout: 10))
         XCTAssert(app.somaTabs.buttons["Together"].waitForExistence(timeout: 10)); XCTAssert(app.somaTabs.buttons["Together"].isSelected)
         XCTAssert(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name == "land" ? "Race" : "Friends")).firstMatch.isSelected); sleep(1); shot("news-\(name)-page")
+    }
+
+    /// Offered once on Today, taken with one tap, and then found in the settings.
+    func testTheOfferOnToday() {
+        launch("-notices", "-offer"); waitForPlan()
+        let yes = app.buttons["Turn on"]
+        // It waits its turn: Soma's own question comes first.
+        let leave = app.buttons["Leave it"]
+        for _ in 0..<4 where leave.waitForExistence(timeout: 6) { XCTAssertFalse(yes.exists); leave.tap(); sleep(1) }
+        XCTAssert(yes.waitForExistence(timeout: 10)); sleep(1); shot("offer-nudge")
+        yes.tap(); allow()
+        XCTAssert(yes.waitForNonExistence(timeout: 8)); shot("offer-taken")
+        app.terminate(); launch("-notices", "-open", "you/notifications")
+        XCTAssert(app.buttons["When it starts"].waitForExistence(timeout: 20)); XCTAssert(app.buttons["When it starts"].isSelected)
+        for name in ["A look at tomorrow", "Your streak"] { XCTAssertEqual(app.switches.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch.value as? String, "1") }
+        shot("evening-settings")
+        // Turned down, it doesn't come back.
+        app.terminate(); launch("-notices", "-offer"); waitForPlan()
+        for _ in 0..<4 where leave.waitForExistence(timeout: 6) { leave.tap(); sleep(1) }
+        XCTAssert(app.buttons["No thanks"].waitForExistence(timeout: 10)); app.buttons["No thanks"].tap(); sleep(1); XCTAssertFalse(yes.exists)
+    }
+
+    /// The evening's two, a few seconds apart. "Move it" works from the notification, without opening the app.
+    func testInTheEvening() {
+        launch("-notices", "-offer", "-rush", "14", "-open", "you/notifications")
+        func row(_ words: String) -> XCUIElement { app.switches.matching(NSPredicate(format: "label BEGINSWITH %@", words)).firstMatch }
+        XCTAssert(row("Your streak").waitForExistence(timeout: 30))
+        flip(row("Your streak"), to: "1"); flip(row("A look at tomorrow"), to: "1")
+        XCUIDevice.shared.press(.home)
+        func note(_ words: String) -> XCUIElement { phone.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch }
+        XCTAssert(note("64").waitForExistence(timeout: 30)); shot("streak")
+        let look = note("to study")
+        XCTAssert(look.waitForExistence(timeout: 30)); shot("tomorrow-note")
+        look.tap()
+        XCTAssert(app.wait(for: .runningForeground, timeout: 10)); XCTAssert(app.staticTexts["Tomorrow"].waitForExistence(timeout: 10)); shot("tomorrow-page")
+        // The next evening's day has a lot on it, so that one asks.
+        XCUIDevice.shared.press(.home)
+        let lot = note("That’s a lot.")
+        XCTAssert(lot.waitForExistence(timeout: 70)); shot("a-lot")
+        lot.press(forDuration: 1.2)
+        let move = phone.buttons["Move it"]
+        XCTAssert(move.waitForExistence(timeout: 5)); sleep(1); shot("a-lot-open"); move.tap()
+        XCTAssert(note("Moved to").waitForExistence(timeout: 20)); shot("moved")
     }
 
     func testColors() {

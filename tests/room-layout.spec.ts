@@ -121,7 +121,8 @@ test('what today’s plan has comes first, with its time', async ({ page }) => {
 
 test('Focus asks for a subject, then one of its tasks; a subject with none starts right away', async ({ page }) => {
   const state = await enter(page, { todos: [task('a', 'Essay draft', `${day(1)}T17:00`), task('n', 'Call the bank', null, { subject_id: null })], more: [{ id: 'gym', user_id: account.id, name: 'Reading group', color: '#66bb6a', archived: false }] });
-  const pop = region(page, 'Focus'), timer = bar(page).getByRole('group', { name: 'Focus timer' }), finish = async () => { state.tables.active_timer = []; await page.reload(); await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (/timer/i.test(k)) localStorage.removeItem(k); }); await page.reload(); };
+  // `finish` leaves the page first: while it’s open, the timer saves itself again.
+  const pop = region(page, 'Focus'), timer = bar(page).getByRole('group', { name: 'Focus timer' }), finish = async () => { await page.goto('about:blank'); state.tables.active_timer = []; await page.addInitScript(() => { for (const k of Object.keys(localStorage)) if (/timer/i.test(k)) localStorage.removeItem(k); }); await page.goBack(); };
   await tool(page, 'Focus').click();
   await expect(pop.getByRole('button')).toHaveText([/HIST 10.*1 task/, 'Reading group']);
   await pop.getByRole('button', { name: /HIST 10/ }).click();
