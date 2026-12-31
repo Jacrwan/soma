@@ -30,13 +30,21 @@ async function home<T>(fn: string): Promise<T | null> {
 }
 
 // ── What's open ─────────────────────────────────────────────────────────────
-/** The website's own switches (/open.json, written when it's built), so the race and rooms appear here the day they open there. */
+/** The website's own switches (/open.json, written when it's built), so the race and rooms appear here the day they open there. Soma's owner sees them before that, to try them. */
 async function opened() {
   if (import.meta.env.MODE === 'demo') return { race: true, rooms: true };
   try { const o = await (await fetch('/open.json', { cache: 'no-cache', signal: AbortSignal.timeout(8000) })).json() as { race?: unknown; rooms?: unknown }; return { race: o.race === true, rooms: o.rooms === true }; } catch { return null; }
 }
+let ownerIs: { user: string; yes: boolean } | undefined;
+async function isOwner() {
+  if (import.meta.env.MODE === 'demo') return false;
+  const user = await account();
+  if (ownerIs?.user !== user) { const { data, error } = await supabase.rpc('is_soma_owner'); if (error) return false; ownerIs = { user, yes: data === true }; }
+  return ownerIs.yes;
+}
 async function together() {
-  const userId = await account(), [open, team] = await Promise.all([opened(), myTeam(userId)]);
+  const userId = await account(), [shown, team, owner] = await Promise.all([opened(), myTeam(userId), isOwner()]);
+  const open = owner ? { race: true, rooms: true } : shown;
   return { open, team: team ? { school: team.school, name: schoolName(team.school), email: team.email ?? null } : null, teamKnown: team !== undefined };
 }
 

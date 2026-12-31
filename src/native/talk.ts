@@ -84,9 +84,11 @@ async function talkReady() {
   const status = await fetch('/api/stripe', { method: 'POST', headers: { Authorization: `Bearer ${session?.access_token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'get-subscription' }), signal: AbortSignal.timeout(10_000) })
     .then(async r => r.ok ? (await r.json())?.status as SubscriptionStatus : 'unavailable').catch(() => 'unavailable');
   const budget = await fetchAiBudget().catch(() => null), day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  // Soma's own account has no plan to pay for (api/stripe.ts getAiBudget).
+  const unlimited = !!budget && 'unlimited' in budget;
   const canvas = deepSyncStatus().length > 0 || !!getFeed();
   return {
-    access: status === 'unavailable' ? 'unknown' : hasAIAccess(status as SubscriptionStatus) ? 'on' : 'off', canvas,
+    access: unlimited ? 'on' : status === 'unavailable' ? 'unknown' : hasAIAccess(status as SubscriptionStatus) ? 'on' : 'off', canvas,
     budget: budget && 'percent' in budget ? { percent: budget.percent, out: budgetUsedUp(budget), trial: budget.trial, until: day(budget.resetsAt) } : null,
     starters: canvas ? ['Plan my week', 'What’s due soon?', 'Help me focus today'] : ['Plan my day', 'What should I study first?'],
   };

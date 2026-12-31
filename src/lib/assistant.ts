@@ -4,7 +4,7 @@
  * same kind of answer back — proposals the student accepts — so nothing can be
  * done in one that can't be done in the other. Only the chat UI around it differs.
  */
-import { readPlan, savePlanBlock, setTaskStatus, taskBlocks, deletePlanBlock, dateAt, localDate, utcIso, type Snapshot } from '../components/DashboardV2/liveData';
+import { readPlan, savePlanBlock, markCarried, setTaskStatus, taskBlocks, deletePlanBlock, dateAt, localDate, utcIso, type Snapshot } from '../components/DashboardV2/liveData';
 import type { PlanBlock } from '../components/DashboardV2/PlanEditor';
 import { validateProposal, freeTime, chunkSizes, studyWindowOn, SOMA_MAX_MINUTES, STATED_MAX_MINUTES } from './aiPlanning';
 import { storage } from './storage';
@@ -2383,12 +2383,14 @@ export async function applyProposal(userId: string, origin: Date, block: PlanBlo
     if (block.changeKind === 'complete') {
       const todo = fresh.todos.find(t => t.id === target.todoId);
       if (!todo) throw new Error('This task no longer exists. Refresh your plan.');
+      await markCarried(userId, fresh, target.sessionId, true);
       await setTaskStatus(userId, fresh, todo, 'done');
       await storage.fetchAllTodos();
     } else if (block.changeKind === 'reopen') {
       const todo = fresh.todos.find(t => t.id === target.todoId);
       if (!todo) throw new Error('This task no longer exists. Refresh your plan.');
       // As the dashboard does: logged time means it was started.
+      await markCarried(userId, fresh, target.sessionId, false);
       await setTaskStatus(userId, fresh, todo, target.actualSeconds ? 'in_progress' : 'nothing');
       await storage.fetchAllTodos();
     } else if (block.changeKind === 'remove') {

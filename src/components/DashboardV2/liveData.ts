@@ -10,7 +10,7 @@ import { loadCourseItems, coveredBy, markDone, renameLoggedTime, moveLoggedTime,
 import { rangeOf, spanMinutes } from '../../lib/clockRange';
 import { sameWork, subjectForCourse } from '../../lib/canvasDeepSync';
 import { isManaged, dueMoment } from '../../lib/taskScheduler';
-import { carriedFrom, carriedTo, loggedPerBlock } from '../../lib/carryOver';
+import { carriedFrom, carriedTo, chainOf, loggedPerBlock } from '../../lib/carryOver';
 
 /** `sitting`: one sitting of a task Soma schedules (lib/taskScheduler.ts); checked off on its own. */
 export type LiveBlock = PlanBlock & { todoId?: string; sessionId?: string; subjectId?: string; legacyId?: string; sitting?: boolean };
@@ -180,6 +180,22 @@ export async function setTaskStatus(userId:string,snapshot:Pick<Snapshot,'todos'
  return group.length-1;
 }
 /**
+ * A block checked off with its whole task (one Soma doesn't manage): when it
+ * carries on from another one, say on the block itself that it's done. With
+ * only the task marked, carryOver.ts couldn't tell which part was checked off,
+ * and took this one off the day as no longer needed (2026-12-30). Taking the
+ * check back clears it from every part.
+ */
+export async function markCarried(userId:string,snapshot:Pick<Snapshot,'sessions'>,sessionId:string|undefined,done:boolean) {
+ const target=snapshot.sessions.find(s=>s.id===sessionId);
+ if(!target)return;
+ const ids=done ? (carriedFrom(target,snapshot.sessions) ? [target.id] : []) : chainOf(target,snapshot.sessions).filter(s=>s.doneAt).map(s=>s.id);
+ for(const id of ids){
+  const {error}=await supabase.from('todo_sessions').update({done_at:done ? new Date().toISOString() : null}).eq('id',id).eq('user_id',userId);
+  if(error)throw new Error(error.message);
+ }
+}
+/**
  * Take one block off the plan: what accepting Soma's "remove" does, and the
  * Delete button in Edit plan. A task scheduled several times loses only this
  * block; its last block takes the task with it. Recorded study time stays
@@ -236,7 +252,7 @@ export async function savePlanBlock(userId:string,origin:Date,block:PlanBlock,sn
  const todo:Todo={...kept,id:split ? crypto.randomUUID() : previous?.id??crypto.randomUUID(),text:block.title,subjectId:subject.id,status:block.state==='Completed' ? 'done' : block.state==='Partially completed' ? 'in_progress' : 'nothing',date:movedDay || split ? localDate(dateAt(origin,block.day)) : previous?.date??localDate(dateAt(origin,block.day)),estimatedMinutes:split ? block.minutes || undefined : previous?.estimatedMinutes??(block.estimatedMinutes || block.minutes)};
  await storage.saveTodo(todo);
  // Checked off (or unchecked) in the editor: its sections and Canvas assignment follow.
- if(previous && !split && previous.status!==todo.status)await setTaskStatus(userId,snapshot,previous,todo.status,false);
+ if(previous && !split && previous.status!==todo.status){await markCarried(userId,snapshot,original?.sessionId,todo.status==='done');await setTaskStatus(userId,snapshot,previous,todo.status,false);}
  // Logged time is found by title. A rename used to leave it under the old one:
  // the dashboard still spread it over the day's blocks, but Insights lost it
  // from the task. Not when another task shares the old title; that time is theirs too.

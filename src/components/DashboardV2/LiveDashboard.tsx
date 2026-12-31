@@ -9,7 +9,7 @@ import { CANVAS_CHANGED } from '../../lib/canvasExtension';
 import { useLocation, useNavigate } from 'react-router-dom';
 import DashboardV2, { type DashboardRuntime } from './DashboardV2';
 type DueCard = NonNullable<DashboardRuntime['due']>[number];
-import { dateAt, deletePlanBlock, doneDueItems, dueItems, localDate, readPlan, savePlanBlock, setTaskStatus, toneOf, utcIso, type Snapshot } from './liveData';
+import { dateAt, deletePlanBlock, doneDueItems, dueItems, localDate, readPlan, savePlanBlock, markCarried, setTaskStatus, toneOf, utcIso, type Snapshot } from './liveData';
 import type { PlanBlock, PlanState } from './PlanEditor';
 import { useTimerContext } from '../../contexts/TimerContext';
 import PausedFor from '../Timer/PausedFor';
@@ -465,6 +465,7 @@ export default function LiveDashboard({userId}:{userId:string}) {
     await storage.fetchAllTodos();await reload();runSchedule(300);
     return;
    }
+   await markCarried(userId,fresh,block.sessionId,state==='Completed');
    // Ran long only if Focus ran past the end: the block then ends when Focus
    // did. A late checkmark with no Focus just marks it done. The moves run in
    // the reschedule queue, on the plan as read when their turn comes.

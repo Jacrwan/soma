@@ -21,7 +21,7 @@ const line = (more: Partial<Line> = {}): Line => ({ may: 'yes', mine: MINE, othe
 type Asked = { method: string; path: string; body: any; auth: string | null };
 
 /** Runs one request with Supabase and Cloudflare played by the test. */
-async function server(body: object, opts: { lines?: (Line | 'broken')[]; env?: Record<string, string>; token?: string; cloudflare?: (a: Asked) => object | [number, object] | undefined } = {}) {
+async function server(body: object, opts: { lines?: (Line | 'broken')[]; env?: Record<string, string>; email?: string; token?: string; cloudflare?: (a: Asked) => object | [number, object] | undefined } = {}) {
   const keep = { env: { ...process.env }, fetch: globalThis.fetch, error: console.error }, asked: Asked[] = [], db: { fn: string; args: any }[] = [], logs: string[] = [];
   Object.assign(process.env, { VITE_SUPABASE_URL: 'https://soma-regression.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'k', CLOUDFLARE_ROOMS_APP_ID: 'app', CLOUDFLARE_ROOMS_APP_SECRET: SECRET, ...opts.env });
   const lines = [...(opts.lines ?? [line()])];
@@ -34,7 +34,7 @@ async function server(body: object, opts: { lines?: (Line | 'broken')[]; env?: R
       const out = opts.cloudflare?.(a) ?? {}, [status, json] = Array.isArray(out) ? out : [200, out];
       return Response.json(json, { status });
     }
-    if (url.pathname.endsWith('/user')) return Response.json({ id: '11111111-1111-4111-8111-111111111111', aud: 'authenticated' });
+    if (url.pathname.endsWith('/user')) return Response.json({ id: '11111111-1111-4111-8111-111111111111', email: opts.email ?? 's@example.com', aud: 'authenticated' });
     const fn = url.pathname.split('/').pop()!; db.push({ fn, args: sent });
     if (fn !== 'room_line') return Response.json(null);
     const next = lines.length > 1 ? lines.shift()! : lines[0];
@@ -84,6 +84,13 @@ test.describe('the server', () => {
     // The rule is written twice, since api/ can't load config/. They have to agree.
     for (const env of [{}, { ROOMS: 'on' }, { ROOMS: 'off' }, { VERCEL_ENV: 'production' }, { VERCEL_ENV: 'production', ROOMS: 'on' }, { VERCEL_ENV: 'preview' }] as Record<string, string>[])
       expect((await server({ action: 'open' }, { env, lines: [line({ may: 'limit' })] })).code === 200, JSON.stringify(env)).toBe(roomsEnabled(env));
+  });
+
+  test('before they open, only Soma’s owner gets in, and ROOMS "off" stops them too', async () => {
+    const as = (email: string, env: Record<string, string> = {}) => server({ action: 'open' }, { email, env: { VERCEL_ENV: 'production', DEVELOPER_EMAIL: 'owner@example.com', ...env }, lines: [line({ may: 'limit' })] });
+    expect([(await as('Owner@example.com')).code, (await as('s@example.com')).code, (await as('owner@example.com', { ROOMS: 'off' })).code]).toEqual([200, 404, 404]);
+    const refused = await as('s@example.com');
+    expect([refused.asked.length, refused.db.length]).toEqual([0, 0]);
   });
 
   test('connects you to the people in your room and lets go of anyone who isn’t', async () => {

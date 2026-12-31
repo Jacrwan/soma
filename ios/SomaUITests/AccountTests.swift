@@ -81,6 +81,23 @@ import XCTest
         try await eventually("the check taken back") { $0.status("review") == "nothing" }
     }
 
+    /// Soma's own account has no plan to pay for, and can ask Soma anyway. It sees the race and rooms before they open; nobody else does.
+    func testTheOwner() async throws {
+        try await tell("set", ["status": "free"])
+        launch(); signIn()
+        XCTAssert(app.buttons["Mark Cell review done"].waitForExistence(timeout: 30))
+        XCTAssert(app.somaTabs.buttons["Add a task"].waitForExistence(timeout: 15), "No plan, and not the owner")
+        app.somaTabs.buttons["Together"].tap(); sleep(2)
+        XCTAssertFalse(app.buttons["Rooms"].exists)
+        app.terminate()
+        try await tell("set", ["owner": true])
+        launch(fresh: false)
+        XCTAssert(app.somaTabs.buttons["Ask Soma"].waitForExistence(timeout: 30))
+        app.somaTabs.buttons["Together"].tap()
+        XCTAssert(app.buttons["Rooms"].waitForExistence(timeout: 15)); XCTAssert(app.buttons["Race"].exists)
+        shot("owner")
+    }
+
     func testFocusReachesTheAccount() async throws {
         launch(); signIn()
         let play = app.buttons["Start focus: Lab report"]
@@ -214,6 +231,8 @@ import XCTest
         app.buttons["Create account"].tap()
         XCTAssert(app.staticTexts["We sent a link to new@example.com"].waitForExistence(timeout: 10))
         shot("check-your-email")
+        // Opening a link starts the app again, with the same arguments: this time it must remember.
+        app.launchArguments.removeAll { $0 == "-forget" }
         app.open(URL(string: "somastudy://signed-in?code=from-signup")!)
 
         XCTAssert(app.staticTexts["When were you born?"].waitForExistence(timeout: 30))

@@ -163,7 +163,19 @@ for (const [kind, extra] of [['with no due date', {}], ['with a due date', { due
     await page.clock.runFor(4000);
     await expect.poll(() => db.todos.find(t => t.id === A)!.status).toBe('done');
     await expect(page.locator('article[data-kind="study"]').filter({ hasText: '10:00 AM–11:00 AM' })).toHaveAttribute('data-done', 'true');
-    expect(sessionsOf(db, A).length).toBeLessThanOrEqual(2);
+    // The block that was checked off stays on the day, done, however often the plan is gone over (2026-12-30: it was taken off as no longer needed).
+    await page.waitForTimeout(500); await page.clock.runFor(8000); await page.waitForTimeout(500);
+    expect(sessionsOf(db, A).map(s => s.id)).toEqual([SA, carryId(SA)]);
+    await page.reload(); await page.clock.runFor(8000); await page.waitForTimeout(500);
+    expect(sessionsOf(db, A).map(s => s.id)).toEqual([SA, carryId(SA)]);
+    await expect(second).toHaveAttribute('data-done', 'true');
+    // Taking the check back opens both parts again, and neither goes.
+    await page.getByRole('button', { name: 'Plan options' }).click(); await page.getByRole('menuitem', { name: 'Edit plan' }).click();
+    await second.getByRole('button', { name: 'Edit: Reading 5' }).click();
+    await page.getByLabel('Status', { exact: true }).selectOption('Planned'); await page.getByRole('button', { name: 'Save block', exact: true }).click();
+    await page.clock.runFor(8000); await page.waitForTimeout(500);
+    await expect.poll(() => db.todos.find(t => t.id === A)!.status).not.toBe('done');
+    expect(sessionsOf(db, A).map(s => [s.id, !!s.done_at])).toEqual([[SA, false], [carryId(SA), false]]);
   });
 }
 

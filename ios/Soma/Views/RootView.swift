@@ -17,7 +17,7 @@ struct RootView: View {
         // The bookshelf behind the characters runs under the clock.
         if model.phase == .signedOut { return true }
         guard model.phase == .ready, model.settings.setupDone, model.locked == nil, model.inner == 0 || model.showYou || model.tab == .focus else { return look == .dark }
-        return palette.headerIsDark || model.tab == .focus && timer.session != nil
+        return palette.headerIsDark || model.tab == .focus && timer.showing != nil
     }
 
     /// How tall what sits over the bottom of every page is: the tab bar, and the running timer above it.
@@ -37,8 +37,9 @@ struct RootView: View {
                     TabView(selection: $model.tab) {
                         page(TodayView(), .today)
                         page(WorkView(), .work)
-                        page(FocusView(), .focus)
+                        page(InsightsView(), .insights)
                         page(TogetherView(), .together)
+                        page(FocusView(), .focus)
                     }
                     .tint(Color(palette.accent))
                     VStack(spacing: 0) {
@@ -52,7 +53,7 @@ struct RootView: View {
             }
         }
         .overlay { if model.launching { LaunchView(ready: model.started, dark: phoneIsDark, opening: { model.unfolding = true }) { withAnimation(.easeOut(duration: 0.3)) { model.launching = false } }.transition(.opacity) } }
-        .overlay { EdgeGlow(on: model.talking, level: model.voice.level, pale: model.tab == .focus && timer.session != nil && model.school != .stanford).environment(\.colorScheme, look) }
+        .overlay { EdgeGlow(on: model.talking, level: model.voice.level, pale: model.tab == .focus && timer.showing != nil && model.school != .stanford).environment(\.colorScheme, look) }
         .sheet(isPresented: $model.showYou) { YouView().environment(\.colorScheme, look).preferredColorScheme(look) }
         .fullScreenCover(isPresented: Binding(get: { model.room.showing }, set: { if !$0 { model.room.showing = false } })) { RoomScreen().environment(\.colorScheme, look).preferredColorScheme(palette.headerIsDark ? .dark : look) }
         .fullScreenCover(isPresented: Binding(get: { model.showSoma && model.phase == .ready && model.locked == nil }, set: { if !$0 { model.showSoma = false } }), onDismiss: { let next = model.afterSoma; model.afterSoma = nil; next?() }) {
@@ -133,7 +134,7 @@ struct RunningBars: View {
             }
             if on, let s = timer.session {
                 HStack(spacing: 12) {
-                    Button { model.tab = .focus; model.showSoma = false } label: {
+                    Button { model.openTimer(); model.showSoma = false } label: {
                         HStack(spacing: 10) {
                             Circle().fill(Color(hex: s.course.color)).frame(width: 9, height: 9).overlay(Circle().stroke(Color(palette.onFill).opacity(0.5), lineWidth: 1))
                             Text(s.task.isEmpty ? s.course.name : s.task).font(.dm(15, .medium)).lineLimit(1)
@@ -142,7 +143,7 @@ struct RunningBars: View {
                         }
                         .frame(minHeight: 48).contentShape(.rect)
                     }
-                    .accessibilityHint("Opens the timer")
+                    .accessibilityIdentifier("Open the timer").accessibilityHint("Opens the timer")
                     Button { Task { await timer.toggle() } } label: { Image(systemName: s.isPaused ? "play.fill" : "pause.fill").font(.system(size: 17, weight: .semibold)).frame(width: 44, height: 44) }
                         .accessibilityLabel(s.isPaused ? "Resume" : "Pause")
                 }

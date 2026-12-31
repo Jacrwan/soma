@@ -19,7 +19,7 @@ import { heldOn, pinnedKeys } from '../lib/pinnedBlocks';
 import { eventKey, skippedKeys } from '../lib/skippedEvents';
 import { formatClock } from '../lib/timeFormat';
 import { progressSegments } from '../components/DashboardV2/progress';
-import { dateAt, localDate, readPlan, setTaskStatus, type LiveBlock, type Snapshot } from '../components/DashboardV2/liveData';
+import { dateAt, localDate, readPlan, markCarried, setTaskStatus, type LiveBlock, type Snapshot } from '../components/DashboardV2/liveData';
 import { account, expose, today } from './bridge';
 import './work';
 import './talk';
@@ -100,7 +100,10 @@ async function check(id: string, date: string, done: boolean) {
   const block = snapshot.blocks.find(b => String(b.id) === id), todo = snapshot.todos.find(t => t.id === block?.todoId);
   if (!block || !todo) throw new Error('changed_elsewhere');
   if (block.sitting && block.sessionId) await setSittingDone(userId, snapshot, todo, block.sessionId, done);
-  else await setTaskStatus(userId, snapshot, todo, done ? 'done' : 'nothing');
+  else {
+    await markCarried(userId, snapshot, block.sessionId, done);
+    await setTaskStatus(userId, snapshot, todo, done ? 'done' : 'nothing');
+  }
   await storage.fetchAllTodos();
 }
 

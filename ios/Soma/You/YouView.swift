@@ -1,7 +1,7 @@
 import SomaKit
 import SwiftUI
 
-/// You: your character, how you're doing, and everything about how Soma works for you.
+/// You: your character, and everything about how Soma works for you.
 struct YouView: View {
     @Environment(AppModel.self) private var model
     @Environment(FocusTimer.self) private var timer
@@ -11,7 +11,7 @@ struct YouView: View {
     @State private var dressing = false
     @State private var leaving = false
     @State private var unread = 0
-    enum Page: String, Hashable { case insights, friends, invites, courses, hours, reminders, canvas, calendars, memory, plan, looks, account, help }
+    enum Page: String, Hashable { case friends, invites, courses, hours, reminders, canvas, calendars, memory, plan, looks, account, help }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -19,7 +19,6 @@ struct YouView: View {
                 VStack(alignment: .leading, spacing: 26) {
                     top
                     Group2 {
-                        row(.insights, "Insights", "chart.bar"); Line(inset: 54)
                         row(.friends, "Friends and privacy", "person.2", model.together.friends.value?.me.map { "@\($0.username)" }); Line(inset: 54)
                         row(.invites, "Invite friends", "gift")
                     }
@@ -87,7 +86,6 @@ struct YouView: View {
     }
     @ViewBuilder private func page(_ p: Page) -> some View {
         switch p {
-        case .insights: InsightsView()
         case .friends: PrivacyPage()
         case .invites: InvitesPage()
         case .courses: CoursesPage()

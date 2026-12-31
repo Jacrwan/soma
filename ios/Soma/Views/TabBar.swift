@@ -23,14 +23,14 @@ struct SomaTabBar: View {
     private enum Listening { case off, on, sending }
 
     /// The running timer takes the whole screen in the school's color, and the bar with it.
-    private var onTimer: Bool { model.tab == .focus && timer.session != nil }
+    private var onTimer: Bool { model.tab == .focus && timer.showing != nil }
 
     var body: some View {
         HStack(spacing: 0) {
             HStack(spacing: 0) {
                 tab(.today, "Today", "checklist")
                 tab(.work, "Work", "tray.full")
-                tab(.focus, "Focus", "timer")
+                tab(.insights, "Insights", "chart.bar")
                 tab(.together, "Together", "person.2", count: model.together.news)
             }
             .padding(.horizontal, 6).frame(height: Self.height).modifier(Glass(color: Color(onTimer ? palette.focus : scheme == .dark ? palette.raised : palette.card), line: Color(onTimer ? palette.onFill : palette.border).opacity(onTimer ? 0.2 : 1)))
@@ -65,7 +65,7 @@ struct SomaTabBar: View {
         }
         .buttonStyle(.plain).accessibilityShowsLargeContentViewer { Label(name, systemImage: icon) }
         .accessibilityLabel(name).accessibilityValue(count > 0 ? "\(count) new" : "").accessibilityAddTraits(on ? [.isSelected] : [])
-        .accessibilitySortPriority(tab == .today ? 5 : tab == .work ? 4 : tab == .focus ? 3 : 2)
+        .accessibilitySortPriority(tab == .today ? 5 : tab == .work ? 4 : tab == .insights ? 3 : 2)
     }
 
     // MARK: Soma

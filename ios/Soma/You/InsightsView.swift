@@ -5,6 +5,7 @@ import SwiftUI
 /// Where the hours went: the week, the courses, the month, the time of day, and how close their own estimates are.
 struct InsightsView: View {
     @Environment(AppModel.self) private var model
+    @Environment(FocusTimer.self) private var timer
     @Environment(\.palette) private var palette
     @State private var data: Insights?
     @State private var week = 0
@@ -12,6 +13,7 @@ struct InsightsView: View {
     @State private var problem: String?
     @State private var picked: String?
     @State private var pickedDay: Int?
+    @State private var read = Date.distantPast
 
     var body: some View {
         ScrollView {
@@ -19,18 +21,21 @@ struct InsightsView: View {
                 if let problem { Problem(words: problem, action: ("Try again", { Task { await load(fresh: true) } })) }
                 if let d = data {
                     if d.any { weekPart(d); if !d.courses.isEmpty { coursePart(d) }; monthPart(d); if d.hours.contains(where: { $0 > 0 }) { hourPart(d) }; if !d.guesses.isEmpty { guessPart(d) } }
-                    else { Nothing(icon: "chart.bar", title: "Nothing to show yet", words: "Start the timer when you study. Your hours, your best times and your courses show up here.", action: ("Start focusing", { model.showYou = false; model.tab = .focus })) }
+                    else { Nothing(icon: "chart.bar", title: "Nothing to show yet", words: "Start the timer on something you planned. Your hours, your best times and your courses show up here.", action: ("Open today", { model.tab = .today })) }
                 } else if problem == nil { WaitingRows(words: "Loading your insights", rows: 6) }
             }
             .padding(.horizontal, 16).padding(.vertical, 18)
         }
         .background(Color(palette.background).ignoresSafeArea())
-        .innerBar("Insights")
+        .tabTop("Insights")
         .refreshable { await load(fresh: true) }
-        .task(id: "\(week) \(month)") { await load(fresh: data == nil) }
+        // Read again after a session ends, and when they come back to it a while later.
+        .task(id: "\(week) \(month) \(timer.saving) \(model.tab == .insights)") { if model.tab == .insights { await load(fresh: data == nil || stale) } }
+        .onChange(of: timer.saving) { read = .distantPast }
     }
+    private var stale: Bool { Date().timeIntervalSince(read) > 120 }
     private func load(fresh: Bool) async {
-        do { let next: Insights = try await model.core.ask("insights", week, month, fresh); withAnimation(.snappy(duration: 0.3)) { data = next }; problem = nil }
+        do { let next: Insights = try await model.core.ask("insights", week, month, fresh); withAnimation(.snappy(duration: 0.3)) { data = next }; problem = nil; if fresh { read = Date() } }
         catch is CancellationError {} catch { problem = DayModel.words(error) }
     }
 
