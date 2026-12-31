@@ -20,7 +20,7 @@ still needed.
 - **Loose ends** come in from the side they were on, website and app. The buttons stay the same elements, so the keyboard keeps its place. In the app the list below moves up as the last one goes.
 - **Left out on purpose:** a Cancel for Ask Soma. It needs its own decision about what a half-made answer costs.
 - Guards: `motion.spec.ts` part 2 (Undo brings back the right task, the note moves nothing and closes from the keyboard, a deleted file waits, the chat bubble steps aside, one request per press, same width, shake or no shake, less motion, loose ends).
-- Verification: build passes; website suite 1475 passed, 9 skipped, 4 failed on the full run in two halves. Three of the four have port 5179 written in them and failed only in the half served on 5189; `visual-polish` "the chat button steps aside" ran out of time under something covering the block. All four files then pass alone. Every app test passed; SomaKit 33 passed.
+- Verification: build passes; website suite 1475 passed, 9 skipped, 4 failed on the full run in two halves. Three of the four have port 5179 written in them and failed only in the half served on 5189; `visual-polish` "the chat button steps aside" ran out of time under something covering the block. All four files then pass alone. Every app test passed; SomaKit 33 passed. On a second full app run, after the last touch to Today, `testFocusFromThePlan` failed once: its tap on play, just after opening, didn't start the timer, most likely because Soma was moving missed work at that moment. It then passed 18 of 18, and 18 of 18 with the old Today. Not changed.
 - Setup: none.
 
 ## 2026-12-30 — A few movements that show what just happened, website and app (branch motion)
