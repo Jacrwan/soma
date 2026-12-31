@@ -408,7 +408,7 @@
 							INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 							INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 							LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-							PRODUCT_BUNDLE_IDENTIFIER = app.somastudy.Soma;
+							PRODUCT_BUNDLE_IDENTIFIER = "$(SOMA_APP_ID)";
 						};
 			name = Debug;
 		};
@@ -423,7 +423,7 @@
 							INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 							INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 							LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-							PRODUCT_BUNDLE_IDENTIFIER = app.somastudy.Soma;
+							PRODUCT_BUNDLE_IDENTIFIER = "$(SOMA_APP_ID)";
 						};
 			name = Release;
 		};
@@ -434,7 +434,7 @@
 							INFOPLIST_FILE = SomaWidgets/Info.plist;
 							INFOPLIST_KEY_CFBundleDisplayName = Soma;
 							LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
-							PRODUCT_BUNDLE_IDENTIFIER = app.somastudy.Soma.Widgets;
+							PRODUCT_BUNDLE_IDENTIFIER = "$(SOMA_APP_ID).Widgets";
 							SKIP_INSTALL = YES;
 						};
 			name = Debug;
@@ -446,7 +446,7 @@
 							INFOPLIST_FILE = SomaWidgets/Info.plist;
 							INFOPLIST_KEY_CFBundleDisplayName = Soma;
 							LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
-							PRODUCT_BUNDLE_IDENTIFIER = app.somastudy.Soma.Widgets;
+							PRODUCT_BUNDLE_IDENTIFIER = "$(SOMA_APP_ID).Widgets";
 							SKIP_INSTALL = YES;
 						};
 			name = Release;
@@ -454,7 +454,7 @@
 		37963756AFBDA9BA92AB6E65 /* Debug SomaUITests */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-							PRODUCT_BUNDLE_IDENTIFIER = app.somastudy.Soma.UITests;
+							PRODUCT_BUNDLE_IDENTIFIER = "$(SOMA_APP_ID).UITests";
 							TEST_TARGET_NAME = Soma;
 						};
 			name = Debug;
@@ -462,7 +462,7 @@
 		F6ECEF9CF0F442AE881E13EE /* Release SomaUITests */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-							PRODUCT_BUNDLE_IDENTIFIER = app.somastudy.Soma.UITests;
+							PRODUCT_BUNDLE_IDENTIFIER = "$(SOMA_APP_ID).UITests";
 							TEST_TARGET_NAME = Soma;
 						};
 			name = Release;

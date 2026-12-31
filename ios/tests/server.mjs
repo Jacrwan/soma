@@ -70,7 +70,9 @@ createServer((req, res) => {
     if (url.pathname === '/auth/v1/logout') { state.log.push('logout'); return send(204); }
     if (!state.live.has((req.headers.authorization ?? '').replace('Bearer ', ''))) return send(401, { message: 'JWT' });
     if (url.pathname === '/auth/v1/user') { if (req.method === 'PUT') { state.log.push('new password'); state.password = body.password ?? state.password; } return send(200, me()); }
-    if (url.pathname === '/api/stripe') return send(200, { status: state.status });
+    // Soma's owner has no plan, only no limit, and sees what isn't open yet.
+    if (url.pathname === '/api/stripe') return send(200, state.owner && body.action === 'get-ai-budget' ? { unlimited: true } : { status: state.status });
+    if (url.pathname === '/rest/v1/rpc/is_soma_owner') return send(200, !!state.owner);
     if (url.pathname === '/api/google-calendar-events') return send(200, { events: [], incomplete: false });
     // Friends, rooms and the race aren't switched on here.
     if (!url.pathname.startsWith('/rest/v1/') || url.pathname.startsWith('/rest/v1/rpc/')) return send(404, { code: 'PGRST202', message: 'not here' });

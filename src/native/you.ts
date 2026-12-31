@@ -143,7 +143,10 @@ async function courseAct(a: CourseAct) {
 }
 
 // ── Google Calendar ─────────────────────────────────────────────────────────
-const status = async () => (await stripe<{ status?: SubscriptionStatus }>({ action: 'get-subscription' }))?.status ?? 'unavailable';
+const status = async () => {
+  const [s, b] = await Promise.all([stripe<{ status?: SubscriptionStatus }>({ action: 'get-subscription' }), fetchAiBudget().catch(() => null)]);
+  return b && 'unlimited' in b ? 'active' : s?.status ?? 'unavailable';
+};
 async function calendars() {
   await account();
   const [list, plan] = await Promise.all([listConnections().catch(() => { throw new Error('offline'); }), status()]);
@@ -194,7 +197,7 @@ const iso = (t: string | null | undefined) => t && !Number.isNaN(+new Date(t)) ?
 async function plan() {
   await account();
   const [s, b] = await Promise.all([stripe<Sub>({ action: 'get-subscription' }), fetchAiBudget().catch(() => null)]);
-  return { status: s?.status ?? 'unavailable', until: iso(s?.status === 'trialing' ? s.trialEndsAt : s?.status === 'trial_extended' ? s.extensionEndsAt : s?.status === 'active' ? s.currentPeriodEnd : null), ending: !!s?.cancelAtPeriodEnd, used: b && 'percent' in b ? b.percent : null, resets: iso(b && 'resetsAt' in b ? b.resetsAt : null) };
+  return { status: b && 'unlimited' in b ? 'active' : s?.status ?? 'unavailable', until: iso(s?.status === 'trialing' ? s.trialEndsAt : s?.status === 'trial_extended' ? s.extensionEndsAt : s?.status === 'active' ? s.currentPeriodEnd : null), ending: !!s?.cancelAtPeriodEnd, used: b && 'percent' in b ? b.percent : null, resets: iso(b && 'resetsAt' in b ? b.resetsAt : null) };
 }
 async function memory(action: MemoryMutation | null) {
   await account();

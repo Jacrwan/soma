@@ -9,7 +9,7 @@ import SwiftUI
         var scheme: ColorScheme? { self == .system ? nil : self == .dark ? .dark : .light }
         var name: String { self == .system ? "Automatic" : self == .dark ? "Dark" : "Light" }
     }
-    enum Tab: Hashable { case today, work, focus, together }
+    enum Tab: Hashable { case today, work, insights, together, focus }
 
     private(set) var phase: Phase
     /// Since the app was opened, until there's something to show. With Reduce Motion the page comes at once.
@@ -28,6 +28,12 @@ import SwiftUI
     private(set) var locked: String?
     var day = ""
     var tab: Tab = .today
+    /// The running timer fills the screen as a page without a tab of its own; closing it goes back to this one.
+    @ObservationIgnored private var under: Tab = .today
+    func openTimer() { if tab != .focus { under = tab }; tab = .focus; showYou = false }
+    func closeTimer() { if tab == .focus { tab = under } }
+    /// It ended, here or on another device: today's plan asks whether the work is done.
+    func timerEnded() { guard tab == .focus else { return }; if let today = plan?.today { day = today }; tab = .today }
     /// Your own pages, over whatever tab is open.
     var showYou = false
     /// Ask Soma, over whatever tab is open.
@@ -69,7 +75,7 @@ import SwiftUI
         // The tests' pretend server, with its own place in the Keychain: a real sign-in is never touched.
         if let i = arguments.firstIndex(of: "-server"), let url = URL(string: arguments[i + 1]) {
             let vault = KeychainVault(account: "test"), disk = UserDefaults(suiteName: "test")!
-            if arguments.contains("-forget") { vault.write(nil); disk.removePersistentDomain(forName: "test") }
+            if arguments.contains("-forget") { vault.write(nil); disk.removePersistentDomain(forName: "test"); UserDefaults.standard.removeObject(forKey: "email.pending") }
             return AppModel(account: AccountClient(server: Server(supabase: url, key: "public", site: url), transport: Network(), vault: vault), vault: vault, disk: disk)
         }
         #endif
@@ -116,7 +122,7 @@ import SwiftUI
         switch way.first {
         case "work": tab = .work; work.page = way.last == "deadlines" ? .deadlines : way.last == "grades" ? .grades : .tasks
         case "today": tab = .today
-        case "focus": tab = .focus
+        case "insights": tab = .insights
         case "room": tab = .together; together.start(at: "rooms"); Task { while together.rooms.value == nil { try? await Task.sleep(for: .milliseconds(200)) }; _ = await together.room("roomJoin", "r1") }
         case "together": tab = .together; if way.count > 1 { together.start(at: way[1]) }
         case "soma": showSoma = true; if way.count > 1 { question = way[1] }
@@ -286,14 +292,14 @@ import SwiftUI
 
     func canFocus(_ t: WorkTask) -> Bool { t.courseId != nil }
     func focus(on t: WorkTask) {
-        tab = .focus; showYou = false
-        guard timer.session == nil, let id = t.courseId else { return }
-        Task { await timer.start(Course(id: id, name: t.course, color: t.color ?? "#42a5f5"), task: t.title) }
+        guard let id = t.courseId else { return }
+        timer.begin(Course(id: id, name: t.course, color: t.color ?? "#42a5f5"), task: t.title)
+        openTimer()
     }
     func focus(on b: PlanBlock) {
-        tab = .focus
-        guard timer.session == nil, let id = b.subjectId else { return }
-        Task { await timer.start(plan?.courses.first { $0.id == id } ?? Course(id: id, name: b.subject, color: b.color ?? "#42a5f5"), task: b.task) }
+        guard let id = b.subjectId else { return }
+        timer.begin(plan?.courses.first { $0.id == id } ?? Course(id: id, name: b.subject, color: b.color ?? "#42a5f5"), task: b.task)
+        openTimer()
     }
     /// The core has something to say by itself.
     private func news(_ what: String, _ json: Data) {

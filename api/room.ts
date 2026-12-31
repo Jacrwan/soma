@@ -71,10 +71,13 @@ function sdpOf(raw: unknown, type: Sdp['type'], cam: boolean): Sdp | null {
   if (typeof raw !== 'string' || raw.length > 100_000 || !raw.startsWith('v=0')) return null;
   return raw.split(/^(?=m=)/m).slice(1).every(m => /^m=(audio|application) /.test(m) || (/^m=video /.test(m) && (cam || /^a=(recvonly|inactive)\r?$/m.test(m)))) ? { type, sdp: raw } : null;
 }
+function isOwner(user: { email?: string }): boolean {
+  const dev = process.env.DEVELOPER_EMAIL?.trim().toLowerCase();
+  return !!dev && user.email?.toLowerCase() === dev;
+}
 /** The same plans AI needs: a trial counts while it lasts. */
 async function paid(admin: any, user: { id: string; email?: string }): Promise<boolean> {
-  const dev = process.env.DEVELOPER_EMAIL?.trim().toLowerCase();
-  if (dev && user.email?.toLowerCase() === dev) return true;
+  if (isOwner(user)) return true;
   const { data, error } = await admin.from('subscriptions').select('*').eq('user_id', user.id).maybeSingle();
   if (error) throw new Error(`subscriptions ${error.code}`);
   return !!data && ['trialing', 'trial_extended', 'active'].includes(computeStatus(data));
@@ -83,7 +86,6 @@ async function paid(admin: any, user: { id: string; email?: string }): Promise<b
 export default async function handler(req: any, res: any) {
   res.setHeader('Cache-Control', 'no-store');
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
-  if (!roomsOn(process.env)) return res.status(404).json({ error: 'closed' });
   const auth = req.headers['authorization'] as string | undefined;
   if (!auth?.startsWith('Bearer ')) return res.status(401).json({ error: 'No token' });
   const url = process.env.VITE_SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -98,6 +100,8 @@ export default async function handler(req: any, res: any) {
   try {
     const { data: { user }, error } = await admin.auth.getUser(token);
     if (error || !user) return res.status(401).json({ error: 'Invalid token' });
+    // Before they open, only Soma's owner gets in, to try them.
+    if (!roomsOn(process.env) && (process.env.ROOMS === 'off' || !isOwner(user))) return res.status(404).json({ error: 'closed' });
     if (isConnectedAppToken(token)) return res.status(403).json({ error: 'not_for_connected_apps' });
     if (isRateLimited({ headers: { 'x-forwarded-for': user.id } }, 'room:person', { max: 90 })) return res.status(429).json({ error: 'slow' });
 

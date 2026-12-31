@@ -75,7 +75,7 @@ struct YouButton: View {
     @Environment(AppModel.self) private var model
     var body: some View {
         Button { model.showYou = true } label: { Face(name: model.name, look: model.look, size: 32).frame(width: 44, height: 44).contentShape(.rect) }
-            .buttonStyle(.plain).accessibilityLabel("You").accessibilityHint("Your character, insights and settings")
+            .buttonStyle(.plain).accessibilityLabel("You").accessibilityHint("Your character and settings")
     }
 }
 

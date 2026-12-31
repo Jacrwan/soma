@@ -4,6 +4,7 @@ import SwiftUI
 /// The day: what's next, what's left, what Soma moved, and everything small that belongs to today.
 struct TodayView: View {
     @Environment(AppModel.self) private var model
+    @Environment(FocusTimer.self) private var timer
     @Environment(\.palette) private var palette
     @AppStorage("todayTimeline") private var timeline = false
     @State private var showEarlier = false
@@ -18,6 +19,8 @@ struct TodayView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
+                    if let done = timer.finished { Finished(done: done).id("finished").transition(.opacity) }
+                    if let words = timer.problem, timer.session == nil { Problem(words: words) }
                     if let words = model.problem { Problem(words: words, action: ("Try again", { Task { await model.load() } })) }
                     if let words = model.today2.problem { Problem(words: words, action: ("Close", { model.today2.problem = nil })) }
                     if let plan = model.plan, let day = plan.day(model.day) { content(day, plan) }
@@ -25,6 +28,8 @@ struct TodayView: View {
                 }
                 .padding(.horizontal, 16).padding(.vertical, 18)
             }
+            .animation(.easeOut(duration: 0.25), value: timer.finished)
+            .onChange(of: timer.finished) { if timer.finished != nil { proxy.scrollTo("finished", anchor: .bottom) } }
             .onChange(of: timeline) { if timeline, model.day == model.plan?.today { Task { try? await Task.sleep(for: .milliseconds(60)); withAnimation(.snappy) { proxy.scrollTo("now", anchor: .center) } } } }
         }
         .background(Color(palette.background).ignoresSafeArea())
@@ -256,7 +261,7 @@ struct PlanRow: View {
 
     private var canFocus: Bool { !block.event && !block.done && block.subjectId != nil && (Moment.day(now) == block.day) }
     private var focus: some View {
-        Button { if running { model.tab = .focus } else { model.focus(on: block) } } label: {
+        Button { if running { model.openTimer() } else { model.focus(on: block) } } label: {
             Image(systemName: running ? "timer" : "play.fill").font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(Color(isNext || running ? palette.onFill : palette.text))
                 .frame(width: 36, height: 36)

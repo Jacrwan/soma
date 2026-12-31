@@ -9,6 +9,27 @@ still needed.
 
 ---
 
+## 2026-12-30 — iPhone app: Insights instead of Focus, and a finished block no longer disappears (branch app-insights-tab)
+
+- From the owner's first try on their own iPhone.
+- **Tabs** are Today, Work, Insights, Together. The Focus tab is gone: Focus starts from a task (Today or Work), and the timer is a page of its own with a chevron that closes it while it keeps running. "Is it done?" is asked on Today after. Starting with only a course and no task is gone from the phone, except in a study room. Insights left You; it reads again after a session.
+- **The owner's own account** (the website's `VITE_DEVELOPER_EMAIL` check) had no plan in the app, because the app looked only at the subscription. An unlimited AI budget from `api/stripe` now counts as Premium in the app (`talk.ts`, `you.ts`).
+- **Before the race and rooms open**, the owner sees them in the app (`together.ts`, database function `is_soma_owner`). `api/room.ts` lets them in too, by `DEVELOPER_EMAIL`, unless `ROOMS=off`. Everyone else still gets the closed answer, and nothing changes on the website.
+- **Bug, website and app:** an unfinished task's leftover time is planned again as a second block. Checking off that second block without running the timer on it, for a task Soma doesn't schedule itself, made it vanish from the day a moment later. Only the whole task was marked done, so `carryPlan` couldn't tell which part was checked off and took the second one off as not needed. `liveData.ts markCarried` now marks the block itself. Used by the dashboard's checkmark, the block editor, Ask Soma and the app; taking the check back clears it.
+- Guards: `carry-over.spec.ts` "checking off the second block finishes the first" (it allowed "two or fewer" blocks, which hid this; now both must stay), app `testCheckOffAndBack` (fails without the fix whenever that block is the first open one), `testTheOwner`, `room-voice.spec.ts` "before they open, only Soma's owner gets in".
+- Tests changed on purpose: the app tests that opened the Focus tab now start from a task.
+- App tests: "start fresh" (`-forget`, test builds only) now also clears an email link being waited for. A run cut off halfway left one behind, and every later sign-in test on that simulator failed. The sign-up test drops the switch before it opens the link, because that starts the app again.
+- Verification: build passes; website suite 1462 passed, 9 skipped, 2 failed on the busy full run. `calendar-clash` "an event that moves onto a block…" then passed 17 of 17. `ai-load-limit` "documents that never load…" fails 4 times in 12 here and 4 in 12 on master: an old timing problem, not touched. Every app test passed on this branch; SomaKit 33 passed.
+- Setup: none. The owner's voice and camera in rooms work once this is deployed.
+
+## 2026-12-30 — iPhone app: put it on your own phone with a free Apple ID (branch phone-install)
+
+- Why: the owner wants to test on their iPhone before paying for an Apple Developer account.
+- `npm run ios -- phone` builds the app (the fast, final kind, on the real account), signs it with the Apple ID Xcode is signed in with, and installs it on the plugged-in iPhone. Apple makes free signing last 7 days: run it again then. Nothing is lost in between; everything is in the account.
+- It installs under a test name (`app.somastudy.Soma.trial`), so the free account never claims the real one. The name now comes from `SOMA_APP_ID` in `ios/Config/Soma.xcconfig`; the app, its Lock Screen part and its tests follow it. The normal name is unchanged.
+- The Apple team is read from this Mac, not kept in the project.
+- Setup: none for email and password. Google sign-in still needs `somastudy://signed-in` in Supabase's Redirect URLs.
+
 ## 2026-12-30 — "More of this now" no longer adds a leftover 15 minutes (branch leftover-block)
 
 - Why: three website tests failed on this Mac, on master too. Two had found a real bug, one was out of date.

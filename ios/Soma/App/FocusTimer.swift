@@ -8,6 +8,9 @@ import UIKit
 @MainActor @Observable final class FocusTimer {
     private(set) var session: FocusSession?
     private(set) var saving = false
+    /// One being started, while the account is asked whether a timer already runs. The screen shows it right away.
+    private(set) var starting: FocusSession?
+    var showing: FocusSession? { session ?? starting }
     /// Something the student should know, in plain words.
     private(set) var problem: String?
     /// A session just ended: how long it was.
@@ -43,13 +46,20 @@ import UIKit
 
     // MARK: Buttons
 
+    /// From a button that opens the timer's page: there's something to show before the account has answered.
+    func begin(_ course: Course, task: String) {
+        guard session == nil, starting == nil, !saving else { return }
+        starting = FocusSession(course: course, task: task, at: Date())
+        Task { await start(course, task: task); starting = nil }
+    }
+
     func start(_ course: Course, task: String) async {
         guard session == nil, !saving else { return }
         problem = nil; finished = nil
         // Something may be running on the website: follow that instead of writing over it.
         await sync()
         guard session == nil else { problem = "A timer was already running, so Soma kept that one."; return }
-        set(FocusSession(course: course, task: task, at: Date()))
+        set(FocusSession(course: course, task: task, at: Date())); starting = nil
         startActivity()
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         await send()

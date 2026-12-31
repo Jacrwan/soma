@@ -24,6 +24,9 @@ import XCTest
     private func waitForPlan() { XCTAssert(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'planned'")).firstMatch.waitForExistence(timeout: 30)) }
     private var firstOpen: XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Mark '")).firstMatch }
 
+    /// The running timer's line, just above the tabs.
+    private func openTimer() { app.buttons["Open the timer"].tap() }
+
     func testCheckOffAndBack() {
         launch(); waitForPlan()
         XCTAssert(firstOpen.waitForExistence(timeout: 30))
@@ -75,7 +78,12 @@ import XCTest
         XCTAssert(app.buttons["Pause"].waitForExistence(timeout: 3))
         sleep(1)
         shot("running-today")
-        app.somaTabs.buttons["Focus"].tap()
+        openTimer()
+        XCTAssert(app.buttons["Close the timer"].waitForExistence(timeout: 4))
+        // Closed, it keeps running, on the tab they came from.
+        app.buttons["Close the timer"].tap()
+        XCTAssert(app.somaTabs.buttons["Today"].isSelected); XCTAssert(app.buttons["Pause"].waitForExistence(timeout: 3))
+        openTimer()
         app.buttons["Finish"].tap()
 
         // Soma asks; it never decides the work is done.
@@ -123,7 +131,7 @@ import XCTest
             app?.terminate()
             open(["-demo", "-quick", "-appearance", look, "-colors", colors]); waitForPlan(); sleep(1)
             shot("today-\(colors.prefix(8))-\(look)")
-            app.somaTabs.buttons["Focus"].tap(); sleep(1); shot("choose-\(colors.prefix(8))-\(look)")
+            app.somaTabs.buttons["Insights"].tap(); sleep(3); shot("insights-\(colors.prefix(8))-\(look)"); app.somaTabs.buttons["Today"].tap()
             app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Start focus'")).firstMatch.tap()
             XCTAssert(app.buttons["Pause"].waitForExistence(timeout: 5)); sleep(1)
             shot("focus-\(colors.prefix(8))-\(look)")
@@ -133,7 +141,6 @@ import XCTest
     func testLargeText() throws {
         launch("-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"); waitForPlan(); sleep(1)
         shot("large-today")
-        app.somaTabs.buttons["Focus"].tap()
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Start focus'")).firstMatch.tap()
         XCTAssert(app.buttons["Finish"].waitForExistence(timeout: 5))
         XCTAssert(app.buttons["Finish"].isHittable)
@@ -148,14 +155,13 @@ import XCTest
 // A row that's only read, half under the tab bar, isn't something to press.
         func audit() throws { try app.performAccessibilityAudit(for: checks) { $0.auditType == .hitRegion && $0.element?.elementType == .other } }
         try audit()
-        for tab in ["Work", "Together"] { app.somaTabs.buttons[tab].tap(); sleep(2); try audit() }
+        for tab in ["Work", "Insights", "Together"] { app.somaTabs.buttons[tab].tap(); sleep(2); try audit() }
         soma.tap(); sleep(2); try audit()
         app.buttons["Close"].firstMatch.tap(); sleep(1)
         app.buttons["You"].firstMatch.tap(); sleep(1)
         try audit()
         app.buttons["Done"].firstMatch.tap(); sleep(1)
-        app.somaTabs.buttons["Focus"].tap(); sleep(1)
-        try audit()
+        app.somaTabs.buttons["Today"].tap(); sleep(1)
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Start focus'")).firstMatch.tap(); sleep(1)
         try audit()
         app.buttons["Finish"].tap(); sleep(1)
@@ -170,7 +176,7 @@ import XCTest
             ("today/moves", "What changed"), ("today/habits", "Habits"), ("today/block", "On your plan"), ("work/deadlines", "Deadlines"), ("work/grades", "Organic Chemistry"),
             ("together/race", "Berkeley leads"), ("together/rooms", "Orgo midterm"), ("together/friends", "Jordan"), ("together/messages", "Jordan"), ("together/map", "The map"), ("together/chat", "Jordan"),
             ("room/chat", "Orgo midterm"), ("room/work", "Orgo midterm"),
-            ("you/insights", "By course"), ("you/friends", "Friends and privacy"), ("you/invites", "Invite friends"), ("you/courses", "Calculus III"), ("you/hours", "Study hours"), ("you/reminders", "Reminders"),
+            ("insights", "By course"), ("you/friends", "Friends and privacy"), ("you/invites", "Invite friends"), ("you/courses", "Calculus III"), ("you/hours", "Study hours"), ("you/reminders", "Reminders"),
             ("you/canvas", "Canvas"), ("you/calendars", "Fall 2026 Classes"), ("you/memory", "What Soma remembers"), ("you/plan", "Your plan"), ("you/looks", "Stanford"), ("you/account", "Account"), ("you/help", "Help"),
         ]
         for p in pages {
@@ -206,14 +212,14 @@ import XCTest
     /// Beside the pill and level with it, in the same place on every tab, and neither over a page's last row.
     func testSomaButtonStaysPut() {
         launch(); waitForPlan()
-        XCTAssertEqual(app.somaTabs.buttons.allElementsBoundByIndex.sorted { $0.frame.midX < $1.frame.midX }.map(\.label), ["Today", "Work", "Focus", "Together", "Ask Soma"])
+        XCTAssertEqual(app.somaTabs.buttons.allElementsBoundByIndex.sorted { $0.frame.midX < $1.frame.midX }.map(\.label), ["Today", "Work", "Insights", "Together", "Ask Soma"])
         let at = soma.frame, today = app.somaTabs.buttons["Today"].frame
         XCTAssertEqual(at.midY, today.midY, accuracy: 1)
         XCTAssertGreaterThanOrEqual(at.minX, app.somaTabs.buttons["Together"].frame.maxX)
         XCTAssertLessThanOrEqual(at.maxX, app.windows.firstMatch.frame.maxX)
         XCTAssertGreaterThanOrEqual(min(at.width, at.height), 44, "Easy to press, small as he is")
         wait(for: [expectation(for: NSPredicate(format: "value == '4 new'"), evaluatedWith: app.somaTabs.buttons["Together"])], timeout: 10)
-        for tab in ["Work", "Focus", "Together", "Today"] { app.somaTabs.buttons[tab].tap(); XCTAssertEqual(soma.frame, at, tab); XCTAssert(app.somaTabs.buttons[tab].isSelected) }
+        for tab in ["Work", "Insights", "Together", "Today"] { app.somaTabs.buttons[tab].tap(); XCTAssertEqual(soma.frame, at, tab); XCTAssert(app.somaTabs.buttons[tab].isSelected) }
         let last = app.staticTexts["Buy blue books for the midterm"]
         for _ in 0..<8 where !last.exists || last.frame.maxY > at.minY { app.swipeUp() }
         sleep(1)

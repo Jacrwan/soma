@@ -55,7 +55,7 @@ struct RacePage: View {
                     Text(p.minutes == 0 ? "Start the timer and it counts for \(r.schools[0].name)." : p.share >= 0.1 ? "\(p.share.formatted(.number.precision(.fractionLength(p.share < 10 ? 1 : 0))))% of \(r.schools[0].name)’s hours" : "It counts for \(r.schools[0].name).").font(.dm(13)).foregroundStyle(Color(palette.secondary))
                 }
                 Spacer(minLength: 0)
-                if r.counts { Button("Study") { model.tab = .focus }.buttonStyle(SolidButton(small: true)).accessibilityHint("Opens the timer") }
+                if r.counts { Button("Study") { if model.timer.session != nil { model.openTimer() } else { model.tab = .today } }.buttonStyle(SolidButton(small: true)).accessibilityHint("Opens today’s plan") }
             }
         case .soon: Text("\(r.school ?? "Your school") isn’t in the race yet. The schools with the most people get added first.").font(.dm(15)).foregroundStyle(Color(palette.secondary))
         case .none:
