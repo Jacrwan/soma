@@ -35,6 +35,7 @@ import InviteFriends from './InviteFriends';
 import Social from './Social';
 import ColorsRow from './ColorsRow';
 import HoursChangePrompt from './HoursChangePrompt';
+import { Doing, useMoment } from '../shared/Motion';
 import { MONTHLY_PRICE, TRIAL_DAYS } from '../../lib/pricing';
 
 type Section = 'profile' | 'social' | 'subscription' | 'appearance' | 'scheduling' | 'memory' | 'integrations' | 'courses' | 'legal';
@@ -97,7 +98,7 @@ export default function SettingsTab({ user }: { user: User | null }) {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [passwordLoading, setPasswordLoading] = useState(false);
   const [passwordError, setPasswordError]     = useState<string | null>(null);
-  const [passwordSuccess, setPasswordSuccess] = useState<string | null>(null);
+  const [passwordSuccess, setPasswordSuccess] = useState<string | null>(null), [passwordSaved, saySaved] = useMoment();
   const [deleteLoading, setDeleteLoading]     = useState(false);
   const [deleteError, setDeleteError]         = useState<string | null>(null);
 
@@ -473,7 +474,7 @@ export default function SettingsTab({ user }: { user: User | null }) {
       setPasswordError(passwordProblem(error.code) ?? friendlyError('general'));
     } else {
       setPasswordSuccess(withGoogle ? `Saved. You can log in with Google, or with ${profileEmail} and this password.` : 'Password updated.');
-      setProfile(data.user); setFromLink(false);
+      saySaved(); setProfile(data.user); setFromLink(false);
       setNewPassword('');
       setConfirmPassword('');
     }
@@ -730,7 +731,7 @@ export default function SettingsTab({ user }: { user: User | null }) {
                   {passwordError   && <p role="alert" className={styles.profileMsgError}>{passwordError}</p>}
                   {passwordSuccess && <p role="status" className={styles.profileMsgOk}>{passwordSuccess}</p>}
                   <button className={styles.profilePassBtn} type="submit" disabled={passwordLoading}>
-                    {passwordLoading ? 'Saving…' : withPassword && !fromLink ? 'Update password' : 'Save password'}
+                    <Doing busy={passwordLoading} working="Saving…" done={passwordSaved} worked="Saved">{withPassword && !fromLink ? 'Update password' : 'Save password'}</Doing>
                   </button>
                 </form>
             </div>

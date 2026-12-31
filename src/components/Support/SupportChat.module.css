@@ -35,6 +35,8 @@
 }
 /* On a phone it would sit on the Send button of a conversation with a friend. */
 @media (max-width: 780px) { :global(body:has(form[data-chat])) .launcher { display: none; } }
+/* The Undo note is as wide as a phone, its close button in this corner (2026-12-30). */
+@media (max-width: 780px) { :global(body:has([data-undo-note])) .launcher { display: none; } }
 /* In a study room the bar and the chat are there. */
 :global(body:has([data-room])) .launcher { display: none; }
 @media (prefers-reduced-motion: reduce) { .launcher { transition: none; } }

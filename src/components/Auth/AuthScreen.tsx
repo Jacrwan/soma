@@ -1,9 +1,14 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
 import { friendlyError, passwordError, TAKEN } from '../../lib/errors';
 import { pendingCode } from '../../lib/referrals';
+import { shake } from '../../lib/typo';
+import { Doing, useMoment } from '../shared/Motion';
 import styles from './AuthScreen.module.css';
+
+/** The address itself is what's wrong: another one can work. */
+const WRONG_EMAIL = new Set(['email_address_invalid', 'validation_failed', 'user_already_exists', 'email_exists']);
 
 export default function AuthScreen({ initialMode = 'login' }: { initialMode?: 'login' | 'signup' }) {
   const [mode, setMode] = useState<'login' | 'signup' | 'reset'>(initialMode);
@@ -15,7 +20,8 @@ export default function AuthScreen({ initialMode = 'login' }: { initialMode?: 'l
   const [notice, setNotice] = useState<string | null>(null);
   // An email that may need its confirmation link sent again (sign-up, or a log-in before confirming).
   const [resendTo, setResendTo] = useState<string | null>(null);
-  const [resending, setResending] = useState(false);
+  const [resending, setResending] = useState(false), [resent, sayResent] = useMoment();
+  const fields = useRef<HTMLDivElement>(null), emailBox = useRef<HTMLInputElement>(null);
 
   async function handleGoogleAuth() {
     setGoogleLoading(true);
@@ -40,14 +46,15 @@ export default function AuthScreen({ initialMode = 'login' }: { initialMode?: 'l
       const { error } = await supabase.auth.resetPasswordForEmail(email, {
         redirectTo: `${window.location.origin}/settings`,
       });
-      if (error) setError(passwordError(error.code) ?? friendlyError('auth'));
+      if (error) { setError(passwordError(error.code) ?? friendlyError('auth')); if (WRONG_EMAIL.has(error.code ?? '')) shake(emailBox.current); }
       else setNotice('Check your email for a link to set your password.');
     } else if (mode === 'login') {
       const { error } = await supabase.auth.signInWithPassword({ email, password });
       if (error?.code === 'email_not_confirmed') {
         setError('Confirm your email first: open the link we sent you.');
         setResendTo(email);
-      } else if (error) setError(error.code === 'invalid_credentials' ? 'That email and password don’t match. If you signed up with Google, use the button above, or set a password with the link here.' : friendlyError('general'));
+      } else if (error?.code === 'invalid_credentials') { shake(fields.current); setError('That email and password don’t match. If you signed up with Google, use the button above, or set a password with the link here.'); }
+      else if (error) setError(friendlyError('general'));
     } else {
       // The confirmation link comes back to this site (not Supabase's Site URL),
       // carrying the invite code, so a friend who confirms on another device or
@@ -61,10 +68,10 @@ export default function AuthScreen({ initialMode = 'login' }: { initialMode?: 'l
           data: ref ? { ref } : undefined,
         },
       });
-      if (error) setError(passwordError(error.code) ?? friendlyError('auth'));
+      if (error) { setError(passwordError(error.code) ?? friendlyError('auth')); if (WRONG_EMAIL.has(error.code ?? '')) shake(emailBox.current); }
       // With email confirmation on, an address that already has an account comes
       // back as a user with no identities, and no email is sent.
-      else if (data.user && data.user.identities?.length === 0) setError(TAKEN);
+      else if (data.user && data.user.identities?.length === 0) { setError(TAKEN); shake(emailBox.current); }
       else if (!data.session) {
         setNotice(`We sent a confirmation link to ${email}. Open it to finish signing up (check spam too).`);
         setResendTo(email);
@@ -85,7 +92,7 @@ export default function AuthScreen({ initialMode = 'login' }: { initialMode?: 'l
       options: { emailRedirectTo: `${window.location.origin}/dashboard${ref ? `?ref=${ref}` : ''}` },
     });
     if (error) setError(passwordError(error.code) ?? 'Couldn’t send the email. Please try again in a minute.');
-    else setNotice(`Sent again to ${resendTo}. It can take a minute; check spam too.`);
+    else { setNotice(`Sent again to ${resendTo}. It can take a minute; check spam too.`); sayResent(); }
     setResending(false);
   }
 
@@ -167,9 +174,10 @@ export default function AuthScreen({ initialMode = 'login' }: { initialMode?: 'l
           )}
 
           <form className={styles.form} onSubmit={handleSubmit}>
-            <div className={styles.fields}>
+            <div ref={fields} className={styles.fields}>
               <input
                 className={styles.input}
+                ref={emailBox}
                 type="email"
                 placeholder="Email"
                 autoComplete="email"
@@ -204,12 +212,12 @@ export default function AuthScreen({ initialMode = 'login' }: { initialMode?: 'l
             {notice && <p className={styles.notice} role="status">{notice}</p>}
             {resendTo && (
               <button type="button" className={styles.resendLink} onClick={resend} disabled={resending}>
-                {resending ? 'Sending…' : 'Resend confirmation email'}
+                <Doing busy={resending} working="Sending…" done={resent} worked="Sent">Resend confirmation email</Doing>
               </button>
             )}
 
             <button className={styles.submitBtn} type="submit" disabled={loading || googleLoading}>
-              {loading ? '…' : mode === 'login' ? 'Log in' : isReset ? 'Send reset link' : 'Create account'}
+              <Doing busy={loading} working={mode === 'login' ? 'Logging in…' : isReset ? 'Sending…' : 'Creating it…'}>{mode === 'login' ? 'Log in' : isReset ? 'Send reset link' : 'Create account'}</Doing>
             </button>
 
             {mode === 'signup' && (

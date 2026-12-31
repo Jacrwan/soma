@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import styles from './DashboardV2.module.css';
 
@@ -31,9 +31,17 @@ export default function LooseEnds({ items: all, note, leftKey }: { items: LooseE
     if (p?.closest('[data-widget]')) p.scrollTop = p.scrollHeight;
     else box.current?.scrollIntoView({ block: 'nearest' });
   }, [open, key]);
+  // The next one comes in from the side it was on. Its buttons stay the same ones, so the keyboard keeps its place.
+  const way = useRef(1), last = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    const was = last.current; last.current = open ? key : undefined;
+    if (!open || !was || was === key || !box.current?.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    box.current.animate([{ opacity: 0, transform: `translateX(${way.current * 22}px)` }, { opacity: 1, transform: 'none' }], { duration: 240, easing: 'cubic-bezier(.16, 1, .3, 1)' });
+    way.current = 1;
+  }, [open, key]);
   if (!items.length) return note ? <div className={styles.loose}>{note}</div> : null;
   const item = items[i];
-  const go = (by: number) => setAt((i + by + items.length) % items.length);
+  const go = (by: number) => { way.current = by; setAt((i + by + items.length) % items.length); };
   function leave() {
     setAt(i);
     if (item.onLeave) { item.onLeave(); return; }

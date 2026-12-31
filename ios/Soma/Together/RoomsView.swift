@@ -89,7 +89,7 @@ struct RoomsPage: View {
                     Text("\(room.count) of \(r.size) here\(room.friends.isEmpty ? "" : ", with \(Self.names(room.friends))")").font(.dm(14)).foregroundStyle(Color(palette.secondary)).lineLimit(2)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Button { act(room.id, "roomJoin") } label: { if busy == room.id { ProgressView().tint(.white) } else { Text(full ? "Full" : "Join") } }.buttonStyle(SolidButton(small: true)).disabled(busy != nil || full).accessibilityLabel(full ? "\(room.name) is full" : "Join \(room.name)")
+                Button { act(room.id, "roomJoin") } label: { Doing(busy: busy == room.id, words: full ? "Full" : "Join") }.buttonStyle(SolidButton(small: true)).disabled(busy != nil || full).accessibilityLabel(full ? "\(room.name) is full" : "Join \(room.name)")
             }
             .padding(.leading, 16).padding(.trailing, 12).padding(.vertical, 10)
         }

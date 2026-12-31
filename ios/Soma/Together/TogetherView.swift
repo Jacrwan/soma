@@ -196,7 +196,7 @@ struct NameForm: View {
             }
             Labeled(title: "Name your friends see") { TextField("Jordan", text: $name).textContentType(.givenName).focused($at, equals: 1).onChange(of: name) { name = String(name.prefix(30)) }.modifier(InputBox(on: at == 1)) }
             Toggle(isOn: $sharing) { VStack(alignment: .leading, spacing: 2) { Text("Show friends when I’m studying").font(.dm(16)); Text("Your subject and time. Never your tasks, grades or calendar.").font(.dm(13)).foregroundStyle(Color(palette.secondary)) } }.tint(Color(palette.fill))
-            Button { save() } label: { if busy { ProgressView().tint(.white) } else { Text("Continue") } }.buttonStyle(FillButton()).disabled(busy || username.count < 3 || name.trimmingCharacters(in: .whitespaces).isEmpty)
+            Button { save() } label: { Doing(busy: busy, words: "Continue") }.buttonStyle(FillButton()).disabled(busy || username.count < 3 || name.trimmingCharacters(in: .whitespaces).isEmpty)
             Text("Pick one you’ll like: it can only be changed once in a while.").font(.dm(13)).foregroundStyle(Color(palette.muted))
         }
         .padding(18).modifier(Surface())
@@ -214,6 +214,7 @@ private struct AddFriend: View {
     @State private var said: (ok: Bool, words: String)?
     @State private var invite: Invite?
     @State private var failed = false
+    @State private var wrong = 0
     @FocusState private var typing: Bool
     var body: some View {
         SheetFrame(title: "Add a friend", leave: "Done") {
@@ -221,8 +222,8 @@ private struct AddFriend: View {
                 VStack(alignment: .leading, spacing: 28) {
                     Labeled(title: "By username") {
                         HStack(spacing: 8) {
-                            HStack(spacing: 2) { Text("@").foregroundStyle(Color(palette.muted)); TextField("their username", text: $username).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.asciiCapable).focused($typing).submitLabel(.send).onSubmit(send).onChange(of: username) { said = nil } }.modifier(InputBox(on: typing))
-                            Button(action: send) { if busy { ProgressView().tint(.white) } else { Text("Add") } }.buttonStyle(SolidButton()).disabled(busy || username.isEmpty)
+                            HStack(spacing: 2) { Text("@").foregroundStyle(Color(palette.muted)); TextField("their username", text: $username).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.asciiCapable).focused($typing).submitLabel(.send).onSubmit(send).onChange(of: username) { said = nil } }.modifier(InputBox(on: typing)).modifier(Shake(times: wrong))
+                            Button(action: send) { Doing(busy: busy, words: "Add") }.buttonStyle(SolidButton()).disabled(busy || username.isEmpty)
                         }
                         if let said { Label(said.words, systemImage: said.ok ? "checkmark.circle.fill" : "exclamationmark.circle").font(.dm(14, .medium)).foregroundStyle(Color(said.ok ? palette.success : palette.danger)).labelStyle(TightLabel()) }
                     }
@@ -243,7 +244,7 @@ private struct AddFriend: View {
         guard !who.isEmpty, !busy else { return }
         if let had = model.together.friends.value?.friends.first(where: { $0.username == who }) { said = (true, "You and \(had.name) are friends already."); return }
         busy = true
-        Task { do { said = (true, try await model.together.add(who)); username = ""; Tap.good() } catch { said = (false, TogetherModel.words(error)) }; busy = false }
+        Task { do { said = (true, try await model.together.add(who)); username = ""; Tap.good() } catch { said = (false, TogetherModel.words(error)); if Shake.fits(error) { wrong += 1 } }; busy = false }
     }
 }
 
@@ -258,6 +259,7 @@ struct TeamPage: View {
     @State private var busy = false
     @State private var wait = 0
     @State private var problem: String?
+    @State private var wrong = 0
     @State private var another = false
     @State private var counts: [Race.Other] = []
     @FocusState private var typing: Bool
@@ -294,9 +296,9 @@ struct TeamPage: View {
             }
             if let problem { Problem(words: problem) }
             Labeled(title: "School email", note: "At another school? Join with its email. The schools with the most people get added first. Your email is used for this competition only.") {
-                TextField("you@berkeley.edu", text: $email).keyboardType(.emailAddress).textContentType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled().focused($typing).submitLabel(.send).onSubmit { send(email) }.modifier(InputBox(on: typing))
+                TextField("you@berkeley.edu", text: $email).keyboardType(.emailAddress).textContentType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled().focused($typing).submitLabel(.send).onSubmit { send(email) }.modifier(InputBox(on: typing)).modifier(Shake(times: wrong))
             }
-            Button { send(email) } label: { if busy { ProgressView().tint(.white) } else { Text("Email me a code") } }.buttonStyle(FillButton()).disabled(busy || !email.contains("@"))
+            Button { send(email) } label: { Doing(busy: busy, words: "Email me a code") }.buttonStyle(FillButton()).disabled(busy || !email.contains("@"))
             crowd
         }
     }
@@ -308,9 +310,10 @@ struct TeamPage: View {
             }
             if let problem { Problem(words: problem) }
             TextField("000000", text: $code).keyboardType(.numberPad).textContentType(.oneTimeCode).focused($typing).font(.dm(28, .semibold, relativeTo: .title)).monospacedDigit().kerning(8).multilineTextAlignment(.center).frame(minHeight: 64)
-                .background(Color(palette.card), in: .rect(cornerRadius: 14)).overlay(RoundedRectangle(cornerRadius: 14).stroke(Color(typing ? palette.accent : palette.border), lineWidth: typing ? 2 : 1)).accessibilityLabel("Code")
+                .background(Color(palette.card), in: .rect(cornerRadius: 14)).overlay(RoundedRectangle(cornerRadius: 14).stroke(Color(typing ? palette.accent : palette.border), lineWidth: typing ? 2 : 1)).accessibilityLabel("Code").modifier(Shake(times: wrong))
                 .onChange(of: code) { let d = String(code.filter(\.isNumber).prefix(6)); if d != code { code = d } else if d.count == 6 { join(to) } }
-            if busy { ProgressView().frame(maxWidth: .infinity) }
+            // Its room is kept, so nothing below it moves.
+            ProgressView().frame(maxWidth: .infinity).opacity(busy ? 1 : 0).accessibilityHidden(!busy)
             HStack(spacing: 20) {
                 Button(wait > 0 ? "New code in \(wait)s" : "Send a new code") { send(to) }.buttonStyle(TextButton()).disabled(busy || wait > 0).monospacedDigit()
                 Button("Use another email") { sent = nil; code = ""; problem = nil }.buttonStyle(TextButton())
@@ -322,11 +325,11 @@ struct TeamPage: View {
     private func send(_ to: String) {
         guard !busy else { return }
         busy = true; problem = nil
-        Task { do { sent = try await model.core.ask("teamCode", to); code = ""; wait = 30 } catch { problem = TogetherModel.words(error) }; busy = false }
+        Task { do { sent = try await model.core.ask("teamCode", to); code = ""; wait = 30 } catch { problem = TogetherModel.words(error); if Shake.fits(error) { wrong += 1 } }; busy = false }
     }
     private func join(_ to: String) {
         guard !busy else { return }
         busy = true; problem = nil
-        Task { do { try await model.together.join(to, code: code); another = false; sent = nil } catch { problem = TogetherModel.words(error); code = "" }; busy = false }
+        Task { do { try await model.together.join(to, code: code); another = false; sent = nil } catch { problem = TogetherModel.words(error); if Shake.fits(error) { wrong += 1 }; code = "" }; busy = false }
     }
 }

@@ -27,6 +27,7 @@ struct CanvasSetup: View {
     @State private var link = ""
     @State private var busy = false
     @State private var problem: String?
+    @State private var wrong = 0
     @State private var browsing = false
     @State private var leaving = false
 
@@ -47,7 +48,7 @@ struct CanvasSetup: View {
             step(3, "Paste it here", nil) {
                 PasteButton(payloadType: String.self) { words in if let w = words.first { Task { @MainActor in link = w; connect() } } }.labelStyle(.titleAndIcon).buttonBorderShape(.roundedRectangle(radius: 12)).tint(Color(palette.fill))
                 HStack(spacing: 8) {
-                    TextField("https://…/feeds/calendars/….ics", text: $link).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).submitLabel(.go).onSubmit(connect).modifier(InputBox())
+                    TextField("https://…/feeds/calendars/….ics", text: $link).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).submitLabel(.go).onSubmit(connect).modifier(InputBox()).modifier(Shake(times: wrong))
                     if busy { ProgressView().frame(width: 44) }
                 }
                 if !link.isEmpty { Button(busy ? "Reading Canvas…" : "Connect", action: connect).buttonStyle(SolidButton()).disabled(busy) }
@@ -94,7 +95,7 @@ struct CanvasSetup: View {
         busy = true; problem = nil
         Task {
             do { state = try await model.core.ask("connectCanvas", link.trimmingCharacters(in: .whitespacesAndNewlines)); link = ""; Tap.good(); connected() }
-            catch { problem = (error as? SomaError ?? .failed("")).errorDescription }
+            catch { problem = (error as? SomaError ?? .failed("")).errorDescription; if Shake.fits(error) { wrong += 1 } }
             busy = false
         }
     }

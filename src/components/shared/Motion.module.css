@@ -23,6 +23,13 @@
 .box:disabled:not(:checked) { opacity: .55; }
 @media (forced-colors: active) { .box { appearance: auto; } .box::after { content: none; } }
 
+/* A button's words trade places without changing its size. */
+.doing { display: inline-grid; place-items: center; }
+.doing > span { grid-area: 1 / 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; visibility: hidden; opacity: 0; transform: translateY(5px); transition: opacity var(--move-quick) var(--move-out), transform var(--move) var(--move-out), visibility 0s var(--move-quick); }
+.doing > [data-on] { visibility: visible; opacity: 1; transform: none; transition-delay: 0s; }
+.spot { display: grid; place-items: center; width: 15px; height: 15px; }
+:disabled:has(> .doing[data-worked]) { opacity: 1; }
+
 /* Light passes over the words while the work goes on, and stops with it. */
 @media (prefers-reduced-motion: no-preference) {
   .shimmer { -webkit-mask: linear-gradient(100deg, #000 35%, rgb(0 0 0 / .35) 50%, #000 65%) 100% 0 / 300% 100%; mask: linear-gradient(100deg, #000 35%, rgb(0 0 0 / .35) 50%, #000 65%) 100% 0 / 300% 100%; animation: pass 1.9s linear infinite; }
@@ -30,6 +37,6 @@
 @keyframes pass { to { -webkit-mask-position: 0 0; mask-position: 0 0; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .swap > *, .check path, .box, .box::after { transition: none; }
+  .swap > *, .check path, .box, .box::after, .doing > span { transition: none; }
   .swap > [data-off] { transform: none; filter: none; }
 }

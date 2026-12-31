@@ -1,3 +1,4 @@
+import SomaKit
 import SwiftUI
 
 // The few movements Soma uses, the same as on the website (src/components/shared/Motion.tsx).
@@ -34,6 +35,40 @@ struct Shimmer: ViewModifier {
     func body(content: Content) -> some View {
         content.mask { LinearGradient(colors: [.black, .black.opacity(still ? 1 : low), .black], startPoint: UnitPoint(x: at, y: 0.45), endPoint: UnitPoint(x: at + 0.8, y: 0.55)) }
             .onAppear { if !still { withAnimation(.linear(duration: 1.7).repeatForever(autoreverses: false)) { at = 1.1 } } }
+    }
+}
+
+/// A button's words, trading places with a spinner in the same spot, so the button keeps its size. Disable it while `busy`.
+struct Doing: View {
+    @Environment(\.palette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var still
+    let busy: Bool, words: String
+    /// On a filled button, or a plain one.
+    var filled = true
+    var body: some View {
+        ZStack {
+            Text(words).opacity(busy ? 0 : 1).offset(y: busy && !still ? -5 : 0)
+            if busy { ProgressView().tint(Color(filled ? palette.onFill : palette.secondary)).transition(.opacity) }
+        }
+        .animation(.snappy(duration: 0.2), value: busy)
+        .accessibilityElement(children: .ignore).accessibilityLabel(busy ? "\(words), working" : words)
+    }
+}
+
+/// The field that's wrong shakes once each time `times` goes up. Always beside words saying why.
+struct Shake: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var still
+    let times: Int
+    func body(content: Content) -> some View {
+        content.keyframeAnimator(initialValue: 0.0, trigger: times) { v, x in v.offset(x: still ? 0 : x) } keyframes: { _ in
+            KeyframeTrack { for x in [-6.0, 5, -3, 2, 0] { CubicKeyframe(x, duration: 0.06) } }
+        }
+        .sensoryFeedback(.error, trigger: times)
+    }
+    /// Something they can fix by typing it again, not a lost connection.
+    static func fits(_ e: Error) -> Bool {
+        if case .typo? = e as? SomaError { return true }
+        return [.wrong, .taken, .badEmail].contains(e as? SignInError)
     }
 }
 

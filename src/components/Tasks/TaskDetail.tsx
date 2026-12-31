@@ -6,7 +6,7 @@ import { saveTaskDetails } from '../../lib/taskSave';
 import { autoPriority, dueMoment, priorityWhy, type Priority } from '../../lib/taskScheduler';
 import { parseLength, type TaskStep } from '../../lib/taskDetails';
 import type { Todo, TodoSession } from '../../types';
-import { checkbox } from '../shared/Motion';
+import { checkbox, Doing } from '../shared/Motion';
 import styles from './TaskDetail.module.css';
 import panelStyles from '../DashboardV2/DashboardV2.module.css';
 
@@ -273,7 +273,7 @@ export default function TaskDetail({ userId, target, subjects, sessions, guess, 
         <div className={panelStyles.editorButtons}>
           {deleteButton}
           <button type="button" onClick={() => close(false)} disabled={busy}>Cancel</button>
-          <button type="submit" disabled={busy}>{busy ? 'Saving…' : todo ? 'Save' : 'Schedule it'}</button>
+          <button type="submit" disabled={busy}><Doing busy={busy} working="Saving…">{todo ? 'Save' : 'Schedule it'}</Doing></button>
         </div>
       </form>
     </section>
@@ -292,7 +292,7 @@ export default function TaskDetail({ userId, target, subjects, sessions, guess, 
         <div className={styles.actions}>
           {deleteButton}
           <button type="button" onClick={() => close(false)} disabled={busy}>Cancel</button>
-          <button type="submit" className={styles.confirm} disabled={busy}>{busy ? 'Saving…' : todo ? 'Save' : 'Schedule it'}</button>
+          <button type="submit" className={styles.confirm} disabled={busy}><Doing busy={busy} working="Saving…">{todo ? 'Save' : 'Schedule it'}</Doing></button>
         </div>
       </form>
     </dialog>

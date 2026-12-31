@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { storage } from '../../lib/storage';
 import { CANVAS_CHANGED, deepSyncStatus, extensionPresent, pendingCanvasSites } from '../../lib/canvasExtension';
 import { connectCanvasLink, includeExtras } from '../../lib/canvas';
 import { currentCourses, feedAssignments, getFeed, leftOut } from '../../lib/canvasFeed';
 import { subjectForCourse } from '../../lib/canvasDeepSync';
 import { CANVAS_SITES } from '../../data/canvasSites';
+import { shake, Typo } from '../../lib/typo';
+import { Doing } from '../shared/Motion';
 import ExtensionSetup from './ExtensionSetup';
 import styles from './ExtensionSetup.module.css';
 
@@ -89,7 +91,7 @@ export default function CanvasSetup({ university, extension = true }: Props) {
   const [linked, setLinked] = useState(() => !!storage.getCanvasFeedLink() && !!getFeed());
   const [open, setOpen] = useState(here);
   const [, reread] = useState(0);
-  const [pasted, setPasted] = useState('');
+  const [pasted, setPasted] = useState(''), linkBox = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -112,7 +114,7 @@ export default function CanvasSetup({ university, extension = true }: Props) {
     if (busy || !value.trim()) return;
     setBusy(true); setError('');
     try { await connectCanvasLink(value); setPasted(''); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Could not connect. Please retry.'); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Could not connect. Please retry.'); if (e instanceof Typo) shake(linkBox.current); }
     finally { setBusy(false); }
   }
 
@@ -146,6 +148,7 @@ export default function CanvasSetup({ university, extension = true }: Props) {
               <form className={styles.row} onSubmit={e => { e.preventDefault(); void connect(); }}>
                 <input
                   id="canvas-link"
+                  ref={linkBox}
                   className={styles.input}
                   type="text"
                   inputMode="url"
@@ -158,7 +161,7 @@ export default function CanvasSetup({ university, extension = true }: Props) {
                   aria-invalid={!!error}
                   aria-describedby="canvas-link-note"
                 />
-                <button type="submit" className={styles.primary} disabled={busy || !pasted.trim()}>{busy ? 'Reading Canvas…' : 'Connect'}</button>
+                <button type="submit" className={styles.primary} disabled={busy || !pasted.trim()}><Doing busy={busy} working="Reading Canvas…">Connect</Doing></button>
               </form>
               {error && <p role="alert" className={styles.error}>{error}</p>}
               <p id="canvas-link-note" className={styles.hint}>Soma can only read what’s in it. It can’t change anything in Canvas or see your password or grades.</p>

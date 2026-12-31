@@ -9,6 +9,20 @@ still needed.
 
 ---
 
+## 2026-12-30 — Buttons that show they're working, wrong fields, Undo, loose ends, website and app (branch motion-2)
+
+- Part 2 of 3 of the owner's motion briefs. Same rule as part 1: a movement follows something true, and none delays a save.
+- **Buttons say what they're doing.** `Doing` (website `shared/Motion.tsx`, app `Parts/Motion.swift`) trades the words in place, so the button keeps its size and can't be pressed twice. Website: school team, log in and sign up, Canvas link, friends, password, task details. "Done" words (Saved, Sent, Checked) show only after the server said yes. App: the twelve buttons that had a spinner beside their words.
+- **A wrong field shakes once, and the words say why.** Only when what they typed is wrong (`lib/typo.ts` `Typo`; app `SomaError.typo`, sent over the bridge as `typo:`): an address, a code, a Canvas link, a username nobody has. Too many tries, no connection or a server problem never shake. With less motion there is no shake; the words are the same.
+- **Undo is a note at the bottom** (`shared/UndoNote.tsx`) on Tasks and Documents. It used to be a line at the top that pushed the page down. On Tasks it stays until it's closed or the next change. On Documents the eight seconds wait while they're on it, by mouse or keyboard. On a phone the chat bubble steps aside for it. App: Undo stays 8 seconds (20 with VoiceOver) and can be pulled down.
+- **Bug: Undo on Tasks could bring back the wrong task.** After checking off a task with a due date and then one without, Undo reopened the first. Tasks without a due date had no Undo of their own.
+- **"Scheduling…" on Tasks** no longer pushes the list down and back on every save.
+- **Loose ends** come in from the side they were on, website and app. The buttons stay the same elements, so the keyboard keeps its place. In the app the list below moves up as the last one goes.
+- **Left out on purpose:** a Cancel for Ask Soma. It needs its own decision about what a half-made answer costs.
+- Guards: `motion.spec.ts` part 2 (Undo brings back the right task, the note moves nothing and closes from the keyboard, a deleted file waits, the chat bubble steps aside, one request per press, same width, shake or no shake, less motion, loose ends).
+- Verification: build passes; website suite 1475 passed, 9 skipped, 4 failed on the full run in two halves. Three of the four have port 5179 written in them and failed only in the half served on 5189; `visual-polish` "the chat button steps aside" ran out of time under something covering the block. All four files then pass alone. Every app test passed; SomaKit 33 passed. On a second full app run, after the last touch to Today, `testFocusFromThePlan` failed once: its tap on play, just after opening, didn't start the timer, most likely because Soma was moving missed work at that moment. It then passed 18 of 18, and 18 of 18 with the old Today. Not changed.
+- Setup: none.
+
 ## 2026-12-30 — A few movements that show what just happened, website and app (branch motion)
 
 - From the owner's two briefs on transitions and loading, with "we can't overdo it". This is part 1 of 3. Each movement follows something that already changed, and none delays a save. With less motion, things just change.

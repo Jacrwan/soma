@@ -95,9 +95,11 @@ struct TodayView: View {
                     if plan.calendarFailed { Problem(words: "Your calendar couldn’t be read, so classes may be missing.") }
                     if isToday { NeedsYou(open: { sheet = $0 }) }
                     if timeline { DayTimeline(day: day, now: context.date, isToday: isToday, open: { sheet = .block($0) }, add: { sheet = .new(event: false, at: $0) }) }
-                    else { list(day, isToday: isToday, now: context.date) }
+                    else { list(day, isToday: isToday, now: context.date).geometryGroup() }
                     if isToday { Changed(open: { sheet = .moves }) }
                 }
+                // The list moves up as a loose end goes, instead of jumping over it.
+                .animation(UIAccessibility.isReduceMotionEnabled ? nil : .snappy(duration: 0.3), value: model.today2.changes?.loose.first?.id)
                 if isToday { JustAdded(); People(); DueSoon(); HabitsCard(edit: { sheet = .habits }); BrainDump(task: { sheet = .task($0.text) }) }
                 else { DueThatDay(day: day.date) }
             }

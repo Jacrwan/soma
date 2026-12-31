@@ -3,6 +3,7 @@ import { storage } from './storage';
 import { CANVAS_CHANGED } from './canvasExtension';
 import { subjectForCourse } from './canvasDeepSync';
 import { cleanLink, clearFeed, currentCourses, feedFrom, getFeed, setFeed, type CanvasFeed, type FeedLink } from './canvasFeed';
+import { Typo } from './typo';
 
 /**
  * Reading and saving the Canvas calendar link (canvasFeed.ts says what's in
@@ -26,6 +27,7 @@ async function read(link: FeedLink): Promise<CanvasFeed> {
     });
   } catch { throw new Error(TRY_AGAIN); }
   const body = await res.json().catch(() => null) as { error?: unknown } | null;
+  if (res.status === 400 && typeof body?.error === 'string') throw new Typo(body.error);
   // Only the route's own sentences are shown; anything else is a fault of ours.
   if (!res.ok) throw new Error(res.status < 500 && res.status !== 401 && res.status !== 403 && res.status !== 429 && typeof body?.error === 'string' ? body.error : TRY_AGAIN);
   const feed = feedFrom(body, link, getFeed());
@@ -54,7 +56,7 @@ async function keep(feed: CanvasFeed) {
 /** Connect a pasted link. Nothing is saved unless Canvas answers it. */
 export async function connectCanvasLink(pasted: string): Promise<CanvasFeed> {
   const url = cleanLink(pasted);
-  if (!url) throw new Error(NOT_THE_LINK);
+  if (!url) throw new Typo(NOT_THE_LINK);
   const link: FeedLink = { url, connectedAt: new Date().toISOString() };
   const feed = await read(link);
   await storage.saveCanvasFeedLink(link);

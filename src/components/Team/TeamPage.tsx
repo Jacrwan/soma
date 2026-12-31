@@ -3,6 +3,8 @@ import type { User } from '@supabase/supabase-js';
 import { Check } from 'lucide-react';
 import { joinWithCode, lastTeam, loadCounts, myTeam, rememberedTeam, rememberTeam, RIVALS, schoolName, sendCode, sideOf, type SchoolCount } from '../../lib/schoolTeam';
 import { remember } from '../../lib/lastSeen';
+import { shake, Typo } from '../../lib/typo';
+import { Doing } from '../shared/Motion';
 import styles from './TeamPage.module.css';
 
 const RESEND_AFTER = 60;
@@ -62,7 +64,7 @@ export default function TeamPage({ user }: { user: User | null }) {
     if (busy) return;
     setBusy(true); setError('');
     try { setSentTo(await sendCode(address)); setCode(''); setWait(RESEND_AFTER); }
-    catch (e) { setError((e as Error).message); if (!sentTo) emailBox.current?.focus(); }
+    catch (e) { setError((e as Error).message); if (e instanceof Typo) shake(emailBox.current); if (!sentTo) emailBox.current?.focus(); }
     finally { setBusy(false); }
   }
   async function join(digits: string) {
@@ -74,7 +76,7 @@ export default function TeamPage({ user }: { user: User | null }) {
       setSchool(joined);
       if (user) remember(user.id, 'team', { school: joined, email: sentTo }); else rememberTeam(joined);
       void loadCounts().then(setCounts);
-    } catch (e) { setError((e as Error).message); codeBox.current?.select(); }
+    } catch (e) { setError((e as Error).message); if (e instanceof Typo) shake(codeBox.current); codeBox.current?.select(); }
     finally { setBusy(false); }
   }
   const type = (raw: string) => {
@@ -111,13 +113,13 @@ export default function TeamPage({ user }: { user: User | null }) {
               <a className={styles.button} href="/signup">Make a free account</a>
             </>}
             <div className={styles.small}><button type="button" onClick={() => { setSchool(''); setSentTo(''); setEmail(''); setCode(''); setWait(0); }}>Join with another email</button></div>
-          </> : sentTo ? <form onSubmit={(e: FormEvent) => { e.preventDefault(); if (code.length === 6) void join(code); else setError('The code is 6 digits.'); }} noValidate>
+          </> : sentTo ? <form onSubmit={(e: FormEvent) => { e.preventDefault(); if (code.length === 6) void join(code); else { setError('The code is 6 digits.'); shake(codeBox.current); } }} noValidate>
             <h2>Check your email</h2>
             <p>We sent a 6-digit code to <strong>{sentTo}</strong>. It works for 10 minutes.</p>
             <label htmlFor="team-code">Code</label>
             <input ref={codeBox} id="team-code" className={styles.code} value={code} onChange={e => type(e.target.value)} inputMode="numeric" autoComplete="one-time-code" placeholder="000000" aria-invalid={!!error} aria-describedby={error ? 'team-error' : undefined} />
             {error && <p id="team-error" role="alert" className={styles.error}>{error}</p>}
-            <button className={styles.button} disabled={busy}>{busy ? 'One moment…' : 'Join the team'}</button>
+            <button className={styles.button} disabled={busy}><Doing busy={busy} working="Joining…">Join the team</Doing></button>
             <div className={styles.small}>
               <button type="button" disabled={busy || wait > 0} onClick={() => void send(sentTo)}>{wait > 0 ? `Send a new code in ${wait}s` : 'Send a new code'}</button>
               <button type="button" onClick={() => { setSentTo(''); setCode(''); setError(''); setWait(0); }}>Use another email</button>
@@ -127,7 +129,7 @@ export default function TeamPage({ user }: { user: User | null }) {
             <label htmlFor="team-email">School email</label>
             <input ref={emailBox} id="team-email" type="email" value={email} onChange={e => { setEmail(e.target.value); setError(''); }} autoComplete="email" autoCapitalize="none" spellCheck={false} placeholder="you@berkeley.edu" aria-invalid={!!error} aria-describedby={error ? 'team-error' : 'team-note'} />
             {error && <p id="team-error" role="alert" className={styles.error}>{error}</p>}
-            <button className={styles.button} disabled={busy}>{busy ? 'Sending…' : 'Email me a code'}</button>
+            <button className={styles.button} disabled={busy}><Doing busy={busy} working="Sending…">Email me a code</Doing></button>
             <p id="team-note" className={styles.note}>At another school? Join with its email. The schools with the most people get added first. We use your email for this competition only. <a href="/privacy">Privacy</a></p>
           </form>}
         </section>

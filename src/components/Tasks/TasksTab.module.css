@@ -255,6 +255,9 @@
 /* What just happened, between the filters and the list; no room until it says something. */
 .live > * { margin: 0 0 8px; }
 .live:empty { display: none; }
+/* In the gap above the list, so a save doesn't push the list down and back (2026-12-30). */
+.live { position: relative; }
+.live > .working { position: absolute; top: -7px; margin: 0; }
 
 /* Beside the list's edge, so every row's text starts on the same line. */
 .handle { position: absolute; left: -26px; top: 12px; display: grid; place-items: center; width: 24px; height: 32px; border: none; border-radius: var(--r-xs); background: none; color: var(--text-muted); cursor: grab; opacity: 0; transition: opacity 120ms; }

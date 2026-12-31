@@ -4,6 +4,7 @@
  */
 import { lastSeen, remember } from './lastSeen';
 import { pendingCode } from './referrals';
+import { Typo } from './typo';
 
 export type SchoolCount = { school: string; people: number };
 
@@ -39,6 +40,7 @@ async function ask(body: Record<string, unknown>): Promise<Record<string, unknow
   const out = await res.json().catch(() => ({})) as Record<string, unknown>;
   if (out.error === 'not_set_up') throw new TeamNotOpenError();
   if (res.status === 429 && out.error === 'Too many requests') throw new Error('Too many tries at once. Wait a minute and try again.');
+  if (res.status === 400 && typeof out.error === 'string') throw new Typo(out.error);
   if (!res.ok) throw new Error(typeof out.error === 'string' ? out.error : 'Something went wrong. Please try again.');
   return out;
 }
