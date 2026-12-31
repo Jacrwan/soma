@@ -19,7 +19,7 @@ still needed.
 - **App, found on the way:** after "Email me a code", the code box wasn't selected, so nobody could type without tapping it first. The example school email was blue like a link. Changing "Week" to "Season" cut the word off for a moment.
 - **Left out on purpose:** a tilting map card, a glow when the lead changes, and paper for taking land. One celebration stays special.
 - Guards: `school-race.spec.ts` (rolls, never from zero, nothing beside it moves, less motion), `school-team.spec.ts` (once, not on coming back, less motion), `rooms.spec.ts` (looks up by mouse and keyboard, button keeps its size), app `testJoinATeam` (types the code without a tap).
-- VERIFICATION
+- Checked: `npm run build` passes. The whole website suite ran in two halves: 1478 passed, 9 skipped, 5 failed. Four of the five (`character`, `signup-email`, `update-card`, `visual-polish`) pass when run alone. The fifth, `ai-load-limit.spec.ts`, fails now and then on master too: 5 of 6 runs there, 3 of 6 here. Every iPhone app test passed, and SomaKit 33 of 33.
 - Setup: none.
 
 ## 2026-12-30 — Buttons that show they're working, wrong fields, Undo, loose ends, website and app (branch motion-2)
