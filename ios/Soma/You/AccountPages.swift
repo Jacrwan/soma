@@ -143,7 +143,7 @@ private struct DeleteSheet: View {
                     Text("This removes everything, for good").font(.dm(24, .semibold, relativeTo: .title2)).tracking(-0.4)
                     Text("Your plan, tasks, courses, grades, study time, files, friends, messages and character are deleted, and any subscription is cancelled. Nobody can bring them back, not even us.").font(.dm(16)).foregroundStyle(Color(palette.secondary)).fixedSize(horizontal: false, vertical: true)
                     Labeled(title: "Type DELETE to go on") { TextField("DELETE", text: $typed).textInputAutocapitalization(.characters).autocorrectionDisabled().modifier(InputBox()) }
-                    Button(role: .destructive) { go() } label: { if busy { ProgressView() } else { Text("Delete my account") } }.buttonStyle(SoftButton(wide: true, danger: true)).disabled(typed != "DELETE" || busy)
+                    Button(role: .destructive) { go() } label: { Doing(busy: busy, words: "Delete my account", filled: false) }.buttonStyle(SoftButton(wide: true, danger: true)).disabled(typed != "DELETE" || busy)
                 }
                 .padding(20)
             }

@@ -9,6 +9,7 @@ import {
 import { SkeletonBlock, SkeletonPage } from '../UI/Skeleton';
 import PageHeader from '../shared/PageHeader';
 import ui from '../shared/ui.module.css';
+import UndoNote from '../shared/UndoNote';
 import frame from '../shared/PageHeader.module.css';
 import styles from './DocumentsTab.module.css';
 import ReadingLists from './ReadingLists';
@@ -167,6 +168,12 @@ export default function DocumentsTab() {
     setDocs(prev => prev.filter(d => d.id !== doc.id));
     setRemoving(doc);
     pendingRemove.current = { doc, timer: window.setTimeout(finishRemove, 8000) };
+  }
+  /** On the message, or on its button from the keyboard: the time starts over when they leave it. */
+  function holdRemove(on: boolean) {
+    const p = pendingRemove.current; if (!p) return;
+    window.clearTimeout(p.timer);
+    if (!on) p.timer = window.setTimeout(finishRemove, 8000);
   }
   function undoRemove() {
     const p = pendingRemove.current; if (!p) return;
@@ -368,7 +375,7 @@ export default function DocumentsTab() {
       </div>
 
       {actionError && <div className={styles.uploadError} role="alert">{actionError}</div>}
-      <div aria-live="polite">{removing && <p className={styles.undo}>Deleted “{removing.fileName}”. <button type="button" className={ui.textBtn} onClick={undoRemove}>Undo</button></p>}</div>
+      <UndoNote note={removing && `Deleted “${removing.fileName}”`} onUndo={undoRemove} onHold={holdRemove} />
 
       {docs.length === 0 ? (
         <div className={styles.empty}>

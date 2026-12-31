@@ -32,7 +32,7 @@ struct StartView: View {
                 Spacer(minLength: 12)
                 if let words = problem ?? model.problem { Problem(words: words).padding(.horizontal, 24).padding(.bottom, 12) }
                 VStack(spacing: 10) {
-                    Button(action: google) { if busy { ProgressView().tint(Color(palette.onFill)) } else { Text("Continue with Google") } }.buttonStyle(FillButton()).disabled(busy)
+                    Button(action: google) { Doing(busy: busy, words: "Continue with Google") }.buttonStyle(FillButton()).disabled(busy)
                     Button("Sign up with email") { page = .signUp }.buttonStyle(SoftButton(wide: true)).disabled(busy)
                     Button { page = .logIn } label: { Text("I have an account").frame(maxWidth: .infinity) }.buttonStyle(TextButton()).disabled(busy)
                 }
@@ -84,6 +84,7 @@ private struct EmailSheet: View {
     @State private var shown = false
     @State private var busy = false
     @State private var problem: String?
+    @State private var wrong = 0
     @State private var note: String?
     @FocusState private var field: Field?
     private enum Field { case email, password }
@@ -121,7 +122,8 @@ private struct EmailSheet: View {
                 if page == .signUp { Text("At least 6 characters.").font(.dm(13)).foregroundStyle(Color(palette.muted)).frame(maxWidth: .infinity, alignment: .leading) }
             }
         }
-        Button(action: go) { if busy { ProgressView().tint(Color(palette.onFill)) } else { Text(forgot ? "Send the link" : page == .signUp ? "Create account" : "Log in") } }.buttonStyle(FillButton()).disabled(busy || !ready)
+        .modifier(Shake(times: wrong))
+        Button(action: go) { Doing(busy: busy, words: forgot ? "Send the link" : page == .signUp ? "Create account" : "Log in") }.buttonStyle(FillButton()).disabled(busy || !ready)
         HStack {
             if forgot { Button("Back to logging in") { forgot = false; problem = nil }.buttonStyle(TextButton()) }
             else if page == .logIn { Button("Forgot your password?") { forgot = true; problem = nil }.buttonStyle(TextButton()); Spacer(); Button("Sign up") { page = .signUp; problem = nil }.buttonStyle(TextButton()) }
@@ -137,7 +139,7 @@ private struct EmailSheet: View {
             Text(p.kind == .signUp ? "Open it on this iPhone and you’re in. It can take a minute, and it may be in spam." : "Open it on this iPhone to pick a new password. It can take a minute, and it may be in spam.").font(.dm(16)).foregroundStyle(Color(palette.secondary)).fixedSize(horizontal: false, vertical: true)
             if let note { Label(note, systemImage: "checkmark.circle.fill").font(.dm(14, .medium)).foregroundStyle(Color(palette.success)) }
             if let mail = URL(string: "message://"), UIApplication.shared.canOpenURL(mail) { Button("Open Mail") { UIApplication.shared.open(mail) }.buttonStyle(FillButton()) }
-            if p.kind == .signUp, !password.isEmpty { Button { Task { await tryAgain(quiet: false) } } label: { if busy { ProgressView() } else { Text("I opened it") } }.buttonStyle(SoftButton(wide: true)).disabled(busy) }
+            if p.kind == .signUp, !password.isEmpty { Button { Task { await tryAgain(quiet: false) } } label: { Doing(busy: busy, words: "I opened it", filled: false) }.buttonStyle(SoftButton(wide: true)).disabled(busy) }
             HStack {
                 Button("Send it again") { run { a in if p.kind == .signUp { try await a.resend(p) } else { model.pending = try await a.forgot(p.email) }; note = "Sent again" } }.buttonStyle(TextButton()).disabled(busy)
                 Spacer()
@@ -164,7 +166,7 @@ private struct EmailSheet: View {
     private func run(_ work: @escaping (AccountClient) async throws -> Void) {
         guard let account = model.account, !busy else { return }
         busy = true; problem = nil; model.dismissProblem()
-        Task { do { try await work(account) } catch is CancellationError {} catch { problem = AppModel.words(error) }; busy = false }
+        Task { do { try await work(account) } catch is CancellationError {} catch { problem = AppModel.words(error); if Shake.fits(error) { wrong += 1 } }; busy = false }
     }
 }
 

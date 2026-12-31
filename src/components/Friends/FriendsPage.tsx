@@ -9,6 +9,8 @@ import PageHeader from '../shared/PageHeader';
 import frame from '../shared/PageHeader.module.css';
 import ui from '../shared/ui.module.css';
 import Waiting from '../shared/Waiting';
+import { Doing, useMoment } from '../shared/Motion';
+import { shake } from '../../lib/typo';
 import FriendRow from './FriendRow';
 import styles from './Friends.module.css';
 
@@ -71,7 +73,7 @@ export function MeForm({ username, name, sharing, action, onDone }: { username: 
       <label>Username<span className={styles.field}><i aria-hidden="true">@</i><input value={user} onChange={e => setUser(e.target.value.toLowerCase().replace(/^@/, ''))} maxLength={20} autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="jordan.k" aria-describedby={error ? 'me-error' : undefined} /></span></label>
       <label>Name your friends see<span className={styles.field}><input value={shown} onChange={e => setShown(e.target.value)} maxLength={30} autoComplete="given-name" placeholder="Jordan" /></span></label>
       {error && <p role="alert" id="me-error" className={styles.error}>{error}</p>}
-      <div className={styles.buttons}><button className={ui.primary} disabled={!!doing || !user.trim() || !shown.trim()}>{doing ? 'Saving…' : action}</button></div>
+      <div className={styles.buttons}><button className={ui.primary} disabled={!!doing || !user.trim() || !shown.trim()}><Doing busy={!!doing} working="Saving…">{action}</Doing></button></div>
     </form>
   );
 }
@@ -153,6 +155,7 @@ function Mate({ friend, at, writes, go }: { friend: Friend; at: number; writes: 
 /** Always here, above the list, so adding someone never moves anything. */
 function Add({ home, me, first }: { home: Home; me: NonNullable<Home['me']>; first: boolean }) {
   const [q, setQ] = useState(''), [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null), { doing, error, run } = useDoing();
+  const box = useRef<HTMLInputElement>(null), [sent, saySent] = useMoment();
   const send = (e: FormEvent) => {
     e.preventDefault();
     const who = q.trim().replace(/^@/, '').toLowerCase();
@@ -162,14 +165,14 @@ function Add({ home, me, first }: { home: Home; me: NonNullable<Home['me']>; fir
     setSaid(null);
     void run('ask', async () => {
       const to = await askFriend(who);
-      if (!to) { setSaid({ ok: false, text: `Nobody goes by “${who}”. Check the spelling, or send them your invite link.` }); return; }
-      setSaid({ ok: true, text: to.friends ? `You and ${to.name} are friends now.` : `Request sent to ${to.name}.` }); setQ('');
+      if (!to) { setSaid({ ok: false, text: `Nobody goes by “${who}”. Check the spelling, or send them your invite link.` }); shake(box.current?.parentElement); return; }
+      setSaid({ ok: true, text: to.friends ? `You and ${to.name} are friends now.` : `Request sent to ${to.name}.` }); setQ(''); if (!to.friends) saySent();
     });
   };
   return (
     <form className={styles.add} onSubmit={send} aria-label="Add a friend">
-      <span className={styles.field}><UserPlus size={17} aria-hidden="true" /><input autoFocus={first} value={q} onChange={e => { setQ(e.target.value); setSaid(null); }} aria-label="Their username" placeholder="Add a friend by username" maxLength={30} autoComplete="off" autoCapitalize="none" spellCheck={false} enterKeyHint="send" /></span>
-      <button className={ui.primary} disabled={!!doing || !q.trim()}>{doing ? 'Sending…' : 'Send request'}</button>
+      <span className={styles.field}><UserPlus size={17} aria-hidden="true" /><input ref={box} autoFocus={first} value={q} onChange={e => { setQ(e.target.value); setSaid(null); }} aria-label="Their username" placeholder="Add a friend by username" maxLength={30} autoComplete="off" autoCapitalize="none" spellCheck={false} enterKeyHint="send" /></span>
+      <button className={ui.primary} disabled={!!doing || !q.trim()}><Doing busy={!!doing} working="Sending…" done={sent} worked="Sent">Send request</Doing></button>
       <p role="status" data-ok={said?.ok || undefined} data-wrong={(said && !said.ok) || !!error || undefined}>{error || (said ? <>{said.ok && <Check size={15} aria-hidden="true" />}{said.text}</> : <span>Friends can add you as <b>@{me.username}</b>.</span>)}</p>
     </form>
   );

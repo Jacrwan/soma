@@ -15,6 +15,7 @@ import { SkeletonBlock, SkeletonPage } from '../UI/Skeleton';
 import { matches, placeTodo, readFilter, saveFilter, statusOf, tagsOf, undatedRows, type ListFilter, type ListRow, type ListTag } from '../../lib/taskList';
 import PageHeader from '../shared/PageHeader';
 import { checkbox } from '../shared/Motion';
+import UndoNote from '../shared/UndoNote';
 import ui from '../shared/ui.module.css';
 import frame from '../shared/PageHeader.module.css';
 import styles from './TasksTab.module.css';
@@ -159,11 +160,12 @@ export default function TasksTab({ userId }: { userId: string }) {
   const lengthGuess = (text: string, subjectId?: string) => { const sb = subjects.find(x => x.id === subjectId); return sb && text.trim() ? estimateFor({ title: text, subjectId: sb.id, subjectName: sb.name }, snapshot).planningMinutes : 60; };
 
   async function act(work: () => Promise<void>, message?: string) {
-    if (busy) return;
+    if (busy) return false;
     setBusy(true); setError(''); setStatus('');
-    try { await work(); await after(message); }
+    // Anything else they do lets the last Undo go; a save that failed leaves it.
+    try { await work(); setUndo(null); await after(message); return true; }
     // Not saved: a box they just checked is empty again.
-    catch (e) { setError(e instanceof Error ? e.message : 'Could not save. Please retry.'); setUnsaved(n => n + 1); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Could not save. Please retry.'); setUnsaved(n => n + 1); return false; }
     finally { setBusy(false); }
   }
 
@@ -179,17 +181,15 @@ export default function TasksTab({ userId }: { userId: string }) {
   };
 
   const setTotal = (t: TaskInfo, minutes: number) => act(() => storage.saveTodo({ ...t.todo, estimatedMinutes: Math.max(15, Math.min(1200, minutes)) }));
-  const finish = async (t: TaskInfo) => {
-    await act(async () => {
-      await setTaskStatus(userId, snapshot, t.todo, 'done');
-      await clearFutureSittings(userId, snapshot.sessions.filter(s => s.todoId === t.todo.id));
-    }, `Done: “${t.todo.text}”.`);
-    setUndo(t.todo);
+  const finish = async (todo: Todo, dated: boolean) => {
+    if (await act(async () => {
+      await setTaskStatus(userId, snapshot, todo, 'done');
+      if (dated) await clearFutureSittings(userId, snapshot.sessions.filter(s => s.todoId === todo.id));
+    })) setUndo(todo);
   };
   /** Undo a check-off: the task is open again, and Soma places its sittings again. */
   const undoFinish = async () => {
     const todo = undo; if (!todo) return;
-    setUndo(null);
     await act(() => storage.saveTodo(todo), `“${todo.text}” is back on your list.`);
   };
   const setManaged = (t: TaskInfo, on: boolean) => act(() => storage.saveTodo({ ...t.todo, autoSchedule: on }), on ? `Soma is scheduling “${t.todo.text}”.` : `Soma stopped scheduling “${t.todo.text}”. Its sittings stay on your plan.`);
@@ -229,9 +229,10 @@ export default function TasksTab({ userId }: { userId: string }) {
 
       <div className={styles.live} aria-live="polite">
         {error && <p role="alert" className={styles.error}>{error}</p>}
-        {status && !error && <p className={styles.status}>{status}{undo && status.startsWith('Done:') && <> <button type="button" className={styles.link} disabled={busy} onClick={() => void undoFinish()}>Undo</button></>}</p>}
-        {busy && <p className={styles.status}>Scheduling…</p>}
+        {status && !error && <p className={styles.status}>{status}</p>}
+        {busy && <p className={`${styles.status} ${styles.working}`}>Scheduling…</p>}
       </div>
+      <UndoNote note={undo && `Done: “${undo.text}”`} busy={busy} onUndo={() => void undoFinish()} onClose={() => setUndo(null)} />
 
       {filter.due !== 'undated' && <div className={ui.sectionHead}><h2>With a due date</h2>{tasks.length > 0 && <span className={ui.count}>{tasks.length}</span>}</div>}
       {filter.due === 'undated' ? null : !tasks.length ? <p className={styles.empty}>{filtered ? 'No tasks with a due date match these filters.' : 'No tasks with a due date yet. Add one with Add task.'}</p> : (
@@ -266,7 +267,7 @@ export default function TasksTab({ userId }: { userId: string }) {
                       if (e.key === 'ArrowDown' && i < tasks.length - 1) { e.preventDefault(); moveTo(t.todo.id, i + 2); }
                     }}
                   ><GripVertical size={15} /></button>
-                  <input key={unsaved} type="checkbox" className={checkbox} aria-label={`Done: ${t.todo.text}`} disabled={busy} onChange={() => void finish(t)} />
+                  <input key={unsaved} type="checkbox" className={checkbox} aria-label={`Done: ${t.todo.text}`} disabled={busy} onChange={() => void finish(t.todo, true)} />
                   <span className={styles.dot} style={{ background: subject?.color ?? 'var(--text-muted)' }} />
                   <div className={styles.info}>
                     <button type="button" className={styles.title} aria-label={`Details: ${t.todo.text}`} onClick={() => setDetails(t.todo)}>{t.todo.text}</button>
@@ -324,7 +325,7 @@ export default function TasksTab({ userId }: { userId: string }) {
               return (
                 <li key={r.todo.id} className={styles.row}>
                   <div className={styles.rowMain}>
-                    <input key={unsaved} type="checkbox" className={checkbox} aria-label={`Done: ${r.todo.text}`} disabled={busy} onChange={() => void act(async () => { await setTaskStatus(userId, snapshot, r.todo, 'done'); }, `Done: “${r.todo.text}”.`)} />
+                    <input key={unsaved} type="checkbox" className={checkbox} aria-label={`Done: ${r.todo.text}`} disabled={busy} onChange={() => void finish(r.todo, false)} />
                     <span className={styles.dot} style={{ background: subject?.color ?? 'var(--text-muted)' }} />
                     <div className={styles.info}>
                       <button type="button" className={styles.title} aria-label={`Details: ${r.todo.text}`} onClick={() => setDetails(r.todo)}>{r.todo.text}</button>

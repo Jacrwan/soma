@@ -5,6 +5,7 @@ import { checkCanvasLink, disconnectCanvasLink } from '../../lib/canvas';
 import { currentCourses, feedAssignments, getFeed } from '../../lib/canvasFeed';
 import { formatDateTime } from '../../lib/timeFormat';
 import CanvasSetup from '../Onboarding/CanvasSetup';
+import { Doing, useMoment } from '../shared/Motion';
 import styles from './SettingsTab.module.css';
 
 /** The Canvas calendar link: connect it, read it now, or disconnect it. */
@@ -14,7 +15,7 @@ export default function CanvasLinkRow() {
   const [known, setKnown] = useState(() => !!storage.getCanvasFeedLink());
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<'check' | 'disconnect' | null>(null);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(''), [checked, sayChecked] = useMoment();
 
   useEffect(() => {
     const refresh = () => reread(n => n + 1);
@@ -27,7 +28,7 @@ export default function CanvasLinkRow() {
 
   async function check() {
     setBusy('check'); setError('');
-    try { await checkCanvasLink(true); }
+    try { await checkCanvasLink(true); sayChecked(); }
     catch (e) { setError(e instanceof Error ? e.message : 'Could not read Canvas. Please retry.'); }
     finally { setBusy(null); }
   }
@@ -57,7 +58,7 @@ export default function CanvasLinkRow() {
         <div className={styles.integrationActions}>
           {link ? (
             <>
-              <button className={styles.connectBtn} onClick={() => void check()} disabled={busy !== null || !known}>{busy === 'check' ? 'Reading…' : 'Check now'}</button>
+              <button className={styles.connectBtn} onClick={() => void check()} disabled={busy !== null || !known}><Doing busy={busy === 'check'} working="Reading…" done={checked} worked="Checked">Check now</Doing></button>
               <button className={styles.disconnectBtn} onClick={() => void disconnect()} disabled={busy !== null || !known}>{busy === 'disconnect' ? 'Disconnecting…' : 'Disconnect'}</button>
             </>
           ) : (

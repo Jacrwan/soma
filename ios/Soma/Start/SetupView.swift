@@ -109,7 +109,7 @@ struct SetupView: View {
         let ok = step == .birthday ? bornPicked || setup?.birthYear != nil : step == .school ? education != nil : true
         return Group {
             if skips { Button("Skip for now") { next() }.buttonStyle(SoftButton(wide: true)) }
-            else { Button { next() } label: { if busy { ProgressView().tint(Color(palette.onFill)) } else { Text(step == .ready ? "Start using Soma" : "Continue") } }.buttonStyle(FillButton()).disabled(!ok) }
+            else { Button { next() } label: { Doing(busy: busy, words: step == .ready ? "Start using Soma" : "Continue") }.buttonStyle(FillButton()).disabled(!ok) }
         }
         .disabled(busy).padding(.horizontal, 20).padding(.vertical, 12).background(Color(palette.background))
     }

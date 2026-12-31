@@ -252,8 +252,8 @@ struct CalendarsSetup: View {
                         }
                     }
                 }
-                if c.accounts.isEmpty { Button { connect() } label: { if busy { ProgressView().tint(Color(palette.onFill)) } else { Text("Connect Google Calendar") } }.buttonStyle(FillButton()).disabled(busy) }
-                else if c.accounts.count < c.limit { Button { connect() } label: { if busy { ProgressView() } else { Text("Connect another account") } }.buttonStyle(SoftButton(wide: true)).disabled(busy) }
+                if c.accounts.isEmpty { Button { connect() } label: { Doing(busy: busy, words: "Connect Google Calendar") }.buttonStyle(FillButton()).disabled(busy) }
+                else if c.accounts.count < c.limit { Button { connect() } label: { Doing(busy: busy, words: "Connect another account", filled: false) }.buttonStyle(SoftButton(wide: true)).disabled(busy) }
                 else { Text("That’s as many Google accounts as Soma can read for you.").font(.dm(13)).foregroundStyle(Color(palette.muted)) }
             } else if problem == nil { ProgressView().frame(maxWidth: .infinity).padding(40) }
         }

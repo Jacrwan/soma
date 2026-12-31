@@ -1,3 +1,4 @@
+import { Typo } from '../lib/typo';
 import { supabase } from '../lib/supabase';
 import { dateAt } from '../components/DashboardV2/liveData';
 
@@ -22,6 +23,8 @@ export const answer = <A extends unknown[]>(run: (...args: A) => unknown) => asy
   try { return JSON.stringify({ ok: (await run(...args)) ?? null }); }
   catch (e) {
     const m = e instanceof Error ? e.message : 'failed';
+    // What they typed is wrong: the app shakes the field as well as saying so.
+    if (e instanceof Typo) return JSON.stringify({ error: `typo:${m}` });
     return JSON.stringify({ error: m.startsWith('say:') || !spoken(m) ? m : `say:${m}` });
   }
 };

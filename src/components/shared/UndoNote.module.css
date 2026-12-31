@@ -1,0 +1,19 @@
+/* What just happened, over the bottom of the page, so nothing on it moves. */
+.place { height: 0; }
+.note {
+  position: fixed; bottom: max(20px, env(safe-area-inset-bottom)); z-index: 200; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 4px; box-sizing: border-box; max-width: min(520px, calc(100vw - 24px)); min-height: 46px; padding: 4px 6px 4px 16px;
+  border-radius: var(--r-lg, 12px); background: var(--text-primary); color: var(--bg); box-shadow: 0 6px 20px rgb(0 0 0 / .18);
+  font-size: var(--text-base); animation: rise var(--move-slow) var(--move-out);
+}
+.note[data-out] { opacity: 0; translate: 0 8px; pointer-events: none; transition: opacity 160ms, translate 160ms; }
+.words { min-width: 0; margin-right: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; animation: come var(--move) var(--move-out); }
+.note button { display: grid; place-items: center; flex: none; min-width: 34px; height: 34px; padding: 0 10px; border: 0; border-radius: var(--r-md); background: none; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+.note button:hover:not(:disabled) { background: color-mix(in oklch, currentColor 14%, transparent); }
+.note button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.note button:disabled { opacity: .5; cursor: default; }
+.note .close { padding: 0; }
+@keyframes rise { from { opacity: 0; translate: 0 14px; } }
+@keyframes come { from { opacity: 0; } }
+@media (max-width: 780px) { .note { width: calc(100vw - 24px); } .words { flex: 1; } .note button { min-width: 44px; height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .note, .words { animation: none; } .note[data-out] { transition: none; } }

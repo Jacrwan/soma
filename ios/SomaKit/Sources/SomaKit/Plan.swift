@@ -94,8 +94,11 @@ public enum SomaError: Error, Equatable, LocalizedError {
     case signedOut, offline, changedElsewhere, failed(String)
     /// The shared code's own sentence for the student.
     case words(String)
+    /// What they typed is wrong, and typing it again can fix it.
+    case typo(String)
 
     public init(core message: String) {
+        if message.hasPrefix("typo:") { self = .typo(String(message.dropFirst(5))); return }
         if message.hasPrefix("say:") { self = .words(String(message.dropFirst(4))); return }
         switch message {
         case "signed_out", "auth_required": self = .signedOut
@@ -111,7 +114,7 @@ public enum SomaError: Error, Equatable, LocalizedError {
         case .offline: "Can’t reach Soma. Check your connection and try again."
         case .changedElsewhere: "That changed on another device. Here’s the latest."
         // The words from a failed request are for us, not for a student.
-        case .words(let words): words
+        case .words(let words), .typo(let words): words
         case .failed: "That didn’t work. Please try again."
         }
     }

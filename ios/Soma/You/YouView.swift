@@ -178,7 +178,7 @@ private struct PrivacyPage: View {
                         else { Text("@\(me.username)").font(.dm(16)).foregroundStyle(Color(palette.secondary)).frame(maxWidth: .infinity, alignment: .leading).modifier(InputBox()) }
                     }
                     Group2 { SwitchRow(title: "Show friends when I’m studying", detail: "Your subject and time. Never your tasks, grades or calendar.", on: $sharing) }
-                    if name != me.name || username != me.username || sharing != me.sharing { Button { save() } label: { if busy { ProgressView().tint(.white) } else { Text("Save") } }.buttonStyle(FillButton()).disabled(busy || username.count < 3 || name.trimmingCharacters(in: .whitespaces).isEmpty) }
+                    if name != me.name || username != me.username || sharing != me.sharing { Button { save() } label: { Doing(busy: busy, words: "Save") }.buttonStyle(FillButton()).disabled(busy || username.count < 3 || name.trimmingCharacters(in: .whitespaces).isEmpty) }
                     Group2("Blocked", note: "They can’t find you, write to you or see you in rooms. They aren’t told.") {
                         if f.blocked.isEmpty { Row(title: "Nobody", tint: palette.secondary) { EmptyView() } tail: { EmptyView() } }
                         ForEach(f.blocked) { p in if p.id != f.blocked.first?.id { Line() }; Row(title: p.name, detail: "@\(p.username)") { EmptyView() } tail: { Button("Unblock") { Task { problem = await t.friend("unblock", p.username) } }.buttonStyle(TextButton()) } }

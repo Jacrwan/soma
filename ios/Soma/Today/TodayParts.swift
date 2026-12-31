@@ -3,12 +3,14 @@ import SwiftUI
 
 /// Work Soma couldn't settle by itself, one thing at a time, with what to do about it right there.
 struct NeedsYou: View {
+    @Environment(\.accessibilityReduceMotion) private var still
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var palette
     let open: (TodayView.Sheet) -> Void
     var body: some View {
         let today = model.today2, c = today.changes
-        Group {
+        // One goes out as the next one comes in from the side.
+        ZStack(alignment: .top) {
             if let l = c?.loose.first {
                 card(more: (c?.loose.count ?? 1) - 1) {
                     Text(l.title).font(.dm(16, .semibold)).fixedSize(horizontal: false, vertical: true)
@@ -18,6 +20,7 @@ struct NeedsYou: View {
                     if let b = block(l) { Button("Change time") { open(.block(b)) }.buttonStyle(SoftButton(small: true)) } else { Button("Open tasks") { model.work.page = .tasks; model.tab = .work }.buttonStyle(SoftButton(small: true)) }
                     Button("Leave it") { Task { await today.leave(l) } }.buttonStyle(SoftButton(small: true))
                 }
+                .id(l.id).transition(slide)
             } else if let a = c?.ahead {
                 card(more: 0) {
                     Text("\(Length.short(minutes: a.opened)) opened up today").font(.dm(16, .semibold))
@@ -26,10 +29,13 @@ struct NeedsYou: View {
                     Button(a.from == nil ? "Add it today" : "Move it to today") { Task { await today.ahead(true) } }.buttonStyle(SolidButton(small: true))
                     Button("Not today") { Task { await today.ahead(false) } }.buttonStyle(SoftButton(small: true))
                 }
+                .transition(slide)
             }
         }
+        .animation(.snappy(duration: 0.3), value: c?.loose.first?.id).animation(.snappy(duration: 0.3), value: c?.ahead == nil)
         .disabled(today.busy)
     }
+    private var slide: AnyTransition { still ? .opacity : .asymmetric(insertion: .offset(x: 40).combined(with: .opacity), removal: .offset(x: -40).combined(with: .opacity)) }
     private func block(_ l: Changes.Loose) -> PlanBlock? { l.day.flatMap { model.plan?.day($0) }?.blocks.first { $0.id == l.blockId } }
     private func card(more: Int, @ViewBuilder words: () -> some View, @ViewBuilder buttons: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 10) {

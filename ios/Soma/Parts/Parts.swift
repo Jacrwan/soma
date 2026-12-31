@@ -380,14 +380,17 @@ struct Toast: Equatable, Identifiable {
 struct ToastView: View {
     @Environment(\.palette) private var palette
     let toast: Toast, close: () -> Void
+    @State private var pulled = 0.0
     var body: some View {
         HStack(spacing: 12) {
-            Text(toast.words).font(.dm(15, .medium)).lineLimit(3).frame(maxWidth: .infinity, alignment: .leading)
+            Text(toast.words).font(.dm(15, .medium)).lineLimit(3).id(toast.id).transition(.opacity).frame(maxWidth: .infinity, alignment: .leading)
             if let undo = toast.undo { Button(undo.name) { undo.run(); close() }.font(.dm(15, .semibold)).frame(minWidth: 44, minHeight: 44) }
         }
         .buttonStyle(.plain).foregroundStyle(Color(palette.background)).padding(.horizontal, 16).padding(.vertical, 6).frame(minHeight: 48)
         .background(Color(palette.text), in: .rect(cornerRadius: 14)).padding(.horizontal, 12).padding(.bottom, 8)
-        .task(id: toast.id) { UIAccessibility.post(notification: .announcement, argument: toast.words); try? await Task.sleep(for: .seconds(toast.undo == nil ? 3.5 : 6)); if !Task.isCancelled { close() } }
+        // Pulled down, it goes.
+        .offset(y: pulled).gesture(DragGesture(minimumDistance: 8).onChanged { pulled = max(0, $0.translation.height) }.onEnded { if $0.translation.height > 24 { close() } else { withAnimation(.snappy(duration: 0.2)) { pulled = 0 } } })
+        .task(id: toast.id) { UIAccessibility.post(notification: .announcement, argument: toast.words); try? await Task.sleep(for: .seconds(toast.undo == nil ? 3.5 : UIAccessibility.isVoiceOverRunning ? 20 : 8)); if !Task.isCancelled { close() } }
     }
 }
 

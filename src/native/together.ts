@@ -4,6 +4,7 @@
  * decided by the database, as on the website; this only asks and puts the
  * answers in the shape ios/SomaKit/Sources/SomaKit/Together.swift expects.
  */
+import { Typo } from '../lib/typo';
 import { supabase } from '../lib/supabase';
 import { storage } from '../lib/storage';
 import * as friendsLib from '../lib/friends';
@@ -63,7 +64,7 @@ async function friendAct(action: friendsLib.Action, who: string) { await account
 async function friendAsk(username: string) {
   await account();
   const who = username.trim().replace(/^@/, '').toLowerCase(), to = await friendsLib.askFriend(who);
-  if (!to) throw say(`Nobody goes by “${who}”. Check the spelling, or send them your invite link.`);
+  if (!to) throw new Typo(`Nobody goes by “${who}”. Check the spelling, or send them your invite link.`);
   return { words: to.friends ? `You and ${to.name} are friends now.` : `Request sent to ${to.name}.`, home: await again() };
 }
 async function friendSave(username: string, name: string, sharing: boolean) { await account(); await friendsLib.saveMe(username.trim().toLowerCase().replace(/^@/, ''), name.trim(), sharing); return again(); }
