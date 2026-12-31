@@ -16,7 +16,9 @@ import { canUndo, changeSentences, changesToday, shortenTo, stuckReason, whenWor
 import { pinBlock, pinKey, unpinBlock } from '../lib/pinnedBlocks';
 import { rescheduleTasks } from '../lib/reschedule';
 import { eventKey, skippedKeys, updateSkipped } from '../lib/skippedEvents';
-import { acceptAhead, declineAhead, lastSchedule, setSittingPinned, urgencyOf } from '../lib/taskSchedule';
+import { acceptAhead, declineAhead, firstOpen, lastSchedule, setSittingPinned, urgencyOf } from '../lib/taskSchedule';
+import { deadlineOf } from '../lib/taskDetails';
+import { dueMoment } from '../lib/taskScheduler';
 import { formatClock } from '../lib/timeFormat';
 import { dateAt, deletePlanBlock, localDate, readPlan, savePlanBlock } from '../components/DashboardV2/liveData';
 import type { PlanBlock } from '../components/DashboardV2/PlanEditor';
@@ -49,6 +51,26 @@ async function blockSave(c: Change) {
     if (old?.sessionId) await setSittingPinned(userId, old.sessionId, true).catch(() => undefined);
   }
   await settle(userId);
+}
+/**
+ * From the Lock Screen, when its time comes: some minutes later, or, with none given, Soma's next open time after it.
+ * They asked for it, so it stays there like a time set by hand. Answers with where it went.
+ */
+async function blockLater(id: string, date: string, minutes: number | null) {
+  const userId = await account(), was = dayOf(date), now = new Date(), s = await readPlan(userId, today(), Math.min(was, 0), 8);
+  const block = s.blocks.find(b => String(b.id) === id && b.day === was);
+  if (!block?.time || block.external || block.state === 'Completed') throw new Error('changed_elsewhere');
+  const [from, to] = rangeOf(block.time), at = (m: number) => { const d = dateAt(today(), was); d.setMinutes(m); return d; };
+  const later = (d: Date) => Math.max(+now, +d), step = 5 * 60_000;
+  let start = new Date(Math.ceil((later(at(from)) + (minutes ?? 0) * 60_000) / step) * step);
+  if (minutes === null) {
+    const todo = s.todos.find(t => t.id === block.todoId), due = todo && deadlineOf(todo);
+    const open = firstOpen(userId, { ...s, blocks: s.blocks.filter(b => b !== block) }, today(), to - from, due ? +dueMoment(due) : Infinity, new Date(later(at(to))));
+    if (!open) throw say('There’s no open time left for it. Open Soma to pick one.');
+    start = open.start;
+  }
+  await blockSave({ id, was: date, title: block.title, courseId: block.subjectId, day: localDate(start), start: `${String(start.getHours()).padStart(2, '0')}:${String(start.getMinutes()).padStart(2, '0')}`, minutes: to - from });
+  return { start: start.toISOString() };
 }
 /** Off the plan. The task itself stays on Tasks unless `task`. */
 async function blockRemove(id: string, date: string, task: boolean) {
@@ -161,4 +183,4 @@ async function insights(week: number, month: number, fresh: boolean) {
   };
 }
 
-expose({ blockSave, blockRemove, blockPin, eventSkip, changes, moveUndo, looseEnd, aheadAnswer, habits, habitDay, habitSave, habitRemove, dump, dumpAdd, dumpRemove, insights });
+expose({ blockSave, blockLater, blockRemove, blockPin, eventSkip, changes, moveUndo, looseEnd, aheadAnswer, habits, habitDay, habitSave, habitRemove, dump, dumpAdd, dumpRemove, insights });

@@ -31,6 +31,7 @@ import UIKit
     @ObservationIgnored var school: () -> ColorSchool? = { nil }
     @ObservationIgnored var courseFor: (String) -> Course? = { _ in nil }
     @ObservationIgnored var onSaved: () -> Void = {}
+    @ObservationIgnored var onStarted: () -> Void = {}
 
     private static let key = "focus.session", unsavedKey = "focus.unsaved", ownerKey = "focus.owner"
     private let disk: UserDefaults?
@@ -60,7 +61,7 @@ import UIKit
         await sync()
         guard session == nil else { problem = "A timer was already running, so Soma kept that one."; return }
         set(FocusSession(course: course, task: task, at: Date())); starting = nil
-        startActivity()
+        startActivity(); onStarted()
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         await send()
     }

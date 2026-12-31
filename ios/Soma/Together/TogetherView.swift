@@ -24,7 +24,7 @@ struct TogetherView: View {
             .background(Color(palette.background).ignoresSafeArea())
             .tabTop("Together") {
                 switch together.page {
-                case .friends where together.friends.value?.me != nil: TopButton(name: "Add a friend", icon: "person.badge.plus") { adding = true }
+                case .friends where together.friends.value?.me != nil: TopButton(name: "Add a friend", icon: "user-plus") { adding = true }
                 case .rooms where together.rooms.value?.school != nil && together.rooms.value?.named == true: TopButton(name: "Make a room", icon: "plus") { making = true }
                 default: EmptyView()
                 }
@@ -95,7 +95,7 @@ struct FriendsPage: View {
 
     @ViewBuilder private func list(_ f: Friends, _ me: Friends.Me) -> some View {
         if model.together.home?.teamKnown == true, model.together.home?.team == nil {
-            Button { go(.team) } label: { Row(title: "Join your school’s team", detail: "Your study hours count for your school") { Image(systemName: "flag").foregroundStyle(Color(palette.accent)) } tail: { Chevron() } }.buttonStyle(RowPress()).modifier(Surface())
+            Button { go(.team) } label: { Row(title: "Join your school’s team", detail: "Your study hours count for your school") { Icon("flag").foregroundStyle(Color(palette.accent)) } tail: { Chevron() } }.buttonStyle(RowPress()).modifier(Surface())
         }
         if !f.asks.isEmpty {
             Group2(f.asks.count == 1 ? "Wants to be friends" : "Want to be friends") {
@@ -104,14 +104,14 @@ struct FriendsPage: View {
                     PersonRow(person: p, line: "@\(p.username)") {
                         if busy == p.username { ProgressView().frame(width: 60) } else {
                             Button("Accept") { act("accept", p) }.buttonStyle(SolidButton(small: true)).accessibilityLabel("Accept \(p.name)")
-                            Button { act("ignore", p) } label: { Image(systemName: "xmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color(palette.secondary)).frame(width: 40, height: 44).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Ignore \(p.name)")
+                            Button { act("ignore", p) } label: { Icon("x").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color(palette.secondary)).frame(width: 40, height: 44).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Ignore \(p.name)")
                         }
                     }
                 }
             }
         }
         if !f.studying.isEmpty { group("Studying now", f.studying) }
-        if f.friends.isEmpty { Nothing(icon: "person.2", title: "Study with someone", words: "Add a friend and you’ll see here when they’re studying, on what and for how long.", action: ("Add a friend", { adding = true })) }
+        if f.friends.isEmpty { Nothing(icon: "users", title: "Study with someone", words: "Add a friend and you’ll see here when they’re studying, on what and for how long.", action: ("Add a friend", { adding = true })) }
         else if !f.others.isEmpty { group(f.studying.isEmpty ? "Your friends" : "Everyone else", f.others) }
         if !f.sent.isEmpty {
             Group2("Waiting for an answer") {
@@ -131,11 +131,11 @@ struct FriendsPage: View {
                 if p.id != list.first?.id { Line(inset: 70) }
                 TimelineView(.everyMinute) { c in
                     PersonRow(person: p, line: p.line(at: c.date)) {
-                        if model.together.chats != .closed { Button { go(.chat(p)) } label: { Image(systemName: "bubble").font(.system(size: 18, weight: .medium)).foregroundStyle(Color(palette.accent)).frame(width: 44, height: 48).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Message \(p.name)") }
+                        if model.together.chats != .closed { Button { go(.chat(p)) } label: { Icon("message-square").font(.system(size: 18, weight: .medium)).foregroundStyle(Color(palette.accent)).frame(width: 44, height: 48).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Message \(p.name)") }
                         Menu {
-                            Button { removing = p } label: { Label("Remove friend", systemImage: "person.badge.minus") }
-                            Button(role: .destructive) { blocking = p } label: { Label("Block", systemImage: "nosign") }
-                        } label: { Image(systemName: "ellipsis").font(.system(size: 15, weight: .semibold)).foregroundStyle(Color(palette.muted)).frame(width: 40, height: 48).contentShape(.rect) }.accessibilityLabel("More for \(p.name)")
+                            Button { removing = p } label: { Label("Remove friend", image: "user-minus") }
+                            Button(role: .destructive) { blocking = p } label: { Label("Block", image: "ban") }
+                        } label: { Icon("ellipsis").font(.system(size: 15, weight: .semibold)).foregroundStyle(Color(palette.muted)).frame(width: 40, height: 48).contentShape(.rect) }.accessibilityLabel("More for \(p.name)")
                     }
                 }
             }
@@ -225,11 +225,11 @@ private struct AddFriend: View {
                             HStack(spacing: 2) { Text("@").foregroundStyle(Color(palette.muted)); TextField("their username", text: $username).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.asciiCapable).focused($typing).submitLabel(.send).onSubmit(send).onChange(of: username) { said = nil } }.modifier(InputBox(on: typing)).modifier(Shake(times: wrong))
                             Button(action: send) { Doing(busy: busy, words: "Add") }.buttonStyle(SolidButton()).disabled(busy || username.isEmpty)
                         }
-                        if let said { Label(said.words, systemImage: said.ok ? "checkmark.circle.fill" : "exclamationmark.circle").font(.dm(14, .medium)).foregroundStyle(Color(said.ok ? palette.success : palette.danger)).labelStyle(TightLabel()) }
+                        if let said { Label(said.words, image: said.ok ? "circle-check-fill" : "circle-alert").font(.dm(14, .medium)).foregroundStyle(Color(said.ok ? palette.success : palette.danger)).labelStyle(TightLabel()) }
                     }
                     Labeled(title: "Or send them your link", note: invite.map { $0.earned ? "You earned a free week with it." : "Whoever signs up with it becomes your friend straight away. \($0.left) more sign-up\($0.left == 1 ? "" : "s") within 2 months \($0.left == 1 ? "earns" : "earn") you a free week." }) {
                         if let invite {
-                            ShareLink(item: invite.link, message: Text("Study with me on Soma")) { Label("Share your invite link", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity) }.buttonStyle(SoftButton(wide: true))
+                            ShareLink(item: invite.link, message: Text("Study with me on Soma")) { Label("Share your invite link", image: "share-2").frame(maxWidth: .infinity) }.buttonStyle(SoftButton(wide: true))
                         } else if failed { Text("Couldn’t load your link. Close this and try again.").font(.dm(14)).foregroundStyle(Color(palette.secondary)) } else { ProgressView().frame(minHeight: 46) }
                     }
                 }

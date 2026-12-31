@@ -24,6 +24,8 @@ import SwiftUI
     /// They sat down in a room, or chose a new look.
     @ObservationIgnored var entered: (Rooms.Mine, Bool) -> Void = { _, _ in }
     @ObservationIgnored var dressed: (String) -> Void = { _ in }
+    /// Who's studying was read while the app is open.
+    @ObservationIgnored var saw: ([Person]) -> Void = { _ in }
     @ObservationIgnored private var chosen = false
 
     init(core: SomaCore) { self.core = core }
@@ -56,6 +58,7 @@ import SwiftUI
         if home == nil || home?.open == nil || home?.teamKnown == false { await loadHome() }
         if wardrobe == nil { await loadWardrobe() }
         friends = await read("friends", friends); chats = await read("chats", chats)
+        if let f = friends.value { saw(f.friends) }
         if home?.open?.rooms == true { await loadRooms() }
     }
     func loadHome() async {

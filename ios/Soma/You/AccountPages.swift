@@ -99,7 +99,7 @@ struct PasswordFields: View {
     var body: some View {
         HStack(spacing: 0) {
             Group { if shown { TextField("New password", text: $password).textInputAutocapitalization(.never).autocorrectionDisabled() } else { SecureField("New password", text: $password) } }.textContentType(.newPassword).focused($on).submitLabel(.go).onSubmit(go)
-            Button { shown.toggle(); on = true } label: { Image(systemName: shown ? "eye.slash" : "eye").foregroundStyle(Color(palette.muted)).frame(width: 44, height: 24).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel(shown ? "Hide password" : "Show password")
+            Button { shown.toggle(); on = true } label: { Icon(shown ? "eye-off" : "eye").foregroundStyle(Color(palette.muted)).frame(width: 44, height: 24).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel(shown ? "Hide password" : "Show password")
         }
         .modifier(InputBox(on: on)).onAppear { on = true }
     }
@@ -170,7 +170,7 @@ struct MemoryPage: View {
             if let m = got {
                 Group2(note: m.on ? "What you tell Soma about how you study, and a short note on each conversation. Only you can see it." : "Soma starts every conversation fresh.") { SwitchRow(title: "Remember between conversations", on: Binding(get: { m.on }, set: { on in got?.on = on; act(Act(action: "set_enabled", enabled: on)) })) }
                 if !m.facts.isEmpty { Group2("About you") { ForEach(m.facts) { f in if f.id != m.facts.first?.id { Line() }; line(f.words, f.learned ? "Learned from your chats" : nil) { remove("Forget this", Act(action: "forget", key: f.key)) } } } }
-                if !m.notes.isEmpty { Group2("From conversations") { ForEach(m.notes) { n in if n.id != m.notes.first?.id { Line() }; line(n.title, n.note) { Button { editing = n } label: { Label("Change", systemImage: "pencil") }; remove("Forget this", Act(action: "forget_note", id: n.id)) } } } }
+                if !m.notes.isEmpty { Group2("From conversations") { ForEach(m.notes) { n in if n.id != m.notes.first?.id { Line() }; line(n.title, n.note) { Button { editing = n } label: { Label("Change", image: "pencil") }; remove("Forget this", Act(action: "forget_note", id: n.id)) } } } }
                 if m.facts.isEmpty && m.notes.isEmpty { Text(m.on ? "Nothing yet. Tell Soma something like “I study best at night” and it’s kept here." : "").font(.dm(15)).foregroundStyle(Color(palette.secondary)).padding(.horizontal, 4) }
                 else { Button("Forget everything") { clearing = true }.buttonStyle(TextButton(danger: true)).padding(.horizontal, 4).disabled(busy).confirmationDialog("Forget everything Soma remembers about you?", isPresented: $clearing, titleVisibility: .visible) { Button("Forget everything", role: .destructive) { act(Act(action: "clear")) } } message: { Text("Your plan and your chats stay.") } }
             } else if problem == nil { WaitingRows(words: "Loading what Soma remembers", rows: 4) }
@@ -179,9 +179,9 @@ struct MemoryPage: View {
         .sheet(item: $editing) { n in NoteSheet(note: n) { title, words in act(Act(action: "edit_note", id: n.id, title: title, note: words)) } }
     }
     private func line(_ title: String, _ detail: String?, @ViewBuilder more: () -> some View) -> some View {
-        HStack(spacing: 0) { Row(title: title, detail: detail) { EmptyView() } tail: { EmptyView() }; Menu(content: more) { Image(systemName: "ellipsis").foregroundStyle(Color(palette.muted)).frame(width: 48, height: 48).contentShape(.rect) }.disabled(busy).accessibilityLabel("More for \(title)") }
+        HStack(spacing: 0) { Row(title: title, detail: detail) { EmptyView() } tail: { EmptyView() }; Menu(content: more) { Icon("ellipsis").foregroundStyle(Color(palette.muted)).frame(width: 48, height: 48).contentShape(.rect) }.disabled(busy).accessibilityLabel("More for \(title)") }
     }
-    private func remove(_ name: String, _ a: Act) -> some View { Button(role: .destructive) { act(a) } label: { Label(name, systemImage: "trash") } }
+    private func remove(_ name: String, _ a: Act) -> some View { Button(role: .destructive) { act(a) } label: { Label(name, image: "trash-2") } }
     private func act(_ a: Act) { busy = true; Task { do { got = try await model.core.ask("memory", a); problem = nil } catch { problem = DayModel.words(error); got = (try? await model.core.ask("memory", Act?.none)) ?? got }; busy = false } }
 }
 private struct NoteSheet: View {
@@ -233,7 +233,7 @@ struct HelpPage: View {
                 if let problem { Problem(words: problem) }
                 HStack(alignment: .bottom, spacing: 8) {
                     TextField("Write to us", text: $text, axis: .vertical).lineLimit(1...6).focused($writing).modifier(InputBox(on: writing))
-                    Button(action: send) { if busy { ProgressView().frame(width: 50, height: 50) } else { Image(systemName: "arrow.up").font(.system(size: 18, weight: .semibold)).foregroundStyle(Color(palette.onFill)).frame(width: 50, height: 50).background(Color(palette.fill), in: .circle) } }.buttonStyle(.plain).disabled(busy || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty).accessibilityLabel("Send")
+                    Button(action: send) { if busy { ProgressView().frame(width: 50, height: 50) } else { Icon("arrow-up").font(.system(size: 18, weight: .semibold)).foregroundStyle(Color(palette.onFill)).frame(width: 50, height: 50).background(Color(palette.fill), in: .circle) } }.buttonStyle(.plain).disabled(busy || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty).accessibilityLabel("Send")
                 }
             }
             .padding(.horizontal, 16).padding(.vertical, 10).background(Color(palette.background))

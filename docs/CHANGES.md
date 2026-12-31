@@ -9,6 +9,22 @@ still needed.
 
 ---
 
+## 2026-12-30 — iPhone app: the website's icons, Buddy in a circle, and notifications (branch app-notifications)
+
+- **Icons:** every icon inside the app is now the website's own set (Lucide), made from the installed `lucide-react` by `ios/design/icons/make.mjs` into `ios/Shared/Icons.xcassets`. Use `Icon("name")`; a name that isn't there stops a debug build. They follow text size and weight. The Home Screen icon is the same picture in light and dark mode.
+- **Buddy has a circle around him** in the tab bar, glass, as tall as the pill beside it. The owner asked for this on 2026-12-30; it replaces "no circle" from the first tab bar.
+- **You → Notifications** replaces "Reminders". Everything is off until they turn it on, and all of it is made on the phone. Nothing is pushed from a server.
+  - **Time to study** (when it starts, or 5, 10 or 15 minutes before): a card on the Lock Screen and in the Dynamic Island with Start focus, +15 min and Reschedule. The buttons work without opening the app. Reschedule asks Soma for the next open time. Both moves are saved like a time set by hand, so the block stays there (`blockLater` in `src/native/day.ts`).
+  - Cards need iOS 26, and iOS takes new ones only while the app is open or a card is pressed, so the next three blocks get a card and the rest an ordinary notification with the same three buttons. Older iPhones always get the notification.
+  - **A friend is studying:** only friends who share it, each at most once a day, three notes a day in all, and not one who started over two hours ago or whom they already saw in the app.
+  - **Their school is losing land:** when the other school is ahead for the week, once a day. The switch shows only when the race is open to them and they're on a team, so nobody sees it on the live site yet.
+  - News comes when iOS wakes the app (`BGAppRefreshTask`), so it can be late, and it stops if they swipe the app away. None between 11 PM and 8 AM. Notes sent the moment something happens need Apple's paid account and a server.
+- **Bug found on the way:** pressing a notification stopped the app. iOS wants the answer on the main thread (`Reminders`, `didReceive`).
+- **A test changed on purpose:** `testEveryPageOpens` opens "Notifications" where it opened "Reminders", because the page has a new name.
+- Guards: `testTimeToStudyOnTheLockScreen` (push back, then start, both from the Lock Screen), `testNewsFromTogether` (each note arrives and opens its page), SomaKit `NewsTests`, `iphone-core.spec.ts` "pushed back from the Lock Screen".
+- Checked: `npm run build` passes. The whole website suite ran in two halves: 1479 passed, 9 skipped, 5 failed (`character`, `room-layout`, `signup-email`, `update-card`, `visual-polish`); all five files pass alone, `character` only once the phone simulators were closed. SomaKit 38 of 38. App tests: the practice student has nothing left to start late in the evening, so eight of them only pass earlier in the day.
+- Setup: none. After installing: You → Notifications.
+
 ## 2026-12-30 — Race hours that roll, faces that look up, and one celebration, website and app (branch motion-3)
 
 - Part 3 of 3 of the owner's motion briefs. The race and rooms stay hidden on the live site until `SCHOOL_RACE=on` and `ROOMS=on`. `/team` is already open to everyone, so the celebration is live as soon as this is.

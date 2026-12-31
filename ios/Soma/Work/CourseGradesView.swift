@@ -28,7 +28,7 @@ struct CourseGradesView: View {
         }
         .background(Color(palette.background).ignoresSafeArea())
         .innerBar(model.work.grades?.first { $0.key == key }.map { $0.code.isEmpty ? $0.title : $0.code } ?? "")
-        .toolbar { ToolbarItem(placement: .primaryAction) { if let c = model.work.grades?.first(where: { $0.key == key }) { Button { Task { await model.work.star(c) } } label: { Image(systemName: c.starred ? "star.fill" : "star") }.accessibilityLabel(c.starred ? "Unstar" : "Star") } } }
+        .toolbar { ToolbarItem(placement: .primaryAction) { if let c = model.work.grades?.first(where: { $0.key == key }) { Button { Task { await model.work.star(c) } } label: { Icon(c.starred ? "star-fill" : "star") }.accessibilityLabel(c.starred ? "Unstar" : "Star") } } }
     }
 
     private func top(_ c: CourseGrade) -> some View {
@@ -77,7 +77,7 @@ struct CourseGradesView: View {
 
     private func scores(_ c: CourseGrade) -> some View {
         Group2(title: "Scores", note: c.items.isEmpty ? "Canvas scores come in with the Soma extension on a computer. You can type any score in here." : nil) {
-            Button { scoring = Scoring(id: "new", item: nil) } label: { Label("Add a score", systemImage: "plus") }.buttonStyle(TextButton())
+            Button { scoring = Scoring(id: "new", item: nil) } label: { Label("Add a score", image: "plus") }.buttonStyle(TextButton())
         } rows: {
             if c.items.isEmpty { Text("No scores yet").font(.dm(15)).foregroundStyle(Color(palette.secondary)).padding(.horizontal, 16).frame(maxWidth: .infinity, minHeight: 54, alignment: .leading) }
             ForEach(c.items) { i in
@@ -188,7 +188,7 @@ private struct GradingSetup: View {
     @ViewBuilder private var ways: some View {
         if busy { HStack(spacing: 12) { ProgressView(); Text("Reading how it’s graded…").font(.dm(16)) }.padding(.vertical, 20) }
         else {
-            if !papers.isEmpty { Group2("Read it from a syllabus") { ForEach(papers) { p in if p.id != papers.first?.id { Line() }; Button { read(.init(document: p.id)) } label: { Row(title: p.name) { Image(systemName: "doc.text").foregroundStyle(Color(palette.accent)) } tail: { Chevron() } }.buttonStyle(RowPress()) } } }
+            if !papers.isEmpty { Group2("Read it from a syllabus") { ForEach(papers) { p in if p.id != papers.first?.id { Line() }; Button { read(.init(document: p.id)) } label: { Row(title: p.name) { Icon("file-text").foregroundStyle(Color(palette.accent)) } tail: { Chevron() } }.buttonStyle(RowPress()) } } }
             Labeled(title: "Paste the grading part of the syllabus") {
                 TextField("Homework 20%, labs 10%, midterm 30%, final 40%…", text: $pasted, axis: .vertical).lineLimit(4...10).focused($typing).modifier(InputBox(on: typing))
                 Button("Read it") { typing = false; read(.init(text: pasted)) }.buttonStyle(SolidButton()).disabled(pasted.trimmingCharacters(in: .whitespacesAndNewlines).count < 8)
@@ -217,7 +217,7 @@ private struct GradingSetup: View {
                             TextField("Homework", text: $k.name).font(.dm(16, .medium)).accessibilityLabel("Category name")
                             TextField("0", value: $k.amount, format: .number.grouping(.never)).keyboardType(.decimalPad).multilineTextAlignment(.trailing).font(.dm(16, .semibold)).monospacedDigit().frame(width: 64).accessibilityLabel(g.wrappedValue.points ? "Points" : "Weight in percent")
                             Text(g.wrappedValue.points ? "pts" : "%").font(.dm(14)).foregroundStyle(Color(palette.muted))
-                            Button { grading?.categories.removeAll { $0.id == k.id } } label: { Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(Color(palette.muted)).frame(width: 36, height: 44) }.buttonStyle(.plain).accessibilityLabel("Remove \(k.name)")
+                            Button { grading?.categories.removeAll { $0.id == k.id } } label: { Icon("x").font(.system(size: 12, weight: .semibold)).foregroundStyle(Color(palette.muted)).frame(width: 36, height: 44) }.buttonStyle(.plain).accessibilityLabel("Remove \(k.name)")
                         }
                         HStack(spacing: 8) {
                             TextField("What counts, if you want", text: $k.covers).font(.dm(14)).foregroundStyle(Color(palette.secondary))
@@ -228,7 +228,7 @@ private struct GradingSetup: View {
                 }
             }
             .modifier(Surface())
-            HStack { Button { grading?.categories.append(.init()) } label: { Label("Add a category", systemImage: "plus") }.buttonStyle(TextButton()); Spacer(); Text(g.wrappedValue.points ? "\(total.formatted(.number.grouping(.never))) points in all" : "Adds up to \(total.formatted(.number.precision(.fractionLength(0...2))))%").font(.dm(14)).foregroundStyle(Color(!g.wrappedValue.points && total != 100 ? palette.danger : palette.secondary)) }.padding(.horizontal, 4)
+            HStack { Button { grading?.categories.append(.init()) } label: { Label("Add a category", image: "plus") }.buttonStyle(TextButton()); Spacer(); Text(g.wrappedValue.points ? "\(total.formatted(.number.grouping(.never))) points in all" : "Adds up to \(total.formatted(.number.precision(.fractionLength(0...2))))%").font(.dm(14)).foregroundStyle(Color(!g.wrappedValue.points && total != 100 ? palette.danger : palette.secondary)) }.padding(.horizontal, 4)
         }
         Labeled(title: "Letter grades, if you know them", note: "Like A 93, A- 90, B+ 87") { TextField(g.wrappedValue.points ? "A 285, A- 270, B+ 250" : "A 93, A- 90, B+ 87, B 83", text: $scale).autocorrectionDisabled().textInputAutocapitalization(.characters).modifier(InputBox()) }
         Button("Read it from the syllabus again") { grading = nil }.buttonStyle(TextButton())

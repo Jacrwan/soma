@@ -11,7 +11,7 @@ struct MessagesPage: View {
             VStack(alignment: .leading, spacing: 24) {
                 ShelfView(shelf: together.chats, loading: "Loading your messages", closed: "Messages open soon.", again: { await together.loadChats() }) { c in
                     if !c.named { NameForm(title: "What should people call you?", words: "Friends see this name when you write to them. Nobody sees your email.") }
-                    else if c.chats.isEmpty, together.friends.value?.friends.isEmpty ?? true { Nothing(icon: "bubble.left.and.bubble.right", title: "No messages yet", words: "Add a friend, and you can write to each other here.", action: ("Find friends", { together.page = .friends })) }
+                    else if c.chats.isEmpty, together.friends.value?.friends.isEmpty ?? true { Nothing(icon: "message-square", title: "No messages yet", words: "Add a friend, and you can write to each other here.", action: ("Find friends", { together.page = .friends })) }
                     else {
                         if !c.chats.isEmpty { Group2 { ForEach(c.chats) { chat in if chat.id != c.chats.first?.id { Line(inset: 72) }; Button { open(person(chat)) } label: { row(chat) }.buttonStyle(RowPress()) } } }
                         let new = (together.friends.value?.friends ?? []).filter { f in !c.chats.contains { $0.username == f.username } }
@@ -113,7 +113,7 @@ struct ChatView: View {
                     HStack(spacing: 8) { Face(name: person.name, size: 30, here: now.subject != nil); VStack(alignment: .leading, spacing: 0) { Text(person.name).font(.dm(16, .semibold)); if now.subject != nil { TimelineView(.everyMinute) { c in Text(now.line(at: c.date)).font(.dm(12)).foregroundStyle(Color(palette.secondary)) } } } }.foregroundStyle(Color(palette.text)).accessibilityElement(children: .combine)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Menu { Button { reporting = true } label: { Label("Report \(person.name)", systemImage: "flag") }; Button(role: .destructive) { blocking = true } label: { Label("Block", systemImage: "nosign") } } label: { Image(systemName: "ellipsis") }.accessibilityLabel("More")
+                    Menu { Button { reporting = true } label: { Label("Report \(person.name)", image: "flag") }; Button(role: .destructive) { blocking = true } label: { Label("Block", image: "ban") } } label: { Icon("ellipsis") }.accessibilityLabel("More")
                 }
             }
             .confirmationDialog("Block \(person.name)?", isPresented: $blocking, titleVisibility: .visible) { Button("Block", role: .destructive) { Task { if let p = await model.together.friend("block", person.username) { talk?.problem = p } else { dismiss() } } } } message: { Text("They can’t find you, write to you or see you in rooms, and you won’t see them. They aren’t told.") }
@@ -138,8 +138,8 @@ struct ChatBody: View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 if talk.more { Button("Show older messages") { Task { await talk.loadOlder() } }.buttonStyle(TextButton()) }
-                if talk.gone { Nothing(icon: "bubble", title: "This conversation is closed", words: "You can only write to friends.") }
-                else if talk.ready, talk.messages.isEmpty, talk.sending.isEmpty { Nothing(icon: "bubble", title: "Say hi to \(name)", words: talk.who == nil ? "Everyone in the room sees what you write. It’s gone when the room closes." : "Only the two of you see this.") }
+                if talk.gone { Nothing(icon: "message-square", title: "This conversation is closed", words: "You can only write to friends.") }
+                else if talk.ready, talk.messages.isEmpty, talk.sending.isEmpty { Nothing(icon: "message-square", title: "Say hi to \(name)", words: talk.who == nil ? "Everyone in the room sees what you write. It’s gone when the room closes." : "Only the two of you see this.") }
                 ForEach(Array(talk.messages.enumerated()), id: \.element.id) { i, m in
                     let before = i > 0 ? talk.messages[i - 1] : nil, after = i + 1 < talk.messages.count ? talk.messages[i + 1] : nil
                     let apart = before.map { m.at.timeIntervalSince($0.at) > 3600 } ?? true, first = apart || before.map { $0.mine != m.mine || $0.username != m.username } ?? true, last = after.map { $0.mine != m.mine || $0.username != m.username || $0.at.timeIntervalSince(m.at) > 3600 } ?? true
@@ -174,7 +174,7 @@ struct ChatBody: View {
     private var box: some View {
         HStack(alignment: .bottom, spacing: 8) {
             TextField("Message \(name)", text: $draft, axis: .vertical).lineLimit(1...6).font(.dm(16)).focused($typing).padding(.vertical, 12).padding(.leading, 16).onChange(of: draft) { if draft.count > 1000 { draft = String(draft.prefix(1000)) } }
-            Button { let t = draft.trimmingCharacters(in: .whitespacesAndNewlines); guard !t.isEmpty else { return }; draft = ""; Tap.light(); talk.say(t) } label: { Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(Color(palette.onFill)).frame(width: 34, height: 34).background(Color(palette.fill), in: .circle).frame(width: 46, height: 46).contentShape(.rect) }
+            Button { let t = draft.trimmingCharacters(in: .whitespacesAndNewlines); guard !t.isEmpty else { return }; draft = ""; Tap.light(); talk.say(t) } label: { Icon("arrow-up").font(.system(size: 16, weight: .bold)).foregroundStyle(Color(palette.onFill)).frame(width: 34, height: 34).background(Color(palette.fill), in: .circle).frame(width: 46, height: 46).contentShape(.rect) }
                 .buttonStyle(.plain).disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty).opacity(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.35 : 1).accessibilityLabel("Send")
         }
         .background(Color(palette.card), in: .rect(cornerRadius: 23)).overlay(RoundedRectangle(cornerRadius: 23).stroke(Color(typing ? palette.accent : palette.border)))
@@ -184,9 +184,9 @@ struct ChatBody: View {
         words(m.text, mine: m.mine, last: last)
             .onTapGesture { withAnimation(.snappy(duration: 0.2)) { shown = shown == m.id ? nil : m.id } }
             .contextMenu {
-                Button { UIPasteboard.general.string = m.text } label: { Label("Copy", systemImage: "doc.on.doc") }
-                if m.mine { Button(role: .destructive) { Task { await talk.unsay(m) } } label: { Label("Unsend", systemImage: "arrow.uturn.backward") } }
-                else { Button(role: .destructive) { reporting = m } label: { Label("Report", systemImage: "flag") } }
+                Button { UIPasteboard.general.string = m.text } label: { Label("Copy", image: "copy") }
+                if m.mine { Button(role: .destructive) { Task { await talk.unsay(m) } } label: { Label("Unsend", image: "undo-2") } }
+                else { Button(role: .destructive) { reporting = m } label: { Label("Report", image: "flag") } }
             }
             .frame(maxWidth: .infinity, alignment: m.mine ? .trailing : .leading)
             .accessibilityElement(children: .combine).accessibilityLabel("\(m.mine ? "You" : m.name ?? name): \(m.text), \(model.clock(m.at))")

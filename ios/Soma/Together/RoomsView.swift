@@ -20,7 +20,7 @@ struct RoomsPage: View {
                     if let mine = r.room { seat(mine) }
                     ForEach(r.removed, id: \.self) { Problem(words: "You were removed from \($0) by its leader.") }
                     if r.school == nil {
-                        Nothing(icon: "door.left.hand.open", title: r.invites.first.map { "\($0.from) invited you to \($0.name)" } ?? "Which school are you at?", words: "Everyone in a room has a school email that was checked with a code. Join your school’s team to get in.", action: ("Join your school’s team", join))
+                        Nothing(icon: "door-open", title: r.invites.first.map { "\($0.from) invited you to \($0.name)" } ?? "Which school are you at?", words: "Everyone in a room has a school email that was checked with a code. Join your school’s team to get in.", action: ("Join your school’s team", join))
                     } else if !r.named { NameForm(title: "What should people call you?", words: "People in a room with you see this name, not your email. It’s also how friends add you.") }
                     else { lobby(r) }
                 }
@@ -61,7 +61,7 @@ struct RoomsPage: View {
             }
             .padding(16).frame(maxWidth: .infinity, alignment: .leading).background(Color(palette.now), in: .rect(cornerRadius: 16)).overlay(RoundedRectangle(cornerRadius: 16).stroke(Color(palette.border)))
         }
-        if r.rooms.isEmpty { Nothing(icon: "table.furniture", title: "Nobody has a room open", words: "Make one, and people at \(r.schoolName ?? "your school") can sit down with you.", action: ("Make a room", { making = true })) }
+        if r.rooms.isEmpty { Nothing(icon: "door-open", title: "Nobody has a room open", words: "Make one, and people at \(r.schoolName ?? "your school") can sit down with you.", action: ("Make a room", { making = true })) }
         else {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Open at \(r.schoolName ?? "your school")").font(.dm(16, .semibold)).padding(.horizontal, 4).accessibilityAddTraits(.isHeader)

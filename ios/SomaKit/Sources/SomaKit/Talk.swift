@@ -9,7 +9,7 @@ public struct Talk: Codable, Equatable, Identifiable, Sendable {
         public enum State: String, Codable, Sendable { case open, accepted, dismissed, gone }
         public var id: String, title: String, course: String, color: String?, when: String, note: String?, change: String, state: State
         public var icon: String {
-            switch change { case "remove": "trash"; case "complete", "habit", "progress": "checkmark"; case "reopen", "unread": "arrow.uturn.backward"; case "move", "update": "arrow.right"; case "steps": "list.bullet"; default: "plus" }
+            switch change { case "remove": "trash-2"; case "complete", "habit", "progress": "check"; case "reopen", "unread": "undo-2"; case "move", "update": "arrow-right"; case "steps": "list"; default: "plus" }
         }
     }
     public struct Email: Codable, Equatable, Sendable { public var to: String, subject: String, body: String, why: String?, link: URL? }

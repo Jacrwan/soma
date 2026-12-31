@@ -85,7 +85,7 @@ import SwiftUI
     private init(account: AccountClient?, vault: KeychainVault = KeychainVault(), disk: UserDefaults = .standard) {
         self.account = account
         core = SomaCore(account: account)
-        work = WorkModel(core: core); today2 = DayModel(core: core); talk = TalkModel(core: core, disk: account == nil ? nil : disk); together = TogetherModel(core: core); room = RoomModel(core: core, account: account); reminders = Reminders(real: account != nil)
+        work = WorkModel(core: core); today2 = DayModel(core: core); talk = TalkModel(core: core, disk: account == nil ? nil : disk); together = TogetherModel(core: core); room = RoomModel(core: core, account: account); reminders = Reminders(real: account != nil || ProcessInfo.processInfo.arguments.contains("-notices"))
         appearance = Appearance(rawValue: UserDefaults.standard.string(forKey: "appearance") ?? "") ?? .system
         let signedIn = account == nil ? nil : vault.read()
         phase = account == nil || signedIn != nil ? .ready : .signedOut
@@ -95,6 +95,14 @@ import SwiftUI
         timer.school = { [weak self] in self?.school }
         timer.courseFor = { [weak self] id in self?.plan?.courses.first { $0.id == id } }
         timer.onSaved = { [weak self] in Task { await self?.load() } }
+        // What they just started doesn't also ask to be started.
+        timer.onStarted = { [weak self] in guard let self else { return }; reminders.plan(plan, running: timer.session?.task) }
+        reminders.school = { [weak self] in self?.school }
+        reminders.clock = { [weak self] in self?.clock($0) ?? "" }
+        reminders.act = { [weak self] in await self?.answer($0, $1) ?? .no("") }
+        reminders.open = { [weak self] in self?.come(to: $0) }
+        // Read while the app is in the background, nobody saw it.
+        together.saw = { [weak self] in if self?.scene == .active { self?.reminders.saw($0) } }
         work.changed = { [weak self] in Task { await self?.load() } }
         work.say = { [weak self] in self?.toast = $0 }
         work.cheer = { [weak self] in self?.cheers += 1 }
@@ -110,6 +118,7 @@ import SwiftUI
         // The tests have one of their own for the way it opens; the others go straight in.
         if ProcessInfo.processInfo.arguments.contains("-quick") { launching = false }
         if ProcessInfo.processInfo.arguments.contains("-slow") { slow = true; Task { try? await Task.sleep(for: .seconds(8)); slow = false } }
+        if let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-rush") { reminders.rush = Double(ProcessInfo.processInfo.arguments[i + 1]) }
         if account == nil, ProcessInfo.processInfo.arguments.contains("-signedout") { phase = .signedOut }
         if account == nil, let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-colors") { demoColors = ProcessInfo.processInfo.arguments[i + 1] }
         if account == nil, let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-open") { start(at: ProcessInfo.processInfo.arguments[i + 1]) }
@@ -250,7 +259,7 @@ import SwiftUI
             // The first picture just appears; a later one slides to its place.
             withAnimation(plan == nil ? nil : .snappy(duration: 0.3)) { today2.show(changes); plan = next }
             problem = nil
-            reminders.plan(next)
+            reminders.plan(next, running: timer.session?.task)
         } catch SomaError.signedOut { if visit == self.visit { await signInEnded() } }
         catch { if visit == self.visit, phase == .ready { problem = (error as? SomaError ?? .failed("")).errorDescription } }
     }
@@ -293,6 +302,51 @@ import SwiftUI
         settings.timeFormat = clock24 ? "24h" : "12h"; Say.clock24 = clock24
         do { try await core.tell("saveClock", clock24); core.forgetSettings() } catch { settings.timeFormat = before; Say.clock24 = before == "24h"; problem = DayModel.words(error) }
     }
+
+    // MARK: Notifications
+
+    /// A button on the Lock Screen or in a notification. The app may not be on screen.
+    private func answer(_ what: StudyPress, _ s: StudyTime) async -> Reminders.Answer {
+        guard phase == .ready else { return .no("Open Soma and sign in first.") }
+        if what == .start {
+            await timer.start(Course(id: s.courseId, name: s.course, color: s.color), task: s.task)
+            guard timer.session?.task == s.task else { return .no("Another timer is running. Finish it first.") }
+            openTimer()
+            return .started
+        }
+        struct Moved: Decodable { var start: Date }
+        do {
+            let to: Moved = try await core.ask("blockLater", s.id, s.day, what == .push ? 15 : Int?.none)
+            await load()
+            return .moved("Moved to \(Moment.day(to.start) == Moment.day(Date()) ? "" : "\(Say.day(to.start)), ")\(clock(to.start))")
+        } catch { return .no(DayModel.words(error)) }
+    }
+    private func come(to place: News.Place?) {
+        showYou = false; showSoma = false
+        switch place { case .friends: together.page = .friends; tab = .together; case .race: together.page = .race; tab = .together; case nil: tab = .today }
+    }
+    /// iOS woke the app for a moment: is the plan still what the phone thinks, and is there news?
+    func glance() async {
+        reminders.arrange()
+        guard phase == .ready, scene != .active else { return }
+        core.forgetSettings()
+        await load()
+        if reminders.friends, timer.session == nil, var f: Friends = try? await core.ask("friends") {
+            #if DEBUG
+            // Tests: the made-up student's clock always says midday.
+            if ProcessInfo.processInfo.arguments.contains("-glance") { for i in f.friends.indices where f.friends[i].since != nil { f.friends[i].since = Date().addingTimeInterval(-720) } }
+            #endif
+            await reminders.tell(friends: f.friends)
+        }
+        if reminders.land { await together.loadHome(); await together.loadRace(); if var r = together.race.value {
+            #if DEBUG
+            // Tests: the made-up student's school is ahead.
+            if ProcessInfo.processInfo.arguments.contains("-glance") { r.week?.score?.reverse() }
+            #endif
+            await reminders.tell(race: r)
+        } }
+    }
+    private var scene: UIApplication.State { UIApplication.shared.applicationState }
 
     // MARK: Getting around
 

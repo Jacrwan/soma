@@ -18,7 +18,7 @@ struct TabTop<Actions: View, Under: View>: View {
                 Text(title).font(.dm(28, .semibold, relativeTo: .largeTitle)).tracking(-0.5).lineLimit(1).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
                 actions
-                if over { TopButton(name: "Close", icon: "xmark") { model.showSoma = false } } else { YouButton() }
+                if over { TopButton(name: "Close", icon: "x") { model.showSoma = false } } else { YouButton() }
             }
             .frame(minHeight: 44)
             under
@@ -54,7 +54,7 @@ struct TopButton: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Image(systemName: icon).font(.system(size: 19, weight: .semibold)).frame(width: 44, height: 44).contentShape(.rect)
+            Icon(icon).font(.system(size: 19, weight: .semibold)).frame(width: 44, height: 44).contentShape(.rect)
                 .overlay(alignment: .topTrailing) { if count > 0 { Badge(count: count).offset(x: 0, y: 4) } }
         }
         .buttonStyle(.plain).accessibilityLabel(count > 0 ? "\(name), \(count) new" : name)
@@ -166,12 +166,12 @@ struct Row<Lead: View, Tail: View>: View {
 }
 struct Chevron: View {
     @Environment(\.palette) private var palette
-    var body: some View { Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color(palette.muted)).accessibilityHidden(true) }
+    var body: some View { Icon("chevron-right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color(palette.muted)).accessibilityHidden(true) }
 }
 struct Tick: View {
     @Environment(\.palette) private var palette
     let on: Bool
-    var body: some View { Image(systemName: "checkmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color(palette.accent)).opacity(on ? 1 : 0).accessibilityHidden(true) }
+    var body: some View { Icon("check").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color(palette.accent)).opacity(on ? 1 : 0).accessibilityHidden(true) }
 }
 
 /// The circle that checks work off, in its course's color.
@@ -287,7 +287,7 @@ struct LengthPick: View {
         }
     }
     private func button(_ icon: String, _ name: String, _ to: Int) -> some View {
-        Button { withAnimation(.snappy(duration: 0.15)) { minutes = max(5, min(1200, to)) }; UISelectionFeedbackGenerator().selectionChanged() } label: { Image(systemName: icon).font(.system(size: 16, weight: .semibold)).frame(width: 60, height: 50).contentShape(.rect) }
+        Button { withAnimation(.snappy(duration: 0.15)) { minutes = max(5, min(1200, to)) }; UISelectionFeedbackGenerator().selectionChanged() } label: { Icon(icon).font(.system(size: 16, weight: .semibold)).frame(width: 60, height: 50).contentShape(.rect) }
             .buttonStyle(.plain).buttonRepeatBehavior(.enabled).accessibilityLabel(name)
     }
 }
@@ -313,7 +313,7 @@ struct Nothing: View {
     var action: (name: String, run: () -> Void)?
     var body: some View {
         VStack(spacing: 8) {
-            Image(systemName: icon).font(.system(size: 30, weight: .medium)).foregroundStyle(Color(palette.accent)).padding(.bottom, 6).accessibilityHidden(true)
+            Icon(icon).font(.system(size: 30, weight: .medium)).foregroundStyle(Color(palette.accent)).padding(.bottom, 6).accessibilityHidden(true)
             Text(title).font(.dm(18, .semibold)).multilineTextAlignment(.center)
             Text(words).font(.dm(15)).foregroundStyle(Color(palette.secondary)).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             if let action { Button(action.name, action: action.run).buttonStyle(SolidButton()).padding(.top, 10) }

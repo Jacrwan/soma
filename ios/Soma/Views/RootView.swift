@@ -122,7 +122,7 @@ struct RunningBars: View {
             if on, model.room.here, !model.room.showing {
                 Button { model.leaveSoma { model.room.back() } } label: {
                     HStack(spacing: 10) {
-                        Image(systemName: "person.2.fill").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color(palette.accent))
+                        Icon("users").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color(palette.accent))
                         VStack(alignment: .leading, spacing: 0) { Text(model.room.name).font(.dm(15, .semibold)).lineLimit(1); Text("\((model.room.now?.people.count ?? 0) + 1) here, mic and camera off").font(.dm(12)).monospacedDigit().foregroundStyle(Color(palette.secondary)) }
                         Spacer(minLength: 8)
                         if model.room.unread > 0 { Badge(count: model.room.unread) }
@@ -178,7 +178,7 @@ struct Problem: View {
     var action: (name: String, run: () -> Void)?
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: "exclamationmark.circle").foregroundStyle(Color(palette.danger)).accessibilityHidden(true)
+            Icon("circle-alert").foregroundStyle(Color(palette.danger)).accessibilityHidden(true)
             Text(words).font(.dm(14)).frame(maxWidth: .infinity, alignment: .leading)
             if let action { Button(action: action.run) { Text(action.name).font(.dm(14, .semibold)).foregroundStyle(Color(palette.accent)).frame(minHeight: 44).contentShape(.rect) } }
         }

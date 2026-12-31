@@ -27,7 +27,7 @@ private struct Running: View {
                 Circle().fill(Color(hex: session.course.color)).frame(width: 11, height: 11).overlay(Circle().stroke(Color(palette.onFill).opacity(0.5), lineWidth: 1))
                 Text(session.course.name).font(.dm(17, .medium)).foregroundStyle(Color(palette.focusSecondary))
                 Spacer(minLength: 8)
-                Button { model.closeTimer() } label: { Image(systemName: "chevron.down").font(.system(size: 18, weight: .semibold)).frame(width: 44, height: 44).contentShape(.rect) }
+                Button { model.closeTimer() } label: { Icon("chevron-down").font(.system(size: 18, weight: .semibold)).frame(width: 44, height: 44).contentShape(.rect) }
                     .buttonStyle(.plain).accessibilityLabel("Close the timer").accessibilityHint("It keeps running").padding(.trailing, -12)
             }
             if !session.task.isEmpty { Text(session.task).font(.dm(28, .semibold, relativeTo: .title)).tracking(-0.4).padding(.top, 8).lineLimit(4) }
@@ -39,11 +39,11 @@ private struct Running: View {
                 else { Text("Started at \(session.startedAt.formatted(date: .omitted, time: .shortened))") }
             }
             .font(.dm(15)).foregroundStyle(Color(palette.focusSecondary)).fixedSize(horizontal: false, vertical: true)
-            if let words = timer.problem { Label(words, systemImage: "wifi.slash").font(.dm(14)).foregroundStyle(Color(palette.focusSecondary)).padding(.top, 12) }
+            if let words = timer.problem { Label(words, image: "wifi-off").font(.dm(14)).foregroundStyle(Color(palette.focusSecondary)).padding(.top, 12) }
             Spacer(minLength: 24)
             (size.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))) {
                 Button { Task { await timer.toggle() } } label: { Label { Text(session.isPaused ? "Resume" : "Pause") } icon: { PlayPause(playing: !session.isPaused) }.frame(maxWidth: .infinity, minHeight: 58).background(Color(palette.onFill), in: .rect(cornerRadius: 14)).foregroundStyle(Color(OKLCH(22, 0.008, 265))) }
-                Button { Task { await timer.finish() } } label: { Label("Finish", systemImage: "checkmark").frame(maxWidth: .infinity, minHeight: 58).background(Color(palette.onFill).opacity(0.16), in: .rect(cornerRadius: 14)) }
+                Button { Task { await timer.finish() } } label: { Label("Finish", image: "check").frame(maxWidth: .infinity, minHeight: 58).background(Color(palette.onFill).opacity(0.16), in: .rect(cornerRadius: 14)) }
             }
             .font(.dm(17, .semibold)).buttonStyle(.plain)
         }

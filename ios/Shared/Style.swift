@@ -17,5 +17,8 @@ extension Font {
     }
 }
 
+/// One of the website's icons, by its name there (ios/design/icons). Sized and weighted by the font around it, like text; its button or row says what it means.
+func Icon(_ name: String) -> Image { assert(UIImage(named: name) != nil, "No icon called \(name)"); return Image(decorative: name) }
+
 /// The palette a screen draws with, handed down through the environment.
 extension EnvironmentValues { @Entry var palette = Palette(school: nil, dark: false) }

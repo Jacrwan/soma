@@ -43,7 +43,7 @@ struct CanvasSetup: View {
 
     private func steps(_ s: CanvasState) -> some View {
         VStack(alignment: .leading, spacing: 24) {
-            step(1, "Open your \(s.name) calendar", s.site == nil ? "Sign in to Canvas in a browser and choose Calendar. The Canvas app doesn’t show the link." : "Sign in here. The Canvas app doesn’t show the link, so it has to be the web page.") { if s.site != nil { Button { browsing = true } label: { Label("Open \(s.name)", systemImage: "safari") }.buttonStyle(SoftButton()) } }
+            step(1, "Open your \(s.name) calendar", s.site == nil ? "Sign in to Canvas in a browser and choose Calendar. The Canvas app doesn’t show the link." : "Sign in here. The Canvas app doesn’t show the link, so it has to be the web page.") { if s.site != nil { Button { browsing = true } label: { Label("Open \(s.name)", image: "external-link") }.buttonStyle(SoftButton()) } }
             step(2, "Copy the Calendar Feed link", "Scroll all the way down, press Calendar Feed, then hold the link it shows and copy it.") { EmptyView() }
             step(3, "Paste it here", nil) {
                 PasteButton(payloadType: String.self) { words in if let w = words.first { Task { @MainActor in link = w; connect() } } }.labelStyle(.titleAndIcon).buttonBorderShape(.roundedRectangle(radius: 12)).tint(Color(palette.fill))
@@ -71,7 +71,7 @@ struct CanvasSetup: View {
     private func done(_ s: CanvasState) -> some View {
         VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 6) {
-                Label("Canvas is connected", systemImage: "checkmark.circle.fill").font(.dm(20, .semibold)).symbolRenderingMode(.multicolor)
+                Label { Text("Canvas is connected") } icon: { Icon("circle-check-fill").foregroundStyle(Color(palette.success)) }.font(.dm(20, .semibold))
                 Text(s.courses.isEmpty ? "Nothing is due yet. Soma checks every two hours and adds your courses when your teachers post work." : "\(s.courses.count) course\(s.courses.count == 1 ? "" : "s"), \(s.ahead) thing\(s.ahead == 1 ? "" : "s") due ahead.").font(.dm(15)).foregroundStyle(Color(palette.secondary))
             }
             if !s.courses.isEmpty { Group2 { ForEach(s.courses) { c in if c.id != s.courses.first?.id { Line() }; Row(title: c.name) { Dot(color: c.color) } tail: { EmptyView() } } } }

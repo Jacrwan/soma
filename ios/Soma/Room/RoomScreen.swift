@@ -60,17 +60,17 @@ struct RoomScreen: View {
 
     private func top(_ room: RoomModel) -> some View {
         HStack(spacing: 4) {
-            Button { room.hide() } label: { Image(systemName: "chevron.down").font(.system(size: 18, weight: .semibold)).frame(width: 44, height: 44).contentShape(.rect) }.accessibilityLabel("Back to Soma").accessibilityHint("You keep your seat. Your microphone and camera turn off.")
+            Button { room.hide() } label: { Icon("chevron-down").font(.system(size: 18, weight: .semibold)).frame(width: 44, height: 44).contentShape(.rect) }.accessibilityLabel("Back to Soma").accessibilityHint("You keep your seat. Your microphone and camera turn off.")
             VStack(alignment: .leading, spacing: 1) {
                 Text(room.name).font(.dm(18, .semibold, relativeTo: .title3)).lineLimit(1).accessibilityAddTraits(.isHeader)
                 if let now = room.now { Text("\(now.people.count + 1) of 6 here · \(now.open ? "Open to \(now.school)" : "Invited only")").font(.dm(13)).monospacedDigit().foregroundStyle(Color(palette.headerSecondary)).lineLimit(1) }
             }
             Spacer(minLength: 4)
             Menu {
-                Button { room.quiet(!(room.now?.quiet ?? false)) } label: { Label(room.now?.quiet == true ? "Turn the sound on" : "Turn the sound off", systemImage: room.now?.quiet == true ? "speaker.wave.2" : "speaker.slash") }
-                if room.now?.picksPlace == true { Button { sheet = .place } label: { Label("Background", systemImage: "photo") } }
-                Button { sheet = .sees } label: { Label("What others see", systemImage: "eye") }
-            } label: { Image(systemName: "ellipsis").font(.system(size: 18, weight: .semibold)).frame(width: 44, height: 44).contentShape(.rect) }.accessibilityLabel("More")
+                Button { room.quiet(!(room.now?.quiet ?? false)) } label: { Label(room.now?.quiet == true ? "Turn the sound on" : "Turn the sound off", image: room.now?.quiet == true ? "volume-2" : "volume-x") }
+                if room.now?.picksPlace == true { Button { sheet = .place } label: { Label("Background", image: "image") } }
+                Button { sheet = .sees } label: { Label("What others see", image: "eye") }
+            } label: { Icon("ellipsis").font(.system(size: 18, weight: .semibold)).frame(width: 44, height: 44).contentShape(.rect) }.accessibilityLabel("More")
             Button("Leave") { if timer.session != nil || (room.now?.people.isEmpty == false) { leaving = true } else { Task { await room.leave() } } }.font(.dm(15, .semibold)).padding(.horizontal, 14).frame(minHeight: 36).background(Color(palette.header == palette.background ? palette.raised : palette.headerPick), in: .rect(cornerRadius: 10)).frame(minHeight: 44).contentShape(.rect)
         }
         .buttonStyle(.plain).foregroundStyle(Color(palette.headerText)).padding(.leading, 6).padding(.trailing, 12).padding(.bottom, 6)
@@ -99,12 +99,12 @@ struct RoomScreen: View {
         return VStack(spacing: 6) {
             RoomTimerStrip(pick: { sheet = .focus })
             HStack(spacing: 0) {
-                tool(mic ? "mic.fill" : "mic.slash", mic ? "Mic on" : "Mic off", lit: mic, off: now?.line != .on || now?.mic == .asking) { room.mic(!mic) }
-                tool(cam ? "video.fill" : "video.slash", cam ? "Camera on" : "Camera off", lit: cam, off: now == nil || now?.camera.busy == true) { if cam { room.camera(false) } else { sheet = .you; room.camera(true) } }
-                tool("face.smiling", "You", on: sheet == .you) { sheet = .you }
-                tool("person.2", "People", on: sheet == .people) { sheet = .people }
-                tool("checklist", "Tasks", on: sheet == .work) { sheet = .work }
-                tool("bubble", "Chat", on: sheet == .chat, count: room.unread) { sheet = .chat }
+                tool(mic ? "mic" : "mic-off", mic ? "Mic on" : "Mic off", lit: mic, off: now?.line != .on || now?.mic == .asking) { room.mic(!mic) }
+                tool(cam ? "video" : "video-off", cam ? "Camera on" : "Camera off", lit: cam, off: now == nil || now?.camera.busy == true) { if cam { room.camera(false) } else { sheet = .you; room.camera(true) } }
+                tool("user-round", "You", on: sheet == .you) { sheet = .you }
+                tool("users", "People", on: sheet == .people) { sheet = .people }
+                tool("list-todo", "Tasks", on: sheet == .work) { sheet = .work }
+                tool("message-square", "Chat", on: sheet == .chat, count: room.unread) { sheet = .chat }
             }
         }
         .padding(.horizontal, 8).padding(.top, 8).background(Color(palette.background).ignoresSafeArea(edges: .bottom)).dynamicTypeSize(...DynamicTypeSize.xLarge)
@@ -112,7 +112,7 @@ struct RoomScreen: View {
     private func tool(_ icon: String, _ name: String, lit: Bool = false, on: Bool = false, off: Bool = false, count: Int = 0, _ run: @escaping () -> Void) -> some View {
         Button(action: run) {
             VStack(spacing: 4) {
-                Image(systemName: icon).font(.system(size: 19, weight: .medium)).foregroundStyle(Color(lit ? palette.onFill : palette.text)).frame(width: 50, height: 34).background(Color(lit ? palette.fill : palette.raised).opacity(lit || on ? 1 : 0), in: .rect(cornerRadius: 11))
+                Icon(icon).font(.system(size: 19, weight: .medium)).foregroundStyle(Color(lit ? palette.onFill : palette.text)).frame(width: 50, height: 34).background(Color(lit ? palette.fill : palette.raised).opacity(lit || on ? 1 : 0), in: .rect(cornerRadius: 11))
                     .overlay(alignment: .topTrailing) { if count > 0 { Badge(count: count).offset(x: 2, y: -4) } }
                 Text(name).font(.dm(11, .medium)).foregroundStyle(Color(lit || on ? palette.text : palette.secondary)).lineLimit(1).minimumScaleFactor(0.8)
             }
@@ -138,11 +138,11 @@ private struct RoomTimerStrip: View {
                 Spacer(minLength: 6)
                 Clock(session: s).font(.dm(20, .semibold)).tracking(-0.5)
                 Button { Task { await timer.toggle() } } label: { PlayPause(playing: !s.isPaused).font(.system(size: 16, weight: .semibold)).frame(width: 44, height: 44).contentShape(.rect) }.accessibilityLabel(s.isPaused ? "Resume" : "Pause")
-                Button { Task { await timer.finish() } } label: { Image(systemName: "stop.fill").font(.system(size: 16, weight: .semibold)).frame(width: 44, height: 44).contentShape(.rect) }.accessibilityLabel("Finish")
+                Button { Task { await timer.finish() } } label: { Icon("square").font(.system(size: 16, weight: .semibold)).frame(width: 44, height: 44).contentShape(.rect) }.accessibilityLabel("Finish")
             }
             .buttonStyle(.plain).padding(.leading, 16).padding(.trailing, 4).frame(minHeight: 52).background(Color(palette.raised), in: .rect(cornerRadius: 14)).padding(.horizontal, 4)
         } else {
-            Button(action: pick) { Label("Focus", systemImage: "play.fill") }.buttonStyle(FillButton()).padding(.horizontal, 4)
+            Button(action: pick) { Label("Focus", image: "play") }.buttonStyle(FillButton()).padding(.horizontal, 4)
         }
     }
 }
@@ -161,12 +161,12 @@ private struct YouInRoom: View {
         SheetFrame(title: now?.real == .on ? "Everyone here sees this" : "You", leave: "Done") {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    if let words = says(cam) { Label { Text(words) } icon: { if cam.busy { ProgressView() } else { Image(systemName: "video.slash") } }.font(.dm(15)).foregroundStyle(Color(palette.secondary)) }
+                    if let words = says(cam) { Label { Text(words) } icon: { if cam.busy { ProgressView() } else { Icon("video-off") } }.font(.dm(15)).foregroundStyle(Color(palette.secondary)) }
                     HStack(spacing: 10) {
                         if cam.live || cam.busy {
                             Button("Turn camera off") { room.camera(false) }.buttonStyle(SoftButton(wide: true))
                             if cam.live { Button("Recenter") { room.center(); Tap.light() }.buttonStyle(SoftButton()).accessibilityHint("Look straight at the phone first") }
-                        } else { Button { room.camera(true) } label: { Label("Turn camera on", systemImage: "video.fill").frame(maxWidth: .infinity) }.buttonStyle(SolidButton()) }
+                        } else { Button { room.camera(true) } label: { Label("Turn camera on", image: "video").frame(maxWidth: .infinity) }.buttonStyle(SolidButton()) }
                     }
                     Text(now?.real == .on ? "Leaving the room or turning the camera off stops it too." : "Your character does what you do. The room sees when you pick up a phone. The picture never leaves this iPhone.").font(.dm(14)).foregroundStyle(Color(palette.secondary)).fixedSize(horizontal: false, vertical: true)
                     if cam.live, now?.real != .on, let doing = now?.doing { Text("The room sees you \(Text(doing.words).fontWeight(.semibold)).").font(.dm(14)) }
@@ -206,7 +206,7 @@ private struct YouInRoom: View {
             .padding(16).frame(maxWidth: .infinity, alignment: .leading).modifier(Surface())
         } else {
             VStack(alignment: .leading, spacing: 8) {
-                Button { asking = true } label: { Label("Show my real camera", systemImage: "person.crop.square").frame(maxWidth: .infinity) }.buttonStyle(SoftButton(wide: true)).disabled(now?.may != true)
+                Button { asking = true } label: { Label("Show my real camera", image: "user-round").frame(maxWidth: .infinity) }.buttonStyle(SoftButton(wide: true)).disabled(now?.may != true)
                 if let w = [RoomNow.Real.full: "Real cameras are paused for now, so everyone is their character. Voices still work.", .failed: "Your camera didn’t get through. Try again.", .plan: "Your plan doesn’t include showing your real camera. Your character and your voice work as always."][now?.real ?? .off] { Text(w).font(.dm(13)).foregroundStyle(Color(palette.secondary)) }
             }
         }
@@ -263,16 +263,16 @@ private struct PeopleInRoom: View {
             HStack(spacing: 12) {
                 Face(name: m.name, look: m.character, top: ColorSchool(rawValue: m.school ?? "") == .stanford ? "oklch(44% .165 22)" : "oklch(39% .115 255)", size: 42, here: here && m.studying)
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) { Text(m.name).font(.dm(16, .medium)).lineLimit(1); if m.username == now?.leader { Image(systemName: "crown.fill").font(.system(size: 11)).foregroundStyle(Color(palette.accent)).accessibilityLabel("Leader") }; if let s = m.schoolName { SchoolName(school: m.school, name: s) } }
+                    HStack(spacing: 6) { Text(m.name).font(.dm(16, .medium)).lineLimit(1); if m.username == now?.leader { Icon("crown").font(.system(size: 11)).foregroundStyle(Color(palette.accent)).accessibilityLabel("Leader") }; if let s = m.schoolName { SchoolName(school: m.school, name: s) } }
                     Text(!here ? "Left" : m.phone ? "On their phone" : m.note).font(.dm(13)).monospacedDigit().foregroundStyle(Color(palette.secondary)).lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine)
-                if here { Image(systemName: m.cam ? "video.fill" : m.mic ? "mic.fill" : "mic.slash").font(.system(size: 14, weight: .medium)).foregroundStyle(Color(m.talking ? palette.success : m.mic || m.cam ? palette.text : palette.muted)).accessibilityLabel(m.mic ? "Mic on" : "Mic off") }
+                if here { Icon(m.cam ? "video" : m.mic ? "mic" : "mic-off").font(.system(size: 14, weight: .medium)).foregroundStyle(Color(m.talking ? palette.success : m.mic || m.cam ? palette.text : palette.muted)).accessibilityLabel(m.mic ? "Mic on" : "Mic off") }
                 Menu {
-                    if here, now?.mine == true { if now?.led == true, !m.away { Button { ask = .lead(m) } label: { Label("Make leader", systemImage: "crown") } }; Button { ask = .remove(m) } label: { Label("Remove from room", systemImage: "person.badge.minus") } }
-                    Button { reporting = m } label: { Label("Report", systemImage: "flag") }
-                    Button(role: .destructive) { ask = .block(m) } label: { Label("Block", systemImage: "nosign") }
-                } label: { Image(systemName: "ellipsis").font(.system(size: 15, weight: .semibold)).foregroundStyle(Color(palette.muted)).frame(width: 40, height: 48).contentShape(.rect) }.accessibilityLabel("More for \(m.name)")
+                    if here, now?.mine == true { if now?.led == true, !m.away { Button { ask = .lead(m) } label: { Label("Make leader", image: "crown") } }; Button { ask = .remove(m) } label: { Label("Remove from room", image: "user-minus") } }
+                    Button { reporting = m } label: { Label("Report", image: "flag") }
+                    Button(role: .destructive) { ask = .block(m) } label: { Label("Block", image: "ban") }
+                } label: { Icon("ellipsis").font(.system(size: 15, weight: .semibold)).foregroundStyle(Color(palette.muted)).frame(width: 40, height: 48).contentShape(.rect) }.accessibilityLabel("More for \(m.name)")
             }
             .padding(.leading, 16).padding(.trailing, 6).padding(.vertical, 6).frame(minHeight: 60)
         }
@@ -286,7 +286,7 @@ private struct PeopleInRoom: View {
                 ForEach(free) { f in
                     if f.id != free.first?.id { Line(inset: 70) }
                     PersonRow(person: f, line: f.subject == nil ? "@\(f.username)" : "Studying now") {
-                        if asked.contains(f.username) || now?.invited.contains(f.username) == true { Label("Invited", systemImage: "checkmark").font(.dm(14, .medium)).foregroundStyle(Color(palette.secondary)).labelStyle(TightLabel()).padding(.trailing, 10) }
+                        if asked.contains(f.username) || now?.invited.contains(f.username) == true { Label("Invited", image: "check").font(.dm(14, .medium)).foregroundStyle(Color(palette.secondary)).labelStyle(TightLabel()).padding(.trailing, 10) }
                         else { Button("Invite") { busy = f.username; Task { problem = await model.room.ask("invite", f.username); if problem == nil { asked.insert(f.username) }; busy = nil } }.buttonStyle(SoftButton(small: true)).disabled(busy != nil).padding(.trailing, 6).accessibilityLabel("Invite \(f.name)") }
                     }
                 }
@@ -327,8 +327,8 @@ private struct WorkInRoom: View {
                                     about(next).padding(.top, 2)
                                 }
                                 HStack(spacing: 10) {
-                                    if timer.session == nil { Button { focus(next) } label: { Label("Focus", systemImage: "play.fill") }.buttonStyle(SolidButton()).accessibilityLabel("Focus: \(next.title)") }
-                                    Button { Task { await model.work.done(next) } } label: { Label("Done", systemImage: "checkmark") }.buttonStyle(SoftButton()).accessibilityLabel("Done: \(next.title)")
+                                    if timer.session == nil { Button { focus(next) } label: { Label("Focus", image: "play") }.buttonStyle(SolidButton()).accessibilityLabel("Focus: \(next.title)") }
+                                    Button { Task { await model.work.done(next) } } label: { Label("Done", image: "check") }.buttonStyle(SoftButton()).accessibilityLabel("Done: \(next.title)")
                                 }
                             }
                             .padding(18).frame(maxWidth: .infinity, alignment: .leading).background(Color(palette.now), in: .rect(cornerRadius: 18))
@@ -340,14 +340,14 @@ private struct WorkInRoom: View {
                                         HStack(spacing: 4) {
                                             CheckMark(done: model.work.finishing.contains(t.id), color: t.color, name: t.title) { Task { await model.work.done(t) } }
                                             VStack(alignment: .leading, spacing: 2) { Text(t.title).font(.dm(16, .medium)).lineLimit(2); about(t) }.frame(maxWidth: .infinity, alignment: .leading)
-                                            if timer.session == nil { Button { focus(t) } label: { Image(systemName: "play.fill").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color(palette.accent)).frame(width: 44, height: 44).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Focus: \(t.title)") }
+                                            if timer.session == nil { Button { focus(t) } label: { Icon("play").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color(palette.accent)).frame(width: 44, height: 44).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Focus: \(t.title)") }
                                         }
                                         .padding(.leading, 4).padding(.trailing, 6).padding(.vertical, 6).frame(minHeight: 58)
                                     }
                                 }
                                 if rest.count > 5 { Button(all ? "Show less" : "Show all \(rest.count)") { withAnimation(.snappy) { all.toggle() } }.buttonStyle(TextButton()) }
                             }
-                        } else { Nothing(icon: "checkmark.circle", title: "Nothing left to do", words: "New work shows up here as it comes in.") }
+                        } else { Nothing(icon: "circle-check", title: "Nothing left to do", words: "New work shows up here as it comes in.") }
                     } else { WaitingRows(words: "Loading your tasks", rows: 4) }
                     Text("Only you see this.").font(.dm(13)).foregroundStyle(Color(palette.muted))
                 }
@@ -395,7 +395,7 @@ private struct FocusInRoom: View {
         .presentationDetents([.medium, .large])
     }
     private func start(_ c: Course, _ task: String) { Task { await timer.start(c, task: task) }; dismiss() }
-    private func row(_ title: String, _ detail: String?, _ color: String?, run: @escaping () -> Void) -> some View { Button(action: run) { Row(title: title, detail: detail, lead: { Dot(color: color) }, tail: { Image(systemName: "play.fill").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color(palette.accent)) }) }.buttonStyle(RowPress()).accessibilityLabel("Start focus: \(title)") }
+    private func row(_ title: String, _ detail: String?, _ color: String?, run: @escaping () -> Void) -> some View { Button(action: run) { Row(title: title, detail: detail, lead: { Dot(color: color) }, tail: { Icon("play").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color(palette.accent)) }) }.buttonStyle(RowPress()).accessibilityLabel("Start focus: \(title)") }
 }
 
 private struct PlaceInRoom: View {
@@ -436,7 +436,7 @@ private struct SeesInRoom: View {
                     line("eye", "They can see", "\(real ? "you, through your real camera, and " : "")your name, username, school and character\(sharing ? ", and your subject and time while your timer runs." : ". Your subject and time are hidden, as you chose.")")
                     line("iphone", "With your camera on,", "your character does what you do: your face, and whether you’re on your laptop, a book or your phone. A red exclamation mark shows over your head when you’re on your phone. \(real ? "" : "The picture stays on this iPhone.")")
                     line("mic", "They can hear", "you only while your mic is on. It starts off, and nothing is recorded.")
-                    line("eye.slash", "They can’t see", "\(real ? "" : "your face or your room, ")your tasks, your grades or your email.")
+                    line("eye-off", "They can’t see", "\(real ? "" : "your face or your room, ")your tasks, your grades or your email.")
                     Button("Got it") { dismiss() }.buttonStyle(FillButton()).padding(.top, 6)
                 }
                 .padding(20)
@@ -445,6 +445,6 @@ private struct SeesInRoom: View {
         .presentationDetents([.medium, .large])
     }
     private func line(_ icon: String, _ lead: String, _ rest: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 14) { Image(systemName: icon).font(.system(size: 16, weight: .medium)).foregroundStyle(Color(palette.accent)).frame(width: 24).accessibilityHidden(true); Text("\(Text(lead).fontWeight(.semibold).foregroundStyle(Color(palette.text))) \(rest)").font(.dm(15)).foregroundStyle(Color(palette.secondary)).fixedSize(horizontal: false, vertical: true) }
+        HStack(alignment: .firstTextBaseline, spacing: 14) { Icon(icon).font(.system(size: 16, weight: .medium)).foregroundStyle(Color(palette.accent)).frame(width: 24).accessibilityHidden(true); Text("\(Text(lead).fontWeight(.semibold).foregroundStyle(Color(palette.text))) \(rest)").font(.dm(15)).foregroundStyle(Color(palette.secondary)).fixedSize(horizontal: false, vertical: true) }
     }
 }

@@ -3,7 +3,7 @@ import SomaKit
 import SwiftUI
 import WidgetKit
 
-@main struct SomaWidgets: WidgetBundle { var body: some Widget { FocusLiveActivity() } }
+@main struct SomaWidgets: WidgetBundle { var body: some Widget { FocusLiveActivity(); StudyLiveActivity() } }
 
 /// The focus timer on the Lock Screen and in the Dynamic Island.
 struct FocusLiveActivity: Widget {
@@ -33,11 +33,11 @@ struct FocusLiveActivity: Widget {
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
                 }
             } compactLeading: {
-                Image(systemName: context.state.pausedAt == nil ? "timer" : "pause.fill").foregroundStyle(Color(hex: context.attributes.courseColor))
+                Icon(context.state.pausedAt == nil ? "timer" : "pause").foregroundStyle(Color(hex: context.attributes.courseColor))
             } compactTrailing: {
                 time(context.state).font(.dm(14, .semibold)).frame(maxWidth: 52)
             } minimal: {
-                Image(systemName: context.state.pausedAt == nil ? "timer" : "pause.fill").foregroundStyle(Color(hex: context.attributes.courseColor))
+                Icon(context.state.pausedAt == nil ? "timer" : "pause").foregroundStyle(Color(hex: context.attributes.courseColor))
             }
         }
     }
@@ -52,7 +52,7 @@ struct FocusLiveActivity: Widget {
         else { Text(timerInterval: s.clockStart...s.clockStart.addingTimeInterval(24 * 3600), countsDown: false).monospacedDigit() }
     }
     private func toggle(_ s: FocusAttributes.ContentState, size: CGFloat) -> some View {
-        Button(intent: ToggleFocusIntent()) { Image(systemName: s.pausedAt == nil ? "pause.fill" : "play.fill").font(.system(size: size * 0.38, weight: .semibold)).frame(width: size, height: size) }
+        Button(intent: ToggleFocusIntent()) { Icon(s.pausedAt == nil ? "pause" : "play").font(.system(size: size * 0.38, weight: .semibold)).frame(width: size, height: size) }
             .buttonStyle(.plain).accessibilityLabel(s.pausedAt == nil ? "Pause" : "Resume")
     }
 }

@@ -11,7 +11,7 @@ struct YouView: View {
     @State private var dressing = false
     @State private var leaving = false
     @State private var unread = 0
-    enum Page: String, Hashable { case friends, invites, courses, hours, reminders, canvas, calendars, memory, plan, looks, account, help }
+    enum Page: String, Hashable { case friends, invites, courses, hours, notifications, canvas, calendars, memory, plan, looks, account, help }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -19,27 +19,27 @@ struct YouView: View {
                 VStack(alignment: .leading, spacing: 26) {
                     top
                     Group2 {
-                        row(.friends, "Friends and privacy", "person.2", model.together.friends.value?.me.map { "@\($0.username)" }); Line(inset: 54)
+                        row(.friends, "Friends and privacy", "users", model.together.friends.value?.me.map { "@\($0.username)" }); Line(inset: 54)
                         row(.invites, "Invite friends", "gift")
                     }
                     Group2("Studying") {
-                        row(.courses, "Courses", "books.vertical", model.plan.map { "\($0.courses.count)" }); Line(inset: 54)
+                        row(.courses, "Courses", "book-open", model.plan.map { "\($0.courses.count)" }); Line(inset: 54)
                         row(.hours, "Study hours", "clock"); Line(inset: 54)
-                        row(.reminders, "Reminders", "bell", model.reminders.lead.map { $0 == 0 ? "At the start" : "\($0) min before" } ?? "Off")
+                        row(.notifications, "Notifications", "bell", model.reminders.on ? "On" : "Off")
                     }
                     Group2("Connected") {
-                        row(.canvas, "Canvas", "graduationcap", model.work.deadlines.map { $0.canvas ? "On" : "Not connected" }); Line(inset: 54)
+                        row(.canvas, "Canvas", "graduation-cap", model.work.deadlines.map { $0.canvas ? "On" : "Not connected" }); Line(inset: 54)
                         row(.calendars, "Google Calendar", "calendar")
                     }
                     Group2("Soma") {
                         row(.memory, "What Soma remembers", "brain"); Line(inset: 54)
                         row(.plan, "Your plan", "sparkles"); Line(inset: 54)
-                        row(.looks, "Colors and appearance", "paintpalette", model.school?.name ?? "Soma blue"); Line(inset: 54)
-                        row(.help, "Help and feedback", "bubble.left.and.bubble.right", badge: unread)
+                        row(.looks, "Colors and appearance", "palette", model.school?.name ?? "Soma blue"); Line(inset: 54)
+                        row(.help, "Help and feedback", "message-square", badge: unread)
                     }
                     Group2 {
-                        row(.account, "Account", "person.crop.circle"); Line(inset: 54)
-                        Button { leaving = true } label: { Row(title: "Log out", tint: palette.danger) { icon("rectangle.portrait.and.arrow.right", palette.danger) } tail: { EmptyView() } }.buttonStyle(RowPress())
+                        row(.account, "Account", "circle-user-round"); Line(inset: 54)
+                        Button { leaving = true } label: { Row(title: "Log out", tint: palette.danger) { icon("log-out", palette.danger) } tail: { EmptyView() } }.buttonStyle(RowPress())
                     }
                     Text("Soma \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")").font(.dm(13)).foregroundStyle(Color(palette.muted)).frame(maxWidth: .infinity)
                 }
@@ -61,7 +61,7 @@ struct YouView: View {
         HStack(spacing: 16) {
             Button { dressing = true } label: {
                 Face(name: model.name, look: model.look, top: model.together.top, size: 92)
-                    .overlay(alignment: .bottomTrailing) { Image(systemName: "pencil").font(.system(size: 13, weight: .bold)).foregroundStyle(Color(palette.onFill)).frame(width: 28, height: 28).background(Color(palette.fill), in: .circle).overlay(Circle().stroke(Color(palette.background), lineWidth: 3)) }
+                    .overlay(alignment: .bottomTrailing) { Icon("pencil").font(.system(size: 13, weight: .bold)).foregroundStyle(Color(palette.onFill)).frame(width: 28, height: 28).background(Color(palette.fill), in: .circle).overlay(Circle().stroke(Color(palette.background), lineWidth: 3)) }
             }
             .buttonStyle(.plain).accessibilityLabel("Change your character")
             VStack(alignment: .leading, spacing: 3) {
@@ -73,7 +73,7 @@ struct YouView: View {
         }
         .padding(.horizontal, 4).padding(.top, 8)
     }
-    private func icon(_ name: String, _ color: OKLCH? = nil) -> some View { Image(systemName: name).font(.system(size: 17)).foregroundStyle(Color(color ?? palette.accent)).frame(width: 26).accessibilityHidden(true) }
+    private func icon(_ name: String, _ color: OKLCH? = nil) -> some View { Icon(name).font(.system(size: 17)).foregroundStyle(Color(color ?? palette.accent)).frame(width: 26).accessibilityHidden(true) }
     private func row(_ page: Page, _ title: String, _ symbol: String, _ value: String? = nil, badge: Int = 0) -> some View {
         NavigationLink(value: page) {
             Row(title: title) { icon(symbol) } tail: {
@@ -90,7 +90,7 @@ struct YouView: View {
         case .invites: InvitesPage()
         case .courses: CoursesPage()
         case .hours: HoursPage()
-        case .reminders: RemindersPage()
+        case .notifications: NotificationsPage()
         case .canvas: SettingPage(title: "Canvas") { CanvasSetup(university: model.settings.university).onDisappear { Task { await model.work.loadDeadlines(); await model.load() } } }
         case .calendars: SettingPage(title: "Google Calendar") { CalendarsSetup().onDisappear { Task { await model.load() } } }
         case .memory: MemoryPage()
@@ -208,11 +208,11 @@ struct InvitesPage: View {
                     Text("When \(i.needed) friends sign up with your link within 2 months, you get a free week. They’re your friends here straight away.").font(.dm(15)).foregroundStyle(Color(palette.secondary)).fixedSize(horizontal: false, vertical: true)
                 }
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 8) { ForEach(0..<i.needed, id: \.self) { n in Image(systemName: n < i.counted ? "person.crop.circle.fill.badge.checkmark" : "person.crop.circle.dashed").font(.system(size: 34)).foregroundStyle(Color(n < i.counted ? palette.accent : palette.muted)).frame(maxWidth: .infinity) } }.accessibilityHidden(true)
+                    HStack(spacing: 8) { ForEach(0..<i.needed, id: \.self) { n in Icon(n < i.counted ? "user-round-check" : "circle-user-round").font(.system(size: 34)).foregroundStyle(Color(n < i.counted ? palette.accent : palette.muted)).frame(maxWidth: .infinity) } }.accessibilityHidden(true)
                     Text(i.wait.map { "You earned a week. The next count starts \(Say.day($0))." } ?? "\(i.counted) of \(i.needed) so far").font(.dm(15, .medium)).frame(maxWidth: .infinity)
                 }
                 .padding(.vertical, 18).padding(.horizontal, 12).modifier(Surface())
-                if let url = URL(string: i.link) { ShareLink(item: url, message: Text("Study with me on Soma")) { Label("Share your link", systemImage: "square.and.arrow.up") }.buttonStyle(FillButton()) }
+                if let url = URL(string: i.link) { ShareLink(item: url, message: Text("Study with me on Soma")) { Label("Share your link", image: "share-2") }.buttonStyle(FillButton()) }
                 if i.joined > 0 { Text("\(i.joined) friend\(i.joined == 1 ? "" : "s") joined with your link\(i.weeks > 0 ? ", and you earned \(i.weeks) free week\(i.weeks == 1 ? "" : "s")" : "").").font(.dm(14)).foregroundStyle(Color(palette.secondary)) }
             } else if problem == nil { WaitingRows(words: "Loading your link", rows: 3) }
         }
@@ -220,24 +220,34 @@ struct InvitesPage: View {
     }
 }
 
-// MARK: - Reminders
+// MARK: - Notifications
 
-private struct RemindersPage: View {
+private struct NotificationsPage: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var palette
     @State private var refused = false
+    /// Whether iOS may wake Soma to look for news.
+    @State private var wakes = true
+    private var r: Reminders { model.reminders }
     var body: some View {
-        SettingPage(title: "Reminders") {
-            if refused {
-                Problem(words: "Notifications for Soma are off on this iPhone.", action: ("Open Settings", { if let u = URL(string: UIApplication.openNotificationSettingsURLString) { UIApplication.shared.open(u) } }))
+        SettingPage(title: "Notifications") {
+            if refused { Problem(words: "Notifications for Soma are off on this iPhone.", action: ("Open Settings", { settings(UIApplication.openNotificationSettingsURLString) })) }
+            Group2("Time to study", note: Reminders.cards ? "It shows on your Lock Screen, where you can start it, push it back 15 minutes or have Soma reschedule it. When Soma moves a block, this moves too." : "Hold the notification to start it, push it back 15 minutes or have Soma reschedule it. When Soma moves a block, this moves too.") {
+                PickRow("Off", on: r.lead == nil) { pick(nil) }
+                ForEach([0, 5, 10, 15], id: \.self) { m in Line(); PickRow(m == 0 ? "When it starts" : "\(m) minutes before", on: r.lead == m) { pick(m) } }
             }
-            Group2("Before a study block", note: "A nudge from this phone when it’s time to start. When Soma moves a block, its reminder moves too.") {
-                PickRow("Off", on: model.reminders.lead == nil) { pick(nil) }
-                ForEach([0, 5, 10, 15], id: \.self) { m in Line(); PickRow(m == 0 ? "When it starts" : "\(m) minutes before", on: model.reminders.lead == m) { pick(m) } }
+            Group2("Together", note: "None between 11 PM and 8 AM. Your iPhone looks for these every so often, so they can come a little late.") {
+                SwitchRow(title: "A friend is studying", detail: "Only friends who show you when they study. Three a day at most.", on: Binding(get: { r.friends }, set: { v in turn { await r.set(friends: v) } }))
+                // The race isn't open yet, or they have no side in it.
+                if let t = model.together.home, t.open?.race == true, let team = t.team { Line(); SwitchRow(title: "\(team.name) is losing land", detail: "When the other school is ahead for the week. Once a day at most.", on: Binding(get: { r.land }, set: { v in turn { await r.set(land: v) } })) }
             }
+            if !wakes, r.friends || r.land { Problem(words: "Background App Refresh is off for Soma, so it can’t look for these.", action: ("Open Settings", { settings(UIApplication.openSettingsURLString) })) }
         }
+        .onAppear { wakes = UIApplication.shared.backgroundRefreshStatus == .available }
     }
-    private func pick(_ lead: Int?) { Task { refused = !(await model.reminders.set(lead)); model.reminders.plan(model.plan) } }
+    private func turn(_ set: @escaping () async -> Bool) { Task { refused = !(await set()) } }
+    private func pick(_ lead: Int?) { turn { let ok = await r.set(lead: lead); r.plan(model.plan, running: model.timer.session?.task); return ok } }
+    private func settings(_ page: String) { if let u = URL(string: page) { UIApplication.shared.open(u) } }
 }
 
 // MARK: - Plan

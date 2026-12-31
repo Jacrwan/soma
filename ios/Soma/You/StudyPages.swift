@@ -16,12 +16,12 @@ struct CoursesPage: View {
             if let problem { Problem(words: problem) }
             if let c = got {
                 let on = c.courses.filter { !$0.archived }, off = c.courses.filter(\.archived)
-                if on.isEmpty { Nothing(icon: "books.vertical", title: "No courses yet", words: "Add the ones you’re taking, or connect Canvas and they come in by themselves.", action: ("Add a course", { editing = Edit() })) }
+                if on.isEmpty { Nothing(icon: "book-open", title: "No courses yet", words: "Add the ones you’re taking, or connect Canvas and they come in by themselves.", action: ("Add a course", { editing = Edit() })) }
                 else { Group2 { rows(on) } }
                 if !off.isEmpty { Group2("Archived", note: "Off your plan and out of the way. Their study time still counts.") { rows(off) } }
             } else if problem == nil { WaitingRows(words: "Loading your courses") }
         }
-        .toolbar { ToolbarItem(placement: .primaryAction) { Button { editing = Edit() } label: { Image(systemName: "plus") }.accessibilityLabel("Add a course") } }
+        .toolbar { ToolbarItem(placement: .primaryAction) { Button { editing = Edit() } label: { Icon("plus") }.accessibilityLabel("Add a course") } }
         .sheet(item: $editing) { e in CourseSheet(course: e.course, colors: got?.colors ?? []) { got = $0; Task { await model.load() } } }
         .task { do { got = try await model.core.ask("courses") } catch { problem = DayModel.words(error) } }
     }
@@ -82,7 +82,7 @@ private struct Swatch: View {
     var body: some View {
         Button(action: pick) {
             Circle().fill(Color(hex: hex)).frame(width: 36, height: 36)
-                .overlay { if on { Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundStyle(.white) } }
+                .overlay { if on { Icon("check").font(.system(size: 15, weight: .bold)).foregroundStyle(.white) } }
                 .frame(maxWidth: .infinity, minHeight: 48).contentShape(.rect)
         }
         .buttonStyle(.plain).accessibilityLabel(name).accessibilityAddTraits(on ? [.isSelected] : [])
@@ -139,7 +139,7 @@ struct HoursPage: View {
     private let spreads = [("even", "A few days before"), ("early", "As soon as it can"), ("late", "As late as is safe")]
     private func menu<T: Hashable>(_ title: String, _ value: String, _ pick: Binding<T>, _ options: [(T, String)]) -> some View {
         Menu { Picker(title, selection: pick) { ForEach(options, id: \.0) { Text($0.1).tag($0.0) } } } label: {
-            Row(title: title) { EmptyView() } tail: { Text(value).font(.dm(15)).foregroundStyle(Color(palette.accent)); Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color(palette.muted)) }
+            Row(title: title) { EmptyView() } tail: { Text(value).font(.dm(15)).foregroundStyle(Color(palette.accent)); Icon("chevrons-up-down").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color(palette.muted)) }
         }
         .buttonStyle(.plain).accessibilityLabel("\(title), \(value)")
     }
@@ -165,7 +165,7 @@ struct HoursPage: View {
             Button { withAnimation(.snappy(duration: 0.2)) { open.toggle() } } label: {
                 Row(title: name) { EmptyView() } tail: {
                     Text(window.map { $0.off ? "No study" : "\(short($0.start)) to \(short($0.end))" } ?? "Usual hours").font(.dm(15)).foregroundStyle(Color(window == nil ? palette.muted : palette.accent))
-                    Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color(palette.muted)).rotationEffect(.degrees(open ? 90 : 0))
+                    Icon("chevron-right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color(palette.muted)).rotationEffect(.degrees(open ? 90 : 0))
                 }
             }
             .buttonStyle(RowPress()).accessibilityValue(open ? "Open" : "Closed")
